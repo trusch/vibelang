@@ -505,7 +505,12 @@ impl<B: Backend> Runtime<B> {
                     self.transport_snapshot.signal_seek();
                     self.transport.seek(beat).await
                 }
-                TransportMessage::Start => self.transport.start().await,
+                TransportMessage::Start => {
+                    self.transport.start().await?;
+                    #[cfg(feature = "midi")]
+                    self.midi.resume_loopers_on_transport_start().await;
+                    Ok(())
+                }
                 TransportMessage::Stop => {
                     self.transport.stop().await?;
                     #[cfg(feature = "midi")]
@@ -581,6 +586,12 @@ impl<B: Backend> Runtime<B> {
                 VoiceMessage::SetParam { id, param, value } => {
                     self.voices.set_param(id, &param, value).await
                 }
+                VoiceMessage::SetParamAt {
+                    id,
+                    param,
+                    value,
+                    at,
+                } => self.voices.set_param_at(id, &param, value, at).await,
             },
 
             // Patterns
@@ -592,6 +603,9 @@ impl<B: Backend> Runtime<B> {
                 PatternMessage::Start { id } => self.patterns.start(id).await,
                 PatternMessage::StartOnGrid { id } => self.patterns.start_on_grid(id).await,
                 PatternMessage::Stop { id } => self.patterns.stop(id).await,
+                PatternMessage::Replace { id, config } => {
+                    self.patterns.replace_content(id, config).await
+                }
                 PatternMessage::SetParam { id, param, value } => {
                     self.patterns.set_param(id, &param, value).await
                 }
@@ -5130,23 +5144,11 @@ mod tests {
 
         let mut runtime = Runtime::new(MockBackend);
         let mut old_state = ScriptState::new();
-        old_state.loopers.push(LooperConfig {
-            device_id: MidiDeviceId::new(1),
-            voice_id: VoiceId::new(1),
-            channel: Some(0),
-            silence_bars: 1.0,
-            quantize_beats: 0.0,
-        });
+        old_state.loopers.push(LooperConfig::midi_auto(MidiDeviceId::new(1), VoiceId::new(1), Some(0), 1.0, 0.0));
         runtime.midi.mark_script_routes_applied(&old_state).await;
 
         let mut new_state = ScriptState::new();
-        new_state.loopers.push(LooperConfig {
-            device_id: MidiDeviceId::new(1),
-            voice_id: VoiceId::new(1),
-            channel: Some(1),
-            silence_bars: 1.0,
-            quantize_beats: 0.0,
-        });
+        new_state.loopers.push(LooperConfig::midi_auto(MidiDeviceId::new(1), VoiceId::new(1), Some(1), 1.0, 0.0));
 
         assert!(runtime.midi.script_routes_changed(&new_state));
 
@@ -9893,13 +9895,7 @@ mod tests {
         }
 
         fn looper_config_for(device: u32, channel: u8, voice_id: VoiceId) -> LooperConfig {
-            LooperConfig {
-                device_id: MidiDeviceId::new(device),
-                voice_id,
-                channel: Some(channel),
-                silence_bars: 0.01,
-                quantize_beats: 0.25,
-            }
+            LooperConfig::midi_auto(MidiDeviceId::new(device), voice_id, Some(channel), 0.01, 0.25)
         }
 
         #[tokio::test]
@@ -10975,20 +10971,8 @@ mod tests {
                 .runtime
                 .midi
                 .reconcile_loopers(&[
-                    LooperConfig {
-                        device_id: MidiDeviceId::new(FIRST_INPUT),
-                        voice_id: VOICE,
-                        channel: Some(FIRST_CHANNEL),
-                        silence_bars: 0.01,
-                        quantize_beats: 0.25,
-                    },
-                    LooperConfig {
-                        device_id: MidiDeviceId::new(SECOND_INPUT),
-                        voice_id: VOICE,
-                        channel: Some(SECOND_CHANNEL),
-                        silence_bars: 0.01,
-                        quantize_beats: 0.25,
-                    },
+                    LooperConfig::midi_auto(MidiDeviceId::new(FIRST_INPUT), VOICE, Some(FIRST_CHANNEL), 0.01, 0.25),
+                    LooperConfig::midi_auto(MidiDeviceId::new(SECOND_INPUT), VOICE, Some(SECOND_CHANNEL), 0.01, 0.25),
                 ])
                 .await;
 
@@ -11280,13 +11264,7 @@ mod tests {
                     .with_midi_output(MidiDeviceId::new(endpoint.device), endpoint.channel)
                     .with_polyphony(1),
             );
-            state.loopers.push(LooperConfig {
-                device_id: MidiDeviceId::new(INPUT_DEVICE),
-                voice_id: VOICE,
-                channel: Some(INPUT_CHANNEL),
-                silence_bars: 0.01,
-                quantize_beats: 0.25,
-            });
+            state.loopers.push(LooperConfig::midi_auto(MidiDeviceId::new(INPUT_DEVICE), VOICE, Some(INPUT_CHANNEL), 0.01, 0.25));
             state
         }
 
@@ -11518,13 +11496,7 @@ mod tests {
                 runtime.tick().await;
                 runtime
                     .midi
-                    .reconcile_loopers(&[LooperConfig {
-                        device_id: MidiDeviceId::new(INPUT_DEVICE),
-                        voice_id: VOICE_ID,
-                        channel: Some(INPUT_CHANNEL),
-                        silence_bars: 0.01,
-                        quantize_beats: 0.25,
-                    }])
+                    .reconcile_loopers(&[LooperConfig::midi_auto(MidiDeviceId::new(INPUT_DEVICE), VOICE_ID, Some(INPUT_CHANNEL), 0.01, 0.25)])
                     .await;
 
                 Self {

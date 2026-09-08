@@ -1,0 +1,67 @@
+// examples/looper_pedal.vibe — a line-in looper on a sustain pedal.
+//
+// One footswitch (the sustain pedal jack of an MPK mini 3 sends CC64):
+//   tap          idle → record, recording → play, playing → overdub,
+//                overdubbing → play, stopped → play
+//   tap twice    stop (the loop is kept)
+//   hold 1 s     clear
+//
+// Loop points snap to the bar: a tap slightly after the bar line still
+// starts the loop on that bar (the ring buffer keeps pre-roll), a tap
+// slightly before waits for it. The loop survives script reloads.
+//
+// Run with:  vibe run -I . examples/looper_pedal.vibe
+// Watch it:  GET http://127.0.0.1:1606/loopers
+
+import "stdlib/processors/loopers/looper_audio.vibe";
+
+set_tempo(120);
+
+// `channel` is the 0-indexed hardware input.
+define_synthdef("line_in")
+    .param("amp", 1.0)
+    .param("channel", 0.0)
+    .body(|amp, channel| { sound_in_channel(channel) * amp });
+
+let pedal = midi_device("MPK mini 3");
+
+define_group("guitar", || {
+    // Dry signal, always on, mixed into this group as usual.
+    let dry = voice("guitar_in")
+        .synth("line_in")
+        .set_param("channel", 0.0)
+        .apply()
+        .run();
+
+    // The loop plays into the same group alongside the dry signal.
+    looper("guitar_loop")
+        .source(dry)
+        .control(pedal.pedal(64))
+        .max_seconds(60)
+        .apply();
+});
+
+// --- Alternatives ----------------------------------------------------
+//
+// One pad per action on a controller (MPD232 pads send notes):
+//
+//   let mpd = midi_device("MPD232");
+//   looper("guitar_loop")
+//       .source(dry)
+//       .record(mpd.button(36)).play(mpd.button(37)).stop(mpd.button(38))
+//       .overdub(mpd.button(39)).clear(mpd.button(40))
+//       .feedback(mpd.cc_button(22))   // knob → overdub feedback
+//       .level(mpd.cc_button(12))      // fader → loop level
+//       .bars(4)                       // fixed 4-bar loops
+//       .to(group("guitar"));
+//
+// The same pedal driving a MIDI looper (notes captured, played back as a
+// pattern through a synth voice), with overdub and undo:
+//
+//   let keys = midi_device("CASIO");
+//   looper("keys_loop")
+//       .source(keys).channel(1)
+//       .control(pedal.pedal(64))
+//       .undo(mpd.button(41))
+//       .quantize(0.125)
+//       .to(voice("lead_synth"));

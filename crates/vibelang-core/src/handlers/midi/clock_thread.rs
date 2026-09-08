@@ -460,7 +460,7 @@ fn send_pending_quantized_starts(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::midi::looper::{LooperAction, LooperManager};
+    use crate::looper::{LooperAction, LooperClock, LooperManager};
     use crate::reload::LooperConfig;
     use crate::types::ids::VoiceId;
     use std::collections::HashMap;
@@ -567,26 +567,15 @@ mod tests {
     fn two_looper_finalize_load_still_keeps_clock_min_spaced() {
         let mut manager = LooperManager::new();
         let configs = [
-            LooperConfig {
-                device_id: MidiDeviceId::new(1),
-                voice_id: VoiceId::new(1),
-                channel: None,
-                silence_bars: 0.25,
-                quantize_beats: 0.25,
-            },
-            LooperConfig {
-                device_id: MidiDeviceId::new(2),
-                voice_id: VoiceId::new(2),
-                channel: None,
-                silence_bars: 0.25,
-                quantize_beats: 0.25,
-            },
+            LooperConfig::midi_auto(MidiDeviceId::new(1), VoiceId::new(1), None, 0.25, 0.25),
+            LooperConfig::midi_auto(MidiDeviceId::new(2), VoiceId::new(2), None, 0.25, 0.25),
         ];
         manager.reconcile(&configs);
-        manager.handle_note_on(MidiDeviceId::new(1), 0, 60, 100, 0.0, 4);
-        manager.handle_note_on(MidiDeviceId::new(2), 0, 64, 100, 0.0, 4);
+        let at = |beat: f64| LooperClock::new(beat, 120.0, 4, Instant::now(), true);
+        manager.handle_note_on(MidiDeviceId::new(1), 0, 60, 100, &at(0.0));
+        manager.handle_note_on(MidiDeviceId::new(2), 0, 64, 100, &at(0.0));
 
-        let actions = manager.tick(2.1, 4);
+        let actions = manager.tick(&at(2.1));
         assert_eq!(
             actions
                 .iter()

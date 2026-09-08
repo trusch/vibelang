@@ -72,7 +72,7 @@ use crate::message::{Message, PatternMessage, VoiceMessage};
 #[cfg(feature = "midi")]
 use crate::midi::send_cc_for_param;
 use crate::midi::PerNoteStateManager;
-use crate::midi::{LooperAction, LooperManager};
+use crate::midi::{LooperAction, LooperClock, LooperManager};
 use crate::reload::LooperConfig;
 use crate::state::{MidiInputRoute, NoteOwner, PatternOwner, State};
 #[cfg(feature = "pipewire-midi2")]
@@ -1259,19 +1259,25 @@ impl<B: Backend> MidiHandler<B> {
         self.process_timestamped_events().await;
         self.flush_pending_voice_cc().await;
 
-        // Tick looper manager — detects silence and triggers playback conversion.
-        let (current_beat, time_sig_num) = {
-            let state = self.state.read().await;
-            (state.current_beat.to_f64(), state.time_sig.numerator)
-        };
-        let looper_actions = {
-            let mut mgr = self
-                .looper_manager
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            mgr.tick(current_beat, time_sig_num)
-        };
-        self.dispatch_looper_actions(looper_actions).await;
+        // Tick looper manager — silence detection, scheduled loop closes,
+        // overdub merges and footswitch hold gestures.
+        let has_loopers = !self
+            .looper_manager
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_empty();
+        if has_loopers {
+            let clock = self.looper_clock(None).await;
+            let looper_actions = {
+                let mut mgr = self
+                    .looper_manager
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                mgr.tick(&clock)
+            };
+            self.dispatch_looper_actions(looper_actions).await;
+            self.publish_looper_status().await;
+        }
 
         // Legacy ALSA ports have unstable numeric IDs. Re-resolve logical
         // intents after processing this tick's queued events so a disconnect
@@ -1420,6 +1426,46 @@ impl<B: Backend> MidiHandler<B> {
     // Looper Management
     // ========================================================================
 
+    /// Timing context for looper calls, read from runtime state.
+    async fn looper_clock(&self, beat_override: Option<f64>) -> LooperClock {
+        let state = self.state.read().await;
+        LooperClock::new(
+            beat_override.unwrap_or_else(|| state.current_beat.to_f64()),
+            state.tempo,
+            state.time_sig.numerator,
+            Instant::now(),
+            state.playing,
+        )
+    }
+
+    /// Publish the looper status snapshot into runtime state when it changed.
+    async fn publish_looper_status(&self) {
+        let beats_per_bar = self.state.read().await.time_sig.numerator.max(1) as f64;
+        let status = self
+            .looper_manager
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .status(beats_per_bar);
+        if self.state.read().await.loopers == status {
+            return;
+        }
+        self.state.write().await.loopers = status;
+    }
+
+    /// Resume audio loops that were playing when the transport stopped.
+    pub async fn resume_loopers_on_transport_start(&self) {
+        let clock = self.looper_clock(None).await;
+        let actions = {
+            let mut mgr = self
+                .looper_manager
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            mgr.resume_on_transport_start(&clock)
+        };
+        self.dispatch_looper_actions(actions).await;
+        self.publish_looper_status().await;
+    }
+
     /// Reconcile looper instances against the new config list.
     ///
     /// Called on script reload. Stops patterns from removed loopers.
@@ -1432,6 +1478,7 @@ impl<B: Backend> MidiHandler<B> {
             mgr.reconcile(configs)
         };
         self.dispatch_looper_actions(actions).await;
+        self.publish_looper_status().await;
     }
 
     /// Release and discard unfinished looper captures after transport stop.
@@ -1444,6 +1491,7 @@ impl<B: Backend> MidiHandler<B> {
             mgr.abort_captures_on_transport_stop()
         };
         self.dispatch_looper_actions(actions).await;
+        self.publish_looper_status().await;
     }
 
     #[cfg(test)]
@@ -1551,6 +1599,46 @@ impl<B: Backend> MidiHandler<B> {
                         "looper start_pattern",
                     );
                 }
+                LooperAction::ReplacePattern { pattern_id, config } => {
+                    self.send_runtime_from_tick(
+                        Message::Pattern(PatternMessage::Replace {
+                            id: pattern_id,
+                            config,
+                        }),
+                        true,
+                        "looper replace_pattern",
+                    );
+                }
+                LooperAction::SetVoiceParam {
+                    voice_id,
+                    param,
+                    value,
+                    at_beat,
+                } => {
+                    // Beat → monotonic deadline on the runtime clock, the same
+                    // mapping the pattern scheduler uses for its time tags.
+                    let at = match at_beat {
+                        Some(target) => {
+                            let (current_beat, tempo) = {
+                                let state = self.state.read().await;
+                                (state.current_beat.to_f64(), state.tempo)
+                            };
+                            let secs = (target - current_beat) * 60.0 / tempo.max(1.0);
+                            Some(Instant::now() + Duration::from_secs_f64(secs.max(0.0)))
+                        }
+                        None => None,
+                    };
+                    self.send_runtime_from_tick(
+                        Message::Voice(VoiceMessage::SetParamAt {
+                            id: voice_id,
+                            param,
+                            value,
+                            at,
+                        }),
+                        true,
+                        "looper set_param",
+                    );
+                }
             }
         }
     }
@@ -1648,6 +1736,27 @@ impl<B: Backend> MidiHandler<B> {
                     .await;
             }
             MidiMessage::ControlChange { channel, cc, value } => {
+                // CCs bound as looper buttons/knobs never reach param routes.
+                let is_control = self
+                    .looper_manager
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .consumes_cc(device_id, *channel, *cc);
+                if is_control {
+                    drop(routing);
+                    let clock = self.looper_clock(event_beat).await;
+                    let actions = {
+                        let mut mgr = self
+                            .looper_manager
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner());
+                        mgr.handle_cc(device_id, *channel, *cc, *value, &clock)
+                    };
+                    self.dispatch_looper_actions(actions).await;
+                    self.publish_looper_status().await;
+                    return;
+                }
+
                 // Collect routes and drop routing lock before backend calls
                 let basic_routes: Vec<_> = routing
                     .cc_routes
@@ -1759,33 +1868,43 @@ impl<B: Backend> MidiHandler<B> {
             return;
         }
 
-        // If a looper is configured for this device/channel, route exclusively through it.
-        if self
-            .looper_manager
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .has_route_for_event(device_id, channel)
-        {
-            let (current_beat, time_sig_num) = {
-                let state = self.state.read().await;
-                (state.current_beat.to_f64(), state.time_sig.numerator)
-            };
-            let capture_beat = event_beat.unwrap_or(current_beat);
+        // Notes bound as looper buttons (pads) are consumed by the looper.
+        let (is_control, is_source) = {
+            let mgr = self
+                .looper_manager
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            (
+                mgr.consumes_note(device_id, channel, note),
+                mgr.has_route_for_event(device_id, channel),
+            )
+        };
+        if is_control {
+            let clock = self.looper_clock(event_beat).await;
             let actions = {
                 let mut mgr = self
                     .looper_manager
                     .lock()
                     .unwrap_or_else(|e| e.into_inner());
-                mgr.handle_note_on(
-                    device_id,
-                    channel,
-                    note,
-                    velocity,
-                    capture_beat,
-                    time_sig_num,
-                )
+                mgr.handle_control_note(device_id, channel, note, true, velocity, &clock)
             };
             self.dispatch_looper_actions(actions).await;
+            self.publish_looper_status().await;
+            return;
+        }
+
+        // If a looper is configured for this device/channel, route exclusively through it.
+        if is_source {
+            let clock = self.looper_clock(event_beat).await;
+            let actions = {
+                let mut mgr = self
+                    .looper_manager
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                mgr.handle_note_on(device_id, channel, note, velocity, &clock)
+            };
+            self.dispatch_looper_actions(actions).await;
+            self.publish_looper_status().await;
             return;
         }
 
@@ -1923,24 +2042,39 @@ impl<B: Backend> MidiHandler<B> {
         note: u8,
         event_beat: Option<f64>,
     ) {
-        // If a looper is configured for this device/channel, route exclusively through it.
-        if self
-            .looper_manager
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .has_route_for_event(device_id, channel)
-        {
-            let current_beat = {
-                let state = self.state.read().await;
-                state.current_beat.to_f64()
-            };
-            let capture_beat = event_beat.unwrap_or(current_beat);
+        let (is_control, is_source) = {
+            let mgr = self
+                .looper_manager
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            (
+                mgr.consumes_note(device_id, channel, note),
+                mgr.has_route_for_event(device_id, channel),
+            )
+        };
+        if is_control {
+            let clock = self.looper_clock(event_beat).await;
             let actions = {
                 let mut mgr = self
                     .looper_manager
                     .lock()
                     .unwrap_or_else(|e| e.into_inner());
-                mgr.handle_note_off(device_id, channel, note, capture_beat)
+                mgr.handle_control_note(device_id, channel, note, false, 0, &clock)
+            };
+            self.dispatch_looper_actions(actions).await;
+            self.publish_looper_status().await;
+            return;
+        }
+
+        // If a looper is configured for this device/channel, route exclusively through it.
+        if is_source {
+            let clock = self.looper_clock(event_beat).await;
+            let actions = {
+                let mut mgr = self
+                    .looper_manager
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                mgr.handle_note_off(device_id, channel, note, &clock)
             };
             self.dispatch_looper_actions(actions).await;
             return;
@@ -2067,6 +2201,14 @@ impl<B: Backend> MidiHandler<B> {
         cc: u8,
         value: ControlValue,
     ) {
+        if self
+            .looper_manager
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .consumes_cc(device_id, channel, cc)
+        {
+            return;
+        }
         let routes: Vec<_> = {
             let routing_arc = self.routing_manager.routing();
             let routing = routing_arc.read().await;
@@ -3396,13 +3538,7 @@ mod tests {
             MidiHandler::new(Arc::new(MockBackend::new()), Arc::clone(&state), runtime_tx);
 
         handler
-            .reconcile_loopers(&[LooperConfig {
-                device_id,
-                voice_id,
-                channel: None,
-                silence_bars: 0.25,
-                quantize_beats: 0.0,
-            }])
+            .reconcile_loopers(&[LooperConfig::midi_auto(device_id, voice_id, None, 0.25, 0.0)])
             .await;
 
         {
@@ -3476,13 +3612,7 @@ mod tests {
         let handler =
             MidiHandler::new(Arc::new(MockBackend::new()), Arc::clone(&state), runtime_tx);
         handler
-            .reconcile_loopers(&[LooperConfig {
-                device_id,
-                voice_id,
-                channel: None,
-                silence_bars: 0.25,
-                quantize_beats: 0.0,
-            }])
+            .reconcile_loopers(&[LooperConfig::midi_auto(device_id, voice_id, None, 0.25, 0.0)])
             .await;
         {
             let mut state = state.write().await;
@@ -4150,13 +4280,7 @@ mod tests {
         let handler =
             MidiHandler::new(Arc::new(MockBackend::new()), Arc::clone(&state), runtime_tx);
         handler
-            .reconcile_loopers(&[LooperConfig {
-                device_id,
-                voice_id,
-                channel: None,
-                silence_bars: 0.25,
-                quantize_beats: 0.0,
-            }])
+            .reconcile_loopers(&[LooperConfig::midi_auto(device_id, voice_id, None, 0.25, 0.0)])
             .await;
 
         assert!(handler.event_sender().try_send(TimestampedMidiEvent::new(

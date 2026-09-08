@@ -229,6 +229,15 @@ pub enum VoiceMessage {
         param: String,
         value: f32,
     },
+
+    /// Set a voice parameter at a monotonic deadline (time-tagged bundle).
+    /// Used by the audio looper so loop points land exactly on the bar.
+    SetParamAt {
+        id: VoiceId,
+        param: String,
+        value: f32,
+        at: Option<std::time::Instant>,
+    },
 }
 
 // =============================================================================
@@ -259,6 +268,10 @@ pub enum PatternMessage {
 
     /// Stop a pattern.
     Stop { id: PatternId },
+
+    /// Replace a pattern's content in place (seamless swap, no restart).
+    /// Used by the MIDI looper for overdub merges and undo.
+    Replace { id: PatternId, config: PatternConfig },
 
     /// Set a pattern parameter.
     SetParam {
@@ -700,6 +713,7 @@ impl Message {
                 VoiceMessage::DrainMidiInput { .. } => "Voice::DrainMidiInput",
                 VoiceMessage::Mute { .. } => "Voice::Mute",
                 VoiceMessage::SetParam { .. } => "Voice::SetParam",
+                VoiceMessage::SetParamAt { .. } => "Voice::SetParamAt",
             },
             Message::Pattern(msg) => match msg {
                 PatternMessage::Create { .. } => "Pattern::Create",
@@ -707,6 +721,7 @@ impl Message {
                 PatternMessage::Start { .. } => "Pattern::Start",
                 PatternMessage::StartOnGrid { .. } => "Pattern::StartOnGrid",
                 PatternMessage::Stop { .. } => "Pattern::Stop",
+                PatternMessage::Replace { .. } => "Pattern::Replace",
                 PatternMessage::SetParam { .. } => "Pattern::SetParam",
             },
             Message::Melody(msg) => match msg {

@@ -1,0 +1,75 @@
+// examples/looper_audio_selftest.vibe — exercise the audio looper engine
+// without any MIDI hardware.
+//
+// The stdlib `looper_audio` synthdef is normally created and driven by
+// `looper("name").source(voice(..)).control(device.pedal(64))`. Here the
+// same voice is built by hand and its `rec` / `overdub` params are driven
+// by a control-rate "hands" voice, so the whole capture → loop → overdub
+// cycle runs declaratively:
+//
+//   seconds 0-2   silence (the dry blips are muted; only the loop is heard)
+//   seconds 2-4   `rec` high: one bar of the blip pattern is captured
+//   seconds 4+    the captured bar loops
+//   seconds 8-10  `overdub` high: a second pass of blips is layered on top
+//
+// Run with:  vibe run -I . examples/looper_audio_selftest.vibe
+// Then poll  GET http://127.0.0.1:1606/loopers is empty (no looper(..)
+// declaration here) but /live/meters shows the main bus go live at ~4 s.
+
+import "stdlib/processors/loopers/looper_audio.vibe";
+
+set_tempo(120); // one bar = 2 s
+
+// A short percussive blip so the loop has an obvious rhythm.
+define_synthdef("selftest_blip", |builder| {
+    builder
+        .param("freq", 330.0)
+        .param("amp", 0.3)
+        .body(|freq, amp| {
+            let env = envelope()
+                .perc(0.002, 0.12)
+                .cleanup_on_finish()
+                .build();
+            sin_osc_ar(freq) * env * amp
+        })
+});
+
+// Control-rate "hands": rec high for seconds 2..4, overdub high for 8..10.
+define_synthdef("selftest_hands", |builder| {
+    builder
+        .output_kr("rec")
+        .output_kr("overdub")
+        .param("gate", 1.0)
+        .body(|gate| {
+            let t = sweep_kr(0.0, 1.0);
+            [in_range_kr(t, 2.0, 4.0), in_range_kr(t, 8.0, 10.0)]
+        })
+});
+
+define_group("selftest", || {
+    let blip = voice("blip").synth("selftest_blip");
+    // Only the loop reaches the output: the dry blips feed the looper's
+    // input port but are not mixed into the group.
+    blip.output("out").mute();
+
+    let buf = allocate_buffer("selftest_loop_buf", 480000, 2); // 10 s @ 48 kHz
+    let lp = voice("selftest_looper")
+        .synth("looper_audio_stereo")
+        .set_param("bufnum", buf.bufnum)
+        .set_param("play", 1.0)      // playback starts as soon as a loop exists
+        .set_param("feedback", 1.0)
+        .set_param("level", 0.9)
+        .apply();
+    lp.input("in").from(blip);
+    lp.output("out").to_current_group();
+    lp.run();
+
+    let hands = voice("hands").synth("selftest_hands").apply().run();
+    hands.output("rec").to_param(lp, "rec");
+    hands.output("overdub").to_param(lp, "overdub");
+
+    pattern("blips")
+        .on(blip)
+        .step("x..x ..x. x... .x..")
+        .start();
+});

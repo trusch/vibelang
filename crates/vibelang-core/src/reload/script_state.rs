@@ -821,18 +821,147 @@ pub struct ScriptState {
     pub midi2_per_note_routes: Vec<Midi2PerNoteRoute>,
 }
 
-/// Declarative config written by the .vibe script.
-/// Tells the runtime: "this MIDI device should use looper mode for this voice."
+/// Stable identity of a looper, derived from its script-side name.
+#[cfg(feature = "midi")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct LooperId(u32);
+
+#[cfg(feature = "midi")]
+impl LooperId {
+    pub const fn new(raw: u32) -> Self {
+        Self(raw)
+    }
+
+    pub const fn raw(self) -> u32 {
+        self.0
+    }
+
+    /// FNV-1a hash of the looper name. The same name always resolves to the
+    /// same id, so looper instances (and their loops) survive hot reload.
+    pub fn from_name(name: &str) -> Self {
+        const FNV_OFFSET_BASIS: u32 = 2166136261;
+        const FNV_PRIME: u32 = 16777619;
+        let mut hash = FNV_OFFSET_BASIS;
+        for byte in name.bytes() {
+            hash ^= byte as u32;
+            hash = hash.wrapping_mul(FNV_PRIME);
+        }
+        Self(hash)
+    }
+}
+
+/// What a looper records and plays back.
+#[cfg(feature = "midi")]
+#[derive(Debug, Clone, PartialEq)]
+pub enum LooperSource {
+    /// MIDI notes from `device_id` (optionally one channel), played back
+    /// through `voice_id` as a looper-owned pattern.
+    Midi {
+        device_id: MidiDeviceId,
+        channel: Option<u8>,
+        voice_id: VoiceId,
+    },
+    /// Audio recorded by a looper voice (stdlib `looper_audio` /
+    /// `looper_audio_stereo`). The runtime drives the voice's `rec`, `play`,
+    /// `overdub`, `clear`, `offset`, `feedback` and `level` params; the
+    /// audio itself is patched through the voice's named `in` input.
+    Audio {
+        voice_id: VoiceId,
+        /// Ring-buffer capacity in seconds; loops longer than this are
+        /// truncated to the largest whole-bar count that fits.
+        max_seconds: f64,
+    },
+}
+
+/// Which physical MIDI message drives a looper control binding.
+#[cfg(feature = "midi")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LooperControlInput {
+    /// Control change: value >= 64 is "pressed" (sustain-pedal convention).
+    Cc(u8),
+    /// Note: note-on is "pressed", note-off is "released".
+    Note(u8),
+}
+
+/// What a looper control binding does.
+#[cfg(feature = "midi")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LooperControlAction {
+    /// Single-button looper: record → play → overdub → play, double-press
+    /// stops, hold clears.
+    Footswitch,
+    Record,
+    Play,
+    Stop,
+    Overdub,
+    Clear,
+    Undo,
+    /// Continuous: CC value → overdub feedback 0..1 (audio loopers).
+    Feedback,
+    /// Continuous: CC value → playback level 0..1 (audio loopers).
+    Level,
+}
+
+#[cfg(feature = "midi")]
+impl LooperControlAction {
+    pub const fn is_continuous(self) -> bool {
+        matches!(self, Self::Feedback | Self::Level)
+    }
+}
+
+/// One MIDI button/knob bound to a looper action.
+#[cfg(feature = "midi")]
+#[derive(Debug, Clone, PartialEq)]
+pub struct LooperBinding {
+    pub device_id: MidiDeviceId,
+    /// Optional channel filter (0-15).
+    pub channel: Option<u8>,
+    pub input: LooperControlInput,
+    pub action: LooperControlAction,
+    /// Latching switches toggle their level on every press instead of
+    /// following it; every level change is then treated as a press.
+    pub latching: bool,
+}
+
+/// How a looper is driven.
+#[cfg(feature = "midi")]
+#[derive(Debug, Clone, PartialEq)]
+pub enum LooperControl {
+    /// MIDI sources only: the first note-on starts a capture and
+    /// `silence_bars` of silence closes it.
+    Auto { silence_bars: f64 },
+    /// Explicit MIDI buttons (footswitch or one button per action).
+    Midi { bindings: Vec<LooperBinding> },
+}
+
+/// How the loop length is decided.
+#[cfg(feature = "midi")]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LoopLength {
+    /// The performer closes the loop; the length snaps to whole bars.
+    BarQuantized,
+    /// Fixed bar count; recording stops by itself.
+    Bars(u32),
+    /// No snapping at all.
+    Free,
+}
+
+/// Declarative looper config written by the .vibe script.
 #[cfg(feature = "midi")]
 #[derive(Debug, Clone, PartialEq)]
 pub struct LooperConfig {
-    pub device_id: MidiDeviceId,
-    pub voice_id: VoiceId,
-    pub channel: Option<u8>, // Optional MIDI channel filter (0-15)
-    pub silence_bars: f64,   // How many bars of silence before playback. Default: 1.0
-    pub quantize_beats: f64, // Quantization grid for recorded notes. Default: 0.0 (off)
+    pub id: LooperId,
+    pub name: String,
+    pub source: LooperSource,
+    pub control: LooperControl,
+    pub length: LoopLength,
+    /// Quantization grid in beats for recorded MIDI notes. 0.0 = off.
+    pub quantize_beats: f64,
+    /// Initial overdub feedback for audio loopers (0..1).
+    pub feedback: f32,
 }
 
+/// Identity of a MIDI-source looper: which device/channel it captures.
 #[cfg(feature = "midi")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct LooperKey {
@@ -849,21 +978,91 @@ impl LooperKey {
 
 #[cfg(feature = "midi")]
 impl LooperConfig {
-    pub const fn key(&self) -> LooperKey {
-        LooperKey::new(self.device_id, self.channel)
+    /// Name used by the `midi_device(..).looper()` sugar, so the implicit
+    /// looper for a device/channel keeps a stable identity across reloads.
+    pub fn implicit_midi_name(device_id: MidiDeviceId, channel: Option<u8>) -> String {
+        format!(
+            "__looper_{}_{}",
+            device_id.raw(),
+            channel
+                .map(|ch| (ch as u16 + 1).to_string())
+                .unwrap_or_else(|| "all".to_string())
+        )
+    }
+
+    /// The classic silence-detecting MIDI looper.
+    pub fn midi_auto(
+        device_id: MidiDeviceId,
+        voice_id: VoiceId,
+        channel: Option<u8>,
+        silence_bars: f64,
+        quantize_beats: f64,
+    ) -> Self {
+        let name = Self::implicit_midi_name(device_id, channel);
+        Self {
+            id: LooperId::from_name(&name),
+            name,
+            source: LooperSource::Midi {
+                device_id,
+                channel,
+                voice_id,
+            },
+            control: LooperControl::Auto { silence_bars },
+            length: LoopLength::BarQuantized,
+            quantize_beats,
+            feedback: 1.0,
+        }
+    }
+
+    /// Device/channel key when this looper captures MIDI notes.
+    pub fn midi_key(&self) -> Option<LooperKey> {
+        match &self.source {
+            LooperSource::Midi {
+                device_id, channel, ..
+            } => Some(LooperKey::new(*device_id, *channel)),
+            LooperSource::Audio { .. } => None,
+        }
+    }
+
+    /// Voice that plays back (MIDI) or hosts (audio) this looper.
+    pub fn voice_id(&self) -> VoiceId {
+        match &self.source {
+            LooperSource::Midi { voice_id, .. } | LooperSource::Audio { voice_id, .. } => *voice_id,
+        }
+    }
+
+    pub fn is_audio(&self) -> bool {
+        matches!(self.source, LooperSource::Audio { .. })
+    }
+
+    /// MIDI inputs this looper needs open: the note source and every
+    /// control binding's device.
+    pub fn midi_devices(&self) -> Vec<MidiDeviceId> {
+        let mut devices = Vec::new();
+        if let LooperSource::Midi { device_id, .. } = &self.source {
+            devices.push(*device_id);
+        }
+        if let LooperControl::Midi { bindings } = &self.control {
+            for binding in bindings {
+                if !devices.contains(&binding.device_id) {
+                    devices.push(binding.device_id);
+                }
+            }
+        }
+        devices
     }
 }
 
 #[cfg(feature = "midi")]
 impl Default for LooperConfig {
     fn default() -> Self {
-        Self {
-            device_id: MidiDeviceId::default(),
-            voice_id: VoiceId::default(),
-            channel: None,
-            silence_bars: 1.0,
-            quantize_beats: 0.0,
-        }
+        Self::midi_auto(
+            MidiDeviceId::default(),
+            VoiceId::default(),
+            None,
+            1.0,
+            0.0,
+        )
     }
 }
 

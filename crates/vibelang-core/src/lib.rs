@@ -133,6 +133,8 @@ pub mod types;
 pub mod validation;
 
 #[cfg(feature = "midi")]
+pub mod looper;
+#[cfg(feature = "midi")]
 pub mod midi;
 
 // Re-exports for convenience

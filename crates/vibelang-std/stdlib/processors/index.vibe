@@ -9,3 +9,4 @@ import "stdlib/processors/dynamics/index.vibe";
 import "stdlib/processors/mixers/index.vibe";
 import "stdlib/processors/modulation/index.vibe";
 import "stdlib/processors/utility/index.vibe";
+import "stdlib/processors/loopers/index.vibe";

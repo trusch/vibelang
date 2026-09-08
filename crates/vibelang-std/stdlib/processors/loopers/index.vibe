@@ -1,0 +1,3 @@
+// Looper Processors Index
+
+import "stdlib/processors/loopers/looper_audio.vibe";

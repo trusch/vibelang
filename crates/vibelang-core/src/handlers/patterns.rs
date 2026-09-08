@@ -6,7 +6,7 @@ use crate::handlers::VoicesHandler;
 #[cfg(feature = "midi")]
 use crate::state::NoteOwner;
 use crate::state::{PatternOwner, PatternState, State};
-use crate::traits::{PatternConfig, Patterns, Step, Voices};
+use crate::traits::{PatternConfig, PatternContent, Patterns, Step, Voices};
 use crate::types::{Beat, ParamMap, PatternId, VoiceId};
 use crate::validation::Validate;
 use crate::{Error, Result};
@@ -144,6 +144,27 @@ impl<B: Backend> PatternsHandler<B> {
             .patterns
             .insert(id, PatternState::with_owner(id, config, owner));
 
+        Ok(())
+    }
+
+    /// Replace a pattern's content without restarting it.
+    ///
+    /// The looper merges overdubbed notes on loop boundaries and undoes a
+    /// pass with this; the swap is queued as immediate so the scheduler
+    /// picks up the new steps on its next tick and the loop phase is kept.
+    pub async fn replace_content(&self, id: PatternId, config: PatternConfig) -> Result<()> {
+        config.validate()?;
+        let new_content = PatternContent::arc_from_config(&config);
+        let mut state = self.state.write().await;
+        let current_beat = state.current_beat;
+        let pattern = state
+            .patterns
+            .get_mut(&id)
+            .ok_or(Error::PatternNotFound(id))?;
+        pattern.queue_content_swap(new_content, crate::reload::ChangeQuant::Immediate);
+        if !pattern.playing {
+            pattern.apply_pending_swap(current_beat);
+        }
         Ok(())
     }
 

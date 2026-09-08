@@ -68,6 +68,11 @@ pub struct Voice {
 impl Voice {
     /// Create a new voice with the given name.
     pub fn new(_ctx: NativeCallContext, name: String) -> Self {
+        Self::from_name(name)
+    }
+
+    /// Create a named voice builder from Rust (no call context needed).
+    pub(crate) fn from_name(name: String) -> Self {
         Self {
             name: name,
             synth_name: None,
@@ -563,6 +568,14 @@ impl Voice {
     ///
     /// Falls back to the implicit legacy `[("out", 2)]` set when the synthdef
     /// has not been registered yet (matches `SynthDef::new` defaults).
+    /// Channel count of a declared output port, if the synthdef declares it.
+    pub(crate) fn output_port_channels(&self, port: &str) -> Option<u8> {
+        self.declared_output_ports()
+            .into_iter()
+            .find(|p| p.name == port)
+            .map(|p| p.channels)
+    }
+
     fn declared_output_ports(&self) -> Vec<OutputPort> {
         let synth = self.synth_name.as_deref().unwrap_or("");
         if synth.is_empty() {

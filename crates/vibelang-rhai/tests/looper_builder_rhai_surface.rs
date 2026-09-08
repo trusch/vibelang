@@ -1,4 +1,7 @@
-use vibelang_core::reload::LooperConfig;
+use vibelang_core::handlers::{InputRouteSrc, RouteDest};
+use vibelang_core::reload::{
+    LoopLength, LooperConfig, LooperControl, LooperControlAction, LooperControlInput, LooperSource,
+};
 use vibelang_core::types::{MidiDeviceId, VoiceId};
 use vibelang_rhai::ScriptEngine;
 
@@ -6,6 +9,13 @@ fn execute(script: &str) -> vibelang_core::reload::ScriptState {
     ScriptEngine::new()
         .execute(script)
         .unwrap_or_else(|err| panic!("script failed: {err}"))
+}
+
+fn execute_err(script: &str) -> String {
+    match ScriptEngine::new().execute(script) {
+        Ok(_) => panic!("script should fail"),
+        Err(err) => err.to_string(),
+    }
 }
 
 fn voice_id(state: &vibelang_core::reload::ScriptState, name: &str) -> VoiceId {
@@ -16,12 +26,31 @@ fn voice_id(state: &vibelang_core::reload::ScriptState, name: &str) -> VoiceId {
         .unwrap_or_else(|| panic!("voice {name} should exist"))
 }
 
+fn midi_channel(config: &LooperConfig) -> Option<u8> {
+    match &config.source {
+        LooperSource::Midi { channel, .. } => *channel,
+        _ => panic!("expected midi source"),
+    }
+}
+
 fn looper_for_channel(loopers: &[LooperConfig], channel: Option<u8>) -> &LooperConfig {
     loopers
         .iter()
-        .find(|config| config.channel == channel)
+        .find(|config| midi_channel(config) == channel)
         .unwrap_or_else(|| panic!("looper for channel {channel:?} should exist"))
 }
+
+fn looper_named<'a>(state: &'a vibelang_core::reload::ScriptState, name: &str) -> &'a LooperConfig {
+    state
+        .loopers
+        .iter()
+        .find(|l| l.name == name)
+        .unwrap_or_else(|| panic!("looper {name} should exist"))
+}
+
+// ---------------------------------------------------------------------------
+// Legacy sugar: midi_device(..).looper()
+// ---------------------------------------------------------------------------
 
 #[test]
 fn same_device_distinct_channel_loopers_are_preserved_in_script_state() {
@@ -38,22 +67,17 @@ fn same_device_distinct_channel_loopers_are_preserved_in_script_state() {
 
     assert_eq!(state.loopers.len(), 2);
     let device_id = MidiDeviceId::new(u32::MAX);
-    assert_eq!(
-        looper_for_channel(&state.loopers, Some(0)).device_id,
-        device_id
+    let left = looper_for_channel(&state.loopers, Some(0));
+    let right = looper_for_channel(&state.loopers, Some(1));
+    assert_eq!(left.midi_key().unwrap().device_id, device_id);
+    assert_eq!(right.midi_key().unwrap().device_id, device_id);
+    assert_eq!(left.voice_id(), voice_id(&state, "left"));
+    assert_eq!(right.voice_id(), voice_id(&state, "right"));
+    assert!(
+        matches!(left.control, LooperControl::Auto { silence_bars } if (silence_bars - 1.0).abs() < 1e-9)
     );
-    assert_eq!(
-        looper_for_channel(&state.loopers, Some(1)).device_id,
-        device_id
-    );
-    assert_eq!(
-        looper_for_channel(&state.loopers, Some(0)).voice_id,
-        voice_id(&state, "left")
-    );
-    assert_eq!(
-        looper_for_channel(&state.loopers, Some(1)).voice_id,
-        voice_id(&state, "right")
-    );
+    assert_eq!(left.length, LoopLength::BarQuantized);
+    assert!(state.midi_inputs.contains(&device_id));
 }
 
 #[test]
@@ -67,17 +91,239 @@ fn same_device_same_channel_looper_replaces_that_identity_only() {
 
         dev.looper().channel(1).to(first);
         dev.looper().channel(2).to(second);
-        dev.looper().channel(1).to(replacement);
+        dev.looper().channel(1).silence(2.0).quantize(0.25).to(replacement);
         "#,
     );
 
     assert_eq!(state.loopers.len(), 2);
-    assert_eq!(
-        looper_for_channel(&state.loopers, Some(0)).voice_id,
-        voice_id(&state, "replacement")
+    let replaced = looper_for_channel(&state.loopers, Some(0));
+    assert_eq!(replaced.voice_id(), voice_id(&state, "replacement"));
+    assert!(
+        matches!(replaced.control, LooperControl::Auto { silence_bars } if (silence_bars - 2.0).abs() < 1e-9)
     );
+    assert!((replaced.quantize_beats - 0.25).abs() < 1e-9);
     assert_eq!(
-        looper_for_channel(&state.loopers, Some(1)).voice_id,
+        looper_for_channel(&state.loopers, Some(1)).voice_id(),
         voice_id(&state, "second")
     );
+}
+
+// ---------------------------------------------------------------------------
+// looper(name) — MIDI source with explicit control
+// ---------------------------------------------------------------------------
+
+#[test]
+fn midi_looper_with_buttons_records_bindings_and_channel() {
+    let state = execute(
+        r#"
+        let keys = midi_device("vibelang-test-keys");
+        let pads = midi_device("vibelang-test-pads");
+        let lead = voice("lead").synth("test_synth").apply();
+
+        looper("keys_loop")
+            .source(keys).channel(2)
+            .record(pads.button(36)).play(pads.button("C4"))
+            .stop(pads.button(38).channel(10)).overdub(pads.button(39))
+            .clear(pads.button(40)).undo(pads.button(41))
+            .quantize(0.125)
+            .bars(2)
+            .to(lead);
+        "#,
+    );
+
+    let config = looper_named(&state, "keys_loop");
+    assert_eq!(midi_channel(config), Some(1));
+    assert_eq!(config.voice_id(), voice_id(&state, "lead"));
+    assert_eq!(config.length, LoopLength::Bars(2));
+    assert!((config.quantize_beats - 0.125).abs() < 1e-9);
+    let LooperControl::Midi { bindings } = &config.control else {
+        panic!("expected explicit control");
+    };
+    let actions: Vec<_> = bindings.iter().map(|b| b.action).collect();
+    assert_eq!(
+        actions,
+        vec![
+            LooperControlAction::Record,
+            LooperControlAction::Play,
+            LooperControlAction::Stop,
+            LooperControlAction::Overdub,
+            LooperControlAction::Clear,
+            LooperControlAction::Undo,
+        ]
+    );
+    assert_eq!(bindings[0].input, LooperControlInput::Note(36));
+    assert_eq!(bindings[1].input, LooperControlInput::Note(60));
+    assert_eq!(bindings[2].channel, Some(9));
+    assert!(!bindings[0].latching);
+    // No audio voice is created for a MIDI looper.
+    assert!(state.voices.values().all(|v| v.name != "keys_loop"));
+}
+
+#[test]
+fn midi_looper_without_target_voice_is_an_error() {
+    let err = execute_err(
+        r#"
+        let keys = midi_device("vibelang-test-keys");
+        looper("keys_loop").source(keys).apply();
+        "#,
+    );
+    assert!(err.contains("playback voice"), "{err}");
+}
+
+#[test]
+fn looper_without_source_is_an_error() {
+    let err = execute_err(
+        r#"
+        let lead = voice("lead").synth("test_synth").apply();
+        looper("nothing").to(lead);
+        "#,
+    );
+    assert!(err.contains("no source"), "{err}");
+}
+
+// ---------------------------------------------------------------------------
+// looper(name) — audio source
+// ---------------------------------------------------------------------------
+
+#[test]
+fn audio_looper_materialises_voice_buffer_routes_and_config() {
+    let state = execute(
+        r#"
+        let pedal = midi_device("vibelang-test-pedal");
+        let bass_in = voice("bass_in").synth("line_in").apply().run();
+
+        looper("bass_loop")
+            .source(bass_in)
+            .control(pedal.pedal(64).latching())
+            .feedback(pedal.pedal(22).channel(2))
+            .level(pedal.pedal(12))
+            .feedback(0.75)
+            .max_seconds(10)
+            .to(group("bass"));
+        "#,
+    );
+
+    let config = looper_named(&state, "bass_loop");
+    let looper_voice = voice_id(&state, "bass_loop");
+    assert!(matches!(
+        config.source,
+        LooperSource::Audio { voice_id, max_seconds } if voice_id == looper_voice && (max_seconds - 10.0).abs() < 1e-9
+    ));
+    assert!((config.feedback - 0.75).abs() < 1e-6);
+    let LooperControl::Midi { bindings } = &config.control else {
+        panic!("expected explicit control");
+    };
+    assert_eq!(bindings.len(), 3);
+    assert_eq!(bindings[0].action, LooperControlAction::Footswitch);
+    assert_eq!(bindings[0].input, LooperControlInput::Cc(64));
+    assert!(bindings[0].latching);
+    assert_eq!(bindings[1].action, LooperControlAction::Feedback);
+    assert_eq!(bindings[1].channel, Some(1));
+    assert_eq!(bindings[2].action, LooperControlAction::Level);
+
+    // Looper voice: stereo (legacy source port is 2ch), running, with the
+    // buffer and feedback params wired in.
+    let voice = &state.voices[&looper_voice];
+    assert_eq!(voice.synthdef, "looper_audio_stereo");
+    assert!(state.running_voices.contains(&looper_voice));
+    let buffer = state
+        .buffers
+        .values()
+        .find(|b| b.name == "bass_loop_buf")
+        .expect("ring buffer allocated");
+    assert_eq!(buffer.frames, 480_000);
+    assert_eq!(buffer.channels, 2);
+    assert_eq!(
+        voice.params["bufnum"],
+        buffer_id_of(&state, "bass_loop_buf") as f32
+    );
+    assert!((voice.params["feedback"] - 0.75).abs() < 1e-6);
+
+    // Input patched from the source voice, output routed to the group.
+    let input = &state.input_routes[&(looper_voice, "in".to_string())];
+    assert_eq!(
+        input,
+        &vec![InputRouteSrc::Voice(
+            voice_id(&state, "bass_in"),
+            "out".to_string()
+        )]
+    );
+    let route = &state.routes[&(looper_voice, "out".to_string())];
+    assert!(
+        matches!(route.as_slice(), [RouteDest::Group(_)]),
+        "{route:?}"
+    );
+
+    // The pedal device is opened for input.
+    assert!(state.midi_inputs.contains(&MidiDeviceId::new(u32::MAX)));
+}
+
+fn buffer_id_of(state: &vibelang_core::reload::ScriptState, name: &str) -> u32 {
+    state
+        .buffers
+        .iter()
+        .find_map(|(id, b)| (b.name == name).then_some(id.raw()))
+        .unwrap()
+}
+
+#[test]
+fn audio_looper_mono_and_group_source_and_port_source() {
+    let state = execute(
+        r#"
+        let pedal = midi_device("vibelang-test-pedal");
+        let src = voice("src").synth("test_synth").apply().run();
+
+        looper("mono_loop").source(src).mono().control(pedal.pedal(64)).apply();
+        looper("mix_loop").source(group("drums")).control(pedal.pedal(65)).free().apply();
+        looper("port_loop").source(src, "out").stereo().control(pedal.pedal(66)).apply();
+        "#,
+    );
+
+    assert_eq!(
+        state.voices[&voice_id(&state, "mono_loop")].synthdef,
+        "looper_audio"
+    );
+    let mono_buf = state
+        .buffers
+        .values()
+        .find(|b| b.name == "mono_loop_buf")
+        .unwrap();
+    assert_eq!(mono_buf.channels, 1);
+
+    let mix = voice_id(&state, "mix_loop");
+    assert_eq!(state.voices[&mix].synthdef, "looper_audio_stereo");
+    assert!(matches!(
+        state.input_routes[&(mix, "in".to_string())].as_slice(),
+        [InputRouteSrc::Group(_)]
+    ));
+    assert_eq!(looper_named(&state, "mix_loop").length, LoopLength::Free);
+    // No explicit destination → default routing, no route entry.
+    assert!(!state.routes.contains_key(&(mix, "out".to_string())));
+
+    let port = voice_id(&state, "port_loop");
+    assert_eq!(state.voices[&port].synthdef, "looper_audio_stereo");
+    assert_eq!(state.loopers.len(), 3);
+}
+
+#[test]
+fn audio_looper_to_voice_is_an_error_and_redeclaring_replaces() {
+    let err = execute_err(
+        r#"
+        let pedal = midi_device("vibelang-test-pedal");
+        let src = voice("src").synth("test_synth").apply();
+        looper("bad").source(src).control(pedal.pedal(64)).to(voice("lead"));
+        "#,
+    );
+    assert!(err.contains("group"), "{err}");
+
+    let state = execute(
+        r#"
+        let pedal = midi_device("vibelang-test-pedal");
+        let src = voice("src").synth("test_synth").apply();
+        looper("bass_loop").source(src).control(pedal.pedal(64)).apply();
+        looper("bass_loop").source(src).control(pedal.pedal(65)).bars(4).apply();
+        "#,
+    );
+    assert_eq!(state.loopers.len(), 1);
+    assert_eq!(state.loopers[0].length, LoopLength::Bars(4));
 }

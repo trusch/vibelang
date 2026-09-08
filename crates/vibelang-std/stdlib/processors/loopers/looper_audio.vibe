@@ -1,0 +1,164 @@
+// kind=processor | category=loopers | flavor=looper_audio | inputs=in:1 | outputs=out:1 | params=bufnum,rec,play,overdub,clear,offset,feedback,level
+//
+// Audio looper voice — the engine behind `looper("name").source(voice(..))`.
+//
+// The `looper(..)` builder creates one of these voices per audio looper,
+// allocates a hot-reload-persistent ring buffer for it and patches the
+// source into `in`. The runtime then drives the params below from the MIDI
+// control bindings (footswitch / buttons); scripts normally never set them
+// by hand, but every param is a plain control so the graph can also be
+// driven declaratively (see `examples/looper_audio_selftest.vibe`).
+//
+// Param contract (all edges are control-rate, time-tagged by the runtime so
+// loop points land on the bar):
+//
+//   rec      1 = take open. Rising edge latches the loop start, falling edge
+//            latches the loop end. Both are back-dated by `offset` seconds,
+//            so a footswitch pressed a little *after* the bar line still
+//            starts the loop on the bar (the ring buffer keeps pre-roll).
+//   play     1 = the loop plays. Rising edge restarts the play head at loop
+//            start plus `offset` seconds.
+//   overdub  1 = the input is layered onto the loop at the play head.
+//   clear    counter; any change forgets the loop and re-arms the ring.
+//   offset   seconds the edge that reads it is late relative to the bar.
+//   feedback how much of the existing loop survives each overdub pass
+//            (1.0 = everything, classic sound-on-sound).
+//   level    playback level. The dry source keeps its own routing; this
+//            voice only outputs the loop.
+//
+// Ring recording only happens while no loop exists, so the late-press
+// pre-roll is available for the first take of a loop. Re-recording over an
+// existing loop starts exactly at the edge (no back-dating into stale audio).
+
+fn _looper_audio_graph(p, in_chans, nch) {
+    let sr = sample_rate_ir();
+    let frames = buf_frames_kr(p.bufnum);
+    let offset_frames = round(clip_kr(p.offset, 0.0, 30.0) * sr);
+
+    // --- edges (one control block wide) ---------------------------------
+    let rec_gate = clip_kr(p.rec, 0.0, 1.0);
+    let rec_start = clip_kr((rec_gate - delay1_kr(rec_gate)) * 10.0, 0.0, 1.0);
+    let rec_end = clip_kr((delay1_kr(rec_gate) - rec_gate) * 10.0, 0.0, 1.0);
+    let play_gate = clip_kr(p.play, 0.0, 1.0);
+    let play_start = clip_kr((play_gate - delay1_kr(play_gate)) * 10.0, 0.0, 1.0);
+    let clear_trig = clip_kr(abs(p.clear - delay1_kr(p.clear)) * 10.0, 0.0, 1.0);
+
+    // --- ring write head: always advancing -------------------------------
+    let write_pos = phasor_ar(0.0, 1.0, 0.0, frames, 0.0);
+    let write_pos_kr = a2k_kr(write_pos);
+
+    // --- loop points, latched on the rec edges and back-dated ------------
+    let edge_pos = wrap_kr(write_pos_kr - offset_frames, 0.0, frames);
+    let loop_start = latch_kr(edge_pos, rec_start);
+    let loop_end = latch_kr(edge_pos, rec_end);
+    let has_loop = set_reset_ff_kr(rec_end, rec_start + clear_trig);
+    let loop_len = wrap_kr(loop_end - loop_start, 0.0, frames).max(64.0);
+
+    // --- play head: restarts at `offset` on loop close and on play -------
+    let reset = rec_end + play_start;
+    let play_phase = phasor_ar(reset, play_gate * has_loop, 0.0, loop_len, offset_frames);
+    let read_pos = wrap_ar(loop_start + play_phase, 0.0, frames);
+
+    // --- one writer: ring while armed, overdub/no-op at the play head ----
+    let arm = 1.0 - has_loop;
+    let dub = clip_kr(p.overdub, 0.0, 1.0) * has_loop * play_gate;
+    let fb = clip_kr(p.feedback, 0.0, 1.0);
+    let keep = fb * dub + (1.0 - dub);
+    let write_pos_sel = write_pos * arm + read_pos * has_loop;
+
+    let existing_raw = buf_rd_ar(nch, p.bufnum, read_pos, 1.0, 1.0);
+    let existing = if nch > 1 { channels(existing_raw, nch) } else { [existing_raw] };
+
+    // 2 ms fade at the seam so a non-zero-crossing loop point does not click.
+    let fade_frames = 96.0;
+    let seam = clip(play_phase / fade_frames, 0.0, 1.0)
+        * clip((loop_len - play_phase) / fade_frames, 0.0, 1.0);
+    let gain = lag_kr(play_gate * has_loop, 0.005) * lag_kr(clip_kr(p.level, 0.0, 1.0), 0.02);
+
+    let write_vals = [];
+    let outs = [];
+    for i in 0..nch {
+        let ex = existing[i];
+        let sig = in_chans[i];
+        write_vals.push(sig * arm + (ex * keep + sig * dub) * has_loop);
+        outs.push(ex * seam * gain);
+    }
+    let _w = if nch > 1 {
+        buf_wr_ar(write_vals, p.bufnum, write_pos_sel, 1.0)
+    } else {
+        buf_wr_ar(write_vals[0], p.bufnum, write_pos_sel, 1.0)
+    };
+    outs
+}
+
+define_synthdef("looper_audio", |builder| {
+    builder
+        .input("in", 1)
+        .output("out", 1)
+        .param("bufnum", 0.0) // units: buffer, range: 0..N, default: 0.0. Ring buffer (mono) allocated by the looper builder.
+        .param("rec", 0.0) // units: gate, range: 0..1, default: 0.0. Take open; rising edge = loop start, falling edge = loop end.
+        .param("play", 0.0) // units: gate, range: 0..1, default: 0.0. Loop playback; rising edge restarts from loop start.
+        .param("overdub", 0.0) // units: gate, range: 0..1, default: 0.0. Layer the input onto the loop while playing.
+        .param("clear", 0.0) // units: counter, range: 0..N, default: 0.0. Any change forgets the loop.
+        .param("offset", 0.0) // units: seconds, range: 0..30, default: 0.0. Back-dates the next rec/play edge by this much.
+        .param("feedback", 1.0) // units: normalized, range: 0..1, default: 1.0. Existing loop level kept per overdub pass.
+        .param("level", 1.0) // units: linear, range: 0..1, default: 1.0. Loop playback level.
+        .body_map(|p| {
+            _looper_audio_graph(p, [p.inputs["in"]], 1)
+        });
+});
+
+define_synthdef("looper_audio_stereo", |builder| {
+    // Implicit stereo `out` port (no explicit .output()): the body returns
+    // the legacy `[L, R]` pair, like the other stereo processors.
+    builder
+        .input("in", 2)
+        .param("bufnum", 0.0) // units: buffer, range: 0..N, default: 0.0. Ring buffer (stereo) allocated by the looper builder.
+        .param("rec", 0.0) // units: gate, range: 0..1, default: 0.0. Take open; rising edge = loop start, falling edge = loop end.
+        .param("play", 0.0) // units: gate, range: 0..1, default: 0.0. Loop playback; rising edge restarts from loop start.
+        .param("overdub", 0.0) // units: gate, range: 0..1, default: 0.0. Layer the input onto the loop while playing.
+        .param("clear", 0.0) // units: counter, range: 0..N, default: 0.0. Any change forgets the loop.
+        .param("offset", 0.0) // units: seconds, range: 0..30, default: 0.0. Back-dates the next rec/play edge by this much.
+        .param("feedback", 1.0) // units: normalized, range: 0..1, default: 1.0. Existing loop level kept per overdub pass.
+        .param("level", 1.0) // units: linear, range: 0..1, default: 1.0. Loop playback level.
+        .body_map(|p| {
+            let input = p.inputs["in"];
+            let outs = _looper_audio_graph(p, [input[0], input[1]], 2);
+            [outs[0], outs[1]]
+        });
+});
+
+//
+// # Usage: `looper_audio`
+//
+// ```rhai
+// import "stdlib/processors/loopers/looper_audio.vibe" as looper_audio;
+//
+// // Normally created for you by looper("name").source(voice(..)); shown here
+// // driven by hand: a mono line-in voice looped through a 10 s buffer.
+// let buf = allocate_buffer("doc_loop_buf", 480000, 1);
+// let src = voice("doc_line_in").synth("looper_doc_src");
+// let lp = voice("doc_looper")
+//     .synth("looper_audio")
+//     .set_param("bufnum", buf.bufnum)
+//     .set_param("level", 0.8);
+// lp.input("in").from(src);
+// lp.output("out").to_main();
+// lp.run();
+// ```
+//
+// # Usage: `looper_audio_stereo`
+//
+// ```rhai
+// import "stdlib/processors/loopers/looper_audio.vibe" as looper_audio;
+//
+// let buf = allocate_buffer("doc_loop_buf_st", 480000, 2);
+// let src = voice("doc_line_in_st").synth("looper_doc_src_stereo");
+// let lp = voice("doc_looper_st")
+//     .synth("looper_audio_stereo")
+//     .set_param("bufnum", buf.bufnum)
+//     .set_param("feedback", 0.9);
+// lp.input("in").from(src);
+// lp.output("out").to_main();
+// lp.run();
+// ```

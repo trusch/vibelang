@@ -256,6 +256,7 @@ pub async fn start_server(
     // Add MIDI routes (feature-gated)
     #[cfg(feature = "midi")]
     let app = app
+        .route("/loopers", get(routes::loopers::list_loopers))
         .route("/midi/devices", get(routes::midi::list_devices))
         .route("/midi/readiness", get(routes::midi::get_readiness))
         .route("/midi/input/open", post(routes::midi::open_input))

@@ -7,6 +7,8 @@ pub mod groups;
 pub mod live;
 pub mod melodies;
 #[cfg(feature = "midi")]
+pub mod loopers;
+#[cfg(feature = "midi")]
 pub mod midi;
 pub mod patterns;
 #[cfg(not(target_arch = "wasm32"))]

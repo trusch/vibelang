@@ -202,6 +202,33 @@ impl<B: Backend> Clone for VoicesHandler<B> {
 }
 
 impl<B: Backend> VoicesHandler<B> {
+    /// Set a param on every active node of a voice at a monotonic deadline.
+    ///
+    /// Used by the audio looper: `rec` / `play` edges are sent as time-tagged
+    /// bundles so loop points land on the bar. `None` sets immediately. The
+    /// voice's default param value is updated as well so a later re-trigger
+    /// starts from the scheduled value.
+    pub async fn set_param_at(
+        &self,
+        id: VoiceId,
+        param: &str,
+        value: f32,
+        at: Option<Instant>,
+    ) -> Result<()> {
+        let nodes: Vec<NodeId> = {
+            let mut state = self.state.write().await;
+            let voice = state.voices.get_mut(&id).ok_or(Error::VoiceNotFound(id))?;
+            voice.config.params.insert(param.to_string(), value);
+            let mut nodes: Vec<NodeId> = voice.active_nodes.clone();
+            nodes.extend(voice.note_nodes.values().copied());
+            nodes
+        };
+        for node_id in nodes {
+            let _ = self.backend.set_param_at(node_id, param, value, at).await;
+        }
+        Ok(())
+    }
+
     /// Create a new voices handler.
     pub fn new(backend: Arc<B>, state: Arc<RwLock<State>>) -> Self {
         Self {

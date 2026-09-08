@@ -30,6 +30,8 @@ pub mod recording;
 pub mod sfz;
 
 #[cfg(feature = "midi")]
+pub mod looper;
+#[cfg(feature = "midi")]
 pub mod midi;
 
 use rhai::Engine;
@@ -80,4 +82,6 @@ pub fn register_api(engine: &mut Engine) {
     // Register MIDI API (feature-gated)
     #[cfg(feature = "midi")]
     midi::register(engine);
+    #[cfg(feature = "midi")]
+    looper::register(engine);
 }

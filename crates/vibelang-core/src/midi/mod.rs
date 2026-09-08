@@ -90,7 +90,6 @@ mod devices;
 mod encoder;
 mod events;
 mod hotplug;
-pub mod looper;
 mod mpe;
 mod nrpn;
 mod parser;
@@ -246,4 +245,4 @@ pub use per_note_state::{PerNoteState, PerNoteStateManager};
 pub use ump::{encode_ump, UmpParser};
 
 // Looper
-pub use looper::{LooperAction, LooperInstance, LooperManager, LooperPhase};
+pub use crate::looper::{LooperAction, LooperClock, LooperInstance, LooperManager, LooperPhase, LooperStatus};

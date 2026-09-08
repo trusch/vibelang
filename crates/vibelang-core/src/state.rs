@@ -1353,6 +1353,10 @@ pub struct State {
     #[cfg(feature = "midi")]
     pub midi_readiness: crate::midi::MidiReadiness,
 
+    /// Status snapshot of every looper (updated by the MIDI handler tick).
+    #[cfg(feature = "midi")]
+    pub loopers: Vec<crate::looper::LooperStatus>,
+
     /// Current note generation per `(voice, MIDI note)`.
     ///
     /// Pattern playback captures this generation when it starts a note and
@@ -1528,6 +1532,8 @@ impl Default for State {
             midi_voice_pool: HashMap::new(),
             #[cfg(feature = "midi")]
             midi_readiness: crate::midi::MidiReadiness::default(),
+            #[cfg(feature = "midi")]
+            loopers: Vec::new(),
             voice_note_generations: HashMap::new(),
             midi_note_on_deadlines: HashMap::new(),
             next_voice_note_generation: 1,

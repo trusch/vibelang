@@ -17,7 +17,7 @@ use crate::context;
 
 use super::bend_mapping::BendMapping;
 use super::cc_mapping::CcMapping;
-use super::looper_builder::LooperBuilder;
+use crate::api::looper::{note_number, LooperBuilder, LooperSwitch};
 use super::routing::{CcRoute, KeyboardRoute, NoteRoute};
 
 use super::midi2::{
@@ -550,8 +550,21 @@ impl MidiDevice {
     }
 
     /// Start building a looper configuration for this device.
+    ///
+    /// Sugar for `looper(..).source(device)` with silence-detecting control.
     pub fn looper(self) -> LooperBuilder {
-        LooperBuilder::new(self.id)
+        LooperBuilder::for_midi_device(self.id)
+    }
+
+    /// A CC on this device used as a looper button (pressed at value >= 64,
+    /// the sustain-pedal convention). Also registered as `cc_button`.
+    pub fn pedal(self, cc: i64) -> LooperSwitch {
+        LooperSwitch::cc(self.id, cc.clamp(0, 127) as u8)
+    }
+
+    /// A note on this device used as a looper button (int or note name).
+    pub fn button(self, note: Dynamic) -> Result<LooperSwitch, Box<EvalAltResult>> {
+        Ok(LooperSwitch::note(self.id, note_number(note, "button")?))
     }
 
     /// Start building an advanced CC mapping with polymorphic target.

@@ -39,7 +39,6 @@
 mod bend_mapping;
 mod cc_mapping;
 mod device;
-mod looper_builder;
 mod midi2;
 mod recording;
 mod routing;
@@ -47,7 +46,6 @@ mod routing;
 pub use bend_mapping::BendMapping;
 pub use cc_mapping::CcMapping;
 pub use device::MidiDevice;
-pub use looper_builder::LooperBuilder;
 
 pub use midi2::{
     Cc32Route, GroupRoute, PerNoteControllerBuilder, PerNotePitchBendBuilder,
@@ -386,12 +384,10 @@ pub fn register(engine: &mut Engine) {
     engine.register_fn("map_bend", MidiDevice::map_bend);
     engine.register_fn("looper", MidiDevice::looper);
 
-    // Register LooperBuilder type
-    engine.build_type::<LooperBuilder>();
-    engine.register_fn("channel", LooperBuilder::channel);
-    engine.register_fn("silence", LooperBuilder::silence);
-    engine.register_fn("quantize", LooperBuilder::quantize);
-    engine.register_fn("to", LooperBuilder::to);
+    // Looper control bindings (the builder itself lives in api::looper)
+    engine.register_fn("pedal", MidiDevice::pedal);
+    engine.register_fn("cc_button", MidiDevice::pedal);
+    engine.register_fn("button", MidiDevice::button);
     // Deprecated aliases
     #[allow(deprecated)]
     {

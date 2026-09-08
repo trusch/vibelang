@@ -158,18 +158,46 @@ Same end state as advanced CC route but **voice-only** (`to_param` / `to_param_n
 
 ## Looper
 
-[`looper_builder.rs`](./looper_builder.rs)
+[`../looper.rs`](../looper.rs) — one builder for MIDI and audio loopers.
 
 ```rhai
+// Classic silence-detecting MIDI looper (sugar, unchanged).
 midi_device("Keystep")
     .looper()
     .channel(1)           // optional, 1-16
     .silence(2.0)        // bars of silence before playback, default 1.0
     .quantize(0.25)      // beat grid, default 0.0 (off)
     .to(piano_voice);
+
+// Line-in audio looper on a sustain pedal (CC64).
+let pedal = midi_device("MPK mini 3");
+looper("bass_loop")
+    .source(voice("bass_in"))
+    .control(pedal.pedal(64))       // tap: rec → play → overdub; double tap: stop; hold: clear
+    .max_seconds(60)
+    .to(group("bass"));
+
+// MIDI looper with one pad per action.
+looper("keys_loop")
+    .source(midi_device("CASIO")).channel(1)
+    .record(mpd.button(36)).play(mpd.button(37)).stop(mpd.button(38))
+    .overdub(mpd.button(39)).clear(mpd.button(40)).undo(mpd.button(41))
+    .quantize(0.125)
+    .to(voice("lead_synth"));
 ```
 
-Pushes [`LooperConfig`](https://docs.rs/vibelang-core/latest/vibelang_core/reload/struct.LooperConfig.html); replaces any previous looper on the same device ID.
+Bindings: `device.pedal(cc)` (alias `cc_button`, pressed at value >= 64)
+and `device.button(note)`; both accept `.channel(1-16)` and `.latching()`.
+Bound CCs/notes are consumed by the looper and never reach param routes.
+Other builder methods: `.bars(n)`, `.free()`, `.feedback(sw | 0..1)`,
+`.level(sw)`, `.stereo()`, `.mono()`, `.apply()`.
+
+Pushes a [`LooperConfig`](https://docs.rs/vibelang-core/latest/vibelang_core/reload/struct.LooperConfig.html)
+keyed by name (the sugar derives a stable name from device + channel);
+redeclaring the same name replaces it. Audio loopers also create a running
+`looper_audio` voice and a persistent buffer named after the looper.
+Full semantics, timing rules and limitations: `kb/looper-howto.md`.
+Status: `GET /loopers`.
 
 ---
 
@@ -310,7 +338,7 @@ If the device has `default_note` set, pattern triggers that send pitch through t
 | [`device.rs`](./device.rs) | `MidiDevice` struct and all device methods. |
 | [`routing.rs`](./routing.rs) | `KeyboardRoute`, `NoteRoute`, `CcRoute`. |
 | [`cc_mapping.rs`](./cc_mapping.rs) | `CcMapping` polymorphic `.to(...)`. |
-| [`looper_builder.rs`](./looper_builder.rs) | `LooperBuilder`. |
+| [`../looper.rs`](../looper.rs) | `looper(name)` builder, `LooperSwitch` bindings (`pedal`, `button`). |
 | [`recording.rs`](./recording.rs) | `MidiRecordingHandle`. |
 | [`midi2.rs`](./midi2.rs) | MIDI 2 route builders. |
 

@@ -78,7 +78,9 @@ pub use script_state::{
 #[cfg(feature = "midi")]
 pub use script_state::{
     AdvancedMidiBendRoute, AdvancedMidiCcRoute, AdvancedMidiKeyboardRoute, AdvancedMidiNoteRoute,
-    LooperConfig, LooperKey, Midi2KeyboardRoute, Midi2PerNoteControllerType, Midi2PerNoteRoute,
+    LoopLength, LooperBinding, LooperConfig, LooperControl, LooperControlAction,
+    LooperControlInput, LooperId, LooperKey, LooperSource, Midi2KeyboardRoute,
+    Midi2PerNoteControllerType, Midi2PerNoteRoute,
     MidiCallbackConfig, MidiCcRoute, MidiClockOutputRequest, MidiKeyboardRoute, MidiOutputMessage,
     MidiRecordingRequest,
 };
