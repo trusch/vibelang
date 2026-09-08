@@ -245,4 +245,6 @@ pub use per_note_state::{PerNoteState, PerNoteStateManager};
 pub use ump::{encode_ump, UmpParser};
 
 // Looper
-pub use crate::looper::{LooperAction, LooperClock, LooperInstance, LooperManager, LooperPhase, LooperStatus};
+pub use crate::looper::{
+    LooperAction, LooperClock, LooperInstance, LooperManager, LooperPhase, LooperStatus,
+};

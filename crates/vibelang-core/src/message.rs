@@ -271,7 +271,10 @@ pub enum PatternMessage {
 
     /// Replace a pattern's content in place (seamless swap, no restart).
     /// Used by the MIDI looper for overdub merges and undo.
-    Replace { id: PatternId, config: PatternConfig },
+    Replace {
+        id: PatternId,
+        config: PatternConfig,
+    },
 
     /// Set a pattern parameter.
     SetParam {

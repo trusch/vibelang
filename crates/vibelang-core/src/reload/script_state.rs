@@ -1056,13 +1056,7 @@ impl LooperConfig {
 #[cfg(feature = "midi")]
 impl Default for LooperConfig {
     fn default() -> Self {
-        Self::midi_auto(
-            MidiDeviceId::default(),
-            VoiceId::default(),
-            None,
-            1.0,
-            0.0,
-        )
+        Self::midi_auto(MidiDeviceId::default(), VoiceId::default(), None, 1.0, 0.0)
     }
 }
 

@@ -3538,7 +3538,9 @@ mod tests {
             MidiHandler::new(Arc::new(MockBackend::new()), Arc::clone(&state), runtime_tx);
 
         handler
-            .reconcile_loopers(&[LooperConfig::midi_auto(device_id, voice_id, None, 0.25, 0.0)])
+            .reconcile_loopers(&[LooperConfig::midi_auto(
+                device_id, voice_id, None, 0.25, 0.0,
+            )])
             .await;
 
         {
@@ -3612,7 +3614,9 @@ mod tests {
         let handler =
             MidiHandler::new(Arc::new(MockBackend::new()), Arc::clone(&state), runtime_tx);
         handler
-            .reconcile_loopers(&[LooperConfig::midi_auto(device_id, voice_id, None, 0.25, 0.0)])
+            .reconcile_loopers(&[LooperConfig::midi_auto(
+                device_id, voice_id, None, 0.25, 0.0,
+            )])
             .await;
         {
             let mut state = state.write().await;
@@ -4280,7 +4284,9 @@ mod tests {
         let handler =
             MidiHandler::new(Arc::new(MockBackend::new()), Arc::clone(&state), runtime_tx);
         handler
-            .reconcile_loopers(&[LooperConfig::midi_auto(device_id, voice_id, None, 0.25, 0.0)])
+            .reconcile_loopers(&[LooperConfig::midi_auto(
+                device_id, voice_id, None, 0.25, 0.0,
+            )])
             .await;
 
         assert!(handler.event_sender().try_send(TimestampedMidiEvent::new(

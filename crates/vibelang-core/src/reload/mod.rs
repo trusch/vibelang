@@ -80,9 +80,8 @@ pub use script_state::{
     AdvancedMidiBendRoute, AdvancedMidiCcRoute, AdvancedMidiKeyboardRoute, AdvancedMidiNoteRoute,
     LoopLength, LooperBinding, LooperConfig, LooperControl, LooperControlAction,
     LooperControlInput, LooperId, LooperKey, LooperSource, Midi2KeyboardRoute,
-    Midi2PerNoteControllerType, Midi2PerNoteRoute,
-    MidiCallbackConfig, MidiCcRoute, MidiClockOutputRequest, MidiKeyboardRoute, MidiOutputMessage,
-    MidiRecordingRequest,
+    Midi2PerNoteControllerType, Midi2PerNoteRoute, MidiCallbackConfig, MidiCcRoute,
+    MidiClockOutputRequest, MidiKeyboardRoute, MidiOutputMessage, MidiRecordingRequest,
 };
 
 // Types available on all platforms (for order_group_creations)

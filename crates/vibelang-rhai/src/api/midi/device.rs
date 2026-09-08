@@ -17,8 +17,8 @@ use crate::context;
 
 use super::bend_mapping::BendMapping;
 use super::cc_mapping::CcMapping;
-use crate::api::looper::{note_number, LooperBuilder, LooperSwitch};
 use super::routing::{CcRoute, KeyboardRoute, NoteRoute};
+use crate::api::looper::{note_number, LooperBuilder, LooperSwitch};
 
 use super::midi2::{
     Cc32Route, GroupRoute, PerNoteControllerBuilder, PerNotePitchBendBuilder,
