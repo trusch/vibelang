@@ -177,6 +177,9 @@ looper("bass_loop")
     .max_seconds(60)
     .to(group("bass"));
 
+// Hands-free line-in looper: sound starts the take, one bar of quiet closes it.
+looper("bass_loop").source(voice("bass_in")).silence(1).threshold(-40).apply();
+
 // MIDI looper with one pad per action.
 looper("keys_loop")
     .source(midi_device("CASIO")).channel(1)
@@ -190,7 +193,8 @@ Bindings: `device.pedal(cc)` (alias `cc_button`, pressed at value >= 64)
 and `device.button(note)`; both accept `.channel(1-16)` and `.latching()`.
 Bound CCs/notes are consumed by the looper and never reach param routes.
 Other builder methods: `.bars(n)`, `.free()`, `.feedback(sw | 0..1)`,
-`.level(sw)`, `.stereo()`, `.mono()`, `.apply()`.
+`.level(sw)`, `.stereo()`, `.mono()`, `.apply()`; auto mode (no bindings):
+`.silence(bars)`, `.threshold(db)`, `.silence_threshold(db)`, `.lookback(s)`.
 
 Pushes a [`LooperConfig`](https://docs.rs/vibelang-core/latest/vibelang_core/reload/struct.LooperConfig.html)
 keyed by name (the sugar derives a stable name from device + channel);

@@ -927,9 +927,15 @@ pub struct LooperBinding {
 #[cfg(feature = "midi")]
 #[derive(Debug, Clone, PartialEq)]
 pub enum LooperControl {
-    /// MIDI sources only: the first note-on starts a capture and
-    /// `silence_bars` of silence closes it.
-    Auto { silence_bars: f64 },
+    /// Hands-free: the first note (MIDI) or the first sound above the
+    /// onset threshold (audio) starts a take; `silence_bars` of silence
+    /// closes it, unless the loop length is fixed with `LoopLength::Bars`.
+    /// `lookback_secs` is the audio pre-roll kept before the onset when the
+    /// length mode is `Free` (bar modes start on the nearest bar line).
+    Auto {
+        silence_bars: f64,
+        lookback_secs: f64,
+    },
     /// Explicit MIDI buttons (footswitch or one button per action).
     Midi { bindings: Vec<LooperBinding> },
 }
@@ -1007,7 +1013,10 @@ impl LooperConfig {
                 channel,
                 voice_id,
             },
-            control: LooperControl::Auto { silence_bars },
+            control: LooperControl::Auto {
+                silence_bars,
+                lookback_secs: 0.0,
+            },
             length: LoopLength::BarQuantized,
             quantize_beats,
             feedback: 1.0,

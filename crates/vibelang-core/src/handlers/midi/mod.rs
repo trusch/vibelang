@@ -362,6 +362,11 @@ pub struct MidiHandler<B: Backend> {
     /// Looper manager.
     looper_manager: Mutex<LooperManager>,
 
+    /// Input-activity reports from `looper_audio*` voices (node, sound?),
+    /// pushed by the backend's `/tr` callback and drained on tick.
+    audio_activity_tx: Sender<(NodeId, bool)>,
+    audio_activity_rx: crossbeam_channel::Receiver<(NodeId, bool)>,
+
     /// Last script MIDI route snapshot that was applied through reload.
     last_script_routes: Mutex<MidiRouteSnapshot>,
 
@@ -410,6 +415,7 @@ impl<B: Backend> MidiHandler<B> {
         let event_queue = Arc::new(MidiEventQueue::with_default_capacity());
         let midi_clock = Arc::new(MidiClock::default());
 
+        let (audio_activity_tx, audio_activity_rx) = crossbeam_channel::bounded(256);
         Self {
             backend,
             state,
@@ -455,6 +461,8 @@ impl<B: Backend> MidiHandler<B> {
             input_drops_reported: Mutex::new((0, None)),
 
             looper_manager: Mutex::new(LooperManager::new()),
+            audio_activity_tx,
+            audio_activity_rx,
             last_script_routes: Mutex::new(MidiRouteSnapshot::default()),
 
             requested_inputs: Arc::new(Mutex::new(HashSet::new())),
@@ -1258,6 +1266,7 @@ impl<B: Backend> MidiHandler<B> {
         // Process timestamped MIDI events from the event queue.
         self.process_timestamped_events().await;
         self.flush_pending_voice_cc().await;
+        self.process_audio_activity().await;
 
         // Tick looper manager — silence detection, scheduled loop closes,
         // overdub merges and footswitch hold gestures.
@@ -1425,6 +1434,45 @@ impl<B: Backend> MidiHandler<B> {
     // ========================================================================
     // Looper Management
     // ========================================================================
+
+    /// Sender for `looper_audio*` activity reports (backend `/tr` callback).
+    pub fn audio_activity_sender(&self) -> Sender<(NodeId, bool)> {
+        self.audio_activity_tx.clone()
+    }
+
+    /// Drain audio activity reports and feed them to the looper manager.
+    async fn process_audio_activity(&self) {
+        let events: Vec<(NodeId, bool)> =
+            std::iter::from_fn(|| self.audio_activity_rx.try_recv().ok()).collect();
+        if events.is_empty() {
+            return;
+        }
+        let clock = self.looper_clock(None).await;
+        let voices: Vec<(VoiceId, bool)> = {
+            let state = self.state.read().await;
+            events
+                .into_iter()
+                .filter_map(|(node, active)| {
+                    state
+                        .voices
+                        .iter()
+                        .find(|(_, v)| v.active_nodes.contains(&node))
+                        .map(|(id, _)| (*id, active))
+                })
+                .collect()
+        };
+        for (voice_id, active) in voices {
+            let actions = {
+                let mut mgr = self
+                    .looper_manager
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                mgr.handle_audio_activity(voice_id, active, &clock)
+            };
+            self.dispatch_looper_actions(actions).await;
+        }
+        self.publish_looper_status().await;
+    }
 
     /// Timing context for looper calls, read from runtime state.
     async fn looper_clock(&self, beat_override: Option<f64>) -> LooperClock {

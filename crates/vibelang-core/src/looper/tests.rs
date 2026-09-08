@@ -1432,3 +1432,183 @@ fn status_lists_every_looper_sorted_by_name() {
 fn double_press_window_and_hold_constants_are_musical() {
     assert!(DOUBLE_PRESS_WINDOW < HOLD_DURATION);
 }
+
+// =============================================================================
+// Auto mode — hands-free capture
+// =============================================================================
+
+fn audio_auto(
+    name: &str,
+    voice: u32,
+    length: LoopLength,
+    silence_bars: f64,
+    lookback_secs: f64,
+) -> LooperConfig {
+    let mut config = audio_config(name, voice, Vec::new(), length);
+    config.control = LooperControl::Auto {
+        silence_bars,
+        lookback_secs,
+    };
+    config
+}
+
+#[test]
+fn audio_auto_onset_starts_take_on_nearest_bar_and_silence_closes_it() {
+    let config = audio_auto("auto", 5, LoopLength::BarQuantized, 1.0, 0.1);
+    let id = config.id;
+    let voice = VoiceId::new(5);
+    let mut manager = LooperManager::new();
+    manager.reconcile(&[config]);
+    assert!(manager
+        .handle_audio_activity(VoiceId::new(99), true, &clk(0.0))
+        .is_empty());
+
+    // Sound detected shortly after bar 1 (beat 4): take starts on beat 4.
+    let onset = param_sets(&manager.handle_audio_activity(voice, true, &clk(4.2)));
+    let (_, rec, rec_at) = find_set(&onset, PARAM_REC);
+    assert_eq!(*rec, 1.0);
+    assert!(rec_at.unwrap() > 4.2);
+    assert!(
+        find_set(&onset, PARAM_OFFSET).1 > 0.0,
+        "late onset is back-dated"
+    );
+    assert_eq!(manager.phase(id), Some(LooperPhase::Recording));
+    assert_eq!(
+        manager
+            .instance(id)
+            .unwrap()
+            .audio_state()
+            .unwrap()
+            .take_start(),
+        Some(4.0)
+    );
+
+    // Sound stops at 7.9 (just before bar 2); one bar of silence later the
+    // take closes on bar 8, back-dated, with playback in phase.
+    assert!(manager
+        .handle_audio_activity(voice, false, &clk(7.9))
+        .is_empty());
+    assert!(
+        manager.tick(&clk(10.0)).is_empty(),
+        "silence window not over yet"
+    );
+    let close = param_sets(&manager.tick(&clk(11.95)));
+    let (_, rec, rec_at) = find_set(&close, PARAM_REC);
+    assert_eq!(*rec, 0.0);
+    let rec_at = rec_at.expect("time-tagged close");
+    let expected_offset = (rec_at - 8.0) * 60.0 / TEMPO;
+    assert!((find_set(&close, PARAM_OFFSET).1 as f64 - expected_offset).abs() < 1e-4);
+    assert_eq!(find_set(&close, PARAM_PLAY).1, 1.0);
+    // Loop is one bar (2 s); the head lands offset mod 2 s into it.
+    let head = find_set(&close, PARAM_HEAD).1 as f64;
+    assert!((head - expected_offset % 2.0).abs() < 1e-4, "head {head}");
+    assert_eq!(manager.phase(id), Some(LooperPhase::Playing));
+    assert_eq!(manager.instance(id).unwrap().loop_beats(), Some(4.0));
+
+    // Playing along does not start a new take.
+    assert!(manager
+        .handle_audio_activity(voice, true, &clk(13.0))
+        .is_empty());
+    assert_eq!(manager.phase(id), Some(LooperPhase::Playing));
+}
+
+#[test]
+fn audio_auto_sound_resuming_inside_the_window_keeps_recording() {
+    let config = audio_auto("auto", 5, LoopLength::BarQuantized, 1.0, 0.1);
+    let id = config.id;
+    let voice = VoiceId::new(5);
+    let mut manager = LooperManager::new();
+    manager.reconcile(&[config]);
+    manager.handle_audio_activity(voice, true, &clk(0.1));
+    manager.handle_audio_activity(voice, false, &clk(5.0));
+    manager.handle_audio_activity(voice, true, &clk(7.0));
+    assert!(manager.tick(&clk(9.5)).is_empty());
+    assert_eq!(manager.phase(id), Some(LooperPhase::Recording));
+    // Decay spilling a little past bar 3 (beat 12) still closes on bar 3.
+    manager.handle_audio_activity(voice, false, &clk(12.3));
+    let close = param_sets(&manager.tick(&clk(16.3)));
+    assert_eq!(find_set(&close, PARAM_REC).1, 0.0);
+    assert_eq!(manager.instance(id).unwrap().loop_beats(), Some(12.0));
+}
+
+#[test]
+fn audio_auto_fixed_bars_ignores_silence() {
+    let config = audio_auto("auto", 5, LoopLength::Bars(2), 1.0, 0.1);
+    let id = config.id;
+    let voice = VoiceId::new(5);
+    let mut manager = LooperManager::new();
+    manager.reconcile(&[config]);
+    let sets = param_sets(&manager.handle_audio_activity(voice, true, &clk(0.05)));
+    assert!(sets
+        .iter()
+        .any(|(p, v, at)| p == PARAM_REC && *v == 0.0 && *at == Some(8.0)));
+    manager.handle_audio_activity(voice, false, &clk(1.0));
+    assert!(
+        manager.tick(&clk(6.0)).is_empty(),
+        "silence must not close a fixed take"
+    );
+    assert_eq!(manager.phase(id), Some(LooperPhase::Recording));
+    manager.tick(&clk(8.0));
+    assert_eq!(manager.phase(id), Some(LooperPhase::Playing));
+    assert_eq!(manager.instance(id).unwrap().loop_beats(), Some(8.0));
+}
+
+#[test]
+fn audio_auto_free_length_keeps_lookback_before_the_onset() {
+    let config = audio_auto("auto", 5, LoopLength::Free, 0.5, 0.25);
+    let id = config.id;
+    let voice = VoiceId::new(5);
+    let mut manager = LooperManager::new();
+    manager.reconcile(&[config]);
+    let onset = param_sets(&manager.handle_audio_activity(voice, true, &clk(3.0)));
+    let (_, _, rec_at) = find_set(&onset, PARAM_REC);
+    // 0.25 s lookback = 0.5 beats at 120 bpm: the take starts at 2.5.
+    let expected_offset = (rec_at.unwrap() - 2.5) * 60.0 / TEMPO;
+    assert!((find_set(&onset, PARAM_OFFSET).1 as f64 - expected_offset).abs() < 1e-4);
+    assert_eq!(
+        manager
+            .instance(id)
+            .unwrap()
+            .audio_state()
+            .unwrap()
+            .take_start(),
+        Some(2.5)
+    );
+    manager.handle_audio_activity(voice, false, &clk(6.0));
+    manager.tick(&clk(8.0));
+    assert_eq!(manager.phase(id), Some(LooperPhase::Playing));
+    // Free mode keeps the tail: loop runs 2.5 → 6.0 + 0.5 beats of lookback.
+    let loop_beats = manager.instance(id).unwrap().loop_beats().unwrap();
+    assert!((loop_beats - 4.0).abs() < 1e-9, "{loop_beats}");
+}
+
+#[test]
+fn audio_auto_transport_stop_forgets_pending_silence() {
+    let config = audio_auto("auto", 5, LoopLength::BarQuantized, 1.0, 0.1);
+    let id = config.id;
+    let voice = VoiceId::new(5);
+    let mut manager = LooperManager::new();
+    manager.reconcile(&[config]);
+    manager.handle_audio_activity(voice, true, &clk(0.0));
+    manager.handle_audio_activity(voice, false, &clk(2.0));
+    manager.abort_captures_on_transport_stop();
+    assert_eq!(manager.phase(id), Some(LooperPhase::Idle));
+    assert!(manager.tick(&clk(20.0)).is_empty());
+}
+
+#[test]
+fn midi_auto_fixed_bars_closes_without_silence() {
+    let mut config = make_config(1, 1);
+    config.length = LoopLength::Bars(2);
+    let (mut manager, device_id) = setup(config);
+    manager.handle_note_on(device_id, 0, 60, 100, &clk(0.5));
+    manager.handle_note_off(device_id, 0, 60, &clk(1.0));
+    // One bar of silence would normally close the take; fixed length waits.
+    assert!(manager.tick(&clk(6.0)).is_empty());
+    assert_eq!(phase(&manager, device_id), LooperPhase::Recording);
+    let closed = manager.tick(&clk(8.0));
+    let pattern = generated_pattern(&closed);
+    assert!((pattern.length.to_f64() - 8.0).abs() < 1e-9);
+    assert_pattern_contains_step(pattern, 60, 0.5, 0.5);
+    assert_eq!(phase(&manager, device_id), LooperPhase::Playing);
+}

@@ -74,7 +74,7 @@ fn same_device_distinct_channel_loopers_are_preserved_in_script_state() {
     assert_eq!(left.voice_id(), voice_id(&state, "left"));
     assert_eq!(right.voice_id(), voice_id(&state, "right"));
     assert!(
-        matches!(left.control, LooperControl::Auto { silence_bars } if (silence_bars - 1.0).abs() < 1e-9)
+        matches!(left.control, LooperControl::Auto { silence_bars, .. } if (silence_bars - 1.0).abs() < 1e-9)
     );
     assert_eq!(left.length, LoopLength::BarQuantized);
     assert!(state.midi_inputs.contains(&device_id));
@@ -99,7 +99,7 @@ fn same_device_same_channel_looper_replaces_that_identity_only() {
     let replaced = looper_for_channel(&state.loopers, Some(0));
     assert_eq!(replaced.voice_id(), voice_id(&state, "replacement"));
     assert!(
-        matches!(replaced.control, LooperControl::Auto { silence_bars } if (silence_bars - 2.0).abs() < 1e-9)
+        matches!(replaced.control, LooperControl::Auto { silence_bars, .. } if (silence_bars - 2.0).abs() < 1e-9)
     );
     assert!((replaced.quantize_beats - 0.25).abs() < 1e-9);
     assert_eq!(
@@ -326,4 +326,34 @@ fn audio_looper_to_voice_is_an_error_and_redeclaring_replaces() {
     );
     assert_eq!(state.loopers.len(), 1);
     assert_eq!(state.loopers[0].length, LoopLength::Bars(4));
+}
+
+#[test]
+fn audio_looper_auto_mode_records_thresholds_and_lookback() {
+    let state = execute(
+        r#"
+        let src = voice("src").synth("test_synth").apply().run();
+        looper("auto_loop")
+            .source(src)
+            .silence(2)
+            .threshold(-30)
+            .silence_threshold(-45.0)
+            .lookback(0.2)
+            .bars(4)
+            .apply();
+        "#,
+    );
+    let config = looper_named(&state, "auto_loop");
+    assert!(matches!(
+        config.control,
+        LooperControl::Auto { silence_bars, lookback_secs }
+            if (silence_bars - 2.0).abs() < 1e-9 && (lookback_secs - 0.2).abs() < 1e-9
+    ));
+    assert_eq!(config.length, LoopLength::Bars(4));
+    let voice = &state.voices[&voice_id(&state, "auto_loop")];
+    let db = |v: f32| 20.0 * (v as f64).log10();
+    assert!((db(voice.params["threshold"]) + 30.0).abs() < 0.01);
+    assert!((db(voice.params["silence_threshold"]) + 45.0).abs() < 0.01);
+    // No control device is required for hands-free loopers.
+    assert!(state.midi_inputs.is_empty());
 }

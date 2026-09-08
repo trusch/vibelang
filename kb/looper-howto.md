@@ -8,8 +8,9 @@ machine and a control surface:
 | `.source(midi_device(..))` | MIDI notes from a device (optionally one channel) | a looper-owned pattern on the `.to(voice)` target |
 | `.source(voice(..))` / `.source(group(..))` | audio from a voice port or a group bus | a stdlib `looper_audio` voice named after the looper |
 
-Control is either **auto** (MIDI only: the first note starts a take,
-silence closes it — the classic `midi_device(..).looper()` sugar) or
+Control is either **auto** (hands-free: the first note or the first sound
+starts a take, `silence` bars of quiet or a fixed `.bars(n)` close it —
+the classic `midi_device(..).looper()` behaviour, now for audio too) or
 **MIDI buttons**: a single footswitch, or one button per action.
 
 ## Script surface
@@ -43,6 +44,14 @@ looper("keys_loop")
 
 // Unchanged sugar: auto (silence-detecting) MIDI looper.
 midi_device("CASIO").looper().channel(1).silence(2.0).quantize(0.125).to(voice("lead_synth"));
+
+// Hands-free line-in looper: no .control() → sound starts the take,
+// one bar of quiet closes it; thresholds in dBFS.
+looper("bass_loop")
+    .source(voice("bass_in"))
+    .silence(1).threshold(-40).silence_threshold(-50)
+    .apply();
+looper("bass_4bar").source(voice("bass_in")).bars(4).apply();   // sound starts, closes after 4 bars
 ```
 
 | Builder method | Meaning |
@@ -55,7 +64,9 @@ midi_device("CASIO").looper().channel(1).silence(2.0).quantize(0.125).to(voice("
 | `.level(sw)` | CC-bound playback level (audio) |
 | `.bars(n)` / `.free()` | fixed bar count / no snapping (default: performer-defined, snapped to whole bars) |
 | `.quantize(beats)` | grid for recorded MIDI notes (default off) |
-| `.silence(bars)` | auto mode silence window (default 1 bar) |
+| `.silence(bars)` | auto mode: bars of quiet that close the take (default 1) |
+| `.threshold(db)` / `.silence_threshold(db)` | auto mode, audio: onset / quiet levels in dBFS (defaults -40 / -50, hysteresis) |
+| `.lookback(secs)` | auto mode, audio, `.free()` only: pre-roll kept before the onset (default 0.1 s) |
 | `.max_seconds(s)` | audio ring buffer (sized for 48 kHz) |
 | `.stereo()` / `.mono()` | override the auto-detected channel count |
 | `.to(voice)` | MIDI: playback voice (required) |
@@ -82,6 +93,29 @@ Footswitch (`.control`), Boss RC-1 order:
 Dedicated buttons react to presses only. `record` while recording closes
 the take; `play` while recording closes it too; `overdub` while stopped
 plays and overdubs; `undo` reverts the last overdub pass (MIDI only).
+
+### Auto mode
+
+Without any binding the looper is hands-free, exactly like the old
+MIDI looper:
+
+* **MIDI**: the first note-on starts a bar-aligned take; a note during
+  playback starts the next take.
+* **Audio**: the `looper_audio*` synthdef follows the input level and
+  reports "sound" above `threshold` and "silence" below
+  `silence_threshold` (a `SendTrig`, id 100, forwarded by the backend to
+  the looper manager). The first sound while idle starts a take on the
+  nearest bar (`.free()`: `lookback` seconds before the onset). Sound
+  while a loop plays is the performer playing along and is ignored;
+  clear the loop (transport stop, reload, or a bound `clear`) to record
+  again.
+* The take closes after `silence` bars of quiet, on the bar the sound
+  ended on (a decay spilling up to an eighth of a bar past a bar line
+  still counts as ending on it; `.free()` keeps `lookback` seconds of
+  tail), or by itself after `.bars(n)` regardless of silence.
+
+Auto mode and buttons are exclusive per looper: adding any binding turns
+auto off.
 
 ## Timing rules
 
@@ -111,14 +145,16 @@ plays and overdubs; `undo` reverts the last overdub pass (MIDI only).
 
 The runtime drives the voice's params; the contract is documented at the
 top of `stdlib/processors/loopers/looper_audio.vibe` (`rec`, `play`,
-`overdub`, `clear`, `offset`, `feedback`, `level`). Because the voice is
+`overdub`, `clear`, `offset`, `head`, `feedback`, `level`, `threshold`,
+`silence_threshold`). Because the voice is
 a running voice on a named buffer, the loop survives script edits that
 do not change the looper or the synthdef body. The dry signal keeps its
 own routing; the looper only outputs the loop.
 
 `examples/looper_audio_selftest.vibe` drives the synthdef from a kr
-"hands" voice without any MIDI, `examples/looper_pedal.vibe` is the
-practical pedal setup.
+"hands" voice without any MIDI, `examples/looper_auto_selftest.vibe`
+exercises the hands-free path through the real builder, and
+`examples/looper_pedal.vibe` is the practical pedal setup.
 
 ## MIDI engine
 
@@ -166,7 +202,11 @@ fixed-bar take, `has_loop` remains false until its scheduled close lands.
 * Buffer sizing assumes 48 kHz; at 96 kHz `max_seconds` is effectively
   halved.
 * No input-latency compensation yet; the loop is aligned to when the
-  audio reached scsynth, not to when the string was plucked.
+  audio reached scsynth, not to when the string was plucked. Auto-mode
+  onset detection adds the amplitude follower's 5 ms attack on top, which
+  only matters in `.free()` mode (bar modes snap to the bar anyway).
+* Auto mode has no re-trigger while a loop plays: bar-locked audio loops
+  cannot tell the performer from the loop, so a new take needs a clear.
 * Changing the `looper_audio` synthdef body re-instantiates the node and
   drops the loop (the buffer survives).
 

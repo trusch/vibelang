@@ -1,0 +1,51 @@
+// examples/looper_auto_selftest.vibe — hands-free audio looper, no MIDI.
+//
+// Same rules as the classic MIDI looper, applied to line-in audio: the
+// first sound above `threshold` starts a take on the nearest bar, and
+// `silence(1)` bar of quiet closes it (use `.bars(n)` for a fixed length
+// instead). Here a melody with rests stands in for a player:
+//
+//   bar 0     four blips → onset → take starts on bar 0
+//   bars 1-2  rests → after one silent bar the take closes on bar 1
+//   bar 2+    the one-bar loop plays; the melody's later blips are ignored
+//             (they are muted from the mix; only the loop is heard)
+//
+// Run with:  vibe run -I . examples/looper_auto_selftest.vibe
+// Watch it:  GET http://127.0.0.1:1606/loopers   (recording → playing)
+
+import "stdlib/processors/loopers/looper_audio.vibe";
+
+set_tempo(120); // one bar = 2 s
+
+define_synthdef("autotest_blip", |builder| {
+    builder
+        .param("freq", 330.0)
+        .param("amp", 0.3)
+        .param("gate", 1.0)
+        .body(|freq, amp, gate| {
+            let env = envelope()
+                .perc(0.002, 0.12)
+                .cleanup_on_finish()
+                .build();
+            sin_osc_ar(freq) * env * amp
+        })
+});
+
+define_group("autotest", || {
+    let blip = voice("blip").synth("autotest_blip");
+    blip.output("out").mute();
+
+    looper("auto_loop")
+        .source(blip)
+        .silence(1)              // bars of quiet that close the take
+        .threshold(-40)          // onset level, dBFS
+        .silence_threshold(-50)  // quiet level, dBFS
+        .max_seconds(10)
+        .apply();                // no .control(): hands-free
+
+    melody("phrase")
+        .on(blip)
+        .notes("C4 E4 G4 C5 | - - - - | - - - -")
+        .gate(0.1)
+        .start();
+});

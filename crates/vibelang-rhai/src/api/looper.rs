@@ -151,6 +151,12 @@ pub struct LooperBuilder {
     max_seconds: f64,
     feedback: f32,
     stereo: Option<bool>,
+    /// Auto mode (audio): onset level in dBFS.
+    threshold_db: f64,
+    /// Auto mode (audio): silence level in dBFS.
+    silence_threshold_db: f64,
+    /// Auto mode (audio, free length): pre-roll before the onset.
+    lookback_secs: f64,
 }
 
 impl LooperBuilder {
@@ -165,6 +171,9 @@ impl LooperBuilder {
             max_seconds: 60.0,
             feedback: 1.0,
             stereo: None,
+            threshold_db: -40.0,
+            silence_threshold_db: -50.0,
+            lookback_secs: 0.1,
         }
     }
 
@@ -307,6 +316,30 @@ impl LooperBuilder {
         self
     }
 
+    /// Auto mode, audio: input level in dBFS above which a take starts.
+    /// Default: -40 dBFS.
+    pub fn threshold(mut self, db: f64) -> Self {
+        self.threshold_db = db.min(0.0);
+        if self.silence_threshold_db >= self.threshold_db {
+            self.silence_threshold_db = self.threshold_db - 10.0;
+        }
+        self
+    }
+
+    /// Auto mode, audio: input level in dBFS below which the input counts
+    /// as silent (hysteresis against the onset threshold). Default: -50 dBFS.
+    pub fn silence_threshold(mut self, db: f64) -> Self {
+        self.silence_threshold_db = db.min(self.threshold_db);
+        self
+    }
+
+    /// Auto mode, audio, free length: seconds of pre-roll kept before the
+    /// detected onset (bar modes start on the bar line instead). Default: 0.1.
+    pub fn lookback(mut self, seconds: f64) -> Self {
+        self.lookback_secs = seconds.clamp(0.0, 5.0);
+        self
+    }
+
     /// Audio ring buffer capacity in seconds. Default: 60.
     pub fn max_seconds(mut self, seconds: f64) -> Self {
         self.max_seconds = seconds.max(1.0);
@@ -359,6 +392,7 @@ impl LooperBuilder {
         let control = if self.bindings.is_empty() {
             LooperControl::Auto {
                 silence_bars: self.silence_bars,
+                lookback_secs: self.lookback_secs,
             }
         } else {
             LooperControl::Midi {
@@ -401,13 +435,6 @@ impl LooperBuilder {
             Source::Voice { .. } | Source::Group(_) => {
                 if self.name.is_empty() {
                     return Err(self.error("audio loopers need a name: looper(\"name\")"));
-                }
-                if matches!(control, LooperControl::Auto { .. }) {
-                    tracing::warn!(
-                        "looper {:?}: audio loopers need MIDI control — add .control(device.pedal(64)) \
-                         or per-action buttons; without it the loop can never start recording",
-                        self.name
-                    );
                 }
                 let group =
                     match target {
@@ -480,11 +507,17 @@ impl LooperBuilder {
             if stereo { 2 } else { 1 },
         );
 
+        let db_to_linear = |db: f64| 10f64.powf(db / 20.0);
         let voice = Voice::from_name(self.name.clone())
             .synth(synth.to_string())
             .set_param("bufnum".to_string(), buffer.bufnum)
             .set_param("feedback".to_string(), self.feedback as f64)
-            .set_param("level".to_string(), 1.0);
+            .set_param("level".to_string(), 1.0)
+            .set_param("threshold".to_string(), db_to_linear(self.threshold_db))
+            .set_param(
+                "silence_threshold".to_string(),
+                db_to_linear(self.silence_threshold_db),
+            );
         let mut voice = voice.apply();
         match source {
             Source::Voice { voice: src, port } => {
@@ -552,6 +585,16 @@ pub fn register(engine: &mut Engine) {
     engine.register_fn("quantize", |b: LooperBuilder, v: i64| b.quantize(v as f64));
     engine.register_fn("silence", LooperBuilder::silence);
     engine.register_fn("silence", |b: LooperBuilder, v: i64| b.silence(v as f64));
+    engine.register_fn("threshold", LooperBuilder::threshold);
+    engine.register_fn("threshold", |b: LooperBuilder, v: i64| {
+        b.threshold(v as f64)
+    });
+    engine.register_fn("silence_threshold", LooperBuilder::silence_threshold);
+    engine.register_fn("silence_threshold", |b: LooperBuilder, v: i64| {
+        b.silence_threshold(v as f64)
+    });
+    engine.register_fn("lookback", LooperBuilder::lookback);
+    engine.register_fn("lookback", |b: LooperBuilder, v: i64| b.lookback(v as f64));
     engine.register_fn("max_seconds", LooperBuilder::max_seconds);
     engine.register_fn("max_seconds", |b: LooperBuilder, v: i64| {
         b.max_seconds(v as f64)

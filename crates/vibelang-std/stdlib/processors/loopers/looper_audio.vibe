@@ -1,4 +1,4 @@
-// kind=processor | category=loopers | flavor=looper_audio | inputs=in:1 | outputs=out:1 | params=bufnum,rec,play,overdub,clear,offset,feedback,level
+// kind=processor | category=loopers | flavor=looper_audio | inputs=in:1 | outputs=out:1 | params=bufnum,rec,play,overdub,clear,offset,head,feedback,level,threshold,silence_threshold
 //
 // Audio looper voice — the engine behind `looper("name").source(voice(..))`.
 //
@@ -23,10 +23,19 @@
 //   overdub  1 = the input is layered onto the loop at the play head.
 //   clear    counter; any change forgets the loop and re-arms the ring.
 //   offset   seconds the edge that reads it is late relative to the bar.
+//   head     seconds into the loop the play head restarts at on a play /
+//            loop-close edge (the runtime folds it into the loop length).
 //   feedback how much of the existing loop survives each overdub pass
 //            (1.0 = everything, classic sound-on-sound).
 //   level    playback level. The dry source keeps its own routing; this
 //            voice only outputs the loop.
+//   threshold, silence_threshold
+//            linear input levels for the hands-free (auto) mode: the synth
+//            follows the input amplitude and reports "sound" when it rises
+//            above `threshold`, "silence" once it falls below
+//            `silence_threshold`, as a `SendTrig` with id 100 (value 1/0).
+//            The runtime turns that into: onset starts a take, `silence`
+//            bars of quiet (or a fixed bar count) close it.
 //
 // Ring recording only happens while no loop exists, so the late-press
 // pre-roll is available for the first take of a loop. Re-recording over an
@@ -56,9 +65,24 @@ fn _looper_audio_graph(p, in_chans, nch) {
     let has_loop = set_reset_ff_kr(rec_end, rec_start + clear_trig);
     let loop_len = wrap_kr(loop_end - loop_start, 0.0, frames).max(64.0);
 
-    // --- play head: restarts at `offset` on loop close and on play -------
+    // --- play head: restarts at `head` on loop close and on play ---------
     let reset = rec_end + play_start;
-    let play_phase = phasor_ar(reset, play_gate * has_loop, 0.0, loop_len, offset_frames);
+    let head_frames = wrap_kr(round(clip_kr(p.head, 0.0, 30.0) * sr), 0.0, loop_len);
+    let play_phase = phasor_ar(reset, play_gate * has_loop, 0.0, loop_len, head_frames);
+
+    // --- input activity report for hands-free mode ------------------------
+    let mono = in_chans[0];
+    if nch > 1 {
+        mono = (mono + in_chans[1]) * 0.5;
+    }
+    let level = amplitude_kr(mono, 0.005, 0.05);
+    let onset_thr = clip_kr(p.threshold, 0.00001, 1.0);
+    let quiet_thr = clip_kr(p.silence_threshold, 0.0, 1.0);
+    let sound = clip_kr((level - onset_thr) * 1000000.0, 0.0, 1.0);
+    let quiet = clip_kr((quiet_thr - level) * 1000000.0, 0.0, 1.0);
+    let active = set_reset_ff_kr(sound, quiet);
+    let active_chg = clip_kr(abs(active - delay1_kr(active)) * 10.0, 0.0, 1.0);
+    let _activity = send_trig_kr(active_chg, 100.0, active);
     let read_pos = wrap_ar(loop_start + play_phase, 0.0, frames);
 
     // --- one writer: ring while armed, overdub/no-op at the play head ----
@@ -103,8 +127,11 @@ define_synthdef("looper_audio", |builder| {
         .param("overdub", 0.0) // units: gate, range: 0..1, default: 0.0. Layer the input onto the loop while playing.
         .param("clear", 0.0) // units: counter, range: 0..N, default: 0.0. Any change forgets the loop.
         .param("offset", 0.0) // units: seconds, range: 0..30, default: 0.0. Back-dates the next rec/play edge by this much.
+        .param("head", 0.0) // units: seconds, range: 0..30, default: 0.0. Play-head restart position for the next play/close edge.
         .param("feedback", 1.0) // units: normalized, range: 0..1, default: 1.0. Existing loop level kept per overdub pass.
         .param("level", 1.0) // units: linear, range: 0..1, default: 1.0. Loop playback level.
+        .param("threshold", 0.01) // units: linear, range: 0..1, default: 0.01. Auto mode onset level (about -40 dBFS); sound above it starts a take.
+        .param("silence_threshold", 0.003) // units: linear, range: 0..1, default: 0.003. Auto mode silence level (about -50 dBFS); quiet below it closes the take.
         .body_map(|p| {
             _looper_audio_graph(p, [p.inputs["in"]], 1)
         });
@@ -121,8 +148,11 @@ define_synthdef("looper_audio_stereo", |builder| {
         .param("overdub", 0.0) // units: gate, range: 0..1, default: 0.0. Layer the input onto the loop while playing.
         .param("clear", 0.0) // units: counter, range: 0..N, default: 0.0. Any change forgets the loop.
         .param("offset", 0.0) // units: seconds, range: 0..30, default: 0.0. Back-dates the next rec/play edge by this much.
+        .param("head", 0.0) // units: seconds, range: 0..30, default: 0.0. Play-head restart position for the next play/close edge.
         .param("feedback", 1.0) // units: normalized, range: 0..1, default: 1.0. Existing loop level kept per overdub pass.
         .param("level", 1.0) // units: linear, range: 0..1, default: 1.0. Loop playback level.
+        .param("threshold", 0.01) // units: linear, range: 0..1, default: 0.01. Auto mode onset level (about -40 dBFS); sound above it starts a take.
+        .param("silence_threshold", 0.003) // units: linear, range: 0..1, default: 0.003. Auto mode silence level (about -50 dBFS); quiet below it closes the take.
         .body_map(|p| {
             let input = p.inputs["in"];
             let outs = _looper_audio_graph(p, [input[0], input[1]], 2);

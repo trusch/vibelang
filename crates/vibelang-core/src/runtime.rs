@@ -870,6 +870,15 @@ impl<B: Backend> Runtime<B> {
     }
 
     /// Get a reference to the backend.
+    /// Sender the scsynth backend uses to report looper input activity
+    /// (see [`crate::backends::setup_looper_activity`]).
+    #[cfg(feature = "midi")]
+    pub fn looper_activity_sender(
+        &self,
+    ) -> crossbeam_channel::Sender<(crate::types::NodeId, bool)> {
+        self.midi.audio_activity_sender()
+    }
+
     pub fn backend(&self) -> &Arc<B> {
         &self.backend
     }

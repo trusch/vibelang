@@ -19,8 +19,8 @@ use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
 use vibelang_core::{
-    setup_metering, setup_node_tracking, Message, ReloadMessage, Runtime, ScsynthBackend,
-    ScsynthConfig, ScsynthProcess, TransportMessage,
+    setup_looper_activity, setup_metering, setup_node_tracking, Message, ReloadMessage, Runtime,
+    ScsynthBackend, ScsynthConfig, ScsynthProcess, TransportMessage,
 };
 use vibelang_rhai::ScriptEngine;
 
@@ -498,6 +498,9 @@ async fn run_simple_mode(
 
     // Set up metering callback to receive SendTrig messages from link synths
     setup_metering(runtime.backend(), runtime.state().clone());
+
+    // Looper input-activity reports (auto-start / silence-close for audio loopers)
+    setup_looper_activity(runtime.backend(), runtime.looper_activity_sender());
 
     // Set up node tracking callback to remove ended nodes from voice state
     // This prevents "node not found" errors when synths free themselves via doneAction=2

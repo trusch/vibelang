@@ -32,9 +32,14 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 pub use audio_engine::{
-    AudioLoopState, PARAM_CLEAR, PARAM_FEEDBACK, PARAM_LEVEL, PARAM_OFFSET, PARAM_OVERDUB,
-    PARAM_PLAY, PARAM_REC,
+    AudioLoopState, AutoDetect, PARAM_CLEAR, PARAM_FEEDBACK, PARAM_HEAD, PARAM_LEVEL, PARAM_OFFSET,
+    PARAM_OVERDUB, PARAM_PLAY, PARAM_REC, PARAM_SILENCE_THRESHOLD, PARAM_THRESHOLD,
 };
+
+/// `SendTrig` id the `looper_audio*` synthdefs use to report input activity
+/// (value 1 = sound above the onset threshold, 0 = below the silence
+/// threshold). The backend forwards these to the looper manager.
+pub const LOOPER_ACTIVITY_TRIG_ID: i32 = 100;
 pub use midi_engine::MidiLoopState;
 
 // =============================================================================
@@ -222,7 +227,7 @@ impl LooperInstance {
                 config.quantize_beats,
                 config.length,
                 match config.control {
-                    LooperControl::Auto { silence_bars } => Some(silence_bars),
+                    LooperControl::Auto { silence_bars, .. } => Some(silence_bars),
                     LooperControl::Midi { .. } => None,
                 },
             )),
@@ -234,6 +239,16 @@ impl LooperInstance {
                 *max_seconds,
                 config.length,
                 config.feedback,
+                match config.control {
+                    LooperControl::Auto {
+                        silence_bars,
+                        lookback_secs,
+                    } => Some(AutoDetect {
+                        silence_bars,
+                        lookback_secs,
+                    }),
+                    LooperControl::Midi { .. } => None,
+                },
             )),
         };
         let buttons = bindings(&config)
@@ -909,6 +924,31 @@ impl LooperManager {
         actions
     }
 
+    /// Input activity reported by an audio looper voice (`SendTrig`
+    /// `LOOPER_ACTIVITY_TRIG_ID`): `active` = sound above the onset
+    /// threshold. Drives auto-start / silence-close for audio loopers.
+    pub fn handle_audio_activity(
+        &mut self,
+        voice_id: VoiceId,
+        active: bool,
+        clock: &LooperClock,
+    ) -> Vec<LooperAction> {
+        let mut actions = Vec::new();
+        for inst in self.instances.values_mut() {
+            let phase = inst.phase;
+            let LooperEngine::Audio(state) = &mut inst.engine else {
+                continue;
+            };
+            if state.voice_id != voice_id {
+                continue;
+            }
+            let (mut acts, next) = state.on_activity(active, phase, clock);
+            inst.phase = next;
+            actions.append(&mut acts);
+        }
+        actions
+    }
+
     /// Called every runtime tick: silence detection (auto mode), scheduled
     /// loop closes, overdub merges and hold gestures.
     pub fn tick(&mut self, clock: &LooperClock) -> Vec<LooperAction> {
@@ -965,16 +1005,10 @@ fn teardown_actions(instance: &mut LooperInstance) -> Vec<LooperAction> {
 }
 
 fn validate_config(config: &LooperConfig) {
-    if config.is_audio() {
-        if let LooperControl::Auto { .. } = config.control {
-            tracing::warn!(
-                "Looper {:?}: audio loopers need MIDI control (footswitch/buttons); \
-                 auto silence detection only works for MIDI sources — this looper will \
-                 never start recording",
-                config.name
-            );
-        }
-    } else if let LooperControl::Midi { bindings } = &config.control {
+    if !config.is_audio() {
+        let LooperControl::Midi { bindings } = &config.control else {
+            return;
+        };
         for binding in bindings {
             if binding.action.is_continuous() {
                 tracing::warn!(

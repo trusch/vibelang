@@ -43,6 +43,16 @@ define_group("guitar", || {
 
 // --- Alternatives ----------------------------------------------------
 //
+// Hands-free, like the classic MIDI looper: no pedal at all. The first
+// sound above -40 dBFS starts the take on the nearest bar, one bar of
+// quiet (below -50 dBFS) closes it. `.bars(4)` instead of `.silence(1)`
+// closes after four bars regardless of silence.
+//
+//   looper("guitar_loop")
+//       .source(dry)
+//       .silence(1).threshold(-40).silence_threshold(-50)
+//       .apply();
+//
 // One pad per action on a controller (MPD232 pads send notes):
 //
 //   let mpd = midi_device("MPD232");

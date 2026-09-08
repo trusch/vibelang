@@ -16,6 +16,9 @@
 //! | `offset`   | seconds the edge that reads it is late relative to the bar.  |
 //! | `feedback` | how much of the existing loop survives an overdub pass.      |
 //! | `level`    | playback level.                                              |
+//! | `head`     | seconds into the loop the play head restarts at on an edge.  |
+//! | `threshold`, `silence_threshold` | linear input levels for the synth's   |
+//! |            | onset / silence report (`SendTrig` id 100) in auto mode.     |
 
 use super::{LooperAction, LooperClock, LooperPhase};
 use crate::reload::LoopLength;
@@ -28,6 +31,26 @@ pub const PARAM_CLEAR: &str = "clear";
 pub const PARAM_OFFSET: &str = "offset";
 pub const PARAM_FEEDBACK: &str = "feedback";
 pub const PARAM_LEVEL: &str = "level";
+/// Seconds into the loop the play head restarts at on a `play` / loop-close
+/// edge (the runtime keeps it inside the loop length).
+pub const PARAM_HEAD: &str = "head";
+/// Linear input level above which the synth reports "sound" (auto mode).
+pub const PARAM_THRESHOLD: &str = "threshold";
+/// Linear input level below which the synth reports "silence" (auto mode).
+pub const PARAM_SILENCE_THRESHOLD: &str = "silence_threshold";
+
+/// Decays that end shortly after a bar line still close the loop on that
+/// bar instead of adding a whole bar of silence (fraction of a bar).
+const TAIL_TOLERANCE_BARS: f64 = 0.125;
+
+/// Hands-free capture settings for an audio looper.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AutoDetect {
+    /// Bars of silence that close a take.
+    pub silence_bars: f64,
+    /// Pre-roll kept before the onset when the length mode is `Free`.
+    pub lookback_secs: f64,
+}
 
 /// Time-tagged sets are sent at least this far ahead so the bundle is never
 /// late at scsynth.
@@ -52,10 +75,22 @@ pub struct AudioLoopState {
     resume_on_start: bool,
     /// Monotonic counter sent as the `clear` param.
     clear_count: u32,
+    /// Hands-free capture (onset starts, silence or fixed bars close).
+    auto: Option<AutoDetect>,
+    /// Input currently above the onset threshold (auto mode).
+    active: bool,
+    /// Beat at which the input last fell silent while recording.
+    silence_since: Option<f64>,
 }
 
 impl AudioLoopState {
-    pub fn new(voice_id: VoiceId, max_seconds: f64, length: LoopLength, feedback: f32) -> Self {
+    pub fn new(
+        voice_id: VoiceId,
+        max_seconds: f64,
+        length: LoopLength,
+        feedback: f32,
+        auto: Option<AutoDetect>,
+    ) -> Self {
         Self {
             voice_id,
             max_seconds: max_seconds.max(1.0),
@@ -67,6 +102,25 @@ impl AudioLoopState {
             close_then_play: true,
             resume_on_start: false,
             clear_count: 0,
+            auto,
+            active: false,
+            silence_since: None,
+        }
+    }
+
+    pub fn is_auto(&self) -> bool {
+        self.auto.is_some()
+    }
+
+    /// Play-head restart position for an edge that is `offset_secs` late,
+    /// folded into the loop so it never lands past the loop end.
+    fn head_for(&self, offset_secs: f64, clock: &LooperClock) -> f32 {
+        match self.loop_beats {
+            Some(beats) if beats > 0.0 => {
+                let loop_secs = clock.beats_to_secs(beats);
+                (offset_secs % loop_secs) as f32
+            }
+            _ => offset_secs as f32,
         }
     }
 
@@ -126,12 +180,19 @@ impl AudioLoopState {
         _phase: LooperPhase,
         clock: &LooperClock,
     ) -> (Vec<LooperAction>, LooperPhase) {
-        let replacing_loop = self.has_loop();
         let target = match self.length {
             LoopLength::Free => clock.beat,
             _ if clock.playing => clock.bar_round(clock.beat),
             _ => clock.beat,
         };
+        self.record_at(target, clock)
+    }
+
+    /// Open a take whose start is `target` (a bar line, or a back-dated
+    /// onset in free mode).
+    fn record_at(&mut self, target: f64, clock: &LooperClock) -> (Vec<LooperAction>, LooperPhase) {
+        let replacing_loop = self.has_loop();
+        self.silence_since = None;
         let (at, scheduled_offset) = self.schedule(clock, target);
         let (start, offset) = if replacing_loop {
             (at.unwrap_or(target), 0.0)
@@ -220,19 +281,37 @@ impl AudioLoopState {
         }
 
         let target = self.close_target(clock);
+        self.close_at(target, play, clock)
+    }
+
+    /// Close the take at `target` (past targets are back-dated through
+    /// `offset`; the play head lands where it would have been had playback
+    /// started exactly at the close).
+    fn close_at(
+        &mut self,
+        target: f64,
+        play: bool,
+        clock: &LooperClock,
+    ) -> (Vec<LooperAction>, LooperPhase) {
         let start = self.take_start.unwrap_or(target);
         let (at, offset) = self.schedule(clock, target);
+        let scheduled = target > clock.beat + 1e-6;
+        if !scheduled {
+            self.loop_beats = Some((target - start).max(MIN_FREE_LOOP_BEATS));
+        }
+        let head = self.head_for(offset, clock);
         let actions = vec![
             self.set(PARAM_OFFSET, offset as f32, at),
+            self.set(PARAM_HEAD, head, at),
             self.set(PARAM_REC, 0.0, at),
             self.set(PARAM_PLAY, if play { 1.0 } else { 0.0 }, at),
         ];
-        if target > clock.beat + 1e-6 {
+        self.silence_since = None;
+        if scheduled {
             self.pending_close_at = Some(target);
             self.close_then_play = play;
             return (actions, LooperPhase::Recording);
         }
-        self.loop_beats = Some((target - start).max(MIN_FREE_LOOP_BEATS));
         self.pending_close_at = None;
         (
             actions,
@@ -259,6 +338,7 @@ impl AudioLoopState {
         (
             vec![
                 self.set(PARAM_OFFSET, offset as f32, at),
+                self.set(PARAM_HEAD, self.head_for(offset, clock), at),
                 self.set(PARAM_PLAY, 1.0, at),
             ],
             LooperPhase::Playing,
@@ -325,7 +405,75 @@ impl AudioLoopState {
         self.loop_beats = None;
         self.pending_close_at = None;
         self.resume_on_start = false;
+        self.silence_since = None;
         self.clear_actions()
+    }
+
+    // -------------------------------------------------------------------
+    // Auto mode: onset starts, silence (or fixed bars) closes
+    // -------------------------------------------------------------------
+
+    /// Input crossed the onset threshold (`active`) or fell below the
+    /// silence threshold. Only an idle auto looper starts a take; while a
+    /// loop plays the performer is expected to play along, so onsets are
+    /// ignored until the loop is cleared.
+    pub fn on_activity(
+        &mut self,
+        active: bool,
+        phase: LooperPhase,
+        clock: &LooperClock,
+    ) -> (Vec<LooperAction>, LooperPhase) {
+        self.active = active;
+        let Some(auto) = self.auto else {
+            return (Vec::new(), phase);
+        };
+        match (active, phase) {
+            (true, LooperPhase::Idle) => {
+                let target = match self.length {
+                    LoopLength::Free => clock.beat - clock.secs_to_beats(auto.lookback_secs),
+                    _ if clock.playing => clock.bar_round(clock.beat),
+                    _ => clock.beat,
+                };
+                self.record_at(target, clock)
+            }
+            (true, _) => {
+                self.silence_since = None;
+                (Vec::new(), phase)
+            }
+            (false, LooperPhase::Recording) => {
+                self.silence_since = Some(clock.beat);
+                (Vec::new(), phase)
+            }
+            (false, _) => (Vec::new(), phase),
+        }
+    }
+
+    /// Where a take ends when the input went quiet at `silence_start`:
+    /// the bar line the sound ended on (decays that spill a little past a
+    /// bar line count as ending on it), never shorter than one bar.
+    fn silence_close_target(&self, silence_start: f64, clock: &LooperClock) -> f64 {
+        let start = self.take_start.unwrap_or(silence_start);
+        let tail = match self.auto {
+            Some(auto) => clock.secs_to_beats(auto.lookback_secs),
+            None => 0.0,
+        };
+        let raw = match self.length {
+            LoopLength::Free => (silence_start + tail).max(start + MIN_FREE_LOOP_BEATS),
+            _ => {
+                let bpb = clock.beats_per_bar;
+                let tolerance = TAIL_TOLERANCE_BARS * bpb;
+                let end = ((silence_start - tolerance) / bpb).ceil() * bpb;
+                end.max(start + bpb)
+            }
+        };
+        let max_beats = clock.secs_to_beats(self.max_seconds);
+        if raw - start > max_beats + 1e-9 {
+            return match self.length {
+                LoopLength::Free => start + max_beats,
+                _ => start + self.max_bars(clock) * clock.beats_per_bar,
+            };
+        }
+        raw
     }
 
     pub fn undo(
@@ -368,6 +516,16 @@ impl AudioLoopState {
                     return (Vec::new(), next);
                 }
             }
+            // Hands-free close: the input has been quiet for `silence_bars`.
+            if let (Some(auto), Some(silence_start), None) =
+                (self.auto, self.silence_since, self.pending_close_at)
+            {
+                let window = auto.silence_bars.max(0.0) * clock.beats_per_bar;
+                if clock.beat - silence_start >= window {
+                    let target = self.silence_close_target(silence_start, clock);
+                    return self.close_at(target, true, clock);
+                }
+            }
         }
         (Vec::new(), phase)
     }
@@ -379,6 +537,7 @@ impl AudioLoopState {
                 self.take_start = None;
                 self.loop_beats = None;
                 self.pending_close_at = None;
+                self.silence_since = None;
                 (self.clear_actions(), LooperPhase::Idle)
             }
             LooperPhase::Playing | LooperPhase::Overdubbing => {
@@ -412,6 +571,7 @@ impl AudioLoopState {
         self.take_start = None;
         self.loop_beats = None;
         self.pending_close_at = None;
+        self.silence_since = None;
         self.clear_actions()
     }
 }

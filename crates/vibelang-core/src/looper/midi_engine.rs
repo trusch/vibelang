@@ -575,6 +575,15 @@ impl MidiLoopState {
                 self.recording = self.new_recording(start);
                 self.recording.record_note_on(note, velocity, channel, beat);
                 self.last_note_off_beat = None;
+                // Fixed length: the take closes by itself after `n` bars
+                // instead of waiting for silence.
+                self.pending_close_at = match self.length {
+                    LoopLength::Bars(n) => {
+                        Some(start.to_f64() + n.max(1) as f64 * clock.beats_per_bar)
+                    }
+                    _ => None,
+                };
+                self.close_then_play = true;
                 LooperPhase::Recording
             }
         };
@@ -595,7 +604,15 @@ impl MidiLoopState {
         clock: &LooperClock,
     ) -> (Vec<LooperAction>, LooperPhase) {
         match phase {
-            LooperPhase::Recording if auto => self.auto_tick(name, loop_count, clock),
+            LooperPhase::Recording if auto => match self.pending_close_at {
+                Some(at) if clock.beat + 1e-9 >= at => {
+                    *loop_count += 1;
+                    self.take_name = format!("{name}_{loop_count}");
+                    self.finalize(at, true, clock)
+                }
+                Some(_) => (Vec::new(), phase),
+                None => self.auto_tick(name, loop_count, clock),
+            },
             LooperPhase::Recording => match self.pending_close_at {
                 Some(at) if clock.beat + 1e-9 >= at => {
                     self.finalize(at, self.close_then_play, clock)

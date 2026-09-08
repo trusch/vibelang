@@ -2154,6 +2154,32 @@ pub fn setup_node_tracking(
     tracing::debug!("Node tracking callback registered on scsynth backend");
 }
 
+/// Forward looper input-activity triggers to the looper manager.
+///
+/// The `looper_audio*` synthdefs report onset / silence as `SendTrig`
+/// messages with id [`crate::looper::LOOPER_ACTIVITY_TRIG_ID`]; the
+/// MIDI handler drains `sender`'s receiver on its tick and drives the
+/// hands-free (auto) capture from it.
+#[cfg(feature = "midi")]
+pub fn setup_looper_activity(
+    backend: &ScsynthBackend,
+    sender: crossbeam_channel::Sender<(NodeId, bool)>,
+) {
+    backend.on_response(Arc::new(move |response| {
+        if let OscResponse::Trigger {
+            node_id,
+            trig_id,
+            value,
+        } = response
+        {
+            if trig_id == crate::looper::LOOPER_ACTIVITY_TRIG_ID {
+                let _ = sender.try_send((node_id, value > 0.5));
+            }
+        }
+    }));
+    tracing::debug!("Looper activity callback registered on scsynth backend");
+}
+
 /// Set up metering for a scsynth backend.
 ///
 /// This registers a callback on the backend that updates meter_levels in the
