@@ -16,6 +16,8 @@
 //            latches the loop end. Both are back-dated by `offset` seconds,
 //            so a footswitch pressed a little *after* the bar line still
 //            starts the loop on the bar (the ring buffer keeps pre-roll).
+//            The runtime sends zero offset when replacing an existing loop,
+//            because the raw ring has no fresh pre-roll in that state.
 //   play     1 = the loop plays. Rising edge restarts the play head at loop
 //            start plus `offset` seconds.
 //   overdub  1 = the input is layered onto the loop at the play head.

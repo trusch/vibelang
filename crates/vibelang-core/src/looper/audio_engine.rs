@@ -7,7 +7,8 @@
 //! | param      | meaning                                                      |
 //! |------------|--------------------------------------------------------------|
 //! | `rec`      | 1 = take open. Rising edge latches loop start, falling edge  |
-//! |            | latches loop end (both back-dated by `offset` seconds).      |
+//! |            | latches loop end. `offset` back-dates edges only while fresh |
+//! |            | raw-ring pre-roll is available; re-record starts live.       |
 //! | `play`     | 1 = loop plays. Rising edge restarts from loop start plus    |
 //! |            | `offset` seconds.                                            |
 //! | `overdub`  | 1 = input is layered onto the loop at the play head.         |
@@ -117,25 +118,33 @@ impl AudioLoopState {
             .max(1.0)
     }
 
-    /// Start a new take, discarding any existing loop.
+    /// Start a new take, discarding any existing loop. The raw ring stops
+    /// receiving fresh input while a loop exists, so a replacement take
+    /// cannot safely use pre-roll and starts at the scheduled `rec` edge.
     pub fn record(
         &mut self,
         _phase: LooperPhase,
         clock: &LooperClock,
     ) -> (Vec<LooperAction>, LooperPhase) {
+        let replacing_loop = self.has_loop();
         let target = match self.length {
             LoopLength::Free => clock.beat,
             _ if clock.playing => clock.bar_round(clock.beat),
             _ => clock.beat,
         };
-        let (at, offset) = self.schedule(clock, target);
+        let (at, scheduled_offset) = self.schedule(clock, target);
+        let (start, offset) = if replacing_loop {
+            (at.unwrap_or(target), 0.0)
+        } else {
+            (target, scheduled_offset)
+        };
         let mut actions = vec![
             self.set(PARAM_PLAY, 0.0, at),
             self.set(PARAM_OVERDUB, 0.0, at),
             self.set(PARAM_OFFSET, offset as f32, at),
             self.set(PARAM_REC, 1.0, at),
         ];
-        self.take_start = Some(target);
+        self.take_start = Some(start);
         self.loop_beats = None;
         self.pending_close_at = None;
         self.close_then_play = true;
@@ -154,12 +163,11 @@ impl AudioLoopState {
                 );
                 bars = max_bars;
             }
-            let close = target + bars * clock.beats_per_bar;
+            let close = start + bars * clock.beats_per_bar;
             actions.push(self.set(PARAM_OFFSET, 0.0, Some(close)));
             actions.push(self.set(PARAM_REC, 0.0, Some(close)));
             actions.push(self.set(PARAM_PLAY, 1.0, Some(close)));
             self.pending_close_at = Some(close);
-            self.loop_beats = Some(bars * clock.beats_per_bar);
         }
         (actions, LooperPhase::Recording)
     }
@@ -219,12 +227,12 @@ impl AudioLoopState {
             self.set(PARAM_REC, 0.0, at),
             self.set(PARAM_PLAY, if play { 1.0 } else { 0.0 }, at),
         ];
-        self.loop_beats = Some((target - start).max(MIN_FREE_LOOP_BEATS));
         if target > clock.beat + 1e-6 {
             self.pending_close_at = Some(target);
             self.close_then_play = play;
             return (actions, LooperPhase::Recording);
         }
+        self.loop_beats = Some((target - start).max(MIN_FREE_LOOP_BEATS));
         self.pending_close_at = None;
         (
             actions,
@@ -350,6 +358,8 @@ impl AudioLoopState {
             if let Some(close) = self.pending_close_at {
                 if clock.beat + 1e-9 >= close {
                     self.pending_close_at = None;
+                    let start = self.take_start.unwrap_or(close);
+                    self.loop_beats = Some((close - start).max(MIN_FREE_LOOP_BEATS));
                     let next = if self.close_then_play {
                         LooperPhase::Playing
                     } else {

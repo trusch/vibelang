@@ -404,8 +404,8 @@ impl LooperInstance {
             (Gesture::Press, P::Playing) => self.command(Command::Overdub, clock),
             (Gesture::Press, P::Overdubbing) => self.command(Command::EndOverdub, clock),
             (Gesture::Press, P::Stopped) => self.command(Command::Play, clock),
-            // The first press of the pair already ran (e.g. play → overdub);
-            // a double-press means "stop", so revert that and stop.
+            // The first physical press of the pair already ran (e.g. play →
+            // overdub); a double-press means "stop", so revert that and stop.
             (Gesture::DoublePress, P::Overdubbing) => {
                 let mut actions = self.command(Command::AbortOverdub, clock);
                 actions.extend(self.command(Command::Stop, clock));
@@ -893,7 +893,16 @@ impl LooperManager {
                 continue;
             }
             let gestures = inst.buttons[idx].on_level(high, clock.now);
+            let footswitch_double_press = action == LooperControlAction::Footswitch
+                && gestures.contains(&Gesture::DoublePress);
             for gesture in gestures {
+                // The decoder reports the second edge as Press + DoublePress.
+                // For a footswitch the double gesture supersedes that edge's
+                // Press; otherwise an overdub would be committed before the
+                // DoublePress handler gets a chance to discard it.
+                if footswitch_double_press && gesture == Gesture::Press {
+                    continue;
+                }
                 actions.extend(inst.dedicated(action, gesture, clock));
             }
         }

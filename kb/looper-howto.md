@@ -76,7 +76,7 @@ Footswitch (`.control`), Boss RC-1 order:
 | idle | record | – | clear |
 | recording | close loop → playing | close loop → stopped | clear |
 | playing | overdub | stop | clear |
-| overdubbing | back to playing | drop the pass, stop | clear |
+| overdubbing | back to playing | MIDI: drop the pass; audio: keep the layer; stop | clear |
 | stopped | play (on the bar) | – | clear |
 
 Dedicated buttons react to presses only. `record` while recording closes
@@ -88,8 +88,10 @@ plays and overdubs; `undo` reverts the last overdub pass (MIDI only).
 * Takes start and close on the **nearest bar line**. A tap up to half a
   bar late is back-dated (audio: through the ring buffer's pre-roll;
   MIDI: the take start is the previous bar), a tap early waits for the
-  bar. `.free()` disables snapping; when the transport is stopped every
-  transition is immediate.
+  bar. Re-recording over an existing audio loop has no fresh pre-roll, so
+  it starts at the live scheduled edge and measures its new length from
+  that edge. `.free()` disables snapping; when the transport is stopped
+  every transition is immediate.
 * `.bars(n)` closes the take by itself after `n` bars.
 * Audio loop points are sent as time-tagged `/n_set` bundles at least
   20 ms ahead, so they land on the bar to within one control block
@@ -151,11 +153,14 @@ practical pedal setup.
 `GET /loopers` lists every looper with `phase` (`idle`, `recording`,
 `playing`, `overdubbing`, `stopped`), `has_loop`, `loop_beats`,
 `loop_bars` and `source` (`midi` / `audio`). The snapshot lives in
-`State::loopers` and is refreshed by the MIDI handler tick.
+`State::loopers` and is refreshed by the MIDI handler tick. For a
+fixed-bar take, `has_loop` remains false until its scheduled close lands.
 
 ## Limitations
 
-* Audio loopers have no undo (one buffer). `undo` is MIDI-only.
+* Audio loopers have no undo (one buffer). `undo` is MIDI-only, and a
+  double-tap while overdubbing stops but cannot remove audio already
+  written by that pass.
 * The ring pre-roll for back-dated starts only exists while no loop is
   present: re-recording over an existing loop starts at the tap itself.
 * Buffer sizing assumes 48 kHz; at 96 kHz `max_seconds` is effectively

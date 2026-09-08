@@ -943,6 +943,8 @@ fn midi_footswitch_records_closes_on_bar_overdubs_stops_and_clears() {
     let first = press(&mut manager, &clk_t(14.0, 100.0));
     assert_eq!(manager.phase(id), Some(LooperPhase::Overdubbing));
     assert!(first.is_empty());
+    manager.handle_note_on(device, 0, 72, 100, &clk_t(14.05, 100.05));
+    manager.handle_note_off(device, 0, 72, &clk_t(14.1, 100.1));
     let second = press(&mut manager, &clk_t(14.2, 100.2));
     assert!(second
         .iter()
@@ -953,6 +955,15 @@ fn midi_footswitch_records_closes_on_bar_overdubs_stops_and_clears() {
     // Press → play again from the grid.
     let resumed = press(&mut manager, &clk_t(20.0, 200.0));
     assert!(started_pattern_id(&resumed).is_some());
+    let resumed_pattern = generated_pattern(&resumed);
+    assert!(
+        resumed_pattern
+            .steps
+            .iter()
+            .all(|step| step.params.get("note") != Some(&72.0)),
+        "double-press must discard notes from the aborted overdub: {:?}",
+        resumed_pattern.steps
+    );
     assert_eq!(manager.phase(id), Some(LooperPhase::Playing));
 
     // Hold → clear.
@@ -1156,10 +1167,13 @@ fn audio_footswitch_schedules_loop_points_on_the_bar() {
     assert_eq!(undub, vec![(PARAM_OVERDUB.to_string(), 0.0, None)]);
     assert_eq!(manager.phase(id), Some(LooperPhase::Playing));
 
-    // Double-press → stop (play=0), loop kept.
+    // Double-press → stop (play=0), loop kept. A one-buffer audio
+    // overdub is already written, so AbortOverdub cannot roll it back and
+    // must not clear the loop while stopping.
     press(&mut manager, &clk_t(12.0, 500.0));
     let stop = param_sets(&press(&mut manager, &clk_t(12.1, 500.1)));
     assert_eq!(find_set(&stop, PARAM_PLAY).1, 0.0);
+    assert!(stop.iter().all(|(param, _, _)| param != PARAM_CLEAR));
     assert_eq!(manager.phase(id), Some(LooperPhase::Stopped));
     assert!(manager.instance(id).unwrap().has_loop());
 
@@ -1197,11 +1211,57 @@ fn audio_fixed_bars_schedules_the_close_with_the_start() {
         .iter()
         .any(|(p, v, at)| p == PARAM_PLAY && *v == 1.0 && *at == Some(12.0)));
     assert_eq!(manager.phase(id), Some(LooperPhase::Recording));
+    assert!(!manager.instance(id).unwrap().has_loop());
+    assert_eq!(manager.instance(id).unwrap().loop_beats(), None);
+    assert!(!manager.instance(id).unwrap().status(4.0).has_loop);
     manager.tick(&clk(11.9));
     assert_eq!(manager.phase(id), Some(LooperPhase::Recording));
+    assert!(!manager.instance(id).unwrap().has_loop());
     manager.tick(&clk(12.0));
     assert_eq!(manager.phase(id), Some(LooperPhase::Playing));
+    assert!(manager.instance(id).unwrap().has_loop());
     assert_eq!(manager.instance(id).unwrap().loop_beats(), Some(8.0));
+}
+
+#[test]
+fn audio_re_record_starts_at_live_edge_and_counts_length_from_it() {
+    let config = audio_config(
+        "fixed",
+        5,
+        vec![
+            button(PEDAL, 36, LooperControlAction::Record),
+            button(PEDAL, 37, LooperControlAction::Play),
+        ],
+        LoopLength::Bars(1),
+    );
+    let id = config.id;
+    let pad = MidiDeviceId::new(PEDAL);
+    let mut manager = LooperManager::new();
+    manager.reconcile(&[config]);
+
+    tap(&mut manager, pad, 36, &clk(0.0));
+    manager.tick(&clk(4.0));
+    assert!(manager.instance(id).unwrap().has_loop());
+
+    let sets = param_sets(&tap(&mut manager, pad, 36, &clk(8.1)));
+    let rec_at = sets
+        .iter()
+        .find_map(|(param, value, at)| (param == PARAM_REC && *value == 1.0).then_some(*at))
+        .flatten()
+        .expect("replacement rec edge is scheduled");
+    assert_eq!(find_set(&sets, PARAM_OFFSET).1, 0.0);
+
+    let state = manager.instance(id).unwrap().audio_state().unwrap();
+    assert_eq!(state.take_start(), Some(rec_at));
+    assert_eq!(state.pending_close_at(), Some(rec_at + 4.0));
+    assert!(!state.has_loop());
+
+    manager.tick(&clk(rec_at + 4.0 - 0.01));
+    assert!(!manager.instance(id).unwrap().has_loop());
+    manager.tick(&clk(rec_at + 4.0));
+    let state = manager.instance(id).unwrap().audio_state().unwrap();
+    assert!(state.has_loop());
+    assert_eq!(state.loop_beats(), Some(4.0));
 }
 
 #[test]
