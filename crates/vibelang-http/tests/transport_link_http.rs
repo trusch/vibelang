@@ -239,9 +239,15 @@ async fn patch_transport_forwards_link_requests_to_the_runtime() {
     assert_eq!(s.link.quantum, 8.0);
 }
 
+/// Link-enabled tests join the host's real Link session: run them one at a
+/// time so peer counts are deterministic.
+#[cfg(feature = "link")]
+static LINK_SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[cfg(feature = "link")]
 #[tokio::test]
 async fn patch_transport_enables_link_when_compiled_in() {
+    let _serial = LINK_SERIAL.lock().await;
     let mut runtime = Runtime::new(NoopBackend);
     let state = runtime.state().clone();
     let port = spawn_server(&runtime);
@@ -259,4 +265,54 @@ async fn patch_transport_enables_link_when_compiled_in() {
     assert_eq!(body["link"]["enabled"], json!(true));
     assert_eq!(body["link"]["quantum"], json!(3.0));
     assert!(state.read().await.link.enabled);
+}
+
+/// End-to-end: a second Link peer (a plain `LinkSync` with networking on)
+/// shows up in `GET /transport` as `peers: 1`, and its tempo change lands
+/// in `bpm`. Assumes no foreign Link peer on the LAN.
+#[cfg(feature = "link")]
+#[tokio::test]
+async fn get_transport_reports_real_peer_and_its_tempo() {
+    let _serial = LINK_SERIAL.lock().await;
+    let mut runtime = Runtime::new(NoopBackend);
+    let port = spawn_server(&runtime);
+
+    let (status, _) = request(port, "PATCH", "/transport", Some(&json!({ "link": true }))).await;
+    assert_eq!(status, "HTTP/1.1 200 OK");
+    runtime.tick().await;
+
+    let peer = vibelang_core::LinkSync::new(120.0);
+    peer.set_enabled(true);
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        runtime.tick().await;
+        if runtime.state().read().await.link.peers == 1 && peer.num_peers() == 1 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "Link peer discovery timed out");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let (_, body) = request(port, "GET", "/transport", None).await;
+    assert_eq!(body["link"]["enabled"], json!(true));
+    assert_eq!(body["link"]["peers"], json!(1));
+
+    peer.set_tempo(101.0, Instant::now());
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        runtime.tick().await;
+        if (runtime.state().read().await.tempo - 101.0).abs() < 1e-3 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "peer tempo did not reach the runtime"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let (_, body) = request(port, "GET", "/transport", None).await;
+    // Link encodes the timeline in microseconds per beat, so the tempo a
+    // peer sees is only accurate to ~1e-4 BPM.
+    let bpm = body["bpm"].as_f64().expect("bpm is a number");
+    assert!((bpm - 101.0).abs() < 0.01, "bpm {bpm}");
 }
