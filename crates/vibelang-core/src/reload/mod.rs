@@ -436,6 +436,25 @@ pub fn synthdef_body_changed(current: &State, new: &ScriptState, synthdef: &str)
     }
 }
 
+/// Compute the `SetLink` payload a reload must send, if any.
+///
+/// Returns `Some((enabled, quantum))` when the script's explicit `link(...)`
+/// flag differs from the runtime, or its explicit `link_quantum(...)` differs
+/// from the runtime quantum. `quantum` is `None` when only the flag changed.
+fn link_diff(
+    current: &crate::state::LinkStatus,
+    enabled: Option<bool>,
+    quantum: Option<f64>,
+) -> Option<(bool, Option<f64>)> {
+    let enabled_changed = enabled.is_some_and(|e| e != current.enabled);
+    let quantum = quantum.filter(|q| (q - current.quantum).abs() > f64::EPSILON);
+    if enabled_changed || quantum.is_some() {
+        Some((enabled.unwrap_or(current.enabled), quantum))
+    } else {
+        None
+    }
+}
+
 /// Calculate the diff between current runtime state and new script state.
 pub fn calculate_diff(current: &State, new: &ScriptState, current_routes: &RouteMap) -> ReloadDiff {
     let mut diff = ReloadDiff::default();
@@ -449,6 +468,11 @@ pub fn calculate_diff(current: &State, new: &ScriptState, current_routes: &Route
     if current.time_sig != new.time_sig {
         diff.time_sig_changed = Some(new.time_sig);
     }
+
+    // Ableton Link: only what the script explicitly asked for, and only when
+    // it differs from the runtime, so a Bitwig-side or CLI-side change
+    // survives unrelated hot reloads.
+    diff.link_changed = link_diff(&current.link, new.link_enabled, new.link_quantum);
 
     // Groups
     //
@@ -939,6 +963,59 @@ mod tests {
         let diff = calculate_diff(&current, &new, &RouteMap::new());
 
         assert!(!diff.has_changes());
+    }
+
+    #[test]
+    fn link_diff_emits_only_when_script_disagrees_with_runtime() {
+        let mut current = State::default(); // link disabled, quantum 4
+        let routes = RouteMap::new();
+
+        // Script silent about Link: nothing to send.
+        let diff = calculate_diff(&current, &ScriptState::new(), &routes);
+        assert_eq!(diff.link_changed, None);
+
+        // Script asks for Link while runtime has it off.
+        let diff = calculate_diff(&current, &ScriptState::new().with_link(true), &routes);
+        assert_eq!(diff.link_changed, Some((true, None)));
+        assert!(diff.has_changes());
+        assert!(diff.summary().contains("link"));
+
+        // Runtime already Linked (e.g. via --link): same request is a no-op,
+        // and a silent script must not disable it.
+        current.link.enabled = true;
+        let diff = calculate_diff(&current, &ScriptState::new().with_link(true), &routes);
+        assert_eq!(diff.link_changed, None);
+        let diff = calculate_diff(&current, &ScriptState::new(), &routes);
+        assert_eq!(diff.link_changed, None);
+
+        // Explicit link(false) turns it off.
+        let diff = calculate_diff(&current, &ScriptState::new().with_link(false), &routes);
+        assert_eq!(diff.link_changed, Some((false, None)));
+
+        // Quantum alone: keeps the current enable flag, carries the quantum.
+        let diff = calculate_diff(
+            &current,
+            &ScriptState::new().with_link_quantum(3.0),
+            &routes,
+        );
+        assert_eq!(diff.link_changed, Some((true, Some(3.0))));
+
+        // Same quantum as runtime: nothing to send.
+        let diff = calculate_diff(
+            &current,
+            &ScriptState::new().with_link(true).with_link_quantum(4.0),
+            &routes,
+        );
+        assert_eq!(diff.link_changed, None);
+
+        // Both change at once.
+        current.link.enabled = false;
+        let diff = calculate_diff(
+            &current,
+            &ScriptState::new().with_link(true).with_link_quantum(8.0),
+            &routes,
+        );
+        assert_eq!(diff.link_changed, Some((true, Some(8.0))));
     }
 
     #[test]

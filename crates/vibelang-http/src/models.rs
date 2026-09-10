@@ -36,6 +36,29 @@ pub struct TransportState {
     /// Server timestamp when this state was captured (milliseconds since Unix epoch).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server_time_ms: Option<u64>,
+    /// Ableton Link session status.
+    pub link: LinkState,
+}
+
+/// Ableton Link session status as reported by `GET /transport`.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct LinkState {
+    /// Whether Link is the active transport time source.
+    pub enabled: bool,
+    /// Number of other peers in the session (0 when disabled).
+    pub peers: usize,
+    /// Quantum (beats per bar) used for phase alignment.
+    pub quantum: f64,
+}
+
+impl From<vibelang_core::LinkStatus> for LinkState {
+    fn from(s: vibelang_core::LinkStatus) -> Self {
+        Self {
+            enabled: s.enabled,
+            peers: s.peers,
+            quantum: s.quantum,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -49,6 +72,10 @@ pub struct TransportUpdate {
     pub bpm: Option<f64>,
     pub time_signature: Option<TimeSignature>,
     pub quantization_beats: Option<f64>,
+    /// Enable or disable Ableton Link.
+    pub link: Option<bool>,
+    /// Ableton Link quantum in beats (must be finite and > 0).
+    pub link_quantum: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]

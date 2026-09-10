@@ -256,6 +256,8 @@ fn classify_identifier(
         "set_tempo",
         "set_time_signature",
         "set_quantization",
+        "link",
+        "link_quantum",
         "load_sample",
         "load_sfz",
         "define_synthdef",

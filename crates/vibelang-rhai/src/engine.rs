@@ -510,6 +510,29 @@ mod tests {
     }
 
     #[test]
+    fn test_link_functions_populate_script_state() {
+        let mut engine = ScriptEngine::new();
+
+        // Silent script: nothing requested.
+        let state = engine.execute("set_tempo(120);").unwrap();
+        assert_eq!(state.link_enabled, None);
+        assert_eq!(state.link_quantum, None);
+
+        // Explicit requests, int and float overloads.
+        let state = engine.execute("link(true); link_quantum(3);").unwrap();
+        assert_eq!(state.link_enabled, Some(true));
+        assert_eq!(state.link_quantum, Some(3.0));
+
+        let state = engine.execute("link(false); link_quantum(2.5);").unwrap();
+        assert_eq!(state.link_enabled, Some(false));
+        assert_eq!(state.link_quantum, Some(2.5));
+
+        // Invalid quantum is ignored rather than recorded.
+        let state = engine.execute("link_quantum(0);").unwrap();
+        assert_eq!(state.link_quantum, None);
+    }
+
+    #[test]
     fn test_execute_with_group() {
         let mut engine = ScriptEngine::new();
         let state = engine

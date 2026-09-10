@@ -26,12 +26,27 @@ export interface TransportState {
     loop_beat?: number;
     /** Server timestamp when this state was captured (ms since Unix epoch) */
     server_time_ms?: number;
+    /** Ableton Link session status */
+    link: LinkState;
+}
+
+export interface LinkState {
+    /** Whether Link is the active transport time source */
+    enabled: boolean;
+    /** Number of other peers in the session (0 when disabled) */
+    peers: number;
+    /** Quantum (beats per bar) used for phase alignment */
+    quantum: number;
 }
 
 export interface TransportUpdate {
     bpm?: number;
     time_signature?: TimeSignature;
     quantization_beats?: number;
+    /** Enable or disable Ableton Link */
+    link?: boolean;
+    /** Ableton Link quantum in beats (> 0) */
+    link_quantum?: number;
 }
 
 // =============================================================================

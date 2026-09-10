@@ -67,6 +67,17 @@ enum Commands {
         #[cfg_attr(not(feature = "api"), arg(hide = true))]
         api_allow_extensions: bool,
 
+        /// Join an Ableton Link session at startup (tempo, phase and
+        /// start/stop follow Bitwig/Live/any Link peer on the LAN)
+        #[arg(long)]
+        #[cfg_attr(not(feature = "link"), arg(hide = true))]
+        link: bool,
+
+        /// Ableton Link quantum in beats (bar length used for phase alignment)
+        #[arg(long, value_name = "BEATS")]
+        #[cfg_attr(not(feature = "link"), arg(hide = true))]
+        link_quantum: Option<f64>,
+
         /// Include paths for imports
         #[arg(short = 'I', long = "include")]
         include_paths: Vec<PathBuf>,
@@ -189,6 +200,8 @@ async fn main() -> Result<()> {
             api_port: 1606,
             api_bind: std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
             api_allow_extensions: false,
+            link: false,
+            link_quantum: None,
             include_paths: Vec::new(),
             scsynth_addr: "127.0.0.1:57110".to_string(),
             no_boot: false,
@@ -219,6 +232,8 @@ async fn main() -> Result<()> {
             api_port,
             api_bind,
             api_allow_extensions,
+            link,
+            link_quantum,
             include_paths,
             scsynth_addr,
             no_boot,
@@ -249,6 +264,8 @@ async fn main() -> Result<()> {
                 api_port,
                 api_bind,
                 api_allow_extensions,
+                link,
+                link_quantum,
                 include_paths,
                 scsynth_addr,
                 no_boot,
@@ -296,6 +313,8 @@ async fn run_simple_mode(
     #[allow(unused_variables)] api_port: u16,
     #[allow(unused_variables)] api_bind: std::net::IpAddr,
     #[allow(unused_variables)] api_allow_extensions: bool,
+    link: bool,
+    link_quantum: Option<f64>,
     include_paths: Vec<PathBuf>,
     scsynth_addr: String,
     no_boot: bool,
@@ -618,6 +637,30 @@ async fn run_simple_mode(
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
     });
+
+    // Join the Ableton Link session before the first script load so the
+    // script's own `link(...)` (or silence) diffs against an already-Linked
+    // runtime instead of racing it.
+    if link || link_quantum.is_some() {
+        if let Some(q) = link_quantum {
+            if !(q.is_finite() && q > 0.0) {
+                anyhow::bail!("--link-quantum must be a positive number of beats, got {q}");
+            }
+        }
+        handle
+            .send(
+                TransportMessage::SetLink {
+                    enabled: link,
+                    quantum: link_quantum,
+                }
+                .into(),
+            )
+            .await
+            .context("Failed to enable Ableton Link")?;
+        if link {
+            info!("Ableton Link requested via --link");
+        }
+    }
 
     // Execute initial script
     info!("Loading script: {}", file.display());

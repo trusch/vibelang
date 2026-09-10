@@ -22,8 +22,39 @@ pub fn register(engine: &mut Engine) {
     engine.register_fn("set_quantization", set_quantization_int);
     engine.register_fn("get_quantization", get_quantization);
 
+    // Ableton Link
+    engine.register_fn("link", link);
+    engine.register_fn("link_quantum", link_quantum);
+    engine.register_fn("link_quantum", link_quantum_int);
+
     // Transport info (from context, not runtime - returns script-time values)
     engine.register_fn("get_current_bar", get_current_bar);
+}
+
+/// Enable or disable Ableton Link as the transport time source.
+///
+/// Only an explicit call is recorded; a script that never calls `link(...)`
+/// leaves the runtime's Link state (CLI `--link`, HTTP, a peer) untouched.
+pub fn link(enabled: bool) {
+    context::with_state(|state| {
+        state.link_enabled = Some(enabled);
+    });
+}
+
+/// Set the Ableton Link quantum (beats per bar used for phase alignment).
+/// Non-finite or non-positive values are ignored.
+pub fn link_quantum(beats: f64) {
+    if !(beats.is_finite() && beats > 0.0) {
+        return;
+    }
+    context::with_state(|state| {
+        state.link_quantum = Some(beats);
+    });
+}
+
+/// Set the Ableton Link quantum (integer overload).
+pub fn link_quantum_int(beats: i64) {
+    link_quantum(beats as f64);
 }
 
 /// Set the tempo in BPM. Clamped to 1.0–999.0.

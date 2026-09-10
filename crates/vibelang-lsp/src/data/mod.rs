@@ -76,6 +76,20 @@ pub fn get_api_docs() -> &'static HashMap<&'static str, ApiFunctionDoc> {
                 ],
             },
             ApiFunctionDoc {
+                name: "link",
+                signature: "(enabled: bool)",
+                description: "Enable or disable Ableton Link. When enabled, tempo, beat phase and start/stop follow the Link session (Bitwig, Ableton Live, any Link peer on the LAN). Scripts that never call link() leave the runtime's Link state untouched across reloads.",
+                example: "link(true);",
+                parameters: &[("enabled", "bool", "true to join the Link session, false to leave it")],
+            },
+            ApiFunctionDoc {
+                name: "link_quantum",
+                signature: "(beats: float)",
+                description: "Set the Ableton Link quantum: the bar length in beats used to align phase with other peers. Defaults to 4.",
+                example: "link_quantum(4);",
+                parameters: &[("beats", "float", "Quantum in beats (> 0), usually the time-signature numerator")],
+            },
+            ApiFunctionDoc {
                 name: "voice",
                 signature: "(name: string) -> Voice",
                 description: "Create a voice builder for a synth or sample voice. Voices are the sound sources that patterns and melodies trigger.",

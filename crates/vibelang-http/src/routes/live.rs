@@ -43,6 +43,7 @@ fn build_transport_state(s: &vibelang_core::State) -> TransportState {
         loop_beats,
         loop_beat,
         server_time_ms: Some(server_time_ms),
+        link: s.link.into(),
     }
 }
 

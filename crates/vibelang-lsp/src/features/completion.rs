@@ -94,6 +94,8 @@ fn get_snippet_for_function(name: &str) -> String {
         "set_tempo" => "set_tempo($1)$0".to_string(),
         "set_quantization" => "set_quantization(\"$1\")$0".to_string(),
         "set_time_signature" => "set_time_signature($1, $2)$0".to_string(),
+        "link" => "link(${1:true})$0".to_string(),
+        "link_quantum" => "link_quantum(${1:4})$0".to_string(),
         "db" => "db($1)$0".to_string(),
         "bars" => "bars($1)$0".to_string(),
         "note" => "note($1, $2)$0".to_string(),

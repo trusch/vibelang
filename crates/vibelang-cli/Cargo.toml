@@ -20,7 +20,7 @@ midi = ["vibelang-core/midi", "vibelang-rhai/midi", "vibelang-http?/midi", "dep:
 pipewire-midi2 = ["midi", "vibelang-core/pipewire-midi2"]
 api = ["dep:vibelang-http"]
 # Ableton Link session sync (GPL-2.0-or-later Link SDK linked in via rusty_link).
-link = ["vibelang-core/link"]
+link = ["vibelang-core/link", "vibelang-http?/link"]
 lsp = ["dep:vibelang-lsp"]
 
 # Script extensions (filesystem, exec, networking)

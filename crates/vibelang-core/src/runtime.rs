@@ -385,6 +385,14 @@ impl<B: Backend> Runtime<B> {
             let mut state = self.state.write().await;
             state.link.enabled = false;
             state.link.peers = 0;
+            // Remember the quantum even without a live LinkSync so a later
+            // enable (and the API surfaces) see the requested value.
+            if let Some(q) = quantum.filter(|q| q.is_finite() && *q > 0.0) {
+                state.link.quantum = match &self.link {
+                    Some(link) => link.quantum(),
+                    None => q,
+                };
+            }
         }
         Ok(())
     }
@@ -1827,6 +1835,20 @@ impl<B: Backend> Runtime<B> {
                 time_sig.denominator
             );
             self.transport.set_time_signature(time_sig).await?;
+        }
+
+        // Apply Ableton Link change if needed (only when the script's explicit
+        // request differs from the runtime; see `reload::calculate_diff`).
+        if let Some((enabled, quantum)) = diff.link_changed {
+            tracing::debug!(
+                "Reload: Ableton Link enabled={} quantum={:?}",
+                enabled,
+                quantum
+            );
+            if let Err(e) = self.set_link(enabled, quantum).await {
+                // Feature off (or wasm): keep the rest of the reload alive.
+                tracing::warn!("Reload: Ableton Link request ignored: {}", e);
+            }
         }
         Ok(())
     }
@@ -5064,6 +5086,84 @@ mod tests {
             let group = state.groups.get(&GroupId::new(1)).unwrap();
             assert!(!group.muted);
         }
+    }
+
+    #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+    #[tokio::test]
+    async fn test_reload_applies_link_only_when_script_changes_it() {
+        use crate::message::ReloadMessage;
+        use crate::reload::ScriptState;
+
+        let mut runtime = Runtime::new(MockBackend);
+
+        // link(true) + link_quantum(3) from the script.
+        runtime
+            .send(
+                ReloadMessage::Apply {
+                    state: ScriptState::new().with_link(true).with_link_quantum(3.0),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+        {
+            let state = runtime.state.read().await;
+            assert!(state.link.enabled);
+            assert_eq!(state.link.quantum, 3.0);
+        }
+        let link = runtime.link.clone().expect("LinkSync created by reload");
+        assert!(link.is_enabled());
+
+        // A script that never mentions Link must leave it alone (a peer-side
+        // or CLI-side change survives unrelated hot reloads).
+        runtime
+            .send(
+                ReloadMessage::Apply {
+                    state: ScriptState::new(),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+        assert!(link.is_enabled());
+        assert!(runtime.state.read().await.link.enabled);
+        assert_eq!(link.quantum(), 3.0);
+
+        // Explicit link(false) detaches.
+        runtime
+            .send(
+                ReloadMessage::Apply {
+                    state: ScriptState::new().with_link(false),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+        assert!(!link.is_enabled());
+        assert!(!runtime.state.read().await.link.enabled);
+        assert!(runtime.transport.link().is_none());
+    }
+
+    #[tokio::test]
+    async fn test_set_link_disabled_records_quantum() {
+        let mut runtime = Runtime::new(MockBackend);
+        runtime
+            .send(
+                TransportMessage::SetLink {
+                    enabled: false,
+                    quantum: Some(6.0),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+        let state = runtime.state.read().await;
+        assert!(!state.link.enabled);
+        assert_eq!(state.link.quantum, 6.0);
     }
 
     #[tokio::test]

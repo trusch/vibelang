@@ -1,0 +1,24 @@
+// Ableton Link demo: vibelang follows (and drives) a Link session.
+//
+// Bitwig setup: Settings → Synchronization → enable "Ableton Link"
+// (and "Link start/stop sync"), then press play in Bitwig. Tempo, bar
+// phase and start/stop stay in sync with vibelang. Any other Link peer
+// on the LAN (Ableton Live, a phone app) joins the same session.
+//
+// Run:  vibe run --link examples/link_demo.vibe
+// or leave `link(true)` below to join from the script itself.
+
+import "stdlib/drums/kicks/kick_909.vibe";
+import "stdlib/drums/hihats/hihat_909_closed.vibe";
+
+link(true);
+link_quantum(4);   // bar length in beats used for phase alignment
+set_tempo(120);    // pushed into the session; peers can change it too
+
+define_group("Drums", || {
+    let kick = voice("kick").synth("kick_909").gain(db(-6));
+    let hat = voice("hat").synth("hihat_909_closed").gain(db(-12));
+
+    pattern("four").on(kick).step("x... x... x... x...").start();
+    pattern("offbeat").on(hat).step("..x. ..x. ..x. ..x.").start();
+});

@@ -285,6 +285,14 @@ pub struct ReloadDiff {
     /// Whether time signature changed.
     pub time_sig_changed: Option<crate::types::TimeSignature>,
 
+    /// Ableton Link change: `(enabled, quantum)`.
+    ///
+    /// `Some` only when the script's `link(...)` / `link_quantum(...)` differ
+    /// from the runtime's current [`crate::state::LinkStatus`], so unrelated
+    /// reloads never re-send `SetLink` (a peer-side change must survive).
+    /// `quantum` is `None` when only the enable flag changed.
+    pub link_changed: Option<(bool, Option<f64>)>,
+
     /// Group changes.
     pub groups: EntityDiff<crate::types::GroupId, super::script_state::GroupConfig>,
 
@@ -352,6 +360,7 @@ impl Default for ReloadDiff {
         Self {
             tempo_changed: None,
             time_sig_changed: None,
+            link_changed: None,
             groups: EntityDiff {
                 created: HashMap::new(),
                 deleted: Vec::new(),
@@ -439,6 +448,7 @@ impl ReloadDiff {
     pub fn has_changes(&self) -> bool {
         self.tempo_changed.is_some()
             || self.time_sig_changed.is_some()
+            || self.link_changed.is_some()
             || self.groups.has_changes()
             || self.voices.has_changes()
             || self.patterns.has_changes()
@@ -475,6 +485,9 @@ impl ReloadDiff {
         }
         if self.time_sig_changed.is_some() {
             parts.push("time_sig".to_string());
+        }
+        if self.link_changed.is_some() {
+            parts.push("link".to_string());
         }
         if self.groups.has_changes() {
             parts.push(format!(

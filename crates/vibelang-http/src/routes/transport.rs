@@ -45,6 +45,7 @@ fn build_transport_state(s: &vibelang_core::State) -> TransportState {
         loop_beats,
         loop_beat,
         server_time_ms: Some(server_time_ms),
+        link: s.link.into(),
     }
 }
 
@@ -92,6 +93,43 @@ pub async fn update_transport(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(ErrorResponse::internal(&format!(
                     "Failed to set time signature: {}",
+                    e
+                ))),
+            ));
+        }
+    }
+
+    // Apply Ableton Link change. `link` alone toggles; `link_quantum` alone
+    // keeps the current enable flag and only updates the quantum.
+    if update.link.is_some() || update.link_quantum.is_some() {
+        if let Some(q) = update.link_quantum {
+            if !(q.is_finite() && q > 0.0) {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    Json(ErrorResponse::bad_request(
+                        "link_quantum must be a positive number of beats",
+                    )),
+                ));
+            }
+        }
+        let enabled = match update.link {
+            Some(enabled) => enabled,
+            None => state.with_state(|s| s.link.enabled).await,
+        };
+        if let Err(e) = state
+            .send(
+                TransportMessage::SetLink {
+                    enabled,
+                    quantum: update.link_quantum,
+                }
+                .into(),
+            )
+            .await
+        {
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse::internal(&format!(
+                    "Failed to set Ableton Link: {}",
                     e
                 ))),
             ));

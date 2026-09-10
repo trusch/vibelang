@@ -535,6 +535,19 @@ pub struct ScriptState {
     /// immediately, no boundary wait" ([`super::ChangeQuant::Immediate`]).
     pub quantization: Option<f64>,
 
+    /// Ableton Link enable request (`link(true|false)`).
+    ///
+    /// `None` means the script never called `link(...)`; the runtime keeps
+    /// whatever Link state it has (CLI `--link`, HTTP PATCH, a previous
+    /// script) untouched across reloads.
+    pub link_enabled: Option<bool>,
+
+    /// Ableton Link quantum in beats (`link_quantum(n)`).
+    ///
+    /// `None` means the script never called `link_quantum(...)`; the runtime
+    /// keeps its current quantum.
+    pub link_quantum: Option<f64>,
+
     /// Groups defined in the script.
     pub groups: HashMap<GroupId, GroupConfig>,
 
@@ -1132,6 +1145,18 @@ impl ScriptState {
     /// Builder method to set time signature.
     pub fn with_time_signature(mut self, time_sig: TimeSignature) -> Self {
         self.time_sig = time_sig;
+        self
+    }
+
+    /// Builder method to request Ableton Link on or off.
+    pub fn with_link(mut self, enabled: bool) -> Self {
+        self.link_enabled = Some(enabled);
+        self
+    }
+
+    /// Builder method to set the Ableton Link quantum in beats.
+    pub fn with_link_quantum(mut self, quantum: f64) -> Self {
+        self.link_quantum = Some(quantum);
         self
     }
 

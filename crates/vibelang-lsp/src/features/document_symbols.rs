@@ -396,6 +396,8 @@ fn extract_transport_symbols(content: &str, symbols: &mut Vec<DocumentSymbol>) {
         ("set_tempo", "tempo"),
         ("set_time_signature", "time signature"),
         ("set_quantization", "quantization"),
+        (r"\blink_quantum\s*\(", "link quantum"),
+        (r"\blink\s*\(", "ableton link"),
     ];
 
     for (pattern, detail) in patterns {

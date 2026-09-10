@@ -12,6 +12,8 @@ categories = ["multimedia::audio", "web-programming"]
 default = ["native", "midi"]
 native = ["vibelang-core/native"]
 midi = ["vibelang-core/midi", "dep:midir"]
+# Ableton Link: lets the feature-gated PATCH /transport link test run.
+link = ["vibelang-core/link"]
 
 [dependencies]
 # Core runtime
