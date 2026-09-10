@@ -1270,6 +1270,12 @@ midi_monitor(true);  // See MIDI messages in console
 midi.keyboard().to(voice_object);  // Play a voice with MIDI keyboard
 ```
 
+### Ableton Link
+
+Sync tempo, bar phase and start/stop with Bitwig, Live or any Link peer on
+your network: run with `vibe run --link track.vibe` or add `link(true);` next
+to `set_tempo(...)`. See `kb/link-howto.md`.
+
 ### SFZ Instruments
 
 Load sampled instruments:

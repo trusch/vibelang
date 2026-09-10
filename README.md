@@ -52,6 +52,7 @@ That's a whole beat. Just run it and edit while it plays.
 | **Git-Friendly** | Your music is plain text. Diff it, branch it, collaborate on it. |
 | **SuperCollider Powered** | Professional-grade audio engine under the hood |
 | **HTTP API** | REST + WebSocket control on port 1606 — drive playback and parameters from external tools |
+| **Ableton Link** | Tempo, bar phase and start/stop stay in sync with Bitwig, Live or any Link peer on the LAN — `vibe run --link` or `link(true)` in the script |
 | **Zero Config** | `cargo install vibelang-cli` and you're ready to make music |
 
 <br>
@@ -93,6 +94,19 @@ vibe hello.vibe
 ```
 
 Edit the pattern. Save. Hear it change. **That's the vibe.**
+
+### Sync with Bitwig (Ableton Link)
+
+```bash
+vibe run --link hello.vibe
+```
+
+or put `link(true);` in the script. Turn on Ableton Link in Bitwig
+(Settings → Synchronization, plus Link start/stop) and tempo, bar phase
+and play/stop follow whichever side changes them last. `link_quantum(4)`
+sets the bar length used for phase alignment; `GET /transport` reports
+`link: {enabled, peers, quantum}`. Details, Bitwig setup and
+troubleshooting: [kb/link-howto.md](kb/link-howto.md).
 
 ### Live Hardware Profiles
 
@@ -266,7 +280,26 @@ Found a bug? Have an idea? [Open an issue](https://github.com/trusch/vibelang/is
 
 ## 📄 License
 
-MIT
+The vibelang crates are licensed under MIT OR Apache-2.0.
+
+**Ableton Link builds are GPL.** The default `vibelang-cli` build enables
+the `link` feature, which compiles in the Ableton Link SDK through
+`rusty_link` (GPL-2.0-or-later). MIT and Apache-2.0 are GPL-compatible, so
+vibelang's own licence is unaffected, but a binary that bundles Link must be
+distributed under the GPL's terms (source availability, which this
+repository satisfies). Private use is unaffected either way.
+
+For a Link-free binary under MIT/Apache terms only, drop the default
+features and re-add everything except `link`:
+
+```bash
+cargo install vibelang-cli --no-default-features \
+    --features "midi,pipewire-midi2,api,lsp,extensions"
+```
+
+`pipewire-midi2` is desktop-Linux only; leave it out on other platforms.
+Such a build hides `--link`, ignores `link(true)` in scripts with a warning,
+and does not pull `rusty_link` into the dependency tree.
 
 ---
 

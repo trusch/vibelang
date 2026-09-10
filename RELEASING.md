@@ -17,6 +17,14 @@ Crates must be published in this order — each level depends only on previously
 | 6 | `vibelang-cli` | core, rhai, dsp, std, lsp, http |
 | — | `vibelang-wasm` | core, rhai, dsp (publish manually if needed) |
 
+## Licensing and build requirements for published binaries
+
+Default-feature builds of `vibelang-cli` include Ableton Link via `rusty_link`
+(GPL-2.0-or-later), so any published binary is distributed under GPL terms and
+its build host needs `cmake`, a C++ compiler (`g++`/`clang++`) and `libclang`;
+ship `--no-default-features --features "midi,pipewire-midi2,api,lsp,extensions"`
+builds for a Link-free MIT/Apache-only binary (see README, License).
+
 ## Release Checklist
 
 ### 0. Registry config

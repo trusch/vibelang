@@ -1,5 +1,29 @@
 # Unreleased
 
+## Ableton Link
+
+- **Link session sync** (`4295e24`, `893d264`) - vibelang joins an Ableton
+  Link session so tempo, bar phase and start/stop follow Bitwig, Live or any
+  Link peer on the LAN. Enable with `vibe run --link [--link-quantum N]`,
+  `link(true)` / `link_quantum(n)` in a script, or
+  `PATCH /transport {"link": true, "link_quantum": 4}`. `GET /transport` and
+  `GET /live` report `link: {enabled, peers, quantum}`.
+- **Tempo ownership** (`9a905ee`) - last writer wins inside the session. The
+  script's `set_tempo` is pushed on load and when its value changes; a reload
+  with an unchanged `set_tempo` keeps a peer's tempo.
+- **Tests** (`2034df4`) - integration tests drive the runtime against a second
+  in-process Link peer (discovery, tempo both ways, start/stop both ways,
+  phase alignment, reload safety).
+- **Licensing** - the `link` feature is on by default in `vibelang-cli` and
+  bundles the GPL-2.0-or-later Link SDK, so Link-enabled binaries are
+  distributed under GPL terms. Build with `--no-default-features
+  --features "midi,pipewire-midi2,api,lsp,extensions"` for a Link-free
+  MIT/Apache binary. Building with Link needs `cmake`, `g++` and `libclang`.
+
+Play state is not exchanged when peers first merge into a session (Link SDK
+behaviour); press play or stop once on either side after connecting. See
+`kb/link-howto.md`.
+
 ## Named-Input Processors
 
 - **Rhai synthdef input builders** (`9b67409`) - `define_synthdef(...)`
