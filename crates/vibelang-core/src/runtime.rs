@@ -1679,6 +1679,7 @@ impl<B: Backend> Runtime<B> {
     /// group maps that must be split field-by-field.
     async fn snapshot_script_config(&mut self, new_state: reload::ScriptState) {
         let reload::ScriptState {
+            tempo,
             groups,
             voices,
             effects,
@@ -1705,6 +1706,7 @@ impl<B: Backend> Runtime<B> {
             .map(|(id, config)| (id, config.params))
             .collect();
         state.script_synthdef_hashes = synthdef_hashes;
+        state.script_tempo = Some(tempo);
     }
 
     /// Builds the reload diff and derived route maps used by the apply phases.

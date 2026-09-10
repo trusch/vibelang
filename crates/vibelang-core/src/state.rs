@@ -1122,6 +1122,15 @@ pub struct State {
     /// edits that must structurally recreate dependent voices/effects.
     pub script_synthdef_hashes: HashMap<String, u64>,
 
+    /// Tempo the script declared (`set_tempo`) as of the last applied reload.
+    ///
+    /// While Ableton Link is enabled the session owns the tempo, so
+    /// [`crate::reload::calculate_diff`] compares the incoming script tempo
+    /// against this snapshot instead of the live `tempo`: an unchanged
+    /// `set_tempo` never re-pushes into the session and a peer-side tempo
+    /// change survives unrelated reloads. `None` until the first reload.
+    pub script_tempo: Option<f64>,
+
     // =========================================================================
     // Control Buses
     // =========================================================================
@@ -1529,6 +1538,7 @@ impl Default for State {
             script_voice_params: HashMap::new(),
             script_effect_params: HashMap::new(),
             script_synthdef_hashes: HashMap::new(),
+            script_tempo: None,
             control_buses: ControlBusAllocator::default(),
             param_summer_group: None,
             active_fades: Vec::new(),

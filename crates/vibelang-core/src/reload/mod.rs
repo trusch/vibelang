@@ -459,8 +459,15 @@ fn link_diff(
 pub fn calculate_diff(current: &State, new: &ScriptState, current_routes: &RouteMap) -> ReloadDiff {
     let mut diff = ReloadDiff::default();
 
-    // Tempo
-    if (current.tempo - new.tempo).abs() > f64::EPSILON {
+    // Tempo. While Linked the session owns the tempo: compare script-vs-script
+    // so an unchanged `set_tempo` never re-pushes into the session and a
+    // peer-side tempo change survives unrelated reloads.
+    let tempo_reference = if current.link.enabled {
+        current.script_tempo
+    } else {
+        Some(current.tempo)
+    };
+    if tempo_reference.is_none_or(|t| (t - new.tempo).abs() > f64::EPSILON) {
         diff.tempo_changed = Some(new.tempo);
     }
 
@@ -963,6 +970,33 @@ mod tests {
         let diff = calculate_diff(&current, &new, &RouteMap::new());
 
         assert!(!diff.has_changes());
+    }
+
+    #[test]
+    fn linked_reload_compares_tempo_script_vs_script() {
+        let routes = RouteMap::new();
+        let mut current = State::default();
+        current.tempo = 95.0; // e.g. set by an HTTP PATCH or a Link peer
+
+        // Not Linked: the script's set_tempo is the source of truth.
+        current.script_tempo = Some(110.0);
+        let diff = calculate_diff(&current, &ScriptState::new().with_tempo(110.0), &routes);
+        assert_eq!(diff.tempo_changed, Some(110.0));
+
+        // Linked, unchanged set_tempo(110): the peer's 95 survives.
+        current.link.enabled = true;
+        let diff = calculate_diff(&current, &ScriptState::new().with_tempo(110.0), &routes);
+        assert_eq!(diff.tempo_changed, None);
+
+        // Linked, the script edits its tempo: pushed.
+        let diff = calculate_diff(&current, &ScriptState::new().with_tempo(115.0), &routes);
+        assert_eq!(diff.tempo_changed, Some(115.0));
+
+        // Linked before the first script load (`--link`): the script tempo
+        // is applied once.
+        current.script_tempo = None;
+        let diff = calculate_diff(&current, &ScriptState::new().with_tempo(110.0), &routes);
+        assert_eq!(diff.tempo_changed, Some(110.0));
     }
 
     #[test]
