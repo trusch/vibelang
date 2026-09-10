@@ -1,14 +1,36 @@
 //! Transport handler implementation.
+//!
+//! With the `link` feature, an [`LinkSync`] can be attached as an alternate
+//! time source: every tick then derives tempo, beat and play state from the
+//! Ableton Link session instead of the internal [`TransportClock`], and
+//! `set_tempo` / `start` / `stop` push into the session first.
 
 use crate::backend::Backend;
 use crate::clock::TransportClock;
 use crate::compat::{Instant, RwLock};
+#[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+use crate::link::LinkSync;
 use crate::state::State;
 use crate::traits::Transport;
 use crate::types::{Beat, TimeSignature};
 use crate::Result;
 use async_trait::async_trait;
 use std::sync::Arc;
+
+/// Mutable bookkeeping for the Link time source.
+#[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+#[derive(Debug, Clone, Copy)]
+struct LinkAnchor {
+    /// Link session beat that corresponds to vibelang beat 0.
+    ///
+    /// Always a multiple of the quantum, so `beat mod quantum` equals the
+    /// session phase.
+    origin: f64,
+    /// Play state observed on the previous tick (transition detection).
+    playing: bool,
+    /// Tempo last logged (transition detection).
+    tempo: f64,
+}
 
 /// Handler for transport operations.
 pub struct TransportHandler<B: Backend> {
@@ -17,6 +39,11 @@ pub struct TransportHandler<B: Backend> {
     state: Arc<RwLock<State>>,
     /// Transport clock for wall-clock to beat conversion.
     clock: Arc<RwLock<TransportClock>>,
+    /// Ableton Link time source, when enabled.
+    #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+    link: Option<Arc<LinkSync>>,
+    #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+    link_anchor: parking_lot::Mutex<LinkAnchor>,
 }
 
 impl<B: Backend> TransportHandler<B> {
@@ -26,6 +53,14 @@ impl<B: Backend> TransportHandler<B> {
             backend,
             state,
             clock: Arc::new(RwLock::new(TransportClock::default())),
+            #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+            link: None,
+            #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+            link_anchor: parking_lot::Mutex::new(LinkAnchor {
+                origin: 0.0,
+                playing: false,
+                tempo: 0.0,
+            }),
         }
     }
 
@@ -33,12 +68,110 @@ impl<B: Backend> TransportHandler<B> {
     ///
     /// Called by the runtime's tick loop.
     pub async fn tick(&self, now: Instant) {
+        #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+        if self.tick_link(now).await {
+            return;
+        }
         let clock = self.clock.read().await;
         if clock.is_running() {
             let current_beat = clock.instant_to_beat(now);
             let mut state = self.state.write().await;
             state.current_beat = current_beat;
         }
+    }
+}
+
+#[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+impl<B: Backend> TransportHandler<B> {
+    /// Attach (or detach with `None`) the Link time source.
+    ///
+    /// On attach the current local tempo and play state are pushed into the
+    /// session so a running vibelang transport keeps running when it joins.
+    pub async fn set_link(&mut self, link: Option<Arc<LinkSync>>) {
+        if let Some(link) = &link {
+            let now = Instant::now();
+            let clock = self.clock.read().await;
+            link.set_tempo(clock.tempo(), now);
+            if clock.is_running() {
+                link.set_playing(true, now);
+            }
+            let snap = link.capture(now);
+            *self.link_anchor.lock() = LinkAnchor {
+                origin: snap.start_beat,
+                playing: snap.is_playing,
+                tempo: snap.tempo,
+            };
+            tracing::info!(
+                "Ableton Link enabled: tempo {:.2} BPM, quantum {}, {} peer(s)",
+                snap.tempo,
+                link.quantum(),
+                snap.peers
+            );
+        } else if self.link.is_some() {
+            tracing::info!("Ableton Link disabled");
+            let mut state = self.state.write().await;
+            state.link.enabled = false;
+            state.link.peers = 0;
+        }
+        self.link = link;
+    }
+
+    /// The attached Link time source, if any.
+    pub fn link(&self) -> Option<&Arc<LinkSync>> {
+        self.link.as_ref()
+    }
+
+    /// Link-driven tick. Returns `false` when Link is not attached so the
+    /// caller falls through to the internal clock.
+    async fn tick_link(&self, now: Instant) -> bool {
+        let Some(link) = &self.link else {
+            return false;
+        };
+        let snap = link.capture(now);
+        let mut clock = self.clock.write().await;
+        let mut state = self.state.write().await;
+        let mut anchor = self.link_anchor.lock();
+
+        if (snap.tempo - anchor.tempo).abs() > 1e-6 {
+            tracing::info!("Link: tempo {:.2} -> {:.2} BPM", anchor.tempo, snap.tempo);
+            anchor.tempo = snap.tempo;
+        }
+        if snap.tempo != clock.tempo() {
+            clock.set_tempo(snap.tempo, now);
+        }
+        state.tempo = snap.tempo;
+
+        if snap.is_playing != anchor.playing {
+            anchor.playing = snap.is_playing;
+            if snap.is_playing {
+                anchor.origin = snap.start_beat;
+                tracing::info!(
+                    "Link: transport started (session beat {:.2} = beat 0)",
+                    snap.start_beat
+                );
+            } else {
+                tracing::info!("Link: transport stopped");
+            }
+        }
+
+        if snap.is_playing {
+            let beat = Beat::from_f64(snap.beat - anchor.origin);
+            clock.start(beat, now);
+            state.current_beat = beat;
+            state.playing = true;
+        } else if clock.is_running() {
+            // The session timeline keeps running while stopped; freeze at
+            // the beat Link recorded for the stop time, not at tick time.
+            let beat = Beat::from_f64(snap.transition_beat - anchor.origin);
+            clock.stop(now);
+            clock.seek(beat, now);
+            state.current_beat = beat;
+            state.playing = false;
+        }
+        state.link.enabled = true;
+        state.link.peers = snap.peers;
+        state.link.quantum = link.quantum();
+        true
     }
 }
 
@@ -52,6 +185,12 @@ impl<B: Backend> Transport for TransportHandler<B> {
     async fn set_tempo(&self, bpm: f64) -> Result<()> {
         let clamped_bpm = bpm.clamp(1.0, 999.0);
         let now = Instant::now();
+
+        #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+        if let Some(link) = &self.link {
+            link.set_tempo(clamped_bpm, now);
+            self.link_anchor.lock().tempo = clamped_bpm;
+        }
 
         // Update clock with new tempo
         let mut clock = self.clock.write().await;
@@ -79,8 +218,32 @@ impl<B: Backend> Transport for TransportHandler<B> {
         clock.instant_to_beat(Instant::now())
     }
 
+    /// Seek to a beat position.
+    ///
+    /// While Linked, seeking re-anchors the mapping between session beats
+    /// and vibelang beats, snapped to the nearest quantum boundary so bar
+    /// phase stays aligned with the session. The resulting position may
+    /// therefore differ from `beat` by up to half a quantum; when the
+    /// transport is stopped the position is taken verbatim and the anchor is
+    /// recomputed on the next start.
     async fn seek(&self, beat: Beat) -> Result<()> {
         let now = Instant::now();
+
+        #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+        let beat = match &self.link {
+            Some(link) => {
+                let snap = link.capture(now);
+                if snap.is_playing {
+                    let quantum = link.quantum();
+                    let origin = ((snap.beat - beat.to_f64()) / quantum).round() * quantum;
+                    self.link_anchor.lock().origin = origin;
+                    Beat::from_f64(snap.beat - origin)
+                } else {
+                    beat
+                }
+            }
+            None => beat,
+        };
 
         // Update clock
         let mut clock = self.clock.write().await;
@@ -99,6 +262,24 @@ impl<B: Backend> Transport for TransportHandler<B> {
 
     async fn start(&self) -> Result<()> {
         let now = Instant::now();
+
+        #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+        if let Some(link) = &self.link {
+            link.set_playing(true, now);
+            let snap = link.capture(now);
+            {
+                let mut anchor = self.link_anchor.lock();
+                anchor.origin = snap.start_beat;
+                anchor.playing = true;
+            }
+            let beat = Beat::from_f64(snap.beat - snap.start_beat);
+            let mut clock = self.clock.write().await;
+            clock.start(beat, now);
+            let mut state = self.state.write().await;
+            state.current_beat = beat;
+            state.playing = true;
+            return Ok(());
+        }
 
         // Get current position from state
         let current_beat = {
@@ -119,6 +300,12 @@ impl<B: Backend> Transport for TransportHandler<B> {
 
     async fn stop(&self) -> Result<()> {
         let now = Instant::now();
+
+        #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+        if let Some(link) = &self.link {
+            link.set_playing(false, now);
+            self.link_anchor.lock().playing = false;
+        }
 
         // Stop the clock
         let mut clock = self.clock.write().await;
@@ -667,5 +854,126 @@ mod tests {
             (beat.to_f64() - 1000.0).abs() < 0.01,
             "Should be at beat 1000"
         );
+    }
+
+    // =========================================================================
+    // Ableton Link Tests (networking stays disabled: no LAN session is joined)
+    // =========================================================================
+
+    #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+    mod link {
+        use super::*;
+        use crate::link::LinkSync;
+        use std::time::Duration;
+
+        async fn linked_handler() -> (
+            TransportHandler<MockBackend>,
+            Arc<LinkSync>,
+            Arc<RwLock<State>>,
+        ) {
+            let state = Arc::new(RwLock::new(State::default()));
+            let mut handler = TransportHandler::new(Arc::new(MockBackend), state.clone());
+            let link = Arc::new(LinkSync::new(120.0));
+            handler.set_link(Some(link.clone())).await;
+            (handler, link, state)
+        }
+
+        #[tokio::test]
+        async fn set_tempo_pushes_into_session() {
+            let (handler, link, state) = linked_handler().await;
+            handler.set_tempo(133.0).await.unwrap();
+            let snap = link.capture(Instant::now());
+            assert!(
+                (snap.tempo - 133.0).abs() < 1e-6,
+                "session tempo {}",
+                snap.tempo
+            );
+            assert_eq!(handler.tempo().await, 133.0);
+            assert_eq!(state.read().await.tempo, 133.0);
+        }
+
+        #[tokio::test]
+        async fn start_sets_link_playing_and_stop_clears_it() {
+            let (handler, link, state) = linked_handler().await;
+            handler.start().await.unwrap();
+            assert!(link.capture(Instant::now()).is_playing);
+            assert!(handler.is_playing().await);
+            assert!(state.read().await.playing);
+
+            handler.stop().await.unwrap();
+            assert!(!link.capture(Instant::now()).is_playing);
+            assert!(!handler.is_playing().await);
+            assert!(!state.read().await.playing);
+        }
+
+        #[tokio::test]
+        async fn tick_follows_session_tempo_and_play_state() {
+            let (handler, link, state) = linked_handler().await;
+            let now = Instant::now();
+
+            // A "peer" changes tempo and starts the session directly.
+            link.set_tempo(90.0, now);
+            link.set_playing(true, now);
+
+            handler.tick(now + Duration::from_millis(10)).await;
+            {
+                let s = state.read().await;
+                assert_eq!(s.tempo, 90.0);
+                assert!(s.playing);
+                assert!(s.link.enabled);
+                assert_eq!(s.link.quantum, 4.0);
+                assert!(s.current_beat.to_f64() >= 0.0);
+            }
+            assert_eq!(handler.tempo().await, 90.0);
+            assert!(handler.is_playing().await);
+
+            // 2 s at 90 BPM = 3 beats since start.
+            handler.tick(now + Duration::from_secs(2)).await;
+            let beat = state.read().await.current_beat.to_f64();
+            assert!((beat - 3.0).abs() < 1e-3, "beat {beat}");
+
+            // Peer stops: vibelang freezes at the stop position.
+            link.set_playing(false, now + Duration::from_secs(3));
+            handler.tick(now + Duration::from_secs(4)).await;
+            let s = state.read().await;
+            assert!(!s.playing);
+            assert!(!handler.is_playing().await);
+            assert!(
+                (s.current_beat.to_f64() - 4.5).abs() < 0.05,
+                "beat {}",
+                s.current_beat.to_f64()
+            );
+        }
+
+        #[tokio::test]
+        async fn seek_while_linked_keeps_bar_phase() {
+            let (handler, link, state) = linked_handler().await;
+            handler.start().await.unwrap();
+            let now = Instant::now();
+            // Seeking to a bar boundary lands exactly; seeking mid-bar snaps
+            // so that beat mod quantum still equals the session phase.
+            handler.seek(Beat::from_f64(16.0)).await.unwrap();
+            let snap = link.capture(now);
+            let beat = state.read().await.current_beat.to_f64();
+            let phase_diff = ((beat % 4.0) - snap.phase).abs();
+            assert!(
+                phase_diff < 0.05 || (4.0 - phase_diff) < 0.05,
+                "beat {beat} phase {}",
+                snap.phase
+            );
+            assert!((beat - 16.0).abs() < 2.0 + 0.05, "beat {beat}");
+        }
+
+        #[tokio::test]
+        async fn detach_restores_internal_clock() {
+            let (mut handler, _link, state) = linked_handler().await;
+            handler.start().await.unwrap();
+            handler.set_link(None).await;
+            assert!(handler.link().is_none());
+            assert!(handler.is_playing().await, "internal clock keeps running");
+            let s = state.read().await;
+            assert!(!s.link.enabled);
+            assert_eq!(s.link.peers, 0);
+        }
     }
 }

@@ -73,6 +73,7 @@
 //!
 //! - `native` (default): Enables native platform support with scsynth backend
 //! - `midi`: Enables MIDI device enumeration and I/O via midir
+//! - `link`: Ableton Link transport sync via rusty_link (native only, GPL-2.0-or-later)
 //!
 //! ## Module Overview
 //!
@@ -132,6 +133,8 @@ pub mod traits;
 pub mod types;
 pub mod validation;
 
+#[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+pub mod link;
 #[cfg(feature = "midi")]
 pub mod looper;
 #[cfg(feature = "midi")]
@@ -149,9 +152,12 @@ pub use message::{
 };
 pub use runtime::{Runtime, RuntimeHandle};
 pub use state::{
-    ActiveFade, EffectState, GroupState, MelodyState, MeterLevel, PatternOwner, PatternState,
-    SequenceState, SfzInstrumentState, SfzRegionState, State, VoiceRole, VoiceState,
+    ActiveFade, EffectState, GroupState, LinkStatus, MelodyState, MeterLevel, PatternOwner,
+    PatternState, SequenceState, SfzInstrumentState, SfzRegionState, State, VoiceRole, VoiceState,
 };
+
+#[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+pub use link::{LinkSnapshot, LinkSync};
 pub use transport_snapshot::TransportSnapshot;
 
 // Re-export the scsynth backend when available (native only)

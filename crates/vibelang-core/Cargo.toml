@@ -15,6 +15,9 @@ midi = ["dep:midir"]
 # libspa/pipewire are native deps that are unavailable on embedded targets
 # (and impossible to cross-compile without a target pkg-config sysroot).
 pipewire-midi2 = ["midi", "dep:libspa", "dep:pipewire"]
+# Ableton Link time source via rusty_link (bundles the Link SDK, GPL-2.0-or-later).
+# Native only; cfg'd out on wasm32.
+link = ["dep:rusty_link"]
 
 [dependencies]
 async-trait = "0.1"
@@ -37,6 +40,7 @@ tokio = { version = "1", features = ["sync", "rt", "time", "macros"] }
 tokio-util = "0.7"
 rosc = { version = "0.10", optional = true }
 midir = { version = "0.9", optional = true }
+rusty_link = { version = "0.4", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

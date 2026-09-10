@@ -113,6 +113,12 @@ pub struct Runtime<B: Backend> {
     /// Used by MIDI clock thread and modulator polling thread.
     transport_snapshot: Arc<TransportSnapshot>,
 
+    /// Ableton Link session, created lazily on the first
+    /// `TransportMessage::SetLink { enabled: true }` so no UDP sockets are
+    /// opened unless asked for. Kept across disable/enable cycles.
+    #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+    link: Option<Arc<crate::link::LinkSync>>,
+
     /// Tick counter for reducing frequency of some operations.
     #[cfg(feature = "midi")]
     tick_count: u32,
@@ -283,6 +289,8 @@ impl<B: Backend> Runtime<B> {
             tx,
             rx,
             transport_snapshot,
+            #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+            link: None,
             transport: TransportHandler::new(backend.clone(), state.clone()),
             groups: GroupsHandler::new(backend.clone(), state.clone()),
             voices: voices.clone(),
@@ -339,6 +347,60 @@ impl<B: Backend> Runtime<B> {
     /// (beat position, tempo, playing status).
     pub fn transport_snapshot(&self) -> Arc<TransportSnapshot> {
         Arc::clone(&self.transport_snapshot)
+    }
+
+    /// Enable or disable Ableton Link as the transport time source.
+    #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+    async fn set_link(&mut self, enabled: bool, quantum: Option<f64>) -> Result<()> {
+        if enabled {
+            let link = match &self.link {
+                Some(link) => Arc::clone(link),
+                None => {
+                    let tempo = self.state.read().await.tempo;
+                    let link = Arc::new(crate::link::LinkSync::new(tempo));
+                    self.link = Some(Arc::clone(&link));
+                    link
+                }
+            };
+            if let Some(q) = quantum {
+                link.set_quantum(q);
+            }
+            link.set_enabled(true);
+            let already_attached = self.transport.link().is_some();
+            if !already_attached {
+                self.transport.set_link(Some(Arc::clone(&link))).await;
+            }
+            let mut state = self.state.write().await;
+            state.link.enabled = true;
+            state.link.quantum = link.quantum();
+            state.link.peers = link.num_peers();
+        } else {
+            if let Some(link) = &self.link {
+                link.set_enabled(false);
+                if let Some(q) = quantum {
+                    link.set_quantum(q);
+                }
+            }
+            self.transport.set_link(None).await;
+            let mut state = self.state.write().await;
+            state.link.enabled = false;
+            state.link.peers = 0;
+        }
+        Ok(())
+    }
+
+    /// Ableton Link is not compiled in (`link` feature off or wasm32).
+    #[cfg(not(all(feature = "link", not(target_arch = "wasm32"))))]
+    async fn set_link(&mut self, enabled: bool, quantum: Option<f64>) -> Result<()> {
+        if let Some(q) = quantum {
+            self.state.write().await.link.quantum = q;
+        }
+        if enabled {
+            return Err(crate::Error::InvalidConfig(
+                "Ableton Link support is not compiled in (enable the `link` feature)".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// Run the main loop until the channel is closed.
@@ -516,6 +578,9 @@ impl<B: Backend> Runtime<B> {
                     #[cfg(feature = "midi")]
                     self.midi.abort_captures_on_transport_stop().await;
                     Ok(())
+                }
+                TransportMessage::SetLink { enabled, quantum } => {
+                    self.set_link(enabled, quantum).await
                 }
             },
 
@@ -4585,6 +4650,54 @@ mod tests {
             .await
             .unwrap();
         runtime.tick().await;
+    }
+
+    #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+    #[tokio::test]
+    async fn test_transport_set_link_toggles_time_source() {
+        let mut runtime = Runtime::new(MockBackend);
+        assert!(runtime.link.is_none(), "Link must be created lazily");
+        assert!(!runtime.state.read().await.link.enabled);
+
+        runtime
+            .send(
+                TransportMessage::SetLink {
+                    enabled: true,
+                    quantum: Some(3.0),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+        {
+            let state = runtime.state.read().await;
+            assert!(state.link.enabled);
+            assert_eq!(state.link.quantum, 3.0);
+        }
+        let link = runtime
+            .link
+            .clone()
+            .expect("LinkSync constructed on enable");
+        assert!(link.is_enabled());
+        assert!(runtime.transport.link().is_some());
+
+        runtime
+            .send(
+                TransportMessage::SetLink {
+                    enabled: false,
+                    quantum: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+        assert!(!link.is_enabled());
+        assert!(runtime.transport.link().is_none());
+        let state = runtime.state.read().await;
+        assert!(!state.link.enabled);
+        assert_eq!(state.link.peers, 0);
     }
 
     #[tokio::test]

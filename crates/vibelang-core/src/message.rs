@@ -47,6 +47,13 @@ pub enum TransportMessage {
 
     /// Stop playback.
     Stop,
+
+    /// Enable or disable Ableton Link as the transport time source.
+    ///
+    /// `quantum` optionally overrides the beats-per-bar used for phase
+    /// alignment (default 4). Without the `link` feature this is rejected
+    /// with [`crate::Error::InvalidConfig`].
+    SetLink { enabled: bool, quantum: Option<f64> },
 }
 
 // =============================================================================
@@ -673,6 +680,7 @@ impl Message {
                 TransportMessage::Seek { .. } => "Transport::Seek",
                 TransportMessage::Start => "Transport::Start",
                 TransportMessage::Stop => "Transport::Stop",
+                TransportMessage::SetLink { .. } => "Transport::SetLink",
             },
             Message::SynthDef(msg) => match msg {
                 SynthDefMessage::Load { .. } => "SynthDef::Load",

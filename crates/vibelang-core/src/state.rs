@@ -972,6 +972,27 @@ impl ActiveFade {
     }
 }
 
+/// Ableton Link session status as exposed to the API surfaces.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LinkStatus {
+    /// Whether Link is the active transport time source.
+    pub enabled: bool,
+    /// Number of other peers in the session (0 when disabled).
+    pub peers: usize,
+    /// Quantum (beats per bar) used for phase alignment.
+    pub quantum: f64,
+}
+
+impl Default for LinkStatus {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            peers: 0,
+            quantum: 4.0,
+        }
+    }
+}
+
 /// Complete runtime state.
 ///
 /// This struct holds all state needed for audio playback. It is wrapped
@@ -992,6 +1013,10 @@ pub struct State {
 
     /// Whether playback is running.
     pub playing: bool,
+
+    /// Ableton Link status. Always present so HTTP/Rhai can read it; only
+    /// ever `enabled` when the `link` feature is compiled in.
+    pub link: LinkStatus,
 
     // =========================================================================
     // Resources
@@ -1485,6 +1510,7 @@ impl Default for State {
             time_sig: TimeSignature::default(),
             current_beat: Beat::ZERO,
             playing: false,
+            link: LinkStatus::default(),
             synthdefs: HashSet::new(),
             synthdef_outputs: HashMap::new(),
             synthdef_inputs: HashMap::new(),
