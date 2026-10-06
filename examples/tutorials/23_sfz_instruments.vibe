@@ -7,17 +7,13 @@
 // the nearest recording. Tons of free instruments exist in this
 // format - pianos, strings, drums, and more.
 //
-// !! EXPERIMENTAL - KNOWN LIMITATION !!
-// SFZ voices use MIDI-style NOTE_ON/NOTE_OFF, but melodies currently
-// do NOT send NOTE_OFF. Consequences:
-//   - Note lengths in your melody can't cut a note short: every
-//     trigger plays its sample to the end, then releases on its own.
-//   - Sustaining or looping SFZ patches (organs, pads, anything with
-//     loop_mode=loop_continuous / loop_sustain) will hang and never
-//     release. AVOID them.
-// Stick to naturally-decaying instruments - plucks, pianos, drums,
-// mallets - which auto-release when the sample finishes. That is
-// what this tutorial uses.
+// Candidate source schedules melody note-offs and SFZ gate release.
+// Voice.note_on/note_off are not registered. Current sustain/loop audio
+// and buffer cleanup remain unqualified; this tutorial is not a test receipt.
+// SFZ selects the first matching region, without layering. Same-path edits
+// to the .sfz, includes or referenced WAV files are not invalidated; the
+// watcher sees .vibe scripts only. Change the declared path/name or restart
+// after asset edits; saving the .vibe alone does not reload those assets.
 
 set_tempo(90);
 
@@ -84,9 +80,8 @@ define_group("Plucks", || {
 // ============================================================
 // WHERE TO GET INSTRUMENTS:
 // Free SFZ libraries: VSCO 2 Community Edition (orchestral),
-// Pianobook, sfz.org's instrument list. Remember the caveat at
-// the top: prefer decaying instruments (piano, harp, mallets,
-// drums) and avoid looped/sustaining patches for now.
+// Pianobook, sfz.org's instrument list. Check opcode diagnostics and
+// audition sustain/loop behavior separately; candidate audio is unqualified.
 //
 // SUPPORTED OPCODES (the important ones):
 //   sample            audio file for the region
@@ -101,6 +96,6 @@ define_group("Plucks", || {
 //
 // TRY THIS:
 // - Download a free SFZ piano and point load_sfz() at it
-// - Add lovel/hivel regions to layer soft and hard samples
-// - Change ampeg_release in the .sfz and reload
+// - Add non-overlapping lovel/hivel ranges for velocity selection (no layering)
+// - Change ampeg_release, then restart or change the declared path/name
 // ============================================================

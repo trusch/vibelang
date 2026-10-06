@@ -2,8 +2,10 @@
 // Difficulty: advanced | Duration: 5 min
 // Description: Execute shell commands and interact with the system.
 //
-// NOTE: This extension must be enabled with the `ext-exec` feature flag.
-// Run with: vibelang run --ext-exec example.vibe
+// Default-feature CLI builds enable this extension for local scripts.
+// Run trusted scripts: vibe run -I . examples/tutorials/18_exec_extension.vibe
+// Disable with --no-exec, or --no-extensions for all extension families.
+// HTTP /eval disables extensions unless --api-allow-extensions is supplied.
 //
 // SECURITY WARNING: This extension allows arbitrary command execution.
 // Only use in trusted environments!

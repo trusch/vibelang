@@ -107,9 +107,11 @@ define_group("Sampler", || {
 //   .one_shot()        play to the end, ignore note-off
 //   .gate()            release on note-off (default)
 //
-// ADVANCED: sampler synthdefs (like the stdlib morphagene) take a
-// buffer directly - pass it with .set_param("bufnum", s.bufnum).
-// See examples/morphagene_loop.vibe for that style.
+// File SampleHandle.bufnum/buffer_id access raises a language error;
+// runtime reloads can swap the actual buffer. Use voice(...).on(s).
+// For persistent scratch memory, allocate_buffer(name, frames, channels)
+// returns a BufferHandle whose .bufnum can feed a custom synth param.
+// It shares the session pool with samples/SFZ/recordings; capacity is finite.
 //
 // TRY THIS:
 // - Reverse-ish smear: .speed(0.15).window_size(0.3)

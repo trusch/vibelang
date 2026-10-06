@@ -1,4 +1,257 @@
-# Unreleased
+# Native 0.5.0 candidate (unreleased — UNQUALIFIED / HOLD)
+
+These notes describe source integrated for the native candidate. They do not
+announce registry availability or a published release. Candidate examples and
+regressions have not been executed; final frozen-candidate verification remains
+required. Historical test results below apply only to their recorded commits.
+Generated WASM, current rack audio, physical MIDI/CV hardware and platform
+artifacts are not qualified by these notes. The separate M00–M14
+Builder/Ref/revision program and atomic-v2 contract are not integrated here.
+
+## Migrating from v0.4.0
+
+### Removed modulators: use voices with kr outputs
+
+`modulator(...)`, `Voice.modulate(...)` and nested `Modulator.modulate(...)`
+are removed. Imports under `stdlib/modulators/` move to `stdlib/cv/`:
+`modulators/lfo/lfo_sine.vibe` becomes `cv/lfo/lfo_sine.vibe`, with the
+same synth id `lfo_sine` and parameters `rate`, `lo`, `hi`, `phase`.
+A CV voice must select its synth and run continuously.
+
+Before (historical v0.4.0 API; not executable on the candidate):
+
+```rhai
+import "stdlib/modulators/lfo/lfo_sine.vibe";
+import "stdlib/synths/tb303.vibe";
+let sweep = modulator("sweep").synth("lfo_sine")
+    .param("rate", 0.5).param("lo", 300.0).param("hi", 1800.0).apply();
+let bass = voice("bass").synth("tb303_bass").modulate("cutoff", sweep);
+melody("line").on(bass).notes("C2 - G2 -").start();
+```
+
+After (candidate SET replacement):
+
+```rhai
+import "stdlib/cv/lfo/lfo_sine.vibe";
+import "stdlib/synths/tb303.vibe";
+let sweep = voice("sweep").synth("lfo_sine")
+    .set_param("rate", 0.5).set_param("lo", 300.0).set_param("hi", 1800.0);
+let bass = voice("bass").synth("tb303_bass").set_param("env_mod", 0.0);
+sweep.output("out").to_param(bass, "cutoff");
+sweep.run();
+melody("line").on(bass).notes("C2 - G2 -").start();
+```
+
+SET uses a zero baseline: `cutoff = source * scale + offset`, replacing the
+voice's authored cutoff. BEND keeps the authored baseline and sums modulation:
+`cutoff = authored_cutoff + sum(source * scale + offset)`.
+To choose BEND instead, replace the SET declaration with:
+
+```rhai
+bass.set_param("cutoff", 1200.0);
+sweep.set_param("lo", -300.0).set_param("hi", 300.0);
+bass.param("cutoff").modulate_by(sweep, "out");
+```
+
+SET permits one source per target parameter; BEND supports up to eight sources.
+Chain `.modulate_by(other, "out")` for fan-in; do not exceed that bound
+(the current runtime warns and truncates excess BEND sources). SET, BEND and
+trigger routes conflict on the same target parameter. Direction therefore
+changes semantics. Both CV verbs support `.scale(...)` and `.offset(...)`.
+One kr port can drive distinct target parameters. ar sources require the
+explicit `.to_param_audio(...)` conversion; tr sources use `.to_trigger(...)`
+with no shaping or fan-in. See [routing](kb/voice-multioutput-howto.md).
+
+Clients using the removed legacy `/modulators` HTTP route family must stop
+creating/querying a separate modulator entity. Author the CV voice and its
+routes in the script, query `/voices`, and use
+`PUT /voices/sweep/params/rate` with `{"value":0.5}` for an immediate tweak.
+There is no replacement HTTP route-creation contract; use script authoring.
+The removed HTTP surface arose during development after v0.4.0; it is not a
+claim that v0.4.0 exposed every later legacy endpoint.
+
+### Canonical group names and effects
+
+The authoring root is empty; it no longer adds `main/` to top-level names.
+Before, a top-level `define_group("Drums", ...)` produced `main/Drums`.
+After, it produces `Drums`; a nested `Kit` body produces `Drums/Kit`.
+Update absolute `.group(...)`, `group(...)`, alias targets and HTTP group-path
+references to the full canonical name. Group IDs derived from names also
+change; discover current IDs instead of persisting the old hash.
+An explicitly authored `main/Drums` remains that literal hierarchy.
+
+```rhai
+import "stdlib/drums/kicks/kick_808.vibe";
+import "stdlib/effects/reverbs/reverb.vibe";
+group("Drums").body(|| {
+    group("Kit").body(|| {
+        let kick = voice("kick").synth("kick_808");
+        pattern("beat").on(kick).step("x... x... x... x...").start();
+        fx("room").synth("reverb").param("room", 0.3).apply();
+    });
+});
+group("Drums/Kit").gain(db(-3));
+voice("kick").group("Drums/Kit");
+```
+
+Slash-containing names are absolute; single names inside bodies are contextual
+unless they resolve to a registered alias. Missing ancestors of an absolute
+path are now materialized in source. `group("Drums/Kit").alias("kit")` gives a
+global alias to that canonical target. Repeated `.body(...)` contributions
+append in evaluation order. Effects belong inside the group's body via
+`fx("id").synth("effect").param(...).apply()`; `group.effect(...)`,
+`group.fx(...)`, `group.add(...)` and `get_group(...)` are not registered.
+Hardware group outputs validate the original integer: mono 0..15, stereo
+consecutive pairs wholly within that range; actual configured channels still
+need device qualification.
+
+### Selected inputs and additive group sends
+
+A named audio input can select a source port in either direction:
+
+```rhai
+define_synthdef("split")
+    .output("left").output("right")
+    .body(|| [sin_osc_ar(110.0) * 0.1, saw_ar(220.0) * 0.1]);
+define_synthdef("filter_box")
+    .input("in")
+    .param("cutoff", 1200.0)
+    .body_map(|p| [rlpf_ar(p.inputs["in"][0], p.cutoff, 0.4)]);
+let source = voice("source").synth("split");
+let target = voice("target").synth("filter_box");
+target.input("in").from(source, "left");
+// Equivalent source-first spelling (replaces the same input cable):
+source.output("left").to_input(target, "in");
+source.output("right").to(group("Dry")).to(group("Send"));
+source.run();
+target.run();
+```
+
+Repeated `.to(group)` is additive and deduplicates the same group. This differs
+from earlier unreleased single-destination routing assumptions: two sends can
+raise the summed level. `.to_main()` and `.mute()` replace destinations.
+Repeated `.from(...)` replaces an input cable; `from_all`/`add_from` and
+control-rate named inputs are unavailable. Widths must match; group buses are
+stereo and there is no implicit stereo-to-mono downmix. FX inserts are not
+named-input targets. A stereo input named `in` autofeeds from its parent group
+unless explicitly patched or disconnected.
+
+### Unified loopers
+
+The old MIDI sugar remains; there is one named `looper(...)` for MIDI and
+audio, rather than separate audio/MIDI constructors:
+
+```rhai
+import "stdlib/synths/tb303.vibe";
+let lead = voice("lead").synth("tb303_bass");
+// Before and after: auto MIDI capture, playback through lead.
+midi_device("Keyboard").looper().quantize(0.125).to(lead);
+// New explicit named declaration; use instead of the sugar above.
+// looper("keys").source(midi_device("Keyboard")).quantize(0.125).to(lead);
+```
+
+For audio, declare a sourced voice first, then use
+`looper("take").source(audio_voice).to(group("Loops"))`.
+`.source(audio_voice, "port")` selects an output; `.source(group(...))` records
+a mix bus. `.control(device.pedal(64))` or per-action `.record/.play/...`
+bindings replace auto capture. `.quantize(0)` now turns MIDI note quantization
+off; positive values have a minimum of 0.0625 beats. Audio auto onset uses
+channel magnitudes, including antiphase stereo. Loopers require the `midi`
+feature even for audio. Audio undo/discard of written overdubs and input-latency
+compensation are unavailable; buffer sizing assumes 48 kHz, so capacity is
+halved at 96 kHz. Synthdef-body replacement drops live audio-loop playback.
+These are source contracts, not a pedal/audio qualification result.
+See [looper how-to](kb/looper-howto.md).
+
+### Samples, MIDI and SFZ
+
+`SampleHandle.bufnum` and `.buffer_id` now raise a language error instead of
+returning placeholder zero. Replace raw sample-buffer wiring with a logical
+handle: `let s = sample("hit", "hit.wav"); voice("hit").on(s);`.
+There is no public handle-aware custom synth parameter for a file sample's raw
+buffer. For scratch memory use `allocate_buffer("scratch", 65536, 1).bufnum`.
+Named buffers, samples, SFZ and recordings share a session ledger; named
+reservations survive reload, reordering and deletion/recreation, and remain
+reserved until session restart. The default pool is 4096 IDs and can exhaust.
+Ownership/cleanup retry work and failure tests remain required; this describes
+the authoring contract without certifying cleanup safety. Pending recordings
+cannot be attached with `.on(handle)`; save with `.to_file(...)`, then load the
+completed file in a later evaluation.
+
+Use `midi_device("Keyboard").keys().to(lead)` for keyboard input,
+`voice("hardware").on(midi_device("Synth").channel(1))` for output, and
+`load_sfz("piano", "piano.sfz")` plus `voice("piano").on(sfz_handle)`.
+`midi_open`, `sfz_voice` and Voice `note_on`/`note_off` are not registered.
+Melodies schedule note-offs and SFZ playback releases through the gate;
+actual sustain/loop audio remains unqualified. SFZ selects the first matching
+region (layering unsupported). Same-path edits to the `.sfz`, its includes or
+referenced WAV files are not invalidated; watchers filter to `.vibe` files.
+Saving the script alone does not reload those SFZ assets. Change the declared
+instrument path/name or restart after asset edits. File-sample mtime detection
+on script evaluation is a different path, not an SFZ fix.
+
+Direct `MidiDevice.program_change(1, 42)` now dispatches. Direct channel arguments
+are 1..16; program/note/CC values are 0..127. Legacy `Voice.channel(...)` and
+channel getters retain zero-based 0..15 compatibility; prefer the device setter.
+High-resolution direct output uses the connected transport's actual capability:
+stock midir sends MIDI1 bytes with defined downscaling, not native UMP based on
+a device name. Per-note messages without a MIDI1 equivalent, nonzero groups and
+unsupported note attributes reject before that batch writes. Full-resolution
+UMP requires an installed UMP output transport; shipped midir has no native UMP
+driver. A failed later write can leave earlier writes applied. Unavailable or
+ambiguous named outputs fail explicitly instead of reusing an input's index.
+Input UMP support does not qualify high-resolution output hardware.
+
+### CLI and operation results
+
+The executable is `vibe`. Use `vibe file.vibe` or `vibe run -I . file.vibe`;
+watching is on by default, and `--no-watch` turns it off. `-w` is removed.
+Options such as `-I` belong on the explicit `run` form. Default-feature local
+scripts enable filesystem, exec and networking extensions. Disable all with
+`--no-extensions`, or individual families with `--no-fs`, `--no-exec`, `--no-net`.
+The old `--ext-*` opt-in CLI examples are invalid. HTTP `/eval` disables those
+extensions by default; `--api-allow-extensions` opts into the local settings.
+Cargo feature selection and runtime opt-out flags are separate.
+
+Link-free profiles hide `--link`; `link(true)` / HTTP enable requests fail with
+an unsupported-feature error, rather than claiming success with a warning.
+An explicitly set disabled quantum is remembered when Link is later enabled.
+Bar alignment is supported; phrase position and initial-merge play-state sync
+are not. Link-enabled binaries have the Link SDK's GPL distribution terms.
+
+Named HTTP request records require JSON objects, including nested event records;
+positional arrays are rejected. Non-null unsupported edits (voice `synth_name`,
+`polyphony`, `gain`; sequence `loop_beats`/`clips`; transport
+`quantization_beats`; live melody strings/lanes) return 422 `unsupported` before
+that request's mutation. Voice creates reject non-null `gain`, `sample`, `sfz`;
+use script authoring for those bindings. Pattern PATCH supports
+`pattern_string`, resolved events, `loop_beats` and params; melody PATCH supports
+resolved note-name/MIDI events, length and params. Pattern/melody creates use
+resolved events; string creates remain unsupported.
+
+Direct parameter PUTs with positive `fade_beats` now return 422 `unsupported`
+without queuing a set. Absent, null or zero means immediate; negative duration
+returns 400. Use the dedicated fade API for duration in beats:
+
+```json
+{"target_type":"voice","target_name":"bass","param_name":"cutoff","start_value":300.0,"target_value":1800.0,"duration_beats":8.0}
+```
+
+Send that object to `POST /fades`; this endpoint queues `FadeMessage::Start`
+directly. Its response does not acknowledge completion of the timed fade. Positive `quantize_beats` on pattern/melody start/stop
+also returns 422; absent/null/zero is immediate. Rhai `.launch()` remains a
+`.start()` alias, not a boundary scheduler.
+
+Named voice/group/sequence creates return 202 with `state:"queued", pending:true`;
+that response confirms enqueue only, and GET may observe later publication.
+HTTP pattern/melody edits await their processing result and a shared backend
+barrier, which may also report earlier failures. `/eval` success confirms
+evaluation and queue delivery, not completed backend application. Browser
+Compile checks syntax only; Evaluate reports evaluated counts; Apply reports
+`delivery:"queued", application:"pending"`, not audible playback or a completion
+receipt. None of these APIs promises universal atomicity, rollback or cancellation.
+See [REVIEW_TODO](REVIEW_TODO.md) for required verification and residual scope.
+
 
 ## Ableton Link
 
@@ -44,16 +297,15 @@ behaviour); press play or stop once on either side after connecting. See
   `crossfade_stereo` and `mixer4_stereo`, matching the
   `design-named-input-stdlib-primitive-catalogue` contract.
 
-Deferred: control-rate named input jacks are not public yet; input routes still
-cannot select a non-default source output; fan-in verbs such as `from_all` and
+Deferred: control-rate named input jacks are not public yet; fan-in verbs such as `from_all` and
 `add_from` are not implemented; stereo-to-mono downmixing remains explicit
 rather than implicit.
 
 ## Fixed
 
 - **Named input route stabilization** - unpatched declared inputs receive valid
-  shared silent buses, route materialization is atomic and retryable after
-  backend failures, and group/stereo sources routed to mono inputs are rejected
+  shared silent buses, materialized input-route state advances after successful link creation,
+  with retry paths for failed additions (candidate regressions unrun), and group/stereo sources routed to mono inputs are rejected
   as width mismatches instead of being implicitly downmixed.
 
 # VibeLang v0.4.0

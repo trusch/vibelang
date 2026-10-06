@@ -2,6 +2,10 @@
 
 Welcome to VibeLang! This guide will take you from zero to creating your first complete beat with drums, bass, melodies, sequences, and effects. Each chapter builds on the previous one, so follow along in order.
 
+This guide describes the native 0.5.0 source candidate, currently UNQUALIFIED /
+HOLD. Examples are pending execution by the final verifier. Existing 0.4.0 users
+should read the [migration guide](RELEASE_NOTES.md#migrating-from-v040).
+
 ## Table of Contents
 
 1. [Installation](#1-installation)
@@ -34,7 +38,8 @@ VibeLang requires the following to be installed:
 cargo install vibelang-cli
 ```
 
-This installs the `vibe` command globally.
+This installs the registry version of `vibe`, not the unpublished 0.5.0
+candidate. Candidate package/version and upgrade qualification remain pending.
 
 ### Verify Installation
 
@@ -74,6 +79,12 @@ Run it with:
 ```bash
 vibe first.vibe
 ```
+
+Watching is on by default; use `vibe run --no-watch first.vibe` to turn it off.
+Default-feature local scripts enable filesystem, exec and networking.
+`vibe run --no-extensions first.vibe` disables all three; `--no-fs`,
+`--no-exec`, `--no-net` disable individual families. HTTP `/eval` disables them
+unless `--api-allow-extensions` opts into the local settings.
 
 You should hear a kick drum on every beat! Press `Ctrl+C` to stop.
 
@@ -1258,16 +1269,16 @@ Now that you've completed this guide, here are some things to explore:
 VibeLang supports hot-reloading. While your track is playing:
 1. Edit the `.vibe` file
 2. Save it
-3. Changes apply immediately!
+3. The runtime reconciles changes; a reported failure may leave partial state.
 
 ### MIDI Integration
 
 Connect MIDI controllers:
 
 ```rhai
-let midi = midi_open("vibe");
-midi_monitor(true);  // See MIDI messages in console
-midi.keyboard().to(voice_object);  // Play a voice with MIDI keyboard
+import "stdlib/synths/tb303.vibe";
+let lead = voice("lead").synth("tb303_bass");
+midi_device("Keyboard").keys().channel(1).to(lead);
 ```
 
 ### Ableton Link
@@ -1281,8 +1292,16 @@ to `set_tempo(...)`. See `kb/link-howto.md`.
 Load sampled instruments:
 
 ```rhai
-let piano = sfz_voice("piano", "path/to/piano.sfz").gain(db(-6));
+let instrument = load_sfz("piano", "path/to/piano.sfz");
+let piano = voice("piano").on(instrument).gain(db(-6));
+melody("piano_line").on(piano).notes("C4 - E4 - | G4 - - .").start();
 ```
+
+Melodies schedule note-offs; no Voice `.note_off(...)` workaround exists.
+SFZ selects the first matching region, without layering. Same-path `.sfz`,
+include and referenced WAV edits are not invalidated, even when you save the
+script; change the declared path/name or restart after editing those assets.
+Current sustain/loop playback and cleanup failure paths remain unqualified.
 
 ### Standard Library Reference
 

@@ -2,8 +2,10 @@
 // Difficulty: intermediate | Duration: 5 min
 // Description: Use file system operations in your VibeLang scripts.
 //
-// NOTE: This extension must be enabled with the `ext-fs` feature flag.
-// Run with: vibelang run --ext-fs example.vibe
+// Default-feature CLI builds enable this extension for local scripts.
+// Run trusted scripts: vibe run -I . examples/tutorials/17_filesystem_extension.vibe
+// Disable with --no-fs, or --no-extensions for all extension families.
+// HTTP /eval disables extensions unless --api-allow-extensions is supplied.
 //
 // This tutorial is self-contained: every file and directory it reads,
 // copies, renames, or removes is created by the script first, and a

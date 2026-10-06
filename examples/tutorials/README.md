@@ -4,8 +4,12 @@ A hands-on course in 23 short lessons. Each tutorial is a runnable `.vibe`
 script — open it, run it, tweak it. Run any tutorial from the repo root:
 
 ```bash
-vibelang run -w -I . examples/tutorials/01_first_beat.vibe
+vibe run -I . examples/tutorials/01_first_beat.vibe
 ```
+
+Watching is enabled by default (`--no-watch` disables it). These examples target
+the native 0.5.0 candidate and remain UNRUN pending final verification. See the
+[migration guide](../../RELEASE_NOTES.md#migrating-from-v040).
 
 ## Core Course (recommended order)
 
@@ -39,14 +43,15 @@ Natural continuation after the core course:
 
 ## Advanced: Script Extensions
 
-These tutorials cover optional runtime extensions that reach outside the
-audio sandbox. **Security note:** each one is disabled by default and must
-be opted into with its feature flag (`--ext-fs`, `--ext-exec`, `--ext-net`).
-In particular, `ext-exec` allows arbitrary command execution — only enable
-it for scripts you trust.
+Default-feature CLI builds enable filesystem, exec and networking for local
+scripts. Run only trusted extension examples: exec can execute arbitrary
+commands. `--no-extensions` disables all families; `--no-fs`, `--no-exec` and
+`--no-net` disable them individually. HTTP `/eval` disables them by default;
+`--api-allow-extensions` opts into the local configuration. Cargo feature flags
+select compiled support; they are not runtime `--ext-*` options.
 
 | # | Tutorial | Difficulty | Duration | What you learn |
 |---|----------|------------|----------|----------------|
-| 17 | [Filesystem Extension](17_filesystem_extension.vibe) | intermediate | 5 min | Use file system operations in your scripts (`--ext-fs`) |
-| 18 | [Shell Execution Extension](18_exec_extension.vibe) | advanced | 5 min | Execute shell commands and interact with the system (`--ext-exec`) |
-| 19 | [Networking Extension](19_networking_extension.vibe) | advanced | 5 min | Make HTTP requests and work with web APIs (`--ext-net`; HTTPS needs `ext-net-tls`) |
+| 17 | [Filesystem Extension](17_filesystem_extension.vibe) | intermediate | 5 min | Use file system operations in your scripts (disable with `--no-fs`) |
+| 18 | [Shell Execution Extension](18_exec_extension.vibe) | advanced | 5 min | Execute shell commands and interact with the system (disable with `--no-exec`) |
+| 19 | [Networking Extension](19_networking_extension.vibe) | advanced | 5 min | Make HTTP requests and work with web APIs (disable with `--no-net`; HTTPS needs Cargo feature `ext-net-tls`) |

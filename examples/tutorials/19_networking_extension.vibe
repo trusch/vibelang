@@ -2,8 +2,10 @@
 // Difficulty: advanced | Duration: 5 min
 // Description: Make HTTP requests and work with web APIs.
 //
-// NOTE: This extension must be enabled with the `ext-net` feature flag.
-// Run with: vibelang run --ext-net example.vibe
+// Default-feature CLI builds enable this extension for local scripts.
+// Run trusted scripts: vibe run -I . examples/tutorials/19_networking_extension.vibe
+// Disable with --no-net, or --no-extensions for all extension families.
+// HTTP /eval disables extensions unless --api-allow-extensions is supplied.
 //
 // LIMITATION: Basic version only supports HTTP (not HTTPS).
 // For HTTPS, enable the `ext-net-tls` feature.
@@ -13,7 +15,7 @@
 // their responses - such failures are environmental, not a bug in your
 // script or in VibeLang. To keep this tutorial runnable out of the box,
 // the executed requests below target VibeLang's own HTTP API, which every
-// `vibelang run` session serves on http://127.0.0.1:1606. The commented
+// `vibe run` session serves on http://127.0.0.1:1606. The commented
 // variants show the same calls against public internet services. Every
 // live request is wrapped in try/catch so a failure just prints a message
 // and the tutorial continues; the pure-local utilities (URL encoding,

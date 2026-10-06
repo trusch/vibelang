@@ -24,6 +24,12 @@
 
 ---
 
+**Native 0.5.0 is an unreleased, UNQUALIFIED candidate on HOLD.** Read the
+[0.4.0 migration guide](RELEASE_NOTES.md#migrating-from-v040) and
+[current verification gates](REVIEW_TODO.md). Registry installation is separate
+from this source candidate; no generated WASM or current hardware/audio
+qualification is implied.
+
 VibeLang is a programming language for making music. Write beats, melodies, and full tracks in code — then edit, save, and **hear it change instantly**.
 
 ```ts
@@ -48,12 +54,12 @@ That's a whole beat. Just run it and edit while it plays.
 | | |
 |---|---|
 | **880+ Built-in Sounds** | Drums, bass, leads, pads, keys, world instruments, effects — all as editable `.vibe` files |
-| **~1ms Hot Reload** | Edit your code, save, hear it change. No restart needed. Errors don't kill the audio. |
+| **Hot Reload** | Save a script to reconcile changed state; failures are reported and may leave partial changes. |
 | **Git-Friendly** | Your music is plain text. Diff it, branch it, collaborate on it. |
 | **SuperCollider Powered** | Professional-grade audio engine under the hood |
 | **HTTP API** | REST + WebSocket control on port 1606 — drive playback and parameters from external tools |
 | **Ableton Link** | Tempo, bar phase and start/stop stay in sync with Bitwig, Live or any Link peer on the LAN — `vibe run --link` or `link(true)` in the script |
-| **Zero Config** | `cargo install vibelang-cli` and you're ready to make music |
+| **Native CLI** | `vibe` runs scripts with SuperCollider and configured audio I/O |
 
 <br>
 
@@ -69,6 +75,9 @@ That's a whole beat. Just run it and edit while it plays.
 ```bash
 cargo install vibelang-cli
 ```
+
+`cargo install` selects registry artifacts; it does not install this unpublished
+0.5.0 source candidate. The examples below describe the candidate API.
 
 ### Your First Beat
 
@@ -92,6 +101,12 @@ Run it:
 ```bash
 vibe hello.vibe
 ```
+
+Watching is enabled by default. Use `vibe run --no-watch hello.vibe` to disable
+it. Default-feature local scripts enable filesystem, exec and networking; use
+`vibe run --no-extensions hello.vibe` to disable them, or `--no-fs`, `--no-exec`,
+`--no-net` individually. HTTP `/eval` disables extensions unless
+`--api-allow-extensions` is supplied.
 
 Edit the pattern. Save. Hear it change. **That's the vibe.**
 
@@ -173,7 +188,11 @@ let lead = voice("lead")
 ### Groups & Effects
 
 ```ts
-let drums = define_group("Drums", || {
+import "stdlib/drums/kicks/kick_808.vibe";
+import "stdlib/drums/snares/snare_808.vibe";
+import "stdlib/effects/reverbs/reverb.vibe";
+
+let drums = group("Drums").body(|| {
     let kick = voice("kick").synth("kick_808");
     let snare = voice("snare").synth("snare_808");
 
@@ -219,6 +238,8 @@ define_synthdef("lowpass_box")
 
 let target = voice("filter").synth("lowpass_box");
 target.input("in").from(source);
+// Select a port: target.input("in").from(source, "dry");
+// Or source.output("dry").to_input(target, "in");
 ```
 
 The standard library ships the first named-input processor catalogue under
@@ -250,8 +271,9 @@ All sounds are plain `.vibe` files — read them, tweak them, learn from them.
 
 ## 📚 Learn More
 
-- **[Tutorial Course](examples/tutorials/README.md)** — 20 hands-on lessons included in this repo
+- **[Tutorial Course](examples/tutorials/README.md)** — 23 hands-on lessons included in this repo
 - **[vibelang.org](https://vibelang.org)** — Full documentation, tutorials, and examples
+- **[0.4.0 → 0.5.0 Migration](RELEASE_NOTES.md#migrating-from-v040)** — current constructors, CV, groups, loopers and result limitations
 - **[API Reference](https://docs.rs/vibelang-core)** — Rust API documentation
 - **[Examples](https://github.com/trusch/vibelang/tree/main/examples)** — Sample projects and tracks
 
@@ -261,9 +283,9 @@ All sounds are plain `.vibe` files — read them, tweak them, learn from them.
 
 VibeLang is in **alpha**. Core features work well, but expect changes.
 
-**Working great:** Patterns, melodies, sequences, hot reload, synthdefs, groups, effects
+**Source integrated:** Patterns, melodies, sequences, hot reload, synthdefs, groups, effects, CV and unified loopers. Candidate execution remains pending.
 
-**Experimental:** SFZ instruments (melodies don't auto-send NOTE_OFF yet, so sustained regions can hang — use `.note_off(note)` as a workaround), VST plugins, MIDI input, complex automation
+**Experimental:** SFZ, VST, MIDI and complex automation. Melodies schedule note-offs; Voice `note_on`/`note_off` are unavailable. SFZ reload compares only the declared path: same-path `.sfz`, include and WAV edits are not invalidated. Layering is unsupported; current sustain/loop audio is unqualified.
 
 Found a bug? Have an idea? [Open an issue](https://github.com/trusch/vibelang/issues).
 
@@ -298,8 +320,8 @@ cargo install vibelang-cli --no-default-features \
 ```
 
 `pipewire-midi2` is desktop-Linux only; leave it out on other platforms.
-Such a build hides `--link`, ignores `link(true)` in scripts with a warning,
-and does not pull `rusty_link` into the dependency tree.
+Such a build hides `--link`, rejects `link(true)` and HTTP Link enabling with an
+unsupported-feature error, and does not pull `rusty_link` into the dependency tree.
 
 ---
 
