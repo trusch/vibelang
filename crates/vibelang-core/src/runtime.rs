@@ -611,7 +611,8 @@ impl<B: Backend> Runtime<B> {
     }
 
     async fn tick_effect_retirements(&mut self) {
-        if let Err(error) = self.effects.tick().await {
+        for message in self.effects.tick_errors().await {
+            let error = Error::backend_msg(message);
             tracing::warn!("Deferred effect retirement failed: {}", error);
             // Repeated ticks must keep the failure visible without retaining
             // another copy of the same diagnostic until the caller collects it.
@@ -637,7 +638,8 @@ impl<B: Backend> Runtime<B> {
     }
 
     async fn tick_group_retirements(&mut self) {
-        if let Err(error) = self.groups.tick().await {
+        for message in self.groups.tick_errors().await {
+            let error = Error::backend_msg(message);
             tracing::warn!("Deferred group retirement failed: {}", error);
             let recorded = self.pending_errors.iter().any(|pending| {
                 matches!((pending, &error), (Error::Backend(old), Error::Backend(new)) if old == new)

@@ -36,11 +36,29 @@ impl<B: Backend> EffectsHandler<B> {
     /// Native removals preserve the fade grace; WASM removals are immediate.
     /// Removal schedules cleanup. Ok confirms due retirements only; entries
     /// still within the grace period remain owned for a later tick.
+    /// A completed call transfers earlier unacknowledged failures as well,
+    /// including failures whose resource cleanup succeeded on this retry.
     pub async fn tick(&self) -> Result<()> {
         self.retire_pending(cfg!(target_arch = "wasm32")).await
     }
 
     async fn retire_pending(&self, immediate: bool) -> Result<()> {
+        let failures = self.retire_pending_errors(immediate).await;
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::backend_msg(failures.join("; ")))
+        }
+    }
+
+    pub(crate) async fn tick_errors(&self) -> Vec<String> {
+        self.retire_pending_errors(cfg!(target_arch = "wasm32"))
+            .await
+    }
+
+    // Drain only after the last backend await; Runtime transfers each error
+    // synchronously into its receipt queue before awaiting another handler.
+    async fn retire_pending_errors(&self, immediate: bool) -> Vec<String> {
         let now = Instant::now();
         let grace = Duration::from_millis(EFFECT_GRACE_PERIOD_MS);
         // Shared ownership stays in place across every await. Holding the
@@ -56,26 +74,26 @@ impl<B: Backend> EffectsHandler<B> {
             .map(|(node, entry)| (*node, entry.effect.id))
             .collect();
         due.sort_by_key(|(node, _)| node.raw());
-        let mut failures = Vec::new();
         for (node, effect) in due {
             match self.backend.retire_node(node).await {
                 Ok(()) => {
                     state.retiring_effects.remove(&node);
                     state.free_node_id(node);
                 }
-                Err(error) => failures.push(format!(
-                    "effect {} node {} retirement retained for retry: {}",
-                    effect.raw(),
-                    node.raw(),
-                    error
-                )),
+                Err(error) => {
+                    let message = format!(
+                        "effect {} node {} retirement retained for retry: {}",
+                        effect.raw(),
+                        node.raw(),
+                        error
+                    );
+                    if !state.effect_retirement_errors.contains(&message) {
+                        state.effect_retirement_errors.push(message);
+                    }
+                }
             }
         }
-        if failures.is_empty() {
-            Ok(())
-        } else {
-            Err(Error::backend_msg(failures.join("; ")))
-        }
+        std::mem::take(&mut state.effect_retirement_errors)
     }
 }
 
@@ -233,6 +251,7 @@ mod tests {
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::sync::Mutex;
+    use tokio::sync::Notify;
 
     // =========================================================================
     // Mock Backend for Testing
@@ -258,6 +277,12 @@ mod tests {
         hold_free: AtomicBool,
         free_calls: Mutex<Vec<NodeId>>,
         sync_calls: AtomicU32,
+        once_free: Mutex<std::collections::HashSet<NodeId>>,
+        held_node: Mutex<Option<NodeId>>,
+        held_proof: Mutex<Option<NodeId>>,
+        last_free: Mutex<Option<NodeId>>,
+        reached: Notify,
+        proofs: Mutex<Vec<NodeId>>,
     }
 
     impl MockBackend {
@@ -271,6 +296,12 @@ mod tests {
                 hold_free: AtomicBool::new(false),
                 free_calls: Mutex::new(Vec::new()),
                 sync_calls: AtomicU32::new(0),
+                once_free: Mutex::new(std::collections::HashSet::new()),
+                held_node: Mutex::new(None),
+                held_proof: Mutex::new(None),
+                last_free: Mutex::new(None),
+                reached: Notify::new(),
+                proofs: Mutex::new(Vec::new()),
             }
         }
 
@@ -322,6 +353,14 @@ mod tests {
 
         async fn free_node(&self, node: NodeId) -> std::result::Result<(), Self::Error> {
             self.free_calls.lock().unwrap().push(node);
+            let held = *self.held_node.lock().unwrap() == Some(node);
+            if held {
+                self.reached.notify_one();
+                std::future::pending::<()>().await;
+            }
+            if self.once_free.lock().unwrap().remove(&node) {
+                return Err(MockError);
+            }
             if self.hold_free.load(Ordering::Relaxed) {
                 std::future::pending::<()>().await;
             }
@@ -329,14 +368,24 @@ mod tests {
                 return Err(MockError);
             }
             self.nodes_freed.fetch_add(1, Ordering::Relaxed);
+            *self.last_free.lock().unwrap() = Some(node);
             Ok(())
         }
 
         async fn sync(&self) -> std::result::Result<(), Self::Error> {
             self.sync_calls.fetch_add(1, Ordering::Relaxed);
+            let node = *self.last_free.lock().unwrap();
+            let held = node.is_some() && node == *self.held_proof.lock().unwrap();
+            if held {
+                self.reached.notify_one();
+                std::future::pending::<()>().await;
+            }
             if self.fail_sync.load(Ordering::Relaxed) {
                 Err(MockError)
             } else {
+                if let Some(node) = self.last_free.lock().unwrap().take() {
+                    self.proofs.lock().unwrap().push(node);
+                }
                 Ok(())
             }
         }
@@ -791,5 +840,110 @@ mod tests {
         assert_eq!(*backend.free_calls.lock().unwrap(), vec![node, node]);
         assert_eq!(backend.sync_calls.load(Ordering::Relaxed), 1);
         assert_eq!(state.write().await.alloc_node_id().unwrap(), node);
+    }
+
+    async fn immediate_diagnostics_survive_later_cancellation(proof: bool) {
+        let (handler, backend, state) = create_handler();
+        setup_state_with_group(&state).await;
+        let mut nodes = Vec::new();
+        for raw in 1..=3 {
+            let id = EffectId::new(raw);
+            handler
+                .add(
+                    id,
+                    "diagnostic",
+                    GroupId::new(1),
+                    "reverb",
+                    &ParamMap::new(),
+                )
+                .await
+                .unwrap();
+            nodes.push(state.read().await.effects[&id].node_id);
+            handler.remove(id).await.unwrap();
+        }
+        backend.once_free.lock().unwrap().insert(nodes[0]);
+        if proof {
+            *backend.held_proof.lock().unwrap() = Some(nodes[1]);
+        } else {
+            *backend.held_node.lock().unwrap() = Some(nodes[1]);
+        }
+        let retry = EffectsHandler::new(backend.clone(), state.clone());
+        for (attempt, current) in [&handler, &retry].into_iter().enumerate() {
+            let mut future = Box::pin(current.retire_pending(true));
+            tokio::time::timeout(Duration::from_secs(2), async {
+                tokio::select! {
+                    biased;
+                    _ = &mut future => panic!("selected immediate backend hook not reached"),
+                    _ = backend.reached.notified() => {},
+                }
+            })
+            .await
+            .unwrap();
+            // Drop the actual suspended operation before accessing State.
+            drop(future);
+            assert_eq!(state.read().await.retiring_effects.len(), 3 - attempt);
+            assert!(!backend.free_calls.lock().unwrap().contains(&nodes[2]));
+        }
+        assert_eq!(
+            backend
+                .proofs
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|node| **node == nodes[0])
+                .count(),
+            1
+        );
+        *backend.held_node.lock().unwrap() = None;
+        *backend.held_proof.lock().unwrap() = None;
+        let error = retry.retire_pending(true).await.unwrap_err().to_string();
+        assert_eq!(
+            error
+                .matches(&format!("effect 1 node {} retirement", nodes[0].raw()))
+                .count(),
+            1
+        );
+        assert!(error.contains("mock error"));
+        handler.retire_pending(true).await.unwrap();
+        assert!(state.read().await.retiring_effects.is_empty());
+        assert_eq!(
+            backend
+                .free_calls
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|node| **node == nodes[0])
+                .count(),
+            2
+        );
+        for node in &nodes {
+            assert_eq!(
+                backend
+                    .proofs
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|proof| **proof == *node)
+                    .count(),
+                1
+            );
+        }
+        let mut returned = Vec::new();
+        for _ in &nodes {
+            returned.push(state.write().await.alloc_node_id().unwrap());
+        }
+        returned.sort_by_key(|node| node.raw());
+        assert_eq!(returned, nodes);
+        assert!(!nodes.contains(&state.write().await.alloc_node_id().unwrap()));
+    }
+
+    #[tokio::test]
+    async fn immediate_effect_errors_survive_second_free_cancellation_and_shared_retry() {
+        immediate_diagnostics_survive_later_cancellation(false).await;
+    }
+
+    #[tokio::test]
+    async fn immediate_effect_errors_survive_second_proof_cancellation_and_shared_retry() {
+        immediate_diagnostics_survive_later_cancellation(true).await;
     }
 }

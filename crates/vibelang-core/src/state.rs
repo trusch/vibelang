@@ -1112,6 +1112,8 @@ pub struct State {
     /// Detached groups in staging order (children before parents on reload).
     /// Read for diagnostics; GroupsHandler alone retires and reclaims them.
     pub retiring_groups: Vec<GroupRetirement>,
+    /// Unacknowledged failures, retained until a completed handler handoff.
+    pub(crate) group_retirement_errors: Vec<String>,
 
     /// Voices.
     pub voices: HashMap<VoiceId, VoiceState>,
@@ -1138,6 +1140,8 @@ pub struct State {
     /// Deferred effect allocations, removed only after Backend::retire_node succeeds.
     /// Read for ownership diagnostics; EffectsHandler owns cleanup and retry.
     pub retiring_effects: HashMap<NodeId, EffectRetirement>,
+    /// Unacknowledged failures, retained until a completed handler handoff.
+    pub(crate) effect_retirement_errors: Vec<String>,
 
     // =========================================================================
     // Script-Config Snapshots (reload diffing)
@@ -1614,6 +1618,7 @@ impl Default for State {
             sfz_instruments: HashMap::new(),
             groups: HashMap::new(),
             retiring_groups: Vec::new(),
+            group_retirement_errors: Vec::new(),
             voices: HashMap::new(),
             retiring_voices: Vec::new(),
             next_voice_retirement: 0,
@@ -1625,6 +1630,7 @@ impl Default for State {
             sequences: HashMap::new(),
             effects: HashMap::new(),
             retiring_effects: HashMap::new(),
+            effect_retirement_errors: Vec::new(),
             script_group_params: HashMap::new(),
             script_group_effects: HashMap::new(),
             group_effect_chain: HashMap::new(),

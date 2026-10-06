@@ -88,7 +88,20 @@ impl<B: Backend> GroupsHandler<B> {
     /// to the allocator — never before, so a released child's audio can't
     /// bleed into a reallocated bus. Returns every observed due failure;
     /// entries still within release grace remain owned for a later tick.
+    /// A completed call also transfers earlier unacknowledged failures that
+    /// survived cancellation, even if their resource cleanup now succeeds.
     pub async fn tick(&self) -> Result<()> {
+        let failures = self.tick_errors().await;
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::backend_msg(failures.join("; ")))
+        }
+    }
+
+    // Transfers individual diagnostics after the last await. Runtime records
+    // them synchronously, so cancellation cannot interrupt the handoff.
+    pub(crate) async fn tick_errors(&self) -> Vec<String> {
         let now = Instant::now();
         // Records remain in shared State across every backend await. The lock
         // serializes retry owners; cancellation preserves the confirmed prefix
@@ -104,7 +117,6 @@ impl<B: Backend> GroupsHandler<B> {
             })
             .map(|entry| entry.group.node_id)
             .collect();
-        let mut failures = Vec::new();
         for node in due {
             if let Err(error) = self.reclaim(&mut state, node).await {
                 let group = state
@@ -114,19 +126,24 @@ impl<B: Backend> GroupsHandler<B> {
                     .unwrap()
                     .group
                     .id;
-                failures.push(format!(
-                    "group {} node {} retirement retained for retry: {}",
-                    group.raw(),
-                    node.raw(),
-                    error
-                ));
+                let message = Self::retirement_error(group, node, error);
+                // Persist before awaiting the next owner, even if recovery
+                // later succeeds through a separately constructed handler.
+                if !state.group_retirement_errors.contains(&message) {
+                    state.group_retirement_errors.push(message);
+                }
             }
         }
-        if failures.is_empty() {
-            Ok(())
-        } else {
-            Err(Error::backend_msg(failures.join("; ")))
-        }
+        std::mem::take(&mut state.group_retirement_errors)
+    }
+
+    fn retirement_error(group: GroupId, node: NodeId, error: Error) -> String {
+        format!(
+            "group {} node {} retirement retained for retry: {}",
+            group.raw(),
+            node.raw(),
+            error
+        )
     }
 
     fn stage_retirement(state: &mut State, group: GroupState, grace: Duration) {
@@ -220,7 +237,9 @@ impl<B: Backend> GroupsHandler<B> {
         failed.remove(&id);
         drop(failed);
         if grace.is_zero() {
-            self.reclaim(&mut state, node).await?;
+            self.reclaim(&mut state, node)
+                .await
+                .map_err(|error| Error::backend_msg(Self::retirement_error(id, node, error)))?;
         }
         Ok(())
     }
