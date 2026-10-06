@@ -5,38 +5,57 @@ Source: CODE_REVIEW.md (2026-03-11)
 ## Native 0.5.0 candidate — source implemented, verification pending (2026-10-06)
 
 **UNQUALIFIED / HOLD.** This ledger describes source based on candidate
-`0a6776c7464511ca9fe19704e0818d885a603201` (parent `313d4bef`). It is not
+`a2cc32fe4bf01b03981c37f5e9ec2f26810d263f` (sole parent
+`9ebbf5ce9de27163ecc2f6fa39080b6ea67bd75e`). The earlier `0a6776c` docs
+checkpoint remains historical source evidence. This is not
 canonical-main delivery, test acceptance, publication or hardware qualification.
 The three release audits used main `90ea46c` against v0.4.0; their findings
-are mapped below to current source. All new candidate regressions and changed
-examples remain UNRUN by the deliberate sole-verifier policy. Required sample/SFZ
-cleanup retry work is still active and must pass before release safety claims.
+are mapped below to current source. Canonical main remains
+`90ea46c4971a416bf65cc9f9b4fef4c8bb5a10b8`. All candidate compiler, engine,
+backend, package and changed-example execution remains UNRUN by the deliberate
+sole-verifier policy. The five HIGH native gates (API H1–H4 and release R1)
+have integrated repair and test sources; every advertised safety gate still
+requires frozen execution and independent review before release claims.
 
 | Audit scope | Current source / docs disposition | Remaining gate |
 |---|---|---|
 | API H1, release R1/R4 | `backends/scsynth.rs` wire identities, retained retirement ownership; `core/lib.rs` feature guards and Linux-only PipeWire source integrated | Delayed notification/free failure and intended native feature profiles; no wasm32/platform qualification |
 | API H2 | Runtime operation errors and fallible barriers integrated; failures may leave partial state | Independent failure injection and public operation outcomes; no universal rollback/atomicity/cancellation guarantee |
-| API H3/M6 | Shared session `BufferAllocator`, named reservations, logical sample attachment; raw SampleHandle IDs reject | REQUIRED cleanup retry integration plus allocation/free failures, collisions/reordering/recording ownership; source is not tested-safe |
+| API H3/M6 | Shared session `BufferAllocator`, persistent named reservations, logical sample attachment; raw SampleHandle IDs reject; sample/SFZ retained cleanup retries and cancellation diagnostics integrated | REQUIRED allocation/free/fence failures, collisions/reordering/recording ownership and cancellation/retry execution; finite default 4096-slot pool can exhaust; source is not tested-safe |
 | API H4/M1/M2 | Bounded Euclid, effective pattern params/length/lookup, named voice authored-state mutation/getters integrated | Exported ScriptEngine → Runtime → observable backend tests |
 | API M3 | Direct program/hires dispatch, true transport capabilities, named output identity, inherited default note integrated | Direct bytes/UMP/rejection tests and scheduled note velocity/identity oracles; physical MIDI unqualified |
 | API M4/M5/M7 | Hierarchical parents, original-width hardware bounds, disabled Link quantum and unavailable-feature rejection integrated | Group ordering/bounds and Link-free/Link peer gates |
 | Bounded looper edges | `quantize(0)` off and channel-magnitude stereo onset integrated | Looper regressions; live pedal/line-in, latency and current audio unqualified |
-| Docs F2 / HTTP | Effective pattern/melody edit processing; positive quantize/fade durations explicitly 422 unsupported; recognized unsupported fields reject; named object schemas | Exact HTTP/client payload tests; dedicated `/fades` timing; queued creates are not evaluated/backend receipts |
-| Docs F3 | Compile syntax-only; Evaluate counts versus Apply queued/pending semantics repaired in source | JS/WASM operation regressions; generated WASM/browser/audio remain unqualified |
+| Docs F2 / HTTP | Effective pattern/melody edits; positive caller quantize and direct-setter `fade_beats` reject with 422 before enqueue; recognized unsupported fields reject; named object schemas. Dedicated melody and sequence fades, typed active-fade identity/cancellation and current-value lookup are source-implemented with independent tests | Exact HTTP/client payload, dedicated `/fades` note application/identity/cancel and sequence gates; queue-only acknowledgements and possible partial state remain; backend fade time versus melody Instant/lookahead clocks preserved, all UNRUN |
+| Docs F3 / release R5 | Compile syntax-only; Evaluate counts versus Apply queued/pending semantics repaired in source | JS/native WASM operation regressions and browser application truth; generated WASM/browser/audio remain unqualified |
 | Docs F4/F10 | Registered-signature consumer metadata and BufWr/catalogue source corrections integrated | Consumer metadata/signature integration; counts do not prove UGen host availability |
-| Docs F1/F5–F9/F11 | Active guides, tutorial defaults, KB, editor snippets and selectable web examples corrected; [migration](RELEASE_NOTES.md#migrating-from-v040) published as reviewable source | Dedicated migration/example/editor integration task then sole verifier; no example execution claimed |
-| Docs F12 | Canonical ignored CLAUDE routing notes read; precise corrected content supplied in ticket for coordinator synchronization | No own local ignored CLAUDE existed; canonical disk synchronization outstanding |
+| Docs F1/F5–F9/F11 | Accepted 33-file guides/tutorial/KB/editor/web handoff and [migration](RELEASE_NOTES.md#migrating-from-v040) preserved; tiny Morphagene loop plus seven remaining file recipes repaired to shared scratch helpers; original 17 migration tests plus three support files and seven whole-script Morphagene tests authored | Dedicated migration/example/editor and whole-script bake/reload execution by sole verifier; no genuine file-handle custom-buffer attachment, SOS overwrite or rendered audio claim |
+| Docs F12 | Existing canonical gitignored `CLAUDE.md` synchronized on disk against this source: CLI/watch/extensions, routing generations/SET/BEND/input/group/FX, Link and shared buffer/recording limits; exact hashes/patch/ignore proof in docs ticket | SOURCE acceptance closed; ignored notes are not a tracked release artifact, and no safety/behavior qualification follows. Candidate/worker ignored CLAUDE absent |
 | API M8 / AP-3 | SFZ `.sfz`/include/WAV same-path invalidation remains path-only, now documented accurately | Justified bounded limitation; no reload fix claimed |
-| Release preparation | Separate package/version/stdlib-upgrade/procedure task remains pending | Coherent identity, archives/dependency resolution/clean upgrade and independent final review |
+| Release R2/R3/R7 | Coherent 0.5.0 versions/internal edges, package/archive/installed-stdlib and fail-fast harness sources integrated; preserved stdlib/Rhai dev-target cycle, independent package/upgrade and fault tests authored; [procedure](RELEASING.md) records non-atomic refresh/failure limits | REQUIRED actual archives/checksums/mock future registry, ALL archived stdlib targets, pristine archived CLI install and 0.4 upgrade/error execution plus review; registry simulation does not establish published availability |
+| Release R6 | Stale ignored generated WASM/glue/pkg excluded from qualified source scope | Justified DEFERRED generated browser/worker delivery; no wasm32 build on this host and no generated-artifact acceptance |
 
 Native source scope includes CV SET/BEND, selected audio inputs, additive group
 fan-out, unified loopers and Link. The separate M00–M14 Builder/Ref/revision
 program is not integrated. Registry availability, generated WASM, current rack
 sound, physical hardware and untested platform artifacts are not advertised.
-The general `examples/morphagene_loop.vibe` raw-file-buffer example is outside
-this bounded docs patch and needs coordinator REQUIRED-or-justified-deferred
-disposition in `fix-retire-raw-samplehandle-buffer-wiring-in-shipped-morphagene-file-example`.
-Active Morphagene KB advice now marks that custom file-buffer path unsupported.
+Source inventory, not discovered/executed passes: runtime ownership 14 plus
+retirement extension 6; effective authoring 12; direct MIDI 58; inherited HTTP
+127 plus independent fade identity 8/application 13; core sequence 7;
+migration original 17 plus three support files/tiny-loop repair and whole
+Morphagene 7; independent package 14 plus three fault cases. All inherited
+suites, fixtures and oracles remain required and preserved.
+
+REQUIRED execution still includes full native workspace and intended feature
+profiles, real package/archive/install/upgrade, CLI/help/defaults, hot reload,
+Link peer, browser/editor operation contracts, runtime ownership/failure and
+independent review. Arbitrary standalone archived Rhai/HTTP/editor sibling
+fixtures are justified DEFERRED portability; full workspace, ALL archived
+stdlib targets and pristine archived CLI install remain REQUIRED. macOS/Windows,
+current rack/audio/performance/hardware and native MIDI UMP transport lack
+qualification. File-handle custom-buffer attachment remains unsupported;
+recordings require save completion then reload. Named buffer reservations have
+finite persistent capacity; SFZ same-path invalidation stays path-only.
 Historical checked boxes below record past work, not fresh candidate passes.
 
 
