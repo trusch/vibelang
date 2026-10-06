@@ -9,6 +9,7 @@ from pathlib import Path
 import signal
 import select
 import subprocess
+import sys
 import tarfile
 import threading
 import time
@@ -374,6 +375,10 @@ def main():
             std_files = files
     (stage / "archive-evidence.json").write_text(json.dumps(evidence, indent=2))
     (stage / "registry-index.json").write_text(json.dumps(Registry.records, indent=2))
+    independent = [sys.executable, str(candidate / "scripts/test_package_integration.py"),
+                   "--candidate", str(candidate), "--sha", args.sha, "--stage", str(stage)]
+    run_logged("independent-archives", [*independent, "--phase", "archives"],
+               stage, env, stage, target)
     Registry.cache = stage / "index-cache"
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Registry)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -383,6 +388,8 @@ def main():
                       '[source.qualification]\nregistry = "sparse+http://127.0.0.1:'
                       + str(server.server_address[1]) + '/"\n')
     try:
+        run_logged("independent-registry", [*independent, "--phase", "registry", "--registry",
+                   f"http://127.0.0.1:{server.server_address[1]}/"], stage, env, stage, target)
         run_logged("packaged-stdlib-tests", ["cargo", "--config", str(config), "test", "--manifest-path",
                    str(stage / "extracted" / f"vibelang-std-{VERSION}" / "Cargo.toml"),
                    "--locked", "--release", "-j", "2"], stage, env, stage, target)
@@ -396,6 +403,8 @@ def main():
         thread.join()
     guard(stage, target)
     installed_upgrade(stage / "install/bin/vibe", stage, env, std_files)
+    run_logged("independent-installed", [*independent, "--phase", "installed"],
+               stage, env, stage, target)
     guard(stage, target)
     require(subprocess.check_output(["git", "-C", str(candidate), "rev-parse", "HEAD"],
                                     text=True).strip() == args.sha, "candidate changed during qualification")

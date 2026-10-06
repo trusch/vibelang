@@ -105,7 +105,7 @@ rerun. The worker checkout is not automatically the final frozen candidate.
 ```bash
 set -euo pipefail
 CANDIDATE=/home/trusch/projects/music/vibelang-release-candidate-c9491591
-SHA=<full-reviewed-frozen-SHA>
+SHA='<full-reviewed-frozen-SHA>'
 STAGE=/home/trusch/projects/music/vibelang-release-package-stage-c9491591-run1
 TARGET=/home/trusch/projects/music/vibelang-release-verification-target-c9491591
 systemd-run --user --scope -p CPUQuota=300% \
@@ -159,10 +159,48 @@ review, the full frozen native/feature suites, backend/NRT/hardware gates, or a
 later real-registry installation gate. See [Cargo package](https://doc.rust-lang.org/cargo/commands/cargo-package.html)
 and [Cargo install](https://doc.rust-lang.org/cargo/commands/cargo-install.html).
 
+The independent `scripts/test_package_integration.py` gates run automatically
+before `qualification.json` can be written. They require the actual nine archives
+and installed binary; missing prerequisites fail rather than skip. Four archive
+cases compare source bytes against immutable Git objects, original/normalized
+dependency semantics (including dev/target edges), extracted files, build inputs,
+and frozen third-party lock resolutions. Three live mock-registry cases compare
+served index/download checksums and graph semantics and require unknown/old
+internal versions to return 404. Seven installed cases check the Cargo install
+receipt and version, seed the complete stdlib from immutable v0.4.0 source
+`a1f2e90ec5c8f8cc4b4388d755bb6f1864e96174`, require full refresh including the new
+looper, preserve nonbundled nested/binary user content, check matching-version
+byte/metadata idempotence and missing-module policy, missing marker/index refresh,
+and extraction/marker failure warnings plus retry in a new process. Seeding old
+tag bytes exercises an existing installation; it does not execute a 0.4.0 CLI.
+Each LSP case retains sent/received frames, stderr, process exit code and file
+readback hashes. Expected extraction failure can still exit zero under the public
+warning/cache contract; zero exit alone is never an extraction success oracle.
+
+Independent gate logs/statuses are `logs/independent-{archives,registry,installed}.*`,
+with test results in `independent/*.result.json` and per-case data/transcripts.
+Every gate must pass before the final success marker; a bootstrap, archive,
+registry, stdlib test, install, or upgrade failure stops the sequence and retains
+evidence. These source-authored cases are currently **UNRUN**. Additional harness
+failure regressions in `scripts/test_package_failfast.py` are fault tests, not
+archive/install qualification; run them in the admitted persistent TMPDIR with
+`python3 -m unittest discover -s scripts -p test_package_failfast.py` and preserve
+the full log/exit code.
+
+Standalone archived Rhai fixture portability is explicitly **DEFERRED**:
+workspace-relative `include_str!` and fixture paths remain unchanged. Full suites
+on the exact frozen workspace, every archived stdlib test target, and pristine
+archived CLI installation remain **REQUIRED**. These package gates do not qualify
+arbitrary standalone archived Rhai/HTTP/editor integration suites. Do not create
+workspace siblings in the pristine package stage or weaken inherited fixtures to
+claim that broader qualification.
+
 The additional harness unit checks are authored in
 `scripts/test_qualify_packages.py`; the sole verifier must run
 `python3 -m unittest discover -s scripts -p test_qualify_packages.py` and retain
-output/exit status. They are not substitutes for real package qualification.
+output/exit status. The small `scripts/qualify_packages.py` import bridge loads the
+hyphenated CLI file for these unchanged tests; there is one harness implementation.
+They are not substitutes for real package qualification.
 
 ## Dry-run diagnostics and future publication
 
