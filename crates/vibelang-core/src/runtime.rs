@@ -376,8 +376,9 @@ impl<B: Backend> Runtime<B> {
             let link = match &self.link {
                 Some(link) => Arc::clone(link),
                 None => {
-                    let tempo = self.state.read().await.tempo;
-                    let link = Arc::new(crate::link::LinkSync::new(tempo));
+                    let state = self.state.read().await;
+                    let link = Arc::new(crate::link::LinkSync::new(state.tempo));
+                    link.set_quantum(state.link.quantum);
                     self.link = Some(Arc::clone(&link));
                     link
                 }
@@ -5685,6 +5686,66 @@ mod tests {
         let state = runtime.state.read().await;
         assert!(!state.link.enabled);
         assert_eq!(state.link.quantum, 6.0);
+    }
+
+    #[cfg(not(all(feature = "link", not(target_arch = "wasm32"))))]
+    #[tokio::test]
+    async fn test_public_transport_link_enable_without_support_fails_at_barrier() {
+        let mut runtime = Runtime::new(MockBackend);
+        let handle = runtime.handle();
+        handle
+            .send(
+                TransportMessage::SetLink {
+                    enabled: true,
+                    quantum: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        let (result, ()) = tokio::join!(handle.sync_and_wait(), runtime.tick());
+        let error = result.unwrap_err().to_string();
+        assert!(
+            error.contains("Ableton Link support is not compiled in"),
+            "{error}"
+        );
+        assert!(!runtime.state().read().await.link.enabled);
+    }
+
+    #[cfg(not(all(feature = "link", not(target_arch = "wasm32"))))]
+    #[tokio::test]
+    async fn test_public_reload_link_enable_without_support_fails_at_barrier() {
+        let mut runtime = Runtime::new(MockBackend);
+        let handle = runtime.handle();
+        handle
+            .send(
+                ReloadMessage::Apply {
+                    state: ScriptState::new().with_link(false).with_link_quantum(3.0),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        let (result, ()) = tokio::join!(handle.sync_and_wait(), runtime.tick());
+        result.unwrap();
+        handle
+            .send(
+                ReloadMessage::Apply {
+                    state: ScriptState::new().with_link(true),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        let (result, ()) = tokio::join!(handle.sync_and_wait(), runtime.tick());
+        let error = result.unwrap_err().to_string();
+        assert!(
+            error.contains("Ableton Link support is not compiled in"),
+            "{error}"
+        );
+        let state = runtime.state().read().await;
+        assert!(!state.link.enabled);
+        assert_eq!(state.link.quantum, 3.0);
     }
 
     #[tokio::test]

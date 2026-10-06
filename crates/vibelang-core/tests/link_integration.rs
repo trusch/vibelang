@@ -26,6 +26,109 @@ use vibelang_core::{AddAction, Backend, BufferInfo, ReloadMessage, Runtime, Tran
 /// Serialises the tests: they all join the same Link session.
 static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+async fn apply_with_barrier(runtime: &mut Runtime<NoopBackend>, message: vibelang_core::Message) {
+    let handle = runtime.handle();
+    handle.send(message).await.unwrap();
+    let (result, ()) = tokio::join!(handle.sync_and_wait(), runtime.tick());
+    result.expect("public runtime barrier confirms Link request");
+}
+
+#[tokio::test]
+async fn public_transport_enable_preserves_disabled_quantum_and_explicit_override() {
+    let _serial = SERIAL.lock().await;
+    let mut runtime = Runtime::new(NoopBackend);
+    apply_with_barrier(
+        &mut runtime,
+        TransportMessage::SetLink {
+            enabled: false,
+            quantum: Some(3.0),
+        }
+        .into(),
+    )
+    .await;
+    assert_eq!(runtime.state().read().await.link.quantum, 3.0);
+    apply_with_barrier(
+        &mut runtime,
+        TransportMessage::SetLink {
+            enabled: true,
+            quantum: None,
+        }
+        .into(),
+    )
+    .await;
+    assert!(runtime.state().read().await.link.enabled);
+    assert_eq!(runtime.state().read().await.link.quantum, 3.0);
+    apply_with_barrier(
+        &mut runtime,
+        TransportMessage::SetLink {
+            enabled: false,
+            quantum: Some(5.0),
+        }
+        .into(),
+    )
+    .await;
+    apply_with_barrier(
+        &mut runtime,
+        TransportMessage::SetLink {
+            enabled: true,
+            quantum: Some(7.0),
+        }
+        .into(),
+    )
+    .await;
+    assert_eq!(runtime.state().read().await.link.quantum, 7.0);
+    apply_with_barrier(
+        &mut runtime,
+        TransportMessage::SetLink {
+            enabled: false,
+            quantum: None,
+        }
+        .into(),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn public_reload_enable_preserves_disabled_quantum_and_explicit_override() {
+    let _serial = SERIAL.lock().await;
+    let mut runtime = Runtime::new(NoopBackend);
+    apply_with_barrier(
+        &mut runtime,
+        ReloadMessage::Apply {
+            state: ScriptState::new().with_link(false).with_link_quantum(3.0),
+        }
+        .into(),
+    )
+    .await;
+    apply_with_barrier(
+        &mut runtime,
+        ReloadMessage::Apply {
+            state: ScriptState::new().with_link(true),
+        }
+        .into(),
+    )
+    .await;
+    assert!(runtime.state().read().await.link.enabled);
+    assert_eq!(runtime.state().read().await.link.quantum, 3.0);
+    apply_with_barrier(
+        &mut runtime,
+        ReloadMessage::Apply {
+            state: ScriptState::new().with_link(true).with_link_quantum(7.0),
+        }
+        .into(),
+    )
+    .await;
+    assert_eq!(runtime.state().read().await.link.quantum, 7.0);
+    apply_with_barrier(
+        &mut runtime,
+        ReloadMessage::Apply {
+            state: ScriptState::new().with_link(false),
+        }
+        .into(),
+    )
+    .await;
+}
+
 const QUANTUM: f64 = 4.0;
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(5);
 const SYNC_TIMEOUT: Duration = Duration::from_secs(1);

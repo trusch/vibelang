@@ -48,6 +48,55 @@ fn looper_named<'a>(state: &'a vibelang_core::reload::ScriptState, name: &str) -
         .unwrap_or_else(|| panic!("looper {name} should exist"))
 }
 
+#[test]
+fn quantize_zero_turns_off_both_named_and_legacy_midi_loopers() {
+    let state = execute(
+        r#"
+        let keys = midi_device("vibelang-test-quantize");
+        let lead = voice("lead").synth("test_synth");
+        looper("off").source(keys).quantize(0.25).quantize(0).to(lead);
+        keys.looper().quantize(1).quantize(0.0).to(lead);
+        looper("minimum").source(keys).quantize(0.001).to(lead);
+        looper("grid").source(keys).quantize(0.125).to(lead);
+        "#,
+    );
+    assert_eq!(looper_named(&state, "off").quantize_beats, 0.0);
+    let legacy = state
+        .loopers
+        .iter()
+        .find(|l| l.name != "off" && l.name != "minimum" && l.name != "grid")
+        .unwrap();
+    assert_eq!(legacy.quantize_beats, 0.0);
+    assert_eq!(looper_named(&state, "minimum").quantize_beats, 0.0625);
+    assert_eq!(looper_named(&state, "grid").quantize_beats, 0.125);
+}
+
+#[test]
+fn quantize_negative_integer_and_float_are_script_errors() {
+    for value in ["-1", "-0.125", "-9223372036854775807"] {
+        let err = execute_err(&format!("looper(\"bad\").quantize({value});"));
+        assert!(
+            err.contains("quantize") && err.contains("nonnegative") && err.contains("quantize(0)"),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn quantize_nonfinite_values_are_script_errors() {
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut engine = ScriptEngine::new();
+        engine
+            .engine_mut()
+            .register_fn("invalid_grid", move || value);
+        let err = engine
+            .execute("looper(\"bad\").quantize(invalid_grid());")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("quantize") && err.contains("finite"), "{err}");
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Legacy sugar: midi_device(..).looper()
 // ---------------------------------------------------------------------------

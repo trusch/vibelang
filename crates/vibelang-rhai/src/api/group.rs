@@ -156,15 +156,11 @@ impl GroupHandle {
     ///
     /// `bus` is a 0-indexed hardware output channel; the group mixdown is
     /// routed via `system_link_audio_mono` to that single channel.
-    pub fn output_mono(self, bus: i64) -> Self {
-        if bus < 0 || (bus as u32) >= 16 {
-            log::error!(
-                "group('{}').output({}): bus must be in 0..16. Supported forms: \
-                 group.output(N) for mono, group.output([N]) for mono, group.output([L, R]) for stereo",
-                self.name,
-                bus,
-            );
-            return self;
+    pub fn output_mono(self, bus: i64) -> Result<Self, Box<EvalAltResult>> {
+        if !(0..=15).contains(&bus) {
+            return Err(self.output_error(format!(
+                "channel {bus} must be an integer in 0..=15; use output(N), output([N]) or output([L, R])"
+            )));
         }
 
         let group_id = context::get_or_create_group_id(&self.path);
@@ -181,7 +177,7 @@ impl GroupHandle {
             bus
         );
 
-        self
+        Ok(self)
     }
 
     /// Route this group's audio to a specific hardware output bus or pair.
@@ -191,38 +187,30 @@ impl GroupHandle {
     /// - `[L, R]` — stereo, consecutive channels (e.g. `[2, 3]`).
     ///
     /// Without this, the group mixes into its parent (default behavior).
-    pub fn output(self, channels: Array) -> Self {
+    pub fn output(self, channels: Array) -> Result<Self, Box<EvalAltResult>> {
         match channels.len() {
             1 => {
-                let bus = channels[0].as_int().unwrap_or(-1);
+                let bus = channels[0]
+                    .as_int()
+                    .map_err(|_| self.output_error("channel must be an integer in 0..=15"))?;
                 self.output_mono(bus)
             }
             2 => {
-                let left = channels[0].as_int().unwrap_or(-1);
-                let right = channels[1].as_int().unwrap_or(-1);
-
-                if left < 0 || right < 0 || right != left + 1 {
-                    log::error!(
-                        "group('{}').output([{}, {}]): channels must be consecutive (e.g. [0,1], [2,3]). \
-                         Supported forms: group.output(N) for mono, group.output([L, R]) for stereo",
-                        self.name,
-                        left,
-                        right
-                    );
-                    return self;
+                let left = channels[0]
+                    .as_int()
+                    .map_err(|_| self.output_error("left channel must be an integer in 0..=15"))?;
+                let right = channels[1]
+                    .as_int()
+                    .map_err(|_| self.output_error("right channel must be an integer in 0..=15"))?;
+                if !(0..=15).contains(&left) || !(0..=15).contains(&right) {
+                    return Err(self.output_error(format!(
+                        "both channels [{left}, {right}] must be in 0..=15"
+                    )));
                 }
-
-                if (left as u32) >= 16 {
-                    log::error!(
-                        "group('{}').output([{}, {}]): channel index {} exceeds reasonable hardware output range (0-15). \
-                         Make sure scsynth is started with enough output channels (--output-channels {})",
-                        self.name,
-                        left,
-                        right,
-                        right,
-                        right + 1,
-                    );
-                    return self;
+                if right != left + 1 {
+                    return Err(self.output_error(format!(
+                        "channels [{left}, {right}] must be consecutive with R = L + 1 (e.g. [0, 1], [14, 15])"
+                    )));
                 }
 
                 let group_id = context::get_or_create_group_id(&self.path);
@@ -240,18 +228,19 @@ impl GroupHandle {
                     right
                 );
 
-                self
+                Ok(self)
             }
-            n => {
-                log::error!(
-                    "group('{}').output() got {}-element array; supported forms: \
-                     group.output(N) for mono, group.output([N]) for mono, group.output([L, R]) for stereo",
-                    self.name,
-                    n,
-                );
-                self
-            }
+            n => Err(self.output_error(format!(
+                "got {n}-element array; use output(N), output([N]) or output([L, R])"
+            ))),
         }
+    }
+
+    fn output_error(&self, message: impl Into<String>) -> Box<EvalAltResult> {
+        Box::new(EvalAltResult::ErrorRuntime(
+            format!("group({:?}).output: {}", self.path, message.into()).into(),
+            Position::NONE,
+        ))
     }
 
     /// Clear all effects from this group.
@@ -598,7 +587,7 @@ mod tests {
     fn test_group_output_int_mono() {
         with_test_context(|| {
             let h = GroupHandle::new("main/cv1".to_string());
-            let _ = h.clone().output_mono(2);
+            h.clone().output_mono(2).unwrap();
             assert_eq!(read_output("main/cv1"), (Some(2), Some(1)));
         });
     }
@@ -608,7 +597,7 @@ mod tests {
         with_test_context(|| {
             let h = GroupHandle::new("main/cv2".to_string());
             let arr: Array = vec![rhai::Dynamic::from(2_i64)];
-            let _ = h.clone().output(arr);
+            h.clone().output(arr).unwrap();
             assert_eq!(read_output("main/cv2"), (Some(2), Some(1)));
         });
     }
@@ -618,7 +607,7 @@ mod tests {
         with_test_context(|| {
             let h = GroupHandle::new("main/leads".to_string());
             let arr: Array = vec![rhai::Dynamic::from(2_i64), rhai::Dynamic::from(3_i64)];
-            let _ = h.clone().output(arr);
+            h.clone().output(arr).unwrap();
             assert_eq!(read_output("main/leads"), (Some(2), Some(2)));
         });
     }
@@ -634,7 +623,7 @@ mod tests {
                 rhai::Dynamic::from(2_i64),
                 rhai::Dynamic::from(3_i64),
             ];
-            let _ = h.clone().output(arr);
+            assert!(h.clone().output(arr).is_err());
             // Unchanged: still no routing applied.
             assert_eq!(read_output("main/bad3"), (None, None));
         });
@@ -646,7 +635,7 @@ mod tests {
             let h = GroupHandle::new("main/bad0".to_string());
             let _ = context::get_or_create_group_id("main/bad0");
             let arr: Array = vec![];
-            let _ = h.clone().output(arr);
+            assert!(h.clone().output(arr).is_err());
             assert_eq!(read_output("main/bad0"), (None, None));
         });
     }
@@ -656,7 +645,7 @@ mod tests {
         with_test_context(|| {
             let h = GroupHandle::new("main/neg".to_string());
             let _ = context::get_or_create_group_id("main/neg");
-            let _ = h.clone().output_mono(-1);
+            assert!(h.clone().output_mono(-1).is_err());
             assert_eq!(read_output("main/neg"), (None, None));
         });
     }
@@ -666,7 +655,7 @@ mod tests {
         with_test_context(|| {
             let h = GroupHandle::new("main/big".to_string());
             let _ = context::get_or_create_group_id("main/big");
-            let _ = h.clone().output_mono(16);
+            assert!(h.clone().output_mono(16).is_err());
             assert_eq!(read_output("main/big"), (None, None));
         });
     }
@@ -677,7 +666,7 @@ mod tests {
             let h = GroupHandle::new("main/neg_arr".to_string());
             let _ = context::get_or_create_group_id("main/neg_arr");
             let arr: Array = vec![rhai::Dynamic::from(-1_i64)];
-            let _ = h.clone().output(arr);
+            assert!(h.clone().output(arr).is_err());
             assert_eq!(read_output("main/neg_arr"), (None, None));
         });
     }

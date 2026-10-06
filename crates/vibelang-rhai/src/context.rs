@@ -424,9 +424,8 @@ pub fn set_import_paths(paths: Vec<PathBuf>) {
 
 /// Get or create a group ID by name.
 ///
-/// This also ensures the GroupConfig exists in the ScriptState.
-/// This is important for implicit groups like "main" that are referenced
-/// but not explicitly defined via define_group().
+/// This also ensures the group and every ancestor have a GroupConfig in
+/// ScriptState, even when only an absolute child path is authored.
 ///
 /// The ID is generated from a hash of the name, ensuring stability across script reloads.
 pub fn get_or_create_group_id(name: &str) -> GroupId {
@@ -436,70 +435,35 @@ pub fn get_or_create_group_id(name: &str) -> GroupId {
         let mut borrow = ctx.borrow_mut();
         let c = borrow.as_mut().expect("Script context not initialized");
 
-        let group_id = if let Some(&id) = c.group_ids.get(name) {
-            id
-        } else {
-            // Use hash-based ID for stability across reloads
-            let mut raw = hash_name_to_id(name);
-            // Collision detection: check if another name already has this ID
-            loop {
-                let candidate = GroupId::new(raw);
-                let collision = c
-                    .group_ids
-                    .values()
-                    .any(|&existing_id| existing_id == candidate);
-                if !collision {
-                    break;
-                }
-                tracing::warn!(
-                    "Hash collision detected for group '{}' at ID {} — probing next slot",
-                    name,
-                    raw
-                );
-                raw = raw.wrapping_add(1);
-                if raw == 0 {
-                    raw = 1;
-                }
-            }
-            let id = GroupId::new(raw);
-            c.group_ids.insert(name.to_string(), id);
-            id
-        };
-
-        // Ensure the group config exists (important for implicit groups like "main")
-        if !c.state.groups.contains_key(&group_id) {
-            // Determine parent from path (e.g., "main/Drums" -> parent is "main")
-            let parent_id = if name.contains('/') {
-                let parts: Vec<&str> = name.rsplitn(2, '/').collect();
-                if parts.len() > 1 {
-                    let parent_path = parts[1];
-                    Some(get_or_create_group_id_inner(c, parent_path))
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
-
-            let config = GroupConfig {
-                name: name.rsplit('/').next().unwrap_or(name).to_string(),
-                parent: parent_id,
-                params: Default::default(),
-                effects: Vec::new(),
-                muted: false,
-                soloed: false,
-                output_bus: None,
-                output_channels: None,
-            };
-            c.state.groups.insert(group_id, config);
+        let mut parent = None;
+        for end in name
+            .match_indices('/')
+            .map(|(index, _)| index)
+            .chain(std::iter::once(name.len()))
+        {
+            let path = &name[..end];
+            let group_id = get_or_create_group_id_inner(c, path);
+            c.state
+                .groups
+                .entry(group_id)
+                .or_insert_with(|| GroupConfig {
+                    name: path.rsplit('/').next().unwrap_or(path).to_string(),
+                    parent,
+                    params: Default::default(),
+                    effects: Vec::new(),
+                    muted: false,
+                    soloed: false,
+                    output_bus: None,
+                    output_channels: None,
+                });
+            parent = Some(group_id);
         }
-
-        group_id
+        parent.expect("the full group path is always visited")
     })
 }
 
 /// Internal helper to get or create group ID without triggering GroupConfig creation.
-/// Used to avoid infinite recursion when setting up parent groups.
+/// The caller materializes configs in ancestor order without reborrowing context.
 fn get_or_create_group_id_inner(c: &mut ScriptContext, name: &str) -> GroupId {
     if let Some(&id) = c.group_ids.get(name) {
         id
@@ -565,10 +529,14 @@ pub fn resolve_group_reference(raw: &str) -> Result<String, GroupAliasError> {
         }
     };
 
+    let group_id = get_or_create_group_id(&full_path);
     if !raw.contains('/') {
-        let group_id = get_or_create_group_id(&full_path);
         let target = GroupAliasTarget::new(group_id, full_path.clone());
         with_state(|state| state.add_contextual_group_claim(raw.to_string(), target))?;
+    } else if let Some((root, _)) = full_path.split_once('/') {
+        let root_id = get_group_id(root).expect("absolute group ancestors were materialized");
+        let target = GroupAliasTarget::new(root_id, root.to_string());
+        with_state(|state| state.add_contextual_group_claim(root.to_string(), target))?;
     }
 
     Ok(full_path)

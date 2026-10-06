@@ -305,9 +305,14 @@ impl LooperBuilder {
     }
 
     /// Quantization grid in beats for recorded MIDI notes. Default: off.
-    pub fn quantize(mut self, beats: f64) -> Self {
-        self.quantize_beats = beats.max(0.0625);
-        self
+    pub fn quantize(mut self, beats: f64) -> Result<Self, Box<EvalAltResult>> {
+        if !beats.is_finite() || beats < 0.0 {
+            return Err(self.error(
+                "quantize expects finite, nonnegative beats; use quantize(0) to turn it off",
+            ));
+        }
+        self.quantize_beats = if beats == 0.0 { 0.0 } else { beats.max(0.0625) };
+        Ok(self)
     }
 
     /// Auto mode only: bars of silence before playback starts. Default: 1.0.

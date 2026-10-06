@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::Command;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use vibelang_core::looper::{
     LooperAction, LooperClock, LooperManager, LooperPhase, PARAM_OFFSET, PARAM_REC,
@@ -19,6 +20,7 @@ const SAMPLE_RATE: u32 = 48_000;
 const TEMPO: f64 = 240.0;
 const SOURCE_NODE: i32 = 1000;
 const LOOPER_NODE: i32 = 1001;
+static REGISTRY: Mutex<()> = Mutex::new(());
 
 fn clock(epoch: Instant, beat: f64) -> LooperClock {
     LooperClock::new(
@@ -150,6 +152,7 @@ fn mean(samples: &[f32], sample_rate: u32, from: f64, to: f64) -> f32 {
 #[test]
 #[ignore = "requires the scsynth executable; run explicitly for real DSP acceptance"]
 fn re_record_does_not_replay_stale_pre_roll_in_real_scsynth() {
+    let _registry = REGISTRY.lock().unwrap();
     let stdlib = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vibelang-std/stdlib");
     vibelang_dsp::clear_synthdef_registry();
     vibelang_dsp::set_deploy_callback(|_| Ok(()));
@@ -414,4 +417,325 @@ fn re_record_does_not_replay_stale_pre_roll_in_real_scsynth() {
         "replacement body should contain the high material: {replacement_late}"
     );
     assert!(replacement_early - first_mean > 0.45);
+}
+
+fn take<const N: usize>(bytes: &mut &[u8]) -> [u8; N] {
+    let (value, rest) = bytes.split_at(N);
+    *bytes = rest;
+    value.try_into().unwrap()
+}
+
+fn read_string(bytes: &mut &[u8]) -> String {
+    let length = take::<1>(bytes)[0] as usize;
+    let (value, rest) = bytes.split_at(length);
+    *bytes = rest;
+    String::from_utf8(value.to_vec()).unwrap()
+}
+
+fn decode_shipped_graph(mut bytes: &[u8]) -> vibelang_dsp::GraphIR {
+    use vibelang_dsp::{GraphIR, Input, ParamSpec, Rate, UGenNode};
+    assert_eq!(&take::<4>(&mut bytes), b"SCgf");
+    assert_eq!(i32::from_be_bytes(take(&mut bytes)), 2);
+    assert_eq!(i16::from_be_bytes(take(&mut bytes)), 1);
+    let name = read_string(&mut bytes);
+    let count = i32::from_be_bytes(take(&mut bytes));
+    let constants: Vec<_> = (0..count)
+        .map(|_| f32::from_be_bytes(take(&mut bytes)))
+        .collect();
+    let count = i32::from_be_bytes(take(&mut bytes));
+    let defaults: Vec<_> = (0..count)
+        .map(|_| f32::from_be_bytes(take(&mut bytes)))
+        .collect();
+    let count = i32::from_be_bytes(take(&mut bytes));
+    let params: Vec<_> = (0..count)
+        .map(|_| {
+            let name = read_string(&mut bytes);
+            let index = i32::from_be_bytes(take(&mut bytes)) as usize;
+            ParamSpec {
+                name,
+                index,
+                default: vec![defaults[index]],
+                lag_ms: None,
+            }
+        })
+        .collect();
+    assert_eq!(params.len(), defaults.len(), "looper controls are scalar");
+    let count = i32::from_be_bytes(take(&mut bytes));
+    let nodes = (0..count)
+        .map(|_| {
+            let name = read_string(&mut bytes);
+            let rate = match take::<1>(&mut bytes)[0] {
+                0 => Rate::Scalar,
+                1 => Rate::Control,
+                2 => Rate::Audio,
+                other => panic!("unsupported rate {other}"),
+            };
+            let input_count = i32::from_be_bytes(take(&mut bytes));
+            let num_outputs = i32::from_be_bytes(take(&mut bytes)) as u32;
+            let special_index = i16::from_be_bytes(take(&mut bytes));
+            let inputs = (0..input_count)
+                .map(|_| {
+                    let node = i32::from_be_bytes(take(&mut bytes));
+                    let output = i32::from_be_bytes(take(&mut bytes));
+                    if node == -1 {
+                        Input::Constant(constants[output as usize])
+                    } else {
+                        Input::Node {
+                            node_id: node as u32,
+                            output_index: output as u32,
+                        }
+                    }
+                })
+                .collect();
+            for _ in 0..num_outputs {
+                assert_eq!(take::<1>(&mut bytes)[0], rate.as_byte());
+            }
+            UGenNode {
+                name,
+                rate,
+                inputs,
+                num_outputs,
+                special_index,
+            }
+        })
+        .collect();
+    assert_eq!(i16::from_be_bytes(take(&mut bytes)), 0);
+    assert!(bytes.is_empty());
+    GraphIR {
+        name,
+        constants,
+        params,
+        nodes,
+        out_bus: 0,
+    }
+}
+
+fn compile_shipped_stereo_looper() -> (vibelang_dsp::GraphIR, Vec<u8>) {
+    let stdlib = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vibelang-std/stdlib");
+    vibelang_dsp::clear_synthdef_registry();
+    vibelang_dsp::set_deploy_callback(|_| Ok(()));
+    let mut engine = ScriptEngine::new();
+    engine.setup_module_resolver(stdlib);
+    engine
+        .execute(
+            r#"
+        import "processors/loopers/looper_audio.vibe" as looper_audio;
+        define_synthdef("looper_activity_source", |builder| {
+            builder.param("left", 0.0).param("right", 0.0)
+                .body_map(|p| [dc_ar(1.0) * p.left, dc_ar(1.0) * p.right]);
+        });
+    "#,
+        )
+        .expect("compile the actual shipped looper definition");
+    let defs = vibelang_dsp::get_all_synthdefs_encoded();
+    let looper = &defs
+        .iter()
+        .find(|(name, _)| name == "looper_audio_stereo")
+        .unwrap()
+        .1;
+    let source = defs
+        .iter()
+        .find(|(name, _)| name == "looper_activity_source")
+        .unwrap()
+        .1
+        .clone();
+    (decode_shipped_graph(looper), source)
+}
+
+fn source_node<'a>(
+    graph: &'a vibelang_dsp::GraphIR,
+    input: &vibelang_dsp::Input,
+) -> &'a vibelang_dsp::UGenNode {
+    let vibelang_dsp::Input::Node { node_id, .. } = input else {
+        panic!("expected a node input")
+    };
+    &graph.nodes[*node_id as usize]
+}
+
+#[test]
+fn shipped_stereo_looper_activity_graph_measures_both_channel_magnitudes() {
+    let _registry = REGISTRY.lock().unwrap();
+    let (graph, _) = compile_shipped_stereo_looper();
+    let amplitude = graph
+        .nodes
+        .iter()
+        .find(|node| node.name == "Amplitude")
+        .unwrap();
+    let maximum = source_node(&graph, &amplitude.inputs[0]);
+    assert_eq!(
+        (&*maximum.name, maximum.special_index),
+        ("BinaryOpUGen", 13)
+    );
+    let channels: Vec<_> = maximum
+        .inputs
+        .iter()
+        .map(|input| {
+            let magnitude = source_node(&graph, input);
+            assert_eq!(
+                (&*magnitude.name, magnitude.special_index),
+                ("UnaryOpUGen", 5)
+            );
+            let input_node = source_node(&graph, &magnitude.inputs[0]);
+            assert_eq!(input_node.name, "In");
+            let vibelang_dsp::Input::Node { output_index, .. } = magnitude.inputs[0] else {
+                panic!("channel input")
+            };
+            output_index
+        })
+        .collect();
+    assert_eq!(channels, vec![0, 1]);
+    assert!(graph.nodes.iter().any(|node| node.name == "SendTrig"
+        && matches!(node.inputs[1], vibelang_dsp::Input::Constant(100.0))));
+}
+
+#[test]
+#[ignore = "requires the scsynth executable; run explicitly for real DSP acceptance"]
+fn antiphase_stereo_onset_and_silence_work_in_the_real_looper_graph() {
+    use vibelang_dsp::{Input, Rate, UGenNode};
+    let _registry = REGISTRY.lock().unwrap();
+    let (mut graph, source) = compile_shipped_stereo_looper();
+    // Observe the shipped SendTrig's activity value without rebuilding its detector.
+    let activity = graph
+        .nodes
+        .iter()
+        .find(|node| node.name == "SendTrig")
+        .unwrap()
+        .inputs[2]
+        .clone();
+    let audio_node = graph.nodes.len() as u32;
+    graph.nodes.push(UGenNode {
+        name: "K2A".into(),
+        rate: Rate::Audio,
+        inputs: vec![activity],
+        num_outputs: 1,
+        special_index: 0,
+    });
+    graph.constants.push(0.0);
+    graph.nodes.push(UGenNode {
+        name: "Out".into(),
+        rate: Rate::Audio,
+        inputs: vec![
+            Input::Constant(0.0),
+            Input::Node {
+                node_id: audio_node,
+                output_index: 0,
+            },
+        ],
+        num_outputs: 0,
+        special_index: 0,
+    });
+    let looper = vibelang_dsp::encode_synthdef(&graph).unwrap();
+    let mut events = vec![
+        (
+            0.0,
+            OscMessage {
+                addr: "/d_recv".into(),
+                args: vec![OscType::Blob(source)],
+            },
+        ),
+        (
+            0.0,
+            OscMessage {
+                addr: "/d_recv".into(),
+                args: vec![OscType::Blob(looper)],
+            },
+        ),
+        (
+            0.0,
+            OscMessage {
+                addr: "/b_alloc".into(),
+                args: vec![
+                    OscType::Int(0),
+                    OscType::Int((SAMPLE_RATE * 2) as i32),
+                    OscType::Int(2),
+                ],
+            },
+        ),
+        (
+            0.01,
+            OscMessage {
+                addr: "/s_new".into(),
+                args: vec![
+                    OscType::String("looper_activity_source".into()),
+                    OscType::Int(SOURCE_NODE),
+                    OscType::Int(1),
+                    OscType::Int(0),
+                    OscType::String("out0".into()),
+                    OscType::Float(16.0),
+                ],
+            },
+        ),
+        (
+            0.01,
+            OscMessage {
+                addr: "/s_new".into(),
+                args: vec![
+                    OscType::String("looper_audio_stereo".into()),
+                    OscType::Int(LOOPER_NODE),
+                    OscType::Int(1),
+                    OscType::Int(0),
+                    OscType::String("__in0".into()),
+                    OscType::Float(16.0),
+                    OscType::String("out0".into()),
+                    OscType::Float(18.0),
+                ],
+            },
+        ),
+        (0.10, n_set(SOURCE_NODE, "left", 0.25)),
+        (0.10, n_set(SOURCE_NODE, "right", -0.25)),
+        (0.50, n_set(SOURCE_NODE, "left", 0.0)),
+        (0.50, n_set(SOURCE_NODE, "right", 0.0)),
+        (0.90, n_set(SOURCE_NODE, "right", 0.25)),
+        (1.20, n_set(SOURCE_NODE, "right", 0.0)),
+    ];
+    events.push((
+        1.60,
+        OscMessage {
+            addr: "/n_free".into(),
+            args: vec![OscType::Int(SOURCE_NODE), OscType::Int(LOOPER_NODE)],
+        },
+    ));
+    let temp = tempfile::tempdir().unwrap();
+    let score = temp.path().join("stereo-activity.osc");
+    let wav = temp.path().join("stereo-activity.wav");
+    write_score(&score, events);
+    let output = Command::new("scsynth")
+        .arg("-N")
+        .arg(&score)
+        .arg("_")
+        .arg(&wav)
+        .args([
+            &SAMPLE_RATE.to_string(),
+            "WAV",
+            "float",
+            "-o",
+            "1",
+            "-i",
+            "0",
+            "-V",
+            "-1",
+        ])
+        .output()
+        .expect("run scsynth NRT");
+    assert!(
+        output.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let (sample_rate, samples) = read_float_wav(&wav);
+    assert_eq!(sample_rate, SAMPLE_RATE);
+    for (from, to, expected) in [
+        (0.02, 0.08, 0.0),
+        (0.20, 0.45, 1.0),
+        (0.75, 0.85, 0.0),
+        (1.00, 1.15, 1.0),
+        (1.45, 1.55, 0.0),
+    ] {
+        let actual = mean(&samples, sample_rate, from, to);
+        assert!(
+            (actual - expected).abs() < 0.01,
+            "activity in {from}..{to} expected {expected}, got {actual}"
+        );
+    }
 }
