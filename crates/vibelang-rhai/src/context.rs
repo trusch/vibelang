@@ -160,7 +160,7 @@ struct ScriptContext {
 impl Default for ScriptContext {
     fn default() -> Self {
         Self {
-            state: ScriptState::default(),
+            state: ScriptState::new(),
             buffer_ids: BufferAllocator::default(),
             group_stack: Vec::new(),
             current_file: None,
@@ -242,8 +242,8 @@ pub fn take_state() -> ScriptState {
         let mut state = ctx
             .borrow_mut()
             .as_mut()
-            .map(|c| std::mem::take(&mut c.state))
-            .unwrap_or_default();
+            .map(|c| std::mem::replace(&mut c.state, ScriptState::new()))
+            .unwrap_or_else(ScriptState::new);
 
         // Record deploy hashes for every script-deployed synthdef referenced
         // by a voice or effect. The reload differ compares these against the
