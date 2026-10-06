@@ -78,14 +78,14 @@ let sos = define_group("SOS", || {
         .param("feedback", 0.78)        // ~ SOS pot at 2 o'clock
         .param("cutoff", 3500.0)        // tape-style top-end roll-off
         .param("mix", 0.65)
-        .param("level", 1.0);
+        .param("level", 1.0).apply();
 
     fx("sos_room")
         .synth("hall_reverb")
         .param("size", 0.6)
         .param("decay", 0.55)
         .param("damping", 0.45)
-        .param("mix", 0.25);
+        .param("mix", 0.25).apply();
 });
 
 sequence("sos_main")

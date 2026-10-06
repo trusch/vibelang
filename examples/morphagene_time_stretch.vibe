@@ -88,7 +88,7 @@ let stretch = define_group("TimeStretch", || {
         .param("size", 0.75)
         .param("decay", 0.7)
         .param("damping", 0.4)
-        .param("mix", 0.4);
+        .param("mix", 0.4).apply();
 });
 
 sequence("stretch_main")

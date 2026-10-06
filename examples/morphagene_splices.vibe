@@ -78,7 +78,7 @@ let splices = define_group("Splices", || {
         .param("size", 0.6)
         .param("decay", 0.5)
         .param("damping", 0.45)
-        .param("mix", 0.3);
+        .param("mix", 0.3).apply();
 });
 
 sequence("main")

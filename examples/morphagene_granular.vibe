@@ -89,7 +89,7 @@ let granular = define_group("Granular", || {
         .param("size", 0.7)
         .param("decay", 0.55)
         .param("damping", 0.45)
-        .param("mix", 0.35);
+        .param("mix", 0.35).apply();
 });
 
 sequence("granular_main")

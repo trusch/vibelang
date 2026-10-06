@@ -85,7 +85,7 @@ let shift = define_group("GeneShift", || {
         .param("size", 0.55)
         .param("decay", 0.4)
         .param("damping", 0.5)
-        .param("mix", 0.25);
+        .param("mix", 0.25).apply();
 });
 
 sequence("shift_main")

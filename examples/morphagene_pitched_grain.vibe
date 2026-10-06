@@ -110,7 +110,7 @@ let chord = define_group("PitchedChord", || {
         .param("size", 0.7)
         .param("decay", 0.65)
         .param("damping", 0.4)
-        .param("mix", 0.4);
+        .param("mix", 0.4).apply();
 });
 
 sequence("chord_main")
