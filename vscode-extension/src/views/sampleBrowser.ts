@@ -502,7 +502,6 @@ ${id}_pattern.start();`;
                 synth_name: sample.synthdef_name,
                 group_path: 'main',
                 polyphony: 1,
-                gain: 0.7,
             });
 
             if (!voice) {
@@ -515,7 +514,7 @@ ${id}_pattern.start();`;
             this._activeTestNotes.add(60);
 
             // Play the sample at middle C (note 60)
-            await runtime.noteOn(voiceName, 60, 100);
+            await runtime.noteOn(voiceName, 60, SampleBrowser.PREVIEW_VELOCITY);
 
             // Calculate duration based on sample length, capped for long samples
             const sampleDuration = sample.sample_rate > 0
@@ -591,6 +590,8 @@ ${paramsCode}
     }
 
     private static readonly TEST_VOICE_NAME = '_vibelang_sample_browser_test';
+    // HTTP note-on uses normalized velocity as amp, overriding voice params.
+    private static readonly PREVIEW_VELOCITY = 0.7;
     private _testNoteOffTimeout: ReturnType<typeof setTimeout> | null = null;
     private _testCleanupTimeout: ReturnType<typeof setTimeout> | null = null;
     private _testVoiceActive = false; // Track if we have an active test voice
@@ -630,7 +631,6 @@ ${paramsCode}
                 synth_name: synthdefName,
                 group_path: 'main',
                 polyphony: 1,
-                gain: 0.7,
             });
 
             if (!voice) {
@@ -644,7 +644,7 @@ ${paramsCode}
             this._activeTestNotes.add(60);
 
             // Play a test note (middle C, note 60)
-            await runtime.noteOn(voiceName, 60, 100);
+            await runtime.noteOn(voiceName, 60, SampleBrowser.PREVIEW_VELOCITY);
 
             // Schedule note-off after 1 second
             this._testNoteOffTimeout = setTimeout(async () => {
@@ -761,7 +761,6 @@ ${paramsCode}
                     synth_name: synthdefName,
                     group_path: 'main',
                     polyphony: 8, // Allow multiple notes for sustained play
-                    gain: 0.7,
                 });
 
                 if (!voice) {
@@ -778,7 +777,7 @@ ${paramsCode}
             this._activeTestNotes.add(midiNote);
 
             // Play the note at the specified pitch
-            await runtime.noteOn(voiceName, midiNote, 100);
+            await runtime.noteOn(voiceName, midiNote, SampleBrowser.PREVIEW_VELOCITY);
 
             // For sustained notes (held keys), don't schedule auto note-off
             if (sustained) {
@@ -848,7 +847,6 @@ ${paramsCode}
                     synth_name: sample.synthdef_name,
                     group_path: 'main',
                     polyphony: 8, // Allow multiple notes for sustained play
-                    gain: 0.7,
                 });
 
                 if (!voice) {
@@ -864,7 +862,7 @@ ${paramsCode}
             this._activeTestNotes.add(midiNote);
 
             // Play the sample at the specified pitch
-            await runtime.noteOn(voiceName, midiNote, 100);
+            await runtime.noteOn(voiceName, midiNote, SampleBrowser.PREVIEW_VELOCITY);
 
             // For sustained notes (held keys), don't schedule auto note-off
             if (sustained) {
@@ -1042,14 +1040,13 @@ ${paramsCode}
                 synth_name: sample.synthdef_name,
                 group_path: 'main',
                 polyphony: 1,
-                gain: 0.7,
             });
 
             if (!voice) throw new Error('No queued voice creation response');
             await runtime.waitForVoice(voice.id);
 
             // Play the sample
-            await runtime.noteOn(voiceName, 60, 100);
+            await runtime.noteOn(voiceName, 60, SampleBrowser.PREVIEW_VELOCITY);
 
             // Notify webview that playback started
             this._panel.webview.postMessage({

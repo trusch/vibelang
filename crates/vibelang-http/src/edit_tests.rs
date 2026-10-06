@@ -33,7 +33,7 @@ use vibelang_core::{
 pub(super) struct EditBackend {
     pub(super) fail_sync: Arc<AtomicBool>,
     fail_gate: Arc<AtomicBool>,
-    triggers: Arc<Mutex<Vec<ParamMap>>>,
+    pub(super) triggers: Arc<Mutex<Vec<ParamMap>>>,
 }
 
 #[async_trait]

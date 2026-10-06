@@ -11,8 +11,9 @@ use vibelang_core::{GroupId, ParamMap, VoiceConfig, VoiceId, VoiceMessage};
 
 use crate::{
     models::{
-        reject_unsupported_fields, ErrorResponse, JsonObject, NoteOffRequest, NoteOnRequest,
-        ParamSet, QueuedOperation, TriggerRequest, Voice, VoiceCreate, VoiceUpdate,
+        reject_unsupported_fields, reject_unsupported_voice_create_fields, ErrorResponse,
+        JsonObject, NoteOffRequest, NoteOnRequest, ParamSet, QueuedOperation, TriggerRequest,
+        Voice, VoiceCreate, VoiceUpdate,
     },
     AppState,
 };
@@ -345,6 +346,13 @@ pub async fn create_voice(
     State(state): State<Arc<AppState>>,
     Json(JsonObject(req)): Json<JsonObject<VoiceCreate>>,
 ) -> Result<(StatusCode, Json<QueuedOperation>), (StatusCode, Json<ErrorResponse>)> {
+    reject_unsupported_voice_create_fields(&[
+        ("gain", req.gain.is_some()),
+        ("sample", req.sample.is_some()),
+        ("sfz", req.sfz.is_some()),
+    ])
+    .map_err(|error| (StatusCode::UNPROCESSABLE_ENTITY, Json(error)))?;
+
     // Generate a new voice ID
     let voice_id = state
         .with_state(|s| {

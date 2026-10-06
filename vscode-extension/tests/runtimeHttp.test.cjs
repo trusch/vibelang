@@ -195,7 +195,7 @@ test('sample browser waits for readable voice publication before preview notes a
     assert.deepEqual(calls, [['create', '_vibelang_chopping_preview'], ['wait', '2']]);
     publish({ name: '_vibelang_chopping_preview' });
     await preview;
-    assert.deepEqual(calls.slice(2), [['note', '_vibelang_chopping_preview', 60, 100], ['ui', 'playbackStarted']]);
+    assert.deepEqual(calls.slice(2), [['note', '_vibelang_chopping_preview', 60, 0.7], ['ui', 'playbackStarted']]);
 });
 
 test('unpublished voice leaves sample preview without note-on or playback-started feedback', async (t) => {

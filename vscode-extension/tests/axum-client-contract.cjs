@@ -122,6 +122,86 @@ async function main() {
             assert.deepEqual(feedback, []);
             break;
         }
+        case 'unsupported-create-fields': {
+            const before = await runtime.getVoices();
+            for (const [fields, detail] of [
+                [{ gain: 0.7 }, 'gain'],
+                [{ sample: '42' }, 'sample'],
+                [{ sfz: 'piano' }, 'sfz'],
+                [{ sfz: 'piano', gain: 0.7, sample: '42' }, 'gain, sample, sfz'],
+            ]) {
+                await assert.rejects(runtime.createVoice({
+                    name: 'rejected', synth_name: 'test', group_path: '1',
+                    params: { amp: 0.25, cutoff: 321 }, ...fields,
+                }), new RegExp('HTTP 422:.*Unsupported HTTP voice create fields: ' + detail + '; no creation queued'));
+            }
+            assert.deepEqual(await runtime.getVoices(), before);
+            break;
+        }
+        case 'preview-create-fields': {
+            const { SampleBrowser } = loadSource('views/sampleBrowser.ts');
+            const variant = process.argv[3];
+            const numericFixture = process.argv[4] === 'numeric-fixture';
+            const selected = [];
+            const creates = [];
+            const createVoice = runtime.createVoice.bind(runtime);
+            runtime.createVoice = async payload => {
+                creates.push(payload);
+                assert.deepEqual(payload, {
+                    name: variant === 'full' ? '_vibelang_chopping_preview' : '_vibelang_sample_browser_test',
+                    synth_name: 'test', group_path: 'main',
+                    polyphony: variant === 'synth-pitch' || variant === 'sample-pitch' ? 8 : 1,
+                });
+                // Explicit test fixture bridge for the separately tracked main400.
+                // Unadapted runs below must still reject the actual production path.
+                return createVoice(numericFixture ? { ...payload, group_path: '1' } : payload);
+            };
+            const browser = Object.create(SampleBrowser.prototype);
+            browser._store = { runtime, state: {
+                samples: [{ id: '42', synthdef_name: 'test', sample_rate: 48000, num_frames: 48000 }],
+                synthdefs: [{ name: 'test' }],
+            } };
+            browser._panel = { webview: { postMessage: message => selected.push(message.type) } };
+            browser._activeTestNotes = new Set();
+            browser._testVoiceActive = false;
+            browser._currentTestSynthdef = null;
+            browser._choppingPlaybackVoice = null;
+            switch (variant) {
+                case 'sample': await browser._previewSample('42'); break;
+                case 'synth': await browser._testSynthDef('test'); break;
+                case 'synth-pitch': await browser._testSynthDefAtPitch('test', 64, false, true); break;
+                case 'sample-pitch': await browser._testSampleAtPitch('42', 64, false, true); break;
+                case 'full': await browser._playSampleFull('42'); break;
+                default: throw new Error('unknown preview variant');
+            }
+            clearTimeout(browser._testNoteOffTimeout);
+            clearTimeout(browser._testCleanupTimeout);
+            assert.equal(creates.length, 1);
+            if (numericFixture) {
+                const note = requests.find(request => request.path.endsWith('/note-on'));
+                assert.ok(note, 'published preview must send a dependent note');
+                assert.deepEqual(JSON.parse(note.body), {
+                    note: variant.endsWith('-pitch') ? 64 : 60, velocity: 0.7,
+                });
+                const voice = await runtime.getVoice('2');
+                assert.equal(voice.synth_name, 'test');
+                assert.equal(voice.gain, 1, 'read model is authored amp, not preview velocity');
+                assert.deepEqual(voice.params, {});
+                assert.ok(voice.active_notes.includes(variant.endsWith('-pitch') ? 64 : 60));
+                assert.deepEqual(errors, []);
+                assert.equal(browser._testVoiceActive, variant !== 'full');
+                if (variant === 'full') assert.ok(selected.includes('playbackStarted'));
+            } else {
+                assert.equal(requests.length, 1);
+                assert.equal(browser._testVoiceActive, false);
+                assert.ok(!selected.includes('playbackStarted'));
+                if (variant !== 'full') {
+                    assert.equal(errors.length, 1);
+                    assert.match(errors[0], /HTTP 400:.*must be a number/);
+                }
+            }
+            break;
+        }
         case 'unsupported-edits': {
             const before = await runtime.getVoice('v');
             await assert.rejects(runtime.updateVoice('v', { params: { cutoff: 321 }, gain: 0.5 }), /HTTP 422:.*gain; no edits queued/);

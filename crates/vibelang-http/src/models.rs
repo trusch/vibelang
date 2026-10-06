@@ -88,6 +88,21 @@ impl QueuedOperation {
 /// Null optional fields retain their existing no-change meaning. Typed request
 /// extraction validates the entire object before this unsupported-field check.
 pub(crate) fn reject_unsupported_fields(fields: &[(&str, bool)]) -> Result<(), ErrorResponse> {
+    reject_unsupported_operation_fields(fields, "edit", "edits")
+}
+
+/// Reject unsupported create inputs before constructing or enqueueing a voice.
+pub(crate) fn reject_unsupported_voice_create_fields(
+    fields: &[(&str, bool)],
+) -> Result<(), ErrorResponse> {
+    reject_unsupported_operation_fields(fields, "voice create", "creation")
+}
+
+fn reject_unsupported_operation_fields(
+    fields: &[(&str, bool)],
+    operation: &str,
+    queued: &str,
+) -> Result<(), ErrorResponse> {
     let supplied: Vec<_> = fields
         .iter()
         .filter_map(|(name, supplied)| supplied.then_some(*name))
@@ -98,7 +113,7 @@ pub(crate) fn reject_unsupported_fields(fields: &[(&str, bool)]) -> Result<(), E
         Err(ErrorResponse::new(
             "unsupported",
             &format!(
-                "Unsupported HTTP edit fields: {}; no edits queued",
+                "Unsupported HTTP {operation} fields: {}; no {queued} queued",
                 supplied.join(", ")
             ),
         ))
@@ -268,11 +283,13 @@ pub struct VoiceCreate {
     #[serde(alias = "synthdef")]
     pub synth_name: Option<String>,
     pub polyphony: Option<u8>,
+    /// Non-null gain is unsupported: note-on velocity overrides authored amp.
     pub gain: Option<f32>,
     #[serde(alias = "group_id")]
     pub group_path: Option<String>,
     #[serde(default)]
     pub params: HashMap<String, f32>,
+    /// Non-null sample/SFZ selectors are unsupported; use an existing synth_name.
     pub sample: Option<String>,
     pub sfz: Option<String>,
 }

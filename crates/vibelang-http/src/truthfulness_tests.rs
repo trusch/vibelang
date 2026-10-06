@@ -582,7 +582,7 @@ async fn actual_client_scenario(scenario: &str) {
     let status = child.wait().await.unwrap();
     let diagnostics = diagnostics.await.unwrap();
     assert!(status.success(), "{diagnostics}");
-    if scenario == "unsupported-edits" {
+    if matches!(scenario, "unsupported-edits" | "unsupported-create-fields") {
         assert_eq!(snapshot(&app).await, before);
         assert_empty_queue(runtime.as_mut().unwrap(), capacity).await;
         assert_eq!(snapshot(&app).await, before);
@@ -614,4 +614,509 @@ async fn actual_editor_client_surfaces_unsupported_mixed_edits_without_enqueue()
 #[tokio::test]
 async fn actual_editor_client_surfaces_closed_create_queues_without_false_success() {
     actual_client_scenario("closed-creates").await;
+}
+
+#[tokio::test]
+async fn voice_create_rejects_each_non_null_gain_or_source_without_enqueue() {
+    let (mut runtime, app) = fixture().await;
+    let capacity = queue_capacity(&mut runtime).await;
+    let before = snapshot(&app).await;
+    for (field, value) in [
+        ("gain", json!(0.7)),
+        ("gain", json!(0)),
+        ("gain", json!(-0.5)),
+        ("sample", json!("42")),
+        ("sample", json!("")),
+        ("sfz", json!("piano")),
+        ("sfz", json!("")),
+    ] {
+        let mut body = json!({"name":"rejected","synth_name":"test","group_path":"1"});
+        body[field] = value;
+        let reply = send(&app, "POST", "/voices", &body.to_string()).await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reply.content_type, "application/json");
+        assert_eq!(
+            reply.body,
+            json!({"error":"unsupported", "message":format!(
+                "Unsupported HTTP voice create fields: {field}; no creation queued"
+            )})
+        );
+        assert_eq!(snapshot(&app).await, before);
+        assert_empty_queue(&mut runtime, capacity).await;
+        assert_eq!(snapshot(&app).await, before);
+    }
+}
+
+#[tokio::test]
+async fn mixed_voice_create_fields_reject_the_whole_object_in_either_field_order() {
+    let (mut runtime, app) = fixture().await;
+    let capacity = queue_capacity(&mut runtime).await;
+    let before = snapshot(&app).await;
+    for (body, fields) in [
+        (
+            r#"{"name":"rejected","synth_name":"test","group_path":"1","polyphony":3,"params":{"amp":0.25,"cutoff":321},"gain":0.7,"sample":"42","sfz":"piano"}"#,
+            "gain, sample, sfz",
+        ),
+        (
+            r#"{"sfz":"piano","sample":"42","gain":0.7,"params":{"cutoff":321},"polyphony":3,"group_id":"1","synthdef":"test","name":"rejected"}"#,
+            "gain, sample, sfz",
+        ),
+        (
+            r#"{"gain":null,"sample":"42","sfz":null,"params":{"amp":0.25},"synthdef":"test","group_id":"1"}"#,
+            "sample",
+        ),
+        (
+            r#"{"sfz":"piano","sample":null,"gain":null,"synth_name":"test","group_path":"1"}"#,
+            "sfz",
+        ),
+        (
+            r#"{"gain":0.7,"sample":null,"sfz":null,"group_path":"main"}"#,
+            "gain",
+        ),
+    ] {
+        let reply = send(&app, "POST", "/voices", body).await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            reply.body,
+            json!({"error":"unsupported", "message":format!(
+                "Unsupported HTTP voice create fields: {fields}; no creation queued"
+            )})
+        );
+        assert_eq!(snapshot(&app).await, before);
+        assert_empty_queue(&mut runtime, capacity).await;
+        assert_eq!(snapshot(&app).await, before);
+    }
+}
+
+#[tokio::test]
+async fn voice_create_nulls_aliases_and_defaults_reach_actual_core_config_after_queue_receipt() {
+    use vibelang_core::{GroupId, GroupMessage, SynthDefMessage, VoiceConfig, VoiceId};
+
+    for (body, expected) in [
+        ("{}", VoiceConfig::new("2", "default", GroupId::new(0))),
+        (
+            r#"{"name":null,"synth_name":null,"polyphony":null,"group_path":null,"gain":null,"sample":null,"sfz":null}"#,
+            VoiceConfig::new("2", "default", GroupId::new(0)),
+        ),
+        (
+            r#"{"name":"alias","synthdef":"test","group_id":"1","gain":null,"sample":null,"sfz":null,"params":{"amp":0.25,"cutoff":321},"polyphony":3}"#,
+            VoiceConfig::new("alias", "test", GroupId::new(1))
+                .with_polyphony(3)
+                .with_param("amp", 0.25)
+                .with_param("cutoff", 321.0),
+        ),
+    ] {
+        let (mut runtime, app) = fixture().await;
+        runtime
+            .send(
+                GroupMessage::Create {
+                    id: GroupId::new(0),
+                    name: "root".into(),
+                    parent: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime
+            .send(
+                SynthDefMessage::Load {
+                    name: "default".into(),
+                    data: vec![],
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+        let capacity = queue_capacity(&mut runtime).await;
+        let before = snapshot(&app).await;
+        let reply = send(&app, "POST", "/voices", body).await;
+        assert_eq!(reply.status, StatusCode::ACCEPTED);
+        assert_eq!(
+            reply.body,
+            json!({"operation":"create_voice","id":"2","name":expected.name,"state":"queued","pending":true})
+        );
+        assert_eq!(snapshot(&app).await, before);
+        assert_eq!(
+            send(&app, "GET", "/voices/2", "").await.status,
+            StatusCode::NOT_FOUND
+        );
+        let bpm = runtime.state().read().await.tempo;
+        assert_eq!(fill_free_slots(&runtime, bpm), capacity - 1);
+        runtime.tick().await;
+        assert_eq!(
+            runtime.state().read().await.voices[&VoiceId::new(2)].config,
+            expected
+        );
+        let voice = send(&app, "GET", "/voices/2", "").await;
+        assert_eq!(voice.status, StatusCode::OK);
+        assert_eq!(voice.body["name"], json!(expected.name));
+        assert_eq!(voice.body["synth_name"], json!(expected.synthdef));
+        assert_eq!(
+            voice.body["gain"],
+            json!(expected.params.get("amp").copied().unwrap_or(1.0))
+        );
+        assert!(
+            runtime.backend().triggers.lock().unwrap().is_empty(),
+            "create publication is not backend note success"
+        );
+    }
+}
+
+#[tokio::test]
+async fn voice_create_keeps_typed_object_map_duplicate_and_media_errors_before_validation() {
+    let (mut runtime, app) = fixture().await;
+    let capacity = queue_capacity(&mut runtime).await;
+    let before = snapshot(&app).await;
+    for (body, detail) in [
+        (r#"{"gain":"0.7"}"#, "gain"),
+        (r#"{"sample":42}"#, "sample"),
+        (r#"{"sfz":{}}"#, "sfz"),
+        (r#"{"gain":0.7,"params":{"amp":"bad"}}"#, "params.amp"),
+        (r#"{"sample":"42","params":null}"#, "params"),
+        (r#"{"sfz":"piano","params":[]}"#, "params"),
+        (r#"{"gain":0.7,"polyphony":256}"#, "polyphony"),
+        (r#"{"gain":0.7,"gain":0.5}"#, "duplicate field `gain`"),
+        (
+            r#"{"sample":"42","sample":null}"#,
+            "duplicate field `sample`",
+        ),
+        (r#"{"sfz":null,"sfz":"piano"}"#, "duplicate field `sfz`"),
+        (
+            r#"{"gain":0.7,"synth_name":"test","synthdef":"other"}"#,
+            "duplicate field `synth_name`",
+        ),
+        (
+            r#"{"sample":"42","group_path":"1","group_id":"2"}"#,
+            "duplicate field `group_path`",
+        ),
+        (
+            r#"["preview","test",1,0.7,"1",{},"42",null]"#,
+            "JSON object with named fields",
+        ),
+        ("null", "JSON object with named fields"),
+    ] {
+        let reply = send(&app, "POST", "/voices", body).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            reply.body
+        );
+        assert!(reply.content_type.starts_with("text/plain"));
+        assert!(reply.body.to_string().contains(detail), "{}", reply.body);
+        assert_ne!(reply.body["error"], json!("unsupported"));
+    }
+    assert_eq!(
+        send(&app, "POST", "/voices", r#"{"gain":0.7,"#)
+            .await
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        send_with_type(&app, "POST", "/voices", r#"{"gain":0.7}"#, None)
+            .await
+            .status,
+        StatusCode::UNSUPPORTED_MEDIA_TYPE
+    );
+    assert_eq!(snapshot(&app).await, before);
+    assert_empty_queue(&mut runtime, capacity).await;
+    assert_eq!(snapshot(&app).await, before);
+}
+
+#[tokio::test]
+async fn supported_amp_defaults_and_note_velocity_have_distinct_actual_sender_semantics() {
+    use vibelang_core::VoiceId;
+
+    let (mut runtime, app) = fixture().await;
+    let backend = runtime.backend().clone();
+    let before = snapshot(&app).await;
+    let queued = send(&app, "POST", "/voices", r#"{"name":"preview","synth_name":"test","group_path":"1","params":{"amp":0.25,"cutoff":321},"gain":null,"sample":null,"sfz":null}"#).await;
+    assert_eq!(queued.status, StatusCode::ACCEPTED);
+    assert_eq!(snapshot(&app).await, before);
+    assert!(backend.triggers.lock().unwrap().is_empty());
+    runtime.tick().await;
+    let config = runtime.state().read().await.voices[&VoiceId::new(2)]
+        .config
+        .clone();
+    assert_eq!(config.params.get("amp"), Some(&0.25));
+    assert!(config.sample_id.is_none());
+    assert!(config.sfz_instrument.is_none());
+    let published = send(&app, "GET", "/voices/2", "").await.body;
+    assert_eq!(published["gain"], json!(0.25));
+    for (path, body, expected_amp) in [
+        ("/voices/2/trigger", "{}", 0.25_f32),
+        ("/voices/2/trigger", r#"{"params":{"amp":0.125}}"#, 0.125),
+        ("/voices/2/note-on", r#"{"note":60,"velocity":0.7}"#, 0.7),
+        ("/voices/2/note-on", r#"{"note":64}"#, 0.8),
+    ] {
+        let count = backend.triggers.lock().unwrap().len();
+        assert_eq!(send(&app, "POST", path, body).await.status, StatusCode::OK);
+        assert_eq!(
+            backend.triggers.lock().unwrap().len(),
+            count,
+            "enqueue is not a sender result"
+        );
+        runtime.tick().await;
+        let sends = backend.triggers.lock().unwrap();
+        assert_eq!(sends.len(), count + 1);
+        assert_eq!(sends.last().unwrap().get("amp"), Some(&expected_amp));
+        assert_eq!(sends.last().unwrap().get("cutoff"), Some(&321.0));
+        drop(sends);
+        assert_eq!(
+            runtime.state().read().await.voices[&VoiceId::new(2)].config,
+            config
+        );
+        assert_eq!(
+            send(&app, "GET", "/voices/2", "").await.body["gain"],
+            json!(0.25),
+            "GET reports authored amp, not effective note velocity"
+        );
+    }
+    assert!(runtime.state().read().await.voices[&VoiceId::new(2)]
+        .note_nodes
+        .contains_key(&60));
+}
+
+#[tokio::test]
+async fn voice_create_validation_precedes_closed_queue_and_supported_creates_keep_503() {
+    let (runtime, app) = fixture().await;
+    let before = snapshot(&app).await;
+    drop(runtime);
+    for (body, field) in [
+        (
+            r#"{"gain":0.7,"synth_name":"test","group_path":"1"}"#,
+            "gain",
+        ),
+        (r#"{"sample":"42","params":{"amp":0.5}}"#, "sample"),
+        (r#"{"sfz":"piano","synthdef":"test"}"#, "sfz"),
+    ] {
+        let reply = send(&app, "POST", "/voices", body).await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            reply.body["message"],
+            json!(format!(
+                "Unsupported HTTP voice create fields: {field}; no creation queued"
+            ))
+        );
+    }
+    let reply = send(&app, "POST", "/voices", r#"{"synth_name":"test","group_path":"1","gain":null,"sample":null,"sfz":null,"params":{"amp":0.7}}"#).await;
+    assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(reply.body["error"], json!("queue_closed"));
+    assert_eq!(snapshot(&app).await, before);
+}
+
+#[tokio::test]
+async fn actual_editor_client_rejects_mixed_voice_create_fields_without_enqueue() {
+    actual_client_scenario("unsupported-create-fields").await;
+}
+
+async fn actual_preview_scenario(variant: &str, numeric_fixture: bool) {
+    use axum::{
+        body::{to_bytes, Body},
+        http::Request,
+    };
+    use serde_json::Value;
+    use std::{path::PathBuf, process::Stdio};
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    use tower::ServiceExt;
+    use vibelang_core::VoiceId;
+
+    let (mut runtime, app) = fixture().await;
+    let capacity = queue_capacity(&mut runtime).await;
+    let before = snapshot(&app).await;
+    let backend = runtime.backend().clone();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut child = tokio::process::Command::new("node")
+        .arg(root.join("vscode-extension/tests/axum-client-contract.cjs"))
+        .arg("preview-create-fields")
+        .arg(variant)
+        .arg(if numeric_fixture {
+            "numeric-fixture"
+        } else {
+            "production-domain"
+        })
+        .current_dir(&root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("Node and TypeScript available; set NODE_PATH");
+    let mut input = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut stderr = child.stderr.take().unwrap();
+    let diagnostics = tokio::spawn(async move {
+        let mut output = String::new();
+        stderr.read_to_string(&mut output).await.unwrap();
+        output
+    });
+    let mut reads = 0;
+    let mut count = 0;
+    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        loop {
+            let wire: Value = serde_json::from_str(&lines.next_line().await.unwrap().expect("caller outcome")).unwrap();
+            match wire["kind"].as_str().unwrap() {
+                "request" => {
+                    count += 1;
+                    let method = wire["method"].as_str().unwrap();
+                    let path = wire["path"].as_str().unwrap();
+                    if method == "GET" && path == "/voices/2" {
+                        reads += 1;
+                        if reads > 1 { runtime.tick().await; }
+                    }
+                    let mut request = Request::builder().method(method).uri(path);
+                    for (key, value) in wire["headers"].as_object().unwrap() {
+                        request = request.header(key.as_str(), value.as_str().unwrap());
+                    }
+                    let response = tokio::time::timeout(std::time::Duration::from_secs(1), app.clone().oneshot(
+                        request.body(Body::from(wire["body"].as_str().unwrap().to_owned())).unwrap()
+                    )).await.expect("zero concurrent ticks while request queues").unwrap();
+                    let status = response.status();
+                    let content_type = response.headers().get("content-type").unwrap().to_str().unwrap().to_owned();
+                    let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+                    if method == "POST" && path == "/voices" {
+                        let payload: Value = serde_json::from_str(wire["body"].as_str().unwrap()).unwrap();
+                        for unsupported in ["gain", "sample", "sfz"] {
+                            assert!(payload.get(unsupported).is_none(), "actual preview source/level uses supported inputs");
+                        }
+                        assert_eq!(payload["synth_name"], json!("test"));
+                        assert_eq!(snapshot(&app).await, before);
+                        assert!(backend.triggers.lock().unwrap().is_empty());
+                        if numeric_fixture {
+                            assert_eq!(payload["group_path"], json!("1"));
+                            assert_eq!(status, StatusCode::ACCEPTED);
+                            let receipt: Value = serde_json::from_slice(&bytes).unwrap();
+                            assert_eq!(receipt["operation"], json!("create_voice"));
+                            assert_eq!(receipt["state"], json!("queued"));
+                            assert_eq!(receipt["pending"], json!(true));
+                            assert_eq!(receipt["id"], json!("2"));
+                            assert!(receipt.get("success").is_none());
+                            let bpm = runtime.state().read().await.tempo;
+                            assert_eq!(fill_free_slots(&runtime, bpm), capacity - 1);
+                        } else {
+                            assert_eq!(payload["group_path"], json!("main"));
+                            assert_eq!(status, StatusCode::BAD_REQUEST);
+                            let error: Value = serde_json::from_slice(&bytes).unwrap();
+                            assert_eq!(error["error"], json!("bad_request"));
+                            assert!(error["message"].as_str().unwrap().contains("must be a number"));
+                        }
+                    } else if method == "POST" && path.ends_with("/note-on") {
+                        assert!(numeric_fixture);
+                        assert_eq!(status, StatusCode::OK);
+                        assert!(backend.triggers.lock().unwrap().is_empty(), "note enqueue is not backend success");
+                        let note: Value = serde_json::from_str(wire["body"].as_str().unwrap()).unwrap();
+                        assert_eq!(note["velocity"], json!(0.7));
+                        assert_eq!(note["note"], json!(if variant.ends_with("-pitch") { 64 } else { 60 }));
+                        runtime.tick().await;
+                        let sends = backend.triggers.lock().unwrap();
+                        assert_eq!(sends.len(), 1);
+                        assert_eq!(sends[0].get("amp"), Some(&0.7_f32), "real core forwards preview level to the test backend sender");
+                    }
+                    let reply = json!({"kind":"response", "status":status.as_u16(), "headers":{"content-type":content_type}, "body":String::from_utf8(bytes.to_vec()).unwrap()});
+                    input.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+                    input.flush().await.unwrap();
+                }
+                "done" => {
+                    assert_eq!(wire["requests"], json!(count));
+                    assert_eq!(wire["sourceAccesses"], json!(0));
+                    assert_eq!(count, if numeric_fixture { 5 } else { 1 });
+                    break;
+                }
+                "failure" => panic!("actual preview {variant}: {}", wire["error"]),
+                _ => panic!("unexpected caller protocol: {wire}"),
+            }
+        }
+    }).await.expect("bounded preview/core transcript");
+    drop(input);
+    let status = child.wait().await.unwrap();
+    assert!(status.success(), "{}", diagnostics.await.unwrap());
+    if numeric_fixture {
+        assert_eq!(reads, 3);
+        let state = runtime.state().read().await;
+        let voice = &state.voices[&VoiceId::new(2)];
+        assert_eq!(voice.config.synthdef, "test");
+        assert_eq!(
+            voice.config.polyphony,
+            if variant.ends_with("-pitch") { 8 } else { 1 }
+        );
+        assert!(voice.config.params.is_empty());
+        assert!(voice.config.sample_id.is_none());
+        assert!(voice.config.sfz_instrument.is_none());
+        assert!(voice
+            .note_nodes
+            .contains_key(&if variant.ends_with("-pitch") { 64 } else { 60 }));
+        assert_eq!(backend.triggers.lock().unwrap().len(), 1);
+    } else {
+        assert_eq!(snapshot(&app).await, before);
+        assert_empty_queue(&mut runtime, capacity).await;
+        assert_eq!(snapshot(&app).await, before);
+        assert!(backend.triggers.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn all_five_actual_previews_keep_independent_main_group_domain_rejection() {
+    for variant in ["sample", "synth", "synth-pitch", "sample-pitch", "full"] {
+        actual_preview_scenario(variant, false).await;
+    }
+}
+
+#[tokio::test]
+async fn all_five_actual_previews_use_real_normalized_amp_with_explicit_numeric_group_fixture() {
+    for variant in ["sample", "synth", "synth-pitch", "sample-pitch", "full"] {
+        actual_preview_scenario(variant, true).await;
+    }
+}
+
+#[tokio::test]
+async fn supported_voice_create_inputs_preserve_late_core_validation_and_pending_uncertainty() {
+    for (body, detail) in [
+        (
+            r#"{"name":"late","synth_name":"test","group_path":"1","polyphony":0,"gain":null,"sample":null,"sfz":null,"params":{"amp":0.7}}"#,
+            "polyphony",
+        ),
+        (
+            r#"{"name":"late","synth_name":"missing","group_path":"1","gain":null,"sample":null,"sfz":null,"params":{"amp":0.7}}"#,
+            "not found",
+        ),
+        (
+            r#"{"name":"late","synth_name":"test","group_path":"99999","gain":null,"sample":null,"sfz":null,"params":{"amp":0.7}}"#,
+            "not found",
+        ),
+    ] {
+        let (mut runtime, app) = fixture().await;
+        let before = snapshot(&app).await;
+        let reply = send(&app, "POST", "/voices", body).await;
+        assert_eq!(reply.status, StatusCode::ACCEPTED);
+        assert_eq!(reply.body["state"], json!("queued"));
+        assert_eq!(reply.body["pending"], json!(true));
+        assert_eq!(snapshot(&app).await, before);
+        assert_eq!(
+            send(&app, "GET", "/voices/2", "").await.status,
+            StatusCode::NOT_FOUND
+        );
+        let handle = runtime.handle();
+        let barrier = handle.sync_and_wait();
+        tokio::pin!(barrier);
+        let error = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            loop {
+                if let Some(result) = barrier.as_mut().now_or_never() {
+                    break result.unwrap_err();
+                }
+                runtime.tick().await;
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(error.to_string().contains(detail), "{error}");
+        assert_eq!(
+            send(&app, "GET", "/voices/2", "").await.status,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(snapshot(&app).await, before);
+        assert!(runtime.backend().triggers.lock().unwrap().is_empty());
+    }
 }
