@@ -1373,7 +1373,7 @@ async fn scheduled_same_named_reload_validates_reordered_inventory_and_keeps_hel
                 .unwrap()
                 .writes
                 .iter()
-                .filter(|(_, write)| **write == Write::Midi1(vec![0x90, 60, 127]))
+                .filter(|entry| entry.1 == Write::Midi1(vec![0x90, 60, 127]))
                 .count()
                 >= 2
             {
@@ -1849,4 +1849,27 @@ async fn private_named_connection_cannot_be_selected_or_replaced_as_explicit_num
         matches!(direct_error(&error), Error::MidiOutputFailed { reason, .. } if reason.contains("collides"))
     );
     assert!(observed.lock().unwrap().writes.is_empty());
+}
+
+#[tokio::test]
+async fn scheduled_device_default_note_without_explicit_step_note_reaches_actual_output() {
+    let state = discovered_engine(discovery(&["Synth"], &["Other", "Synth"]))
+        .execute(
+            r#"
+            set_tempo(120.0); set_quantization(0.0);
+            let v = voice("lead").on(midi_device("Synth").channel(2).note("G4"));
+            pattern("default_note").on(v).step("x...").start();
+        "#,
+        )
+        .unwrap();
+    let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
+    apply(&mut runtime, state).await.unwrap();
+    drive_scheduled_pattern(&mut runtime, 0.0).await;
+    wait_for_output(&observed, "Synth", &[0x91, 67, 127]).await;
+    assert!(observed
+        .lock()
+        .unwrap()
+        .writes
+        .iter()
+        .all(|(name, _)| name == "Synth"));
 }
