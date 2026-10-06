@@ -7,7 +7,7 @@
 //! - Entities (groups, voices, patterns, melodies, sequences, effects)
 //! - Active playback state (running synths, active fades)
 
-use crate::compat::Instant;
+use crate::compat::{Duration, Instant};
 use crate::reload::{ChangeQuant, EffectConfig, GroupConfig};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::traits::RecordingInfo;
@@ -76,6 +76,20 @@ pub struct GroupState {
     /// Coupled with `output_bus`: must be `Some(_)` iff `output_bus` is
     /// `Some(_)`. Mirrored from `GroupConfig::output_channels`.
     pub output_channels: Option<u32>,
+}
+
+/// Detached group allocation awaiting retirement of its link and subtree.
+/// Ownership and confirmed progress survive cancellation and handler replacement.
+#[derive(Clone, Debug)]
+pub struct GroupRetirement {
+    /// Original allocation, retained even if the same GroupId is recreated.
+    pub group: GroupState,
+    /// Link followed by group node, in retirement order.
+    pub nodes: Vec<NodeId>,
+    /// Confirmed prefix of `nodes`; these backend stages must not be repeated.
+    pub retired: usize,
+    pub(crate) requested_at: Instant,
+    pub(crate) grace: Duration,
 }
 
 impl GroupState {
@@ -1066,6 +1080,10 @@ pub struct State {
     /// Groups.
     pub groups: HashMap<GroupId, GroupState>,
 
+    /// Detached groups in staging order (children before parents on reload).
+    /// Read for diagnostics; GroupsHandler alone retires and reclaims them.
+    pub retiring_groups: Vec<GroupRetirement>,
+
     /// Voices.
     pub voices: HashMap<VoiceId, VoiceState>,
 
@@ -1559,6 +1577,7 @@ impl Default for State {
             buffers: HashMap::new(),
             sfz_instruments: HashMap::new(),
             groups: HashMap::new(),
+            retiring_groups: Vec::new(),
             voices: HashMap::new(),
             patterns: HashMap::new(),
             melodies: HashMap::new(),

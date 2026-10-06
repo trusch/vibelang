@@ -25,13 +25,14 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use vibelang_core::handlers::{
-    EffectsHandler, ParamRoute, ParamRouteDiff, ParamRouteTarget, RoutesHandler,
+    EffectsHandler, GroupsHandler, ParamRoute, ParamRouteDiff, ParamRouteTarget, Route, RouteDest,
+    RouteDiff, RoutesHandler,
 };
 use vibelang_core::reload::{EffectConfig, GroupConfig, ScriptState};
 use vibelang_core::{
     AddAction, Backend, BufferId, BufferInfo, EffectId, EffectMessage, GroupId, GroupMessage,
-    NodeId, ParamMap, ReloadMessage, Runtime, SyncMessage, SynthDefMessage, VoiceConfig, VoiceId,
-    VoiceMessage,
+    GroupState, NodeId, ParamMap, ReloadMessage, Runtime, SyncMessage, SynthDefMessage,
+    VoiceConfig, VoiceId, VoiceMessage,
 };
 
 // =========================================================================
@@ -56,7 +57,9 @@ enum Op {
         def: String,
         node: NodeId,
     },
+    CreateGroup(NodeId),
     Free(NodeId),
+    Proof(NodeId),
     Sync,
     EndCheck(NodeId),
     Map {
@@ -190,6 +193,7 @@ struct BackendState {
     hold_free: Mutex<HashSet<NodeId>>,
     hold_barrier: Mutex<HashSet<NodeId>>,
     hold_fade: Mutex<HashSet<NodeId>>,
+    hold_group_create: Mutex<bool>,
 }
 
 #[derive(Clone, Default)]
@@ -295,7 +299,17 @@ impl Backend for MockBackend {
         action: AddAction,
     ) -> Result<(), Self::Error> {
         self.state.ended.lock().unwrap().remove(&node);
-        self.state.tree.lock().unwrap().insert(node, target, action)
+        self.state
+            .tree
+            .lock()
+            .unwrap()
+            .insert(node, target, action)?;
+        self.state.ops.lock().unwrap().push(Op::CreateGroup(node));
+        let hold = *self.state.hold_group_create.lock().unwrap();
+        if hold {
+            std::future::pending::<()>().await;
+        }
+        Ok(())
     }
 
     async fn free_node(&self, node: NodeId) -> Result<(), Self::Error> {
@@ -337,6 +351,7 @@ impl Backend for MockBackend {
         for node in confirmed {
             self.state.tree.lock().unwrap().free(node);
             self.state.ended.lock().unwrap().insert(node);
+            self.state.ops.lock().unwrap().push(Op::Proof(node));
         }
         Ok(())
     }
@@ -1222,4 +1237,857 @@ async fn public_effect_matching_end_proof_reclaims_without_repeating_free_and_re
     );
     assert_eq!(runtime.state().write().await.alloc_node_id().unwrap(), node);
     assert_ne!(runtime.state().write().await.alloc_node_id().unwrap(), node);
+}
+
+async fn boot_group_messages(count: u32) -> (Runtime<MockBackend>, MockBackend, Vec<GroupState>) {
+    let backend = MockBackend::new();
+    let mut runtime = Runtime::new(backend.clone());
+    for index in 0..count {
+        runtime
+            .send(
+                GroupMessage::Create {
+                    id: GroupId(1000 + index),
+                    name: format!("cancel-group-{index}"),
+                    parent: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+    }
+    runtime.send(GroupMessage::Finalize.into()).await.unwrap();
+    runtime.tick().await;
+    receipt(&mut runtime).await.unwrap();
+    let groups = {
+        let state = runtime.state().read().await;
+        (0..count)
+            .map(|index| state.groups[&GroupId(1000 + index)].clone())
+            .collect()
+    };
+    (runtime, backend, groups)
+}
+
+// A real sounding child makes public GroupMessage::Delete select release grace.
+// Delete its voice after the group is detached so Runtime can retire the child
+// before the due group attempt; no State/algorithm simulation is used.
+async fn schedule_group_messages_with_release(
+    runtime: &mut Runtime<MockBackend>,
+    backend: &MockBackend,
+    groups: &[GroupState],
+) {
+    let def = "group_cancel_release_child";
+    vibelang_dsp::register_synthdef_ir(
+        def.into(),
+        vibelang_dsp::GraphIR {
+            name: def.into(),
+            constants: Vec::new(),
+            params: vec![
+                vibelang_dsp::ParamSpec {
+                    name: "gate".into(),
+                    default: vec![1.0],
+                    index: 0,
+                    lag_ms: None,
+                },
+                vibelang_dsp::ParamSpec {
+                    name: "release".into(),
+                    default: vec![0.0],
+                    index: 1,
+                    lag_ms: None,
+                },
+            ],
+            nodes: Vec::new(),
+            out_bus: 0,
+        },
+    );
+    load_synthdef(runtime, def).await;
+    for group in groups {
+        let voice = VoiceId(group.id.raw());
+        runtime
+            .send(
+                VoiceMessage::Create {
+                    id: voice,
+                    config: Box::new(VoiceConfig::new("child", def, group.id)),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime
+            .send(
+                VoiceMessage::NoteOn {
+                    voice,
+                    note: 60,
+                    velocity: 0.8,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+    }
+    runtime.tick().await;
+    let children: Vec<_> = {
+        let state = runtime.state().read().await;
+        groups
+            .iter()
+            .map(|group| state.voices[&VoiceId(group.id.raw())].note_nodes[&60])
+            .collect()
+    };
+    for group in groups {
+        runtime
+            .send(GroupMessage::Delete { id: group.id }.into())
+            .await
+            .unwrap();
+    }
+    runtime.tick().await;
+    for (group, child) in groups.iter().zip(children) {
+        assert!(backend.sets_of("gate").contains(&(child, 0.0)));
+        assert!(
+            !backend.frees().contains(&group.node_id),
+            "release grace survives live removal"
+        );
+        assert!(!backend.frees().contains(&group.link_synth_node_id.unwrap()));
+        assert!(backend
+            .state
+            .tree
+            .lock()
+            .unwrap()
+            .parent
+            .contains_key(&child));
+        runtime
+            .send(
+                VoiceMessage::Delete {
+                    id: VoiceId(group.id.raw()),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+    }
+    runtime.tick().await;
+    assert_eq!(
+        runtime.state().read().await.retiring_groups.len(),
+        groups.len()
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(130)).await;
+}
+
+async fn assert_group_owned(runtime: &Runtime<MockBackend>, group: &GroupState, retired: usize) {
+    let mut state = runtime.state().write().await;
+    assert!(!state.groups.contains_key(&group.id));
+    let entry = state
+        .retiring_groups
+        .iter()
+        .find(|entry| entry.group.node_id == group.node_id)
+        .expect("complete group allocation remains owned");
+    assert_eq!(entry.group.id, group.id);
+    assert_eq!(entry.group.name, group.name);
+    assert_eq!(entry.group.parent, group.parent);
+    assert_eq!(entry.group.audio_bus, group.audio_bus);
+    assert_eq!(entry.group.link_synth_node_id, group.link_synth_node_id);
+    assert_eq!(
+        entry.nodes,
+        vec![group.link_synth_node_id.unwrap(), group.node_id]
+    );
+    assert_eq!(entry.retired, retired);
+    // Probe through public allocators; even the proven link stays owned until
+    // the whole allocation and all borrowed-bus readers can be reclaimed.
+    let nodes: Vec<_> = (0..16).map(|_| state.alloc_node_id().unwrap()).collect();
+    let buses: Vec<_> = (0..16).map(|_| state.alloc_audio_bus(2).unwrap()).collect();
+    for node in &nodes {
+        assert_ne!(*node, group.node_id);
+        assert_ne!(*node, group.link_synth_node_id.unwrap());
+    }
+    assert!(!buses.contains(&group.audio_bus));
+    // These probes were never submitted to the backend; return them so later
+    // assertions can observe every production cleanup's exact pool return.
+    for node in nodes {
+        state.free_node_id(node);
+    }
+    for bus in buses {
+        state.free_audio_bus(bus, 2);
+    }
+}
+
+fn group_stage_attempts(backend: &MockBackend, node: NodeId) -> usize {
+    backend
+        .ops()
+        .iter()
+        .filter(|op| **op == Op::EndCheck(node))
+        .count()
+}
+
+fn assert_group_proof(backend: &MockBackend, group: &GroupState) {
+    let ops = backend.ops();
+    for node in [group.link_synth_node_id.unwrap(), group.node_id] {
+        assert!(
+            ops.contains(&Op::Free(node)),
+            "actual free submitted for {node:?}"
+        );
+        assert!(
+            ops.contains(&Op::Proof(node)),
+            "matching backend barrier completed for {node:?}"
+        );
+        assert!(!backend
+            .state
+            .tree
+            .lock()
+            .unwrap()
+            .parent
+            .contains_key(&node));
+    }
+}
+
+async fn assert_groups_returned_once(runtime: &Runtime<MockBackend>, groups: &[GroupState]) {
+    let mut state = runtime.state().write().await;
+    let nodes: Vec<_> = (0..32).map(|_| state.alloc_node_id().unwrap()).collect();
+    let buses: Vec<_> = (0..32).map(|_| state.alloc_audio_bus(2).unwrap()).collect();
+    for group in groups {
+        for node in [group.link_synth_node_id.unwrap(), group.node_id] {
+            assert_eq!(
+                nodes.iter().filter(|n| **n == node).count(),
+                1,
+                "ID returned exactly once"
+            );
+        }
+        assert_eq!(
+            buses.iter().filter(|bus| **bus == group.audio_bus).count(),
+            1,
+            "bus returned exactly once"
+        );
+    }
+}
+
+async fn public_groups_cancelled_second_stage(at_barrier: bool) {
+    let (mut runtime, backend, groups) = boot_group_messages(2).await;
+    schedule_group_messages_with_release(&mut runtime, &backend, &groups).await;
+    let suspended = groups[1].node_id;
+    if at_barrier {
+        backend.state.hold_barrier.lock().unwrap().insert(suspended);
+    } else {
+        backend.state.hold_free.lock().unwrap().insert(suspended);
+    }
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
+            .await
+            .is_err()
+    );
+    assert!(
+        backend.frees().contains(&suspended),
+        "cancelled inside the real backend stage"
+    );
+    assert_group_proof(&backend, &groups[0]);
+    assert_eq!(runtime.state().read().await.retiring_groups.len(), 1);
+    assert_group_owned(&runtime, &groups[1], 1).await;
+    assert!(backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .parent
+        .contains_key(&suspended));
+    let link = groups[1].link_synth_node_id.unwrap();
+    assert!(backend.ops().contains(&Op::Proof(link)));
+    assert_eq!(group_stage_attempts(&backend, link), 1);
+    backend.state.hold_free.lock().unwrap().clear();
+    backend.state.hold_barrier.lock().unwrap().clear();
+    receipt(&mut runtime).await.unwrap();
+    runtime.tick().await;
+    assert!(runtime.state().read().await.retiring_groups.is_empty());
+    for group in &groups {
+        assert_group_proof(&backend, group);
+    }
+    for node in [
+        groups[0].node_id,
+        groups[0].link_synth_node_id.unwrap(),
+        link,
+    ] {
+        assert_eq!(
+            group_stage_attempts(&backend, node),
+            1,
+            "confirmed backend stages are never repeated"
+        );
+        assert_eq!(backend.frees().iter().filter(|n| **n == node).count(), 1);
+    }
+    assert_groups_returned_once(&runtime, &groups).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_groups_tick_cancelled_during_second_free_preserves_earlier_success_and_prefix() {
+    public_groups_cancelled_second_stage(false).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_groups_tick_cancelled_during_second_barrier_preserves_earlier_success_and_prefix() {
+    public_groups_cancelled_second_stage(true).await;
+}
+
+async fn public_groups_failed_then_cancelled(at_barrier: bool) {
+    let (mut runtime, backend, groups) = boot_group_messages(3).await;
+    schedule_group_messages_with_release(&mut runtime, &backend, &groups).await;
+    backend
+        .state
+        .fail_frees
+        .lock()
+        .unwrap()
+        .insert(groups[0].node_id);
+    if at_barrier {
+        backend
+            .state
+            .hold_barrier
+            .lock()
+            .unwrap()
+            .insert(groups[1].node_id);
+    } else {
+        backend
+            .state
+            .hold_free
+            .lock()
+            .unwrap()
+            .insert(groups[1].node_id);
+    }
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
+            .await
+            .is_err()
+    );
+    assert_group_owned(&runtime, &groups[0], 1).await;
+    assert_group_owned(&runtime, &groups[1], 1).await;
+    assert_group_owned(&runtime, &groups[2], 0).await;
+    assert_eq!(group_stage_attempts(&backend, groups[2].node_id), 0);
+    assert_eq!(
+        group_stage_attempts(&backend, groups[2].link_synth_node_id.unwrap()),
+        0
+    );
+    backend.state.hold_free.lock().unwrap().clear();
+    backend.state.hold_barrier.lock().unwrap().clear();
+    let error = receipt(&mut runtime).await.unwrap_err().to_string();
+    assert!(
+        error.contains("free failure") && error.contains(&format!("group {}", groups[0].id.raw())),
+        "{error}"
+    );
+    assert_group_owned(&runtime, &groups[0], 1).await;
+    for group in &groups[1..] {
+        assert_group_proof(&backend, group);
+    }
+    backend.state.fail_frees.lock().unwrap().clear();
+    runtime.tick().await;
+    runtime.tick().await;
+    assert!(runtime.state().read().await.retiring_groups.is_empty());
+    assert!(
+        receipt(&mut runtime).await.is_err(),
+        "previously observed failure stays visible until receipt"
+    );
+    receipt(&mut runtime).await.unwrap();
+    for group in &groups {
+        assert_eq!(
+            group_stage_attempts(&backend, group.link_synth_node_id.unwrap()),
+            1
+        );
+    }
+    assert_eq!(group_stage_attempts(&backend, groups[2].node_id), 1);
+    assert_groups_returned_once(&runtime, &groups).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_groups_failed_entry_then_free_cancellation_keeps_failed_and_unattempted_records() {
+    public_groups_failed_then_cancelled(false).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_groups_failed_entry_then_barrier_cancellation_keeps_failed_and_unattempted_records()
+{
+    public_groups_failed_then_cancelled(true).await;
+}
+
+async fn public_group_immediate_cancelled_with_reader(at_barrier: bool) {
+    let (mut runtime, backend, groups) = boot_group_messages(2).await;
+    let deleted = &groups[0];
+    let source = VoiceId(7000);
+    let def = "group_cancel_external_source";
+    vibelang_dsp::register_synthdef_outputs(
+        def.into(),
+        vec![vibelang_dsp::OutputPort {
+            name: "out".into(),
+            channels: 2,
+            rate: vibelang_dsp::PortRate::Ar,
+        }],
+    );
+    load_synthdef(&mut runtime, def).await;
+    runtime
+        .send(
+            VoiceMessage::Create {
+                id: source,
+                config: Box::new(VoiceConfig::new("external-source", def, groups[1].id)),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime
+        .send(
+            VoiceMessage::NoteOn {
+                voice: source,
+                note: 60,
+                velocity: 0.8,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    let routes = RoutesHandler::new(Arc::new(backend.clone()), runtime.state().clone());
+    routes
+        .finalize(&RouteDiff {
+            additions: vec![Route {
+                voice_id: source,
+                port_name: "out".into(),
+                dest: RouteDest::Group(deleted.id),
+            }],
+            removals: Vec::new(),
+        })
+        .await
+        .unwrap();
+    let key = (source, "out".to_string(), RouteDest::Group(deleted.id));
+    let reader = runtime.state().read().await.route_synths[&key];
+    let suspended = deleted.node_id;
+    if at_barrier {
+        backend.state.hold_barrier.lock().unwrap().insert(suspended);
+    } else {
+        backend.state.hold_free.lock().unwrap().insert(suspended);
+    }
+    runtime
+        .send(GroupMessage::Delete { id: deleted.id }.into())
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
+            .await
+            .is_err()
+    );
+    assert_group_owned(&runtime, deleted, 1).await;
+    assert!(
+        backend.frees().contains(&suspended),
+        "zero-grace deletion reached reclaim after live removal"
+    );
+    assert!(backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .parent
+        .contains_key(&reader));
+    backend.state.hold_free.lock().unwrap().clear();
+    backend.state.hold_barrier.lock().unwrap().clear();
+    // A separate public handler shares the original owner and its proof prefix.
+    let later_handler = GroupsHandler::new(Arc::new(backend.clone()), runtime.state().clone());
+    let error = later_handler.tick().await.unwrap_err().to_string();
+    assert!(error.contains("dependent nodes"), "{error}");
+    assert_group_owned(&runtime, deleted, 2).await;
+    assert_group_proof(&backend, deleted);
+    backend.state.fail_frees.lock().unwrap().insert(reader);
+    runtime
+        .send(VoiceMessage::Delete { id: source }.into())
+        .await
+        .unwrap();
+    runtime.tick().await;
+    assert_group_owned(&runtime, deleted, 2).await;
+    assert!(backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .parent
+        .contains_key(&reader));
+    let error = receipt(&mut runtime).await.unwrap_err().to_string();
+    assert!(error.contains("dependent nodes"), "{error}");
+    backend.state.fail_frees.lock().unwrap().clear();
+    tokio::time::sleep(std::time::Duration::from_millis(130)).await;
+    runtime.tick().await;
+    runtime.tick().await;
+    assert!(runtime.state().read().await.retiring_groups.is_empty());
+    assert!(backend.ops().contains(&Op::Proof(reader)));
+    assert!(!backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .parent
+        .contains_key(&reader));
+    assert_eq!(
+        group_stage_attempts(&backend, deleted.link_synth_node_id.unwrap()),
+        1
+    );
+    let attempts = group_stage_attempts(&backend, suspended);
+    runtime.tick().await;
+    assert_eq!(
+        group_stage_attempts(&backend, suspended),
+        attempts,
+        "reader wait does not repeat proven group retirement"
+    );
+    assert_groups_returned_once(&runtime, &groups[..1]).await;
+    assert!(receipt(&mut runtime).await.is_err());
+    receipt(&mut runtime).await.unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_group_zero_grace_delete_cancelled_during_free_retains_link_bus_and_external_reader()
+{
+    public_group_immediate_cancelled_with_reader(false).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_group_zero_grace_delete_cancelled_during_barrier_retains_link_bus_and_external_reader(
+) {
+    public_group_immediate_cancelled_with_reader(true).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_group_independent_free_barrier_timeout_failures_reach_sync_receipts_and_retry_once()
+{
+    let (mut runtime, backend, groups) = boot_group_messages(3).await;
+    schedule_group_messages_with_release(&mut runtime, &backend, &groups).await;
+    backend
+        .state
+        .fail_frees
+        .lock()
+        .unwrap()
+        .insert(groups[0].node_id);
+    backend
+        .state
+        .fail_barriers
+        .lock()
+        .unwrap()
+        .insert(groups[1].node_id);
+    backend
+        .state
+        .timeout_barriers
+        .lock()
+        .unwrap()
+        .insert(groups[2].node_id);
+    runtime.tick().await;
+    for group in &groups {
+        assert_group_owned(&runtime, group, 1).await;
+    }
+    let error = receipt(&mut runtime).await.unwrap_err().to_string();
+    for text in ["free failure", "barrier failure", "retirement timeout"] {
+        assert!(error.contains(text), "{error}");
+    }
+    for group in &groups {
+        assert!(
+            error.contains(&format!("group {}", group.id.raw())),
+            "{error}"
+        );
+    }
+    backend.state.fail_frees.lock().unwrap().clear();
+    backend.state.fail_barriers.lock().unwrap().clear();
+    backend.state.timeout_barriers.lock().unwrap().clear();
+    runtime.tick().await;
+    runtime.tick().await;
+    for group in &groups {
+        assert_group_proof(&backend, group);
+        assert_eq!(
+            group_stage_attempts(&backend, group.link_synth_node_id.unwrap()),
+            1
+        );
+    }
+    assert!(runtime.state().read().await.retiring_groups.is_empty());
+    assert_groups_returned_once(&runtime, &groups).await;
+    assert!(receipt(&mut runtime).await.is_err());
+    receipt(&mut runtime).await.unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_group_cancellation_waiting_for_state_keeps_staged_ownership_for_shared_retry() {
+    let (mut runtime, backend, groups) = boot_group_messages(1).await;
+    let handler = GroupsHandler::new(Arc::new(backend.clone()), runtime.state().clone());
+    handler
+        .delete_with_grace(groups[0].id, std::time::Duration::from_millis(1))
+        .await
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    let state = runtime.state().clone();
+    let guard = state.write().await;
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), handler.tick())
+            .await
+            .is_err()
+    );
+    assert_eq!(guard.retiring_groups.len(), 1);
+    assert!(backend.frees().is_empty());
+    drop(guard);
+    receipt(&mut runtime).await.unwrap();
+    assert!(state.read().await.retiring_groups.is_empty());
+    assert_group_proof(&backend, &groups[0]);
+    assert_groups_returned_once(&runtime, &groups).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_group_uncertain_create_cancellation_is_owned_before_submission_and_shared_retry() {
+    let backend = MockBackend::new();
+    *backend.state.hold_group_create.lock().unwrap() = true;
+    let mut runtime = Runtime::new(backend.clone());
+    runtime
+        .send(
+            GroupMessage::Create {
+                id: GroupId(8000),
+                name: "uncertain".into(),
+                parent: None,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
+            .await
+            .is_err()
+    );
+    let group = {
+        let mut state = runtime.state().write().await;
+        assert!(state.groups.is_empty());
+        assert_eq!(state.retiring_groups.len(), 1);
+        let group = state.retiring_groups[0].group.clone();
+        assert_eq!(group.id, GroupId(8000));
+        assert_ne!(state.alloc_node_id().unwrap(), group.node_id);
+        assert_ne!(state.alloc_audio_bus(2).unwrap(), group.audio_bus);
+        group
+    };
+    assert!(backend.ops().contains(&Op::CreateGroup(group.node_id)));
+    assert!(backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .parent
+        .contains_key(&group.node_id));
+    *backend.state.hold_group_create.lock().unwrap() = false;
+    receipt(&mut runtime).await.unwrap();
+    runtime.tick().await;
+    assert!(runtime.state().read().await.retiring_groups.is_empty());
+    assert!(backend.ops().contains(&Op::Proof(group.node_id)));
+    assert_eq!(group_stage_attempts(&backend, group.node_id), 1);
+    assert!(!backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .parent
+        .contains_key(&group.node_id));
+    let mut state = runtime.state().write().await;
+    assert_eq!(state.alloc_node_id().unwrap(), group.node_id);
+    assert_ne!(state.alloc_node_id().unwrap(), group.node_id);
+    assert_eq!(state.alloc_audio_bus(2).unwrap(), group.audio_bus);
+    assert_ne!(state.alloc_audio_bus(2).unwrap(), group.audio_bus);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_group_zero_grace_cancelled_delete_keeps_detached_effect_reader_until_its_proof() {
+    let (mut runtime, backend, groups) = boot_group_messages(1).await;
+    let group = &groups[0];
+    load_synthdef(&mut runtime, DEF_A).await;
+    runtime
+        .send(
+            EffectMessage::Add {
+                id: FX_A,
+                name: "group-bus-reader".into(),
+                group: group.id,
+                synthdef: DEF_A.into(),
+                params: ParamMap::new(),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    let reader = fx_node(&runtime, FX_A).await;
+    runtime
+        .send(EffectMessage::Remove { id: FX_A }.into())
+        .await
+        .unwrap();
+    backend
+        .state
+        .hold_free
+        .lock()
+        .unwrap()
+        .insert(group.node_id);
+    backend.state.fail_frees.lock().unwrap().insert(reader);
+    runtime
+        .send(GroupMessage::Delete { id: group.id }.into())
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
+            .await
+            .is_err()
+    );
+    assert_group_owned(&runtime, group, 1).await;
+    assert_eq!(
+        runtime.state().read().await.retiring_effects[&reader]
+            .effect
+            .audio_bus,
+        group.audio_bus
+    );
+    backend.state.hold_free.lock().unwrap().clear();
+    let later_handler = GroupsHandler::new(Arc::new(backend.clone()), runtime.state().clone());
+    assert!(later_handler
+        .tick()
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("dependent nodes"));
+    assert_group_owned(&runtime, group, 2).await;
+    removal_due().await;
+    let error = receipt(&mut runtime).await.unwrap_err().to_string();
+    assert!(
+        error.contains("free failure") && error.contains("dependent nodes"),
+        "{error}"
+    );
+    assert_group_owned(&runtime, group, 2).await;
+    backend.state.fail_frees.lock().unwrap().clear();
+    runtime.tick().await;
+    runtime.tick().await;
+    assert!(runtime.state().read().await.retiring_groups.is_empty());
+    assert!(runtime.state().read().await.retiring_effects.is_empty());
+    assert!(backend.ops().contains(&Op::Proof(reader)));
+    assert_eq!(
+        group_stage_attempts(&backend, group.link_synth_node_id.unwrap()),
+        1
+    );
+    assert_eq!(
+        group_stage_attempts(&backend, group.node_id),
+        2,
+        "reader waits do not repeat the proven group stage"
+    );
+    assert_groups_returned_once(&runtime, &groups).await;
+    assert!(receipt(&mut runtime).await.is_err());
+    receipt(&mut runtime).await.unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_group_same_id_recreation_survives_cancelled_old_retirement_and_node_reuse() {
+    let (mut runtime, backend, groups) = boot_group_messages(1).await;
+    let old = &groups[0];
+    backend.state.hold_free.lock().unwrap().insert(old.node_id);
+    runtime
+        .send(GroupMessage::Delete { id: old.id }.into())
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
+            .await
+            .is_err()
+    );
+    runtime
+        .send(
+            GroupMessage::Create {
+                id: old.id,
+                name: "replacement".into(),
+                parent: None,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.send(GroupMessage::Finalize.into()).await.unwrap();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
+            .await
+            .is_err()
+    );
+    let replacement = runtime.state().read().await.groups[&old.id].clone();
+    assert_ne!(replacement.node_id, old.node_id);
+    assert_ne!(replacement.audio_bus, old.audio_bus);
+    assert_ne!(replacement.link_synth_node_id, old.link_synth_node_id);
+    {
+        let state = runtime.state().read().await;
+        assert_eq!(state.retiring_groups.len(), 1);
+        assert_eq!(state.retiring_groups[0].group.name, old.name);
+        assert_eq!(state.retiring_groups[0].retired, 1);
+    }
+    backend.state.hold_free.lock().unwrap().clear();
+    receipt(&mut runtime).await.unwrap();
+    assert_eq!(
+        runtime.state().read().await.groups[&old.id].node_id,
+        replacement.node_id
+    );
+    assert!(backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .parent
+        .contains_key(&replacement.node_id));
+    assert!(backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .parent
+        .contains_key(&replacement.link_synth_node_id.unwrap()));
+    assert_eq!(
+        group_stage_attempts(&backend, old.link_synth_node_id.unwrap()),
+        1
+    );
+    let reused_id = GroupId(9000);
+    runtime
+        .send(
+            GroupMessage::Create {
+                id: reused_id,
+                name: "reuse".into(),
+                parent: None,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.send(GroupMessage::Finalize.into()).await.unwrap();
+    runtime.tick().await;
+    let reused = runtime.state().read().await.groups[&reused_id].clone();
+    assert_eq!(reused.node_id, old.link_synth_node_id.unwrap());
+    assert_eq!(reused.audio_bus, old.audio_bus);
+    let frees = backend.frees();
+    runtime.tick().await;
+    assert_eq!(
+        backend.frees(),
+        frees,
+        "old owner cannot destroy a new reused allocation"
+    );
+    runtime
+        .send(GroupMessage::Delete { id: reused_id }.into())
+        .await
+        .unwrap();
+    runtime.tick().await;
+    receipt(&mut runtime).await.unwrap();
+    assert!(!backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .parent
+        .contains_key(&reused.node_id));
+    assert_eq!(
+        backend
+            .frees()
+            .iter()
+            .filter(|n| **n == reused.node_id)
+            .count(),
+        2,
+        "new allocation requires a new backend free/proof"
+    );
+    assert_eq!(group_stage_attempts(&backend, reused.node_id), 2);
+    assert_eq!(
+        runtime.state().read().await.groups[&old.id].node_id,
+        replacement.node_id
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_group_healthy_due_receipt_retires_child_dependencies_before_group_reclaim() {
+    let (mut runtime, backend, groups) = boot_group_messages(1).await;
+    schedule_group_messages_with_release(&mut runtime, &backend, &groups).await;
+    receipt(&mut runtime).await.unwrap();
+    assert!(runtime.state().read().await.retiring_groups.is_empty());
+    assert_group_proof(&backend, &groups[0]);
+    assert_eq!(group_stage_attempts(&backend, groups[0].node_id), 1);
+    assert_groups_returned_once(&runtime, &groups).await;
 }

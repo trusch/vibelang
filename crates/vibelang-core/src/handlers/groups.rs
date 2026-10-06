@@ -3,7 +3,7 @@
 use crate::backend::{AddAction, Backend};
 use crate::compat::{Duration, Instant, RwLock};
 use crate::handlers::voices::{voice_is_gated, voice_release_grace};
-use crate::state::{GroupState, State};
+use crate::state::{GroupRetirement, GroupState, State};
 use crate::traits::Groups;
 use crate::types::{BusId, GroupId, NodeId, ParamMap};
 use crate::{Error, Result};
@@ -11,30 +11,10 @@ use async_trait::async_trait;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-/// Deferred teardown for a deleted group.
-///
-/// Freeing a group node kills every child node with it — including voice
-/// synths that were just gate-released and are still tailing out. Group
-/// deletion therefore removes the group from the state immediately but
-/// defers the backend frees (and the node-ID/bus reclaim, so the group's
-/// audio bus can't be reallocated while released children still write into
-/// it) until the caller-provided grace period has elapsed.
-struct PendingGroupFree {
-    requested_at: Instant,
-    grace: Duration,
-    /// Link synth node (freed first) and group node, in free order.
-    nodes: Vec<NodeId>,
-    retired: usize,
-    /// The group's stereo audio bus, returned only after confirmed retirement.
-    audio_bus: BusId,
-}
-
 /// Handler for group operations.
 pub struct GroupsHandler<B: Backend> {
     backend: Arc<B>,
     state: Arc<RwLock<State>>,
-    /// Deferred group frees, drained by [`Self::tick`].
-    pending_frees: Arc<RwLock<Vec<PendingGroupFree>>>,
     failed_links: RwLock<HashSet<GroupId>>,
 }
 
@@ -96,7 +76,6 @@ impl<B: Backend> GroupsHandler<B> {
         Self {
             backend,
             state,
-            pending_frees: Arc::new(RwLock::new(Vec::new())),
             failed_links: RwLock::new(HashSet::new()),
         }
     }
@@ -107,43 +86,95 @@ impl<B: Backend> GroupsHandler<B> {
     /// `EffectsHandler::tick`). Frees the stashed nodes on the backend
     /// first, then recycles the node IDs and returns the group's audio bus
     /// to the allocator — never before, so a released child's audio can't
-    /// bleed into a reallocated bus.
-    pub async fn tick(&self) {
+    /// bleed into a reallocated bus. Returns every observed due failure;
+    /// entries still within release grace remain owned for a later tick.
+    pub async fn tick(&self) -> Result<()> {
         let now = Instant::now();
-        let mut pending = self.pending_frees.write().await;
-        let mut remaining = Vec::new();
-        for mut entry in pending.drain(..) {
-            let due = cfg!(target_arch = "wasm32")
-                || now.saturating_duration_since(entry.requested_at) >= entry.grace;
-            if !due {
-                remaining.push(entry);
-            } else if let Err(err) = self.reclaim(&mut entry).await {
-                tracing::warn!("Group retirement retained nodes and bus for retry: {}", err);
-                remaining.push(entry);
+        // Records remain in shared State across every backend await. The lock
+        // serializes retry owners; cancellation preserves the confirmed prefix
+        // and all failed or not-yet-attempted independent allocations. Keep
+        // staging order so reload's child-before-parent teardown is preserved.
+        let mut state = self.state.write().await;
+        let due: Vec<_> = state
+            .retiring_groups
+            .iter()
+            .filter(|entry| {
+                cfg!(target_arch = "wasm32")
+                    || now.saturating_duration_since(entry.requested_at) >= entry.grace
+            })
+            .map(|entry| entry.group.node_id)
+            .collect();
+        let mut failures = Vec::new();
+        for node in due {
+            if let Err(error) = self.reclaim(&mut state, node).await {
+                let group = state
+                    .retiring_groups
+                    .iter()
+                    .find(|entry| entry.group.node_id == node)
+                    .unwrap()
+                    .group
+                    .id;
+                failures.push(format!(
+                    "group {} node {} retirement retained for retry: {}",
+                    group.raw(),
+                    node.raw(),
+                    error
+                ));
             }
         }
-        *pending = remaining;
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::backend_msg(failures.join("; ")))
+        }
     }
 
-    async fn reclaim(&self, entry: &mut PendingGroupFree) -> Result<()> {
-        while entry.retired < entry.nodes.len() {
+    fn stage_retirement(state: &mut State, group: GroupState, grace: Duration) {
+        let mut nodes = Vec::with_capacity(2);
+        if let Some(link) = group.link_synth_node_id {
+            nodes.push(link);
+        }
+        nodes.push(group.node_id);
+        state.retiring_groups.push(GroupRetirement {
+            group,
+            nodes,
+            retired: 0,
+            requested_at: Instant::now(),
+            grace,
+        });
+    }
+
+    async fn reclaim(&self, state: &mut State, node: NodeId) -> Result<()> {
+        let index = state
+            .retiring_groups
+            .iter()
+            .position(|entry| entry.group.node_id == node)
+            .unwrap();
+        loop {
+            let entry = &state.retiring_groups[index];
+            let Some(next) = entry.nodes.get(entry.retired).copied() else {
+                break;
+            };
             self.backend
-                .retire_node(entry.nodes[entry.retired])
+                .retire_node(next)
                 .await
                 .map_err(Error::backend)?;
-            entry.retired += 1;
+            // Persist proof before the next await; never repeat a proven stage.
+            state.retiring_groups[index].retired += 1;
         }
-        let mut state = self.state.write().await;
-        if state.audio_bus_has_other_owners(entry.audio_bus, &entry.nodes) {
+        let entry = &state.retiring_groups[index];
+        if state.audio_bus_has_other_owners(entry.group.audio_bus, &entry.nodes) {
             return Err(Error::backend(format!(
                 "group bus {} retained by dependent nodes awaiting retirement",
-                entry.audio_bus.raw()
+                entry.group.audio_bus.raw()
             )));
         }
-        for node in &entry.nodes {
-            state.free_node_id(*node);
+        // Reclaim and remove the complete record without another await.
+        let entry = state.retiring_groups.remove(index);
+        for node in entry.nodes {
+            state.free_node_id(node);
         }
-        state.free_audio_bus(entry.audio_bus, 2);
+        state.free_audio_bus(entry.group.audio_bus, 2);
         Ok(())
     }
 
@@ -180,38 +211,16 @@ impl<B: Backend> GroupsHandler<B> {
     /// it) survives until the tails have finished — freeing a silent
     /// subtree never clicks.
     pub async fn delete_with_grace(&self, id: GroupId, grace: Duration) -> Result<()> {
-        let immediate = grace.is_zero();
-        let group = {
-            let mut state = self.state.write().await;
-            let group = state.groups.remove(&id).ok_or(Error::GroupNotFound(id))?;
-            // Drop the live chain-order tracking; a recreated group with the
-            // same id starts a fresh chain.
-            state.group_effect_chain.remove(&id);
-            group
-        };
-
-        self.failed_links.write().await.remove(&id);
-        let mut nodes = Vec::with_capacity(2);
-        if let Some(link_node_id) = group.link_synth_node_id {
-            nodes.push(link_node_id);
-        }
-        nodes.push(group.node_id);
-        let mut entry = PendingGroupFree {
-            requested_at: Instant::now(),
-            grace,
-            nodes,
-            retired: 0,
-            audio_bus: group.audio_bus,
-        };
-        let mut pending = self.pending_frees.write().await;
-        if immediate {
-            if let Err(err) = self.reclaim(&mut entry).await {
-                tracing::warn!("Group deletion retained nodes and bus for retry: {}", err);
-                pending.push(entry);
-                return Err(err);
-            }
-        } else {
-            pending.push(entry);
+        let mut failed = self.failed_links.write().await;
+        let mut state = self.state.write().await;
+        let group = state.groups.remove(&id).ok_or(Error::GroupNotFound(id))?;
+        let node = group.node_id;
+        state.group_effect_chain.remove(&id);
+        Self::stage_retirement(&mut state, group, grace);
+        failed.remove(&id);
+        drop(failed);
+        if grace.is_zero() {
+            self.reclaim(&mut state, node).await?;
         }
         Ok(())
     }
@@ -456,36 +465,27 @@ impl<B: Backend> Groups for GroupsHandler<B> {
         // it. Same three-case placement as `RoutesHandler::spawn_route` and
         // `EffectsHandler::add`, one slot earlier than the fx chain.
         state.retain_node_buses(node_id, vec![audio_bus], Vec::new());
-        // A failed create may have reached the backend; retain the allocation.
-        if let Err(err) = self.backend.create_group(node_id, target, action).await {
-            drop(state);
-            self.pending_frees.write().await.push(PendingGroupFree {
-                requested_at: Instant::now(),
-                grace: Duration::ZERO,
-                nodes: vec![node_id],
-                retired: 0,
-                audio_bus,
-            });
-            return Err(Error::backend(err));
-        }
-
-        // Store state
-        state.groups.insert(
+        let group = GroupState {
             id,
-            GroupState {
-                id,
-                name: name.to_string(),
-                parent,
-                node_id,
-                audio_bus,
-                link_synth_node_id: None, // Created later by FinalizeGroups
-                muted: false,
-                soloed: false,
-                params: ParamMap::new(),
-                output_bus: None,
-                output_channels: None,
-            },
-        );
+            name: name.to_string(),
+            parent,
+            node_id,
+            audio_bus,
+            link_synth_node_id: None,
+            muted: false,
+            soloed: false,
+            params: ParamMap::new(),
+            output_bus: None,
+            output_channels: None,
+        };
+        // An uncertain create is owned before submission, including cancellation.
+        Self::stage_retirement(&mut state, group, Duration::ZERO);
+        self.backend
+            .create_group(node_id, target, action)
+            .await
+            .map_err(Error::backend)?;
+        let group = state.retiring_groups.pop().unwrap().group;
+        state.groups.insert(id, group);
 
         tracing::info!(
             "Created group {} '{}' (node_id={}, audio_bus={}) - voices should output to bus {}",
@@ -1618,12 +1618,12 @@ mod tests {
             );
             assert_ne!(s.alloc_audio_bus(2).unwrap(), group.audio_bus);
         }
-        handler.tick().await;
-        assert_eq!(handler.pending_frees.read().await.len(), 1);
+        assert!(handler.tick().await.is_err());
+        assert_eq!(state.read().await.retiring_groups.len(), 1);
         backend.failed_frees.lock().unwrap().clear();
-        handler.tick().await;
+        handler.tick().await.unwrap();
         let frees = backend.free_calls.lock().unwrap().len();
-        handler.tick().await;
+        handler.tick().await.unwrap();
         assert_eq!(backend.free_calls.lock().unwrap().len(), frees);
         let mut s = state.write().await;
         let reclaimed = [s.alloc_node_id().unwrap(), s.alloc_node_id().unwrap()];
@@ -1643,7 +1643,7 @@ mod tests {
         let group = state.read().await.groups[&id].clone();
         backend.failed_frees.lock().unwrap().insert(group.node_id);
         assert!(handler.delete_with_grace(id, Duration::ZERO).await.is_err());
-        assert_eq!(handler.pending_frees.read().await[0].retired, 1);
+        assert_eq!(state.read().await.retiring_groups[0].retired, 1);
         {
             let mut s = state.write().await;
             let a = s.alloc_node_id().unwrap();
@@ -1652,7 +1652,7 @@ mod tests {
             assert_ne!(s.alloc_audio_bus(2).unwrap(), group.audio_bus);
         }
         backend.failed_frees.lock().unwrap().clear();
-        handler.tick().await;
+        handler.tick().await.unwrap();
         assert_eq!(
             backend
                 .free_calls
@@ -1663,7 +1663,7 @@ mod tests {
                 .count(),
             1
         );
-        assert!(handler.pending_frees.read().await.is_empty());
+        assert!(state.read().await.retiring_groups.is_empty());
     }
 
     #[tokio::test]
@@ -1676,19 +1676,19 @@ mod tests {
             .delete_with_grace(id, Duration::from_secs(60))
             .await
             .unwrap();
-        handler.tick().await;
+        handler.tick().await.unwrap();
         assert!(backend.free_calls.lock().unwrap().is_empty());
-        handler.pending_frees.write().await[0].requested_at =
+        state.write().await.retiring_groups[0].requested_at =
             Instant::now() - Duration::from_secs(61);
         backend.fail_sync.store(true, Ordering::Relaxed);
-        handler.tick().await;
+        assert!(handler.tick().await.is_err());
         {
             let mut s = state.write().await;
             assert_ne!(s.alloc_node_id().unwrap(), group.node_id);
             assert_ne!(s.alloc_audio_bus(2).unwrap(), group.audio_bus);
         }
         backend.fail_sync.store(false, Ordering::Relaxed);
-        handler.tick().await;
+        handler.tick().await.unwrap();
         assert_eq!(
             state.write().await.alloc_audio_bus(2).unwrap(),
             group.audio_bus
@@ -1765,7 +1765,7 @@ mod tests {
             .is_err());
         assert_ne!(state.write().await.alloc_audio_bus(2).unwrap(), parent_bus);
         backend.failed_frees.lock().unwrap().clear();
-        handler.tick().await;
+        handler.tick().await.unwrap();
         let mut s = state.write().await;
         let buses = [s.alloc_audio_bus(2).unwrap(), s.alloc_audio_bus(2).unwrap()];
         assert!(buses.contains(&parent_bus));
