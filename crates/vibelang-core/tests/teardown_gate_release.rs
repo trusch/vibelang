@@ -20,9 +20,9 @@
 //! 4. Deleting a group defers the recursive group-node free past the grace
 //!    so gate-released children are not truncated.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -54,6 +54,8 @@ struct BackendState {
     ended_nodes: Mutex<HashSet<NodeId>>,
     fail_sync: AtomicBool,
     set_param_log: Mutex<Vec<(NodeId, String, f32)>>,
+    generations: Mutex<HashMap<NodeId, u64>>,
+    next_generation: AtomicU64,
 }
 
 #[derive(Clone, Default)]
@@ -72,6 +74,22 @@ impl MockBackend {
 
     fn was_freed(&self, node: NodeId) -> bool {
         self.freed_nodes().contains(&node)
+    }
+
+    fn record_creation(&self, node: NodeId) {
+        let generation = self.state.next_generation.fetch_add(1, Ordering::Relaxed) + 1;
+        self.state
+            .generations
+            .lock()
+            .unwrap()
+            .insert(node, generation);
+        self.state.ended_nodes.lock().unwrap().remove(&node);
+    }
+
+    fn deliver_end(&self, node: NodeId, generation: u64) {
+        if self.state.generations.lock().unwrap().get(&node) == Some(&generation) {
+            self.state.ended_nodes.lock().unwrap().insert(node);
+        }
     }
 
     fn gate_zero_sets(&self) -> Vec<NodeId> {
@@ -102,16 +120,17 @@ impl Backend for MockBackend {
         _action: AddAction,
         _params: &ParamMap,
     ) -> Result<(), Self::Error> {
-        self.state.ended_nodes.lock().unwrap().remove(&node);
+        self.record_creation(node);
         Ok(())
     }
 
     async fn create_group(
         &self,
-        _node: NodeId,
+        node: NodeId,
         _target: NodeId,
         _action: AddAction,
     ) -> Result<(), Self::Error> {
+        self.record_creation(node);
         Ok(())
     }
 
@@ -610,4 +629,163 @@ async fn reload_reclaim_keeps_bus_when_retirement_barrier_fails() {
     let mut state = runtime.state().write().await;
     assert_eq!(state.alloc_node_id().unwrap(), sounding);
     assert_eq!(state.alloc_audio_bus(2).unwrap(), bus);
+}
+
+#[tokio::test]
+async fn public_group_delete_retains_resources_on_failed_free_and_barrier_then_tick_retries() {
+    use vibelang_core::GroupMessage;
+    for fail_barrier in [false, true] {
+        let backend = MockBackend::new();
+        let mut runtime = Runtime::new(backend.clone());
+        apply(&mut runtime, group_script()).await;
+        let group = runtime.state().read().await.groups[&GROUP].clone();
+        if fail_barrier {
+            backend.state.fail_sync.store(true, Ordering::Relaxed);
+        } else {
+            backend
+                .state
+                .failed_frees
+                .lock()
+                .unwrap()
+                .insert(group.node_id);
+        }
+        runtime
+            .send(GroupMessage::Delete { id: GROUP }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+        {
+            let mut s = runtime.state().write().await;
+            assert!(!s.groups.contains_key(&GROUP));
+            assert_ne!(s.alloc_node_id().unwrap(), group.node_id);
+            assert_ne!(s.alloc_audio_bus(2).unwrap(), group.audio_bus);
+        }
+        backend.state.fail_sync.store(false, Ordering::Relaxed);
+        backend.state.failed_frees.lock().unwrap().clear();
+        runtime.tick().await;
+        let frees = backend.freed_nodes().len();
+        runtime.tick().await;
+        assert_eq!(backend.freed_nodes().len(), frees);
+        let mut s = runtime.state().write().await;
+        let returned = [s.alloc_node_id().unwrap(), s.alloc_node_id().unwrap()];
+        assert!(returned.contains(&group.node_id));
+        assert_eq!(s.alloc_audio_bus(2).unwrap(), group.audio_bus);
+        assert_ne!(s.alloc_audio_bus(2).unwrap(), group.audio_bus);
+    }
+}
+
+#[tokio::test]
+async fn deleted_destination_group_bus_waits_for_external_route_owner_and_failed_voice_retry() {
+    use vibelang_core::handlers::RouteDest;
+    use vibelang_core::{GroupMessage, VoiceMessage};
+    const DEST: GroupId = GroupId(77);
+    const SYNTH: &str = "retirement_external_route_tail";
+    register_gated_synthdef(SYNTH);
+    let backend = MockBackend::new();
+    let mut runtime = Runtime::new(backend.clone());
+    load_synthdef(&mut runtime, SYNTH).await;
+    let mut script = voice_script(SYNTH);
+    script.add_group(
+        DEST,
+        GroupConfig {
+            name: "external-destination".into(),
+            ..Default::default()
+        },
+    );
+    script
+        .routes
+        .insert((VOICE, "out".into()), vec![RouteDest::Group(DEST)]);
+    apply(&mut runtime, script).await;
+    simulate_sounding_node(&runtime).await;
+    let (bus, route) = {
+        let s = runtime.state().read().await;
+        (
+            s.groups[&DEST].audio_bus,
+            s.route_synths[&(VOICE, "out".into(), RouteDest::Group(DEST))],
+        )
+    };
+    runtime
+        .send(GroupMessage::Delete { id: DEST }.into())
+        .await
+        .unwrap();
+    runtime.tick().await;
+    assert_ne!(
+        runtime.state().write().await.alloc_audio_bus(2).unwrap(),
+        bus
+    );
+    backend.state.failed_frees.lock().unwrap().insert(route);
+    runtime
+        .send(VoiceMessage::Delete { id: VOICE }.into())
+        .await
+        .unwrap();
+    runtime.tick().await;
+    wait_grace_and_tick(&mut runtime).await;
+    assert_ne!(
+        runtime.state().write().await.alloc_audio_bus(2).unwrap(),
+        bus
+    );
+    backend.state.failed_frees.lock().unwrap().clear();
+    wait_grace_and_tick(&mut runtime).await;
+    let frees = backend.freed_nodes().len();
+    runtime.tick().await;
+    assert_eq!(backend.freed_nodes().len(), frees);
+    let mut s = runtime.state().write().await;
+    let returned = [s.alloc_audio_bus(2).unwrap(), s.alloc_audio_bus(2).unwrap()];
+    assert!(returned.contains(&bus));
+    assert_ne!(s.alloc_audio_bus(2).unwrap(), bus);
+}
+
+#[tokio::test]
+async fn group_tick_and_delayed_old_notifications_do_not_retire_reused_allocation() {
+    use vibelang_core::GroupMessage;
+    let backend = MockBackend::new();
+    let mut runtime = Runtime::new(backend.clone());
+    apply(&mut runtime, group_script()).await;
+    let old = runtime.state().read().await.groups[&GROUP].clone();
+    let old_generations = backend.state.generations.lock().unwrap().clone();
+    runtime
+        .send(GroupMessage::Delete { id: GROUP }.into())
+        .await
+        .unwrap();
+    runtime.tick().await;
+    const NEW: GroupId = GroupId(78);
+    runtime
+        .send(
+            GroupMessage::Create {
+                id: NEW,
+                name: "new-generation".into(),
+                parent: None,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    let node = runtime.state().read().await.groups[&NEW].node_id;
+    assert!(node == old.node_id || Some(node) == old.link_synth_node_id);
+    // Deliver the retired allocation's callback after the reused-ID creation.
+    let generation = old_generations[&node];
+    backend.deliver_end(node, generation);
+    backend.deliver_end(node, generation);
+    assert!(!backend.node_has_ended(node));
+    let before = backend.freed_nodes().iter().filter(|n| **n == node).count();
+    runtime.tick().await;
+    assert_eq!(
+        backend.freed_nodes().iter().filter(|n| **n == node).count(),
+        before
+    );
+    runtime
+        .send(GroupMessage::Delete { id: NEW }.into())
+        .await
+        .unwrap();
+    runtime.tick().await;
+    assert_eq!(
+        backend.freed_nodes().iter().filter(|n| **n == node).count(),
+        before + 1
+    );
+    runtime.tick().await;
+    assert_eq!(
+        backend.freed_nodes().iter().filter(|n| **n == node).count(),
+        before + 1
+    );
 }

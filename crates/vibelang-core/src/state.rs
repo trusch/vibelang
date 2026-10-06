@@ -1187,6 +1187,12 @@ pub struct State {
     /// reused, keeping bus IDs bounded across long live-reload sessions.
     pub audio_buses: AudioBusAllocator,
 
+    /// Bus claims survive route/link teardown and transfer with node ownership.
+    node_bus_dependencies: HashMap<NodeId, (Vec<BusId>, Vec<ControlBusId>)>,
+    node_param_bus_dependencies: HashMap<(NodeId, String), HashSet<ControlBusId>>,
+    deferred_audio_bus_returns: HashMap<BusId, u8>,
+    deferred_control_bus_returns: HashSet<ControlBusId>,
+
     // =========================================================================
     // Routing
     // =========================================================================
@@ -1550,6 +1556,10 @@ impl Default for State {
             node_ids: FreeListAllocator::new(1000, u32::MAX), // Reserve low IDs for system nodes
             buffer_ids: BufferAllocator::default(),
             audio_buses: AudioBusAllocator::default(),
+            node_bus_dependencies: HashMap::new(),
+            node_param_bus_dependencies: HashMap::new(),
+            deferred_audio_bus_returns: HashMap::new(),
+            deferred_control_bus_returns: HashSet::new(),
             route_synths: HashMap::new(),
             current_routes: HashMap::new(),
             input_routes: HashMap::new(),
@@ -1617,7 +1627,79 @@ impl State {
 
     /// Return a node ID to the pool for reuse.
     pub fn free_node_id(&mut self, id: NodeId) {
+        self.node_bus_dependencies.remove(&id);
+        self.node_param_bus_dependencies
+            .retain(|(node, _), _| *node != id);
         self.node_ids.free(id.raw());
+        self.reclaim_deferred_buses();
+    }
+
+    /// Retain borrowed buses until this node's confirmed retirement is reclaimed.
+    pub(crate) fn retain_node_buses(
+        &mut self,
+        node: NodeId,
+        audio: Vec<BusId>,
+        control: Vec<ControlBusId>,
+    ) {
+        self.node_bus_dependencies.insert(node, (audio, control));
+    }
+
+    pub(crate) fn retain_param_bus(&mut self, node: NodeId, param: &str, bus: ControlBusId) {
+        self.node_param_bus_dependencies
+            .entry((node, param.to_string()))
+            .or_default()
+            .insert(bus);
+    }
+
+    pub(crate) fn release_param_bus(&mut self, node: NodeId, param: &str) {
+        self.node_param_bus_dependencies
+            .remove(&(node, param.to_string()));
+        self.reclaim_deferred_buses();
+    }
+
+    pub(crate) fn audio_bus_has_other_owners(&self, bus: BusId, owned_nodes: &[NodeId]) -> bool {
+        self.node_bus_dependencies
+            .iter()
+            .any(|(node, (audio, _))| !owned_nodes.contains(node) && audio.contains(&bus))
+    }
+
+    fn audio_bus_is_retained(&self, bus: BusId) -> bool {
+        self.node_bus_dependencies
+            .values()
+            .any(|(audio, _)| audio.contains(&bus))
+    }
+
+    fn control_bus_is_retained(&self, bus: ControlBusId) -> bool {
+        self.node_bus_dependencies
+            .values()
+            .any(|(_, control)| control.contains(&bus))
+            || self
+                .node_param_bus_dependencies
+                .values()
+                .any(|buses| buses.contains(&bus))
+    }
+
+    fn reclaim_deferred_buses(&mut self) {
+        let audio: Vec<_> = self
+            .deferred_audio_bus_returns
+            .iter()
+            .filter(|(bus, _)| !self.audio_bus_is_retained(**bus))
+            .map(|(bus, channels)| (*bus, *channels))
+            .collect();
+        for (bus, channels) in audio {
+            self.deferred_audio_bus_returns.remove(&bus);
+            self.audio_buses.free(bus, channels);
+        }
+        let control: Vec<_> = self
+            .deferred_control_bus_returns
+            .iter()
+            .filter(|bus| !self.control_bus_is_retained(**bus))
+            .copied()
+            .collect();
+        for bus in control {
+            self.deferred_control_bus_returns.remove(&bus);
+            self.control_buses.free(bus);
+        }
     }
 
     /// Allocate a new buffer ID.
@@ -1651,7 +1733,11 @@ impl State {
     /// been freed by the backend before calling this — see
     /// [`AudioBusAllocator`] for the reuse-safety contract.
     pub fn free_audio_bus(&mut self, id: BusId, channels: u8) {
-        self.audio_buses.free(id, channels);
+        if self.audio_bus_is_retained(id) {
+            self.deferred_audio_bus_returns.insert(id, channels);
+        } else {
+            self.audio_buses.free(id, channels);
+        }
     }
 
     /// Allocate a stereo audio bus pair.
@@ -1674,7 +1760,11 @@ impl State {
 
     /// Return a control bus to the pool for reuse.
     pub fn free_control_bus(&mut self, id: ControlBusId) {
-        self.control_buses.free(id);
+        if self.control_bus_is_retained(id) {
+            self.deferred_control_bus_returns.insert(id);
+        } else {
+            self.control_buses.free(id);
+        }
     }
 
     /// Drain every route mixer synth owned by `voice_id`, returning the node
@@ -1759,7 +1849,7 @@ impl State {
     /// scoped. Route finalization maps every node that exists at that moment;
     /// note/trigger paths use this helper to map nodes spawned later onto the
     /// already-materialized intermediate buses.
-    pub fn active_param_bindings_for_voice(&self, voice_id: VoiceId) -> Vec<(String, BusId)> {
+    pub fn active_param_bindings_for_voice(&mut self, voice_id: VoiceId) -> Vec<(String, BusId)> {
         use crate::handlers::ParamRouteTarget;
 
         let mut bindings = Vec::new();
@@ -1774,6 +1864,23 @@ impl State {
             }
         }
         bindings.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.raw().cmp(&b.1.raw())));
+        let nodes: Vec<_> = self
+            .voices
+            .get(&voice_id)
+            .map(|voice| {
+                voice
+                    .active_nodes
+                    .iter()
+                    .chain(voice.note_nodes.values())
+                    .copied()
+                    .collect()
+            })
+            .unwrap_or_default();
+        for node in nodes {
+            for (param, bus) in &bindings {
+                self.retain_param_bus(node, param, ControlBusId::new(bus.raw()));
+            }
+        }
         bindings
     }
 

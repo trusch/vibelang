@@ -367,6 +367,11 @@ pub fn compute_input_route_diff(old: &InputRouteMap, new: &InputRouteMap) -> Inp
 pub struct RoutesHandler<B: Backend> {
     backend: Arc<B>,
     state: Arc<RwLock<State>>,
+    failed_outputs: RwLock<Vec<((VoiceId, String, RouteDest), NodeId)>>,
+    failed_inputs: RwLock<Vec<((VoiceId, String, InputRouteSrc), NodeId)>>,
+    failed_summer_group: RwLock<bool>,
+    uncreated_params: RwLock<HashSet<NodeId>>,
+    failed_adapters: RwLock<HashSet<NodeId>>,
 }
 
 /// One `a2k_adapter_1` synth pending creation on the backend.
@@ -619,7 +624,67 @@ fn baseline_for_target(state: &State, tgt: &(ParamRouteTarget, String)) -> Optio
 impl<B: Backend> RoutesHandler<B> {
     /// Create a new routes handler.
     pub fn new(backend: Arc<B>, state: Arc<RwLock<State>>) -> Self {
-        Self { backend, state }
+        Self {
+            backend,
+            state,
+            failed_outputs: RwLock::new(Vec::new()),
+            failed_inputs: RwLock::new(Vec::new()),
+            failed_summer_group: RwLock::new(false),
+            uncreated_params: RwLock::new(HashSet::new()),
+            failed_adapters: RwLock::new(HashSet::new()),
+        }
+    }
+
+    /// Retry failed mixer/input creations without losing voice-owned bus claims.
+    /// Entries transferred to voice teardown are no longer ours to retire.
+    pub async fn retry_retirements(&self) -> Result<()> {
+        let mut failed = self.failed_outputs.write().await;
+        while let Some((key, node)) = failed.last().cloned() {
+            let mut state = self.state.write().await;
+            if state.route_synths.get(&key) == Some(&node) {
+                self.backend
+                    .retire_node(node)
+                    .await
+                    .map_err(Error::backend)?;
+                state.route_synths.remove(&key);
+                state.free_node_id(node);
+            }
+            failed.pop();
+        }
+        drop(failed);
+        let mut failed = self.failed_inputs.write().await;
+        while let Some((key, node)) = failed.last().cloned() {
+            let mut state = self.state.write().await;
+            if state.input_route_synths.get(&key) == Some(&node) {
+                self.backend
+                    .retire_node(node)
+                    .await
+                    .map_err(Error::backend)?;
+                state.input_route_synths.remove(&key);
+                state.free_node_id(node);
+            }
+            failed.pop();
+        }
+        Ok(())
+    }
+
+    async fn retire_output_routes(&self, keys: &[(VoiceId, String, RouteDest)]) -> Result<()> {
+        let mut state = self.state.write().await;
+        let nodes: Vec<_> = keys
+            .iter()
+            .filter_map(|key| state.route_synths.get(key).map(|node| (key.clone(), *node)))
+            .collect();
+        for (_, node) in &nodes {
+            self.backend
+                .retire_node(*node)
+                .await
+                .map_err(Error::backend)?;
+        }
+        for (key, node) in nodes {
+            state.route_synths.remove(&key);
+            state.free_node_id(node);
+        }
+        Ok(())
     }
 
     /// Lazily create the param-summer group at the head of the root group.
@@ -628,19 +693,34 @@ impl<B: Backend> RoutesHandler<B> {
     /// here so they tick before voice synths read their `/n_map`-bound params.
     /// Created on first call; subsequent calls return the cached node ID.
     async fn ensure_param_summer_group(&self) -> Result<NodeId> {
-        let group_node = {
-            let mut state = self.state.write().await;
+        let mut failed = self.failed_summer_group.write().await;
+        let mut state = self.state.write().await;
+        if *failed {
             if let Some(node) = state.param_summer_group {
-                return Ok(node);
+                self.backend
+                    .retire_node(node)
+                    .await
+                    .map_err(Error::backend)?;
+                state.param_summer_group = None;
+                state.free_node_id(node);
             }
-            let node_id = state.alloc_node_id()?;
-            state.param_summer_group = Some(node_id);
-            node_id
-        };
-        self.backend
+            *failed = false;
+        }
+        if let Some(node) = state.param_summer_group {
+            return Ok(node);
+        }
+        let group_node = state.alloc_node_id()?;
+        if let Err(err) = self
+            .backend
             .create_group(group_node, NodeId::new(0), AddAction::Head)
             .await
-            .map_err(Error::backend)?;
+        {
+            // Retain an uncertain create in the registry for explicit retry.
+            state.param_summer_group = Some(group_node);
+            *failed = true;
+            return Err(Error::backend(err));
+        }
+        state.param_summer_group = Some(group_node);
         tracing::debug!(
             "Created param-summer group {:?} at head of root",
             group_node
@@ -751,10 +831,10 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
     ///    removing the previous route graph.
     /// 2. Free mixer synths for every removed `(voice, port, dest)` edge.
     ///
-    /// This makes output route finalization atomic with respect to the
-    /// materialized route graph: reload may abort, but `current_routes` and
-    /// the old route mixers are not advanced to a half-applied state.
+    /// Failures can leave additions audible or removals retired. Resource
+    /// ownership remains retained for retry; this is not graph rollback.
     pub async fn finalize(&self, diff: &RouteDiff) -> Result<()> {
+        self.retry_retirements().await?;
         if diff.is_empty() {
             return Ok(());
         }
@@ -781,42 +861,29 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
                         r.dest,
                         e
                     );
-                    for (voice_id, port_name, dest, node_id) in created {
-                        {
-                            let mut state = self.state.write().await;
-                            state.route_synths.remove(&(voice_id, port_name, dest));
-                            state.free_node_id(node_id);
-                        }
-                        let _ = self.backend.free_node(node_id).await;
+                    let keys: Vec<_> = created
+                        .iter()
+                        .map(|(v, p, d, _)| (*v, p.clone(), d.clone()))
+                        .collect();
+                    // Keep rollback nodes visible to voice detach until proven gone.
+                    self.failed_outputs
+                        .write()
+                        .await
+                        .extend(created.into_iter().map(|(v, p, d, n)| ((v, p, d), n)));
+                    if let Err(cleanup) = self.retire_output_routes(&keys).await {
+                        tracing::warn!("Route addition cleanup retained ownership: {}", cleanup);
                     }
                     return Err(e);
                 }
             }
         }
 
-        let nodes_to_free: Vec<NodeId> = {
-            let mut state = self.state.write().await;
-            let mut nodes = Vec::new();
-            for r in &diff.removals {
-                let key = (r.voice_id, r.port_name.clone(), r.dest.clone());
-                if let Some(node_id) = state.route_synths.remove(&key) {
-                    state.free_node_id(node_id);
-                    nodes.push(node_id);
-                } else {
-                    tracing::debug!(
-                        "RoutesHandler::finalize: no live mixer for torn-down route voice={:?} port={:?} dest={:?} (already freed or never spawned, e.g. Muted)",
-                        r.voice_id,
-                        r.port_name,
-                        r.dest,
-                    );
-                }
-            }
-            nodes
-        };
-        for node_id in nodes_to_free {
-            tracing::debug!("RoutesHandler::finalize: freeing route node {:?}", node_id);
-            let _ = self.backend.free_node(node_id).await;
-        }
+        let keys: Vec<_> = diff
+            .removals
+            .iter()
+            .map(|r| (r.voice_id, r.port_name.clone(), r.dest.clone()))
+            .collect();
+        self.retire_output_routes(&keys).await?;
 
         Ok(())
     }
@@ -829,6 +896,7 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
     /// edge. Target input buses are allocated lazily and kept stable on the
     /// owning [`crate::state::VoiceState`] for the voice lifetime.
     pub async fn finalize_input_routes(&self, desired: &InputRouteMap) -> Result<()> {
+        self.retry_retirements().await?;
         let diff = {
             let state = self.state.read().await;
             compute_input_route_diff(&state.input_routes, desired)
@@ -837,32 +905,27 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
             return Ok(());
         }
 
-        let nodes_to_free: Vec<NodeId> = {
+        {
             let mut state = self.state.write().await;
-            let mut nodes = Vec::new();
-            for r in &diff.removals {
-                let key = (r.voice_id, r.port_name.clone(), r.src.clone());
-                if let Some(node_id) = state.input_route_synths.remove(&key) {
-                    state.free_node_id(node_id);
-                    nodes.push(node_id);
-                } else {
-                    tracing::debug!(
-                        "RoutesHandler::finalize_input_routes: no live input link for torn-down route voice={:?} port={:?} src={:?}",
-                        r.voice_id,
-                        r.port_name,
-                        r.src,
-                    );
-                }
+            let nodes: Vec<_> = diff
+                .removals
+                .iter()
+                .filter_map(|r| {
+                    let key = (r.voice_id, r.port_name.clone(), r.src.clone());
+                    state.input_route_synths.get(&key).map(|node| (key, *node))
+                })
+                .collect();
+            for (_, node) in &nodes {
+                self.backend
+                    .retire_node(*node)
+                    .await
+                    .map_err(Error::backend)?;
+            }
+            for (key, node) in nodes {
+                state.input_route_synths.remove(&key);
+                state.free_node_id(node);
             }
             Self::sync_input_routes_to_live_synths(&mut state, desired);
-            nodes
-        };
-        for node_id in nodes_to_free {
-            tracing::debug!(
-                "RoutesHandler::finalize_input_routes: freeing input route node {:?}",
-                node_id
-            );
-            let _ = self.backend.free_node(node_id).await;
         }
 
         for r in &diff.additions {
@@ -876,10 +939,16 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
                         r.src,
                         e
                     );
-                    continue;
+                    return Err(e);
                 }
             };
 
+            let key = (r.voice_id, r.port_name.clone(), r.src.clone());
+            self.state
+                .write()
+                .await
+                .input_route_synths
+                .insert(key.clone(), spawn.node);
             let mut params = ParamMap::new();
             params.insert("in_bus".to_string(), spawn.in_bus.raw() as f32);
             params.insert("out_bus".to_string(), spawn.out_bus.raw() as f32);
@@ -895,7 +964,13 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
                 )
                 .await
             {
-                self.recycle_planned_input_route_node(spawn.node).await;
+                self.failed_inputs
+                    .write()
+                    .await
+                    .push((key.clone(), spawn.node));
+                if let Err(cleanup) = self.retry_retirements().await {
+                    tracing::warn!("Failed input creation retained ownership: {}", cleanup);
+                }
                 return Err(Error::backend(e));
             }
 
@@ -905,8 +980,16 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
                     .set_param(node, &spawn.target_param, spawn.out_bus.raw() as f32)
                     .await
                 {
-                    let _ = self.backend.free_node(spawn.node).await;
-                    self.recycle_planned_input_route_node(spawn.node).await;
+                    self.failed_inputs
+                        .write()
+                        .await
+                        .push((key.clone(), spawn.node));
+                    if let Err(cleanup) = self.retry_retirements().await {
+                        tracing::warn!(
+                            "Failed input configuration retained ownership: {}",
+                            cleanup
+                        );
+                    }
                     return Err(Error::backend(e));
                 }
             }
@@ -940,11 +1023,6 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
         }
 
         state.input_routes = materialized;
-    }
-
-    async fn recycle_planned_input_route_node(&self, node: NodeId) {
-        let mut state = self.state.write().await;
-        state.free_node_id(node);
     }
 
     async fn plan_input_route_spawn(&self, route: &InputRoute) -> Result<InputRouteSpawn> {
@@ -1001,6 +1079,7 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
         };
 
         let node = state.alloc_node_id()?;
+        state.retain_node_buses(node, vec![in_bus, out_bus], Vec::new());
 
         let synthdef = match input_port.channels {
             1 => "input_link_1",
@@ -1252,17 +1331,11 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
     ///   pokes the summer's `baseline` control on subsequent updates.
     ///   Respawns when the source set's arity changes.
     ///
-    /// Order:
-    /// 1. Stage both diffs against [`State::param_routes_set`] /
-    ///    [`State::param_routes_bend`] under one lock; collect per-target
-    ///    actions and the list of summer nodes/buses to free.
-    /// 2. Free torn-down summers on the backend first so reused node IDs
-    ///    don't collide with newly spawned ones.
-    /// 3. Drive each planned action. Targets are deduplicated across SET +
-    ///    BEND; an addition that *moves* a target between maps emits an
-    ///    unmap of the old kind followed by the new kind.
+    /// Unmap current readers, confirm a barrier and retire all old consumers
+    /// before returning their resources. Then stage the diffs and create the
+    /// adapters and per-target bindings in their existing execution order.
     ///
-    /// All backend calls are issued outside the state lock.
+    /// Retirement holds registry ownership until every free and barrier succeeds.
     pub async fn finalize_params(
         &self,
         set_diff: &ParamRouteDiff,
@@ -1277,6 +1350,208 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
             &HashMap::new(),
         )
         .await
+    }
+
+    /// Retire parameter resources together before a caller rebuilds failed routes.
+    pub async fn retire_param_routes_for_retry(&self) -> Result<()> {
+        let mut failed = self.failed_adapters.write().await;
+        let state = self.state.read().await;
+        failed.extend(state.ar_to_kr_adapters.values().map(|(node, _)| *node));
+        let updates: Vec<_> = state
+            .param_summers
+            .keys()
+            .chain(state.param_triggers.keys())
+            .map(|(target, param)| ParamRoute {
+                source_voice: VoiceId::new(0),
+                source_port: String::new(),
+                target: *target,
+                target_param: param.clone(),
+            })
+            .collect();
+        drop(state);
+        drop(failed);
+        self.retire_param_resources(
+            &ParamRouteDiff {
+                updates,
+                ..Default::default()
+            },
+            &ParamRouteDiff::default(),
+            &ParamRouteDiff::default(),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    async fn retire_param_resources(
+        &self,
+        set_diff: &ParamRouteDiff,
+        bend_diff: &ParamRouteDiff,
+        trigger_diff: &ParamRouteDiff,
+    ) -> Result<Vec<(ParamRouteTarget, String)>> {
+        let mut failed_adapters = self.failed_adapters.write().await;
+        let mut uncreated = self.uncreated_params.write().await;
+        let mut state = self.state.write().await;
+        let mut active_sources = HashSet::new();
+        for (map, diff) in [
+            (&state.param_routes_set, set_diff),
+            (&state.param_routes_bend, bend_diff),
+            (&state.param_routes_trigger, trigger_diff),
+        ] {
+            let mut projected = map.clone();
+            for r in &diff.removals {
+                if let Some(targets) = projected.get_mut(&(r.source_voice, r.source_port.clone())) {
+                    targets.retain(|(t, p)| *t != r.target || *p != r.target_param);
+                }
+            }
+            projected.retain(|_, targets| !targets.is_empty());
+            for r in &diff.additions {
+                if state.voices.get(&r.source_voice).is_some_and(|v| {
+                    v.output_buses
+                        .iter()
+                        .any(|(name, _)| *name == r.source_port)
+                }) {
+                    projected
+                        .entry((r.source_voice, r.source_port.clone()))
+                        .or_default()
+                        .push((r.target, r.target_param.clone()));
+                }
+            }
+            active_sources.extend(projected.into_keys());
+        }
+        let mut affected: HashSet<_> = [set_diff, bend_diff, trigger_diff]
+            .into_iter()
+            .flat_map(|d| d.removals.iter().chain(&d.additions).chain(&d.updates))
+            .map(|r| (r.target, r.target_param.clone()))
+            .collect();
+        let mut adapters: Vec<_> = state
+            .ar_to_kr_adapters
+            .iter()
+            .filter(|((voice, port), (node, _))| {
+                failed_adapters.contains(node)
+                    || uncreated.contains(node)
+                    || !active_sources.contains(&(*voice, port.clone()))
+                    || state.voices.get(voice).is_none_or(|v| {
+                        !state
+                            .synthdef_outputs(&v.config.synthdef)
+                            .iter()
+                            .any(|p| p.name == *port && p.rate == PortRate::Ar)
+                    })
+            })
+            .map(|(key, (node, bus))| (key.clone(), *node, *bus))
+            .collect();
+        let adapter_buses: HashSet<_> = adapters.iter().map(|(_, _, bus)| bus.raw()).collect();
+        affected.extend(
+            state
+                .param_summers
+                .iter()
+                .filter(|(_, summer)| {
+                    summer
+                        .sources
+                        .iter()
+                        .any(|source| adapter_buses.contains(&source.bus.raw()))
+                })
+                .map(|(key, _)| key.clone()),
+        );
+        let mut summers: Vec<_> = state
+            .param_summers
+            .iter()
+            .filter(|(key, _)| affected.contains(*key))
+            .map(|(key, summer)| {
+                (
+                    key.clone(),
+                    summer.node,
+                    ControlBusId::new(summer.bus.raw()),
+                )
+            })
+            .collect();
+        let mut triggers: Vec<_> = state
+            .param_triggers
+            .iter()
+            .filter(|(key, _)| affected.contains(*key))
+            .map(|(key, (node, bus))| (key.clone(), *node, ControlBusId::new(bus.raw())))
+            .collect();
+        summers.sort_by_key(|(_, node, _)| node.raw());
+        triggers.sort_by_key(|(_, node, _)| node.raw());
+        adapters.sort_by_key(|(_, node, _)| node.raw());
+        if summers.is_empty() && triggers.is_empty() && adapters.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Unmap every current reader before returning an intermediate bus.
+        // Keeping the registries locked also prevents ownership transfer mid-proof.
+        let mut unmapped = Vec::new();
+        for (key, _, _) in summers.iter().chain(&triggers) {
+            let nodes = match key.0 {
+                ParamRouteTarget::Voice(id) => state
+                    .voices
+                    .get(&id)
+                    .map(|v| {
+                        v.active_nodes
+                            .iter()
+                            .chain(v.note_nodes.values())
+                            .copied()
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default(),
+                ParamRouteTarget::Effect(id) => state
+                    .effects
+                    .get(&id)
+                    .map(|e| vec![e.node_id])
+                    .unwrap_or_default(),
+            };
+            for node in nodes {
+                self.backend
+                    .map_param_to_bus(node, &key.1, u32::MAX)
+                    .await
+                    .map_err(Error::backend)?;
+                unmapped.push((node, key.1.clone()));
+            }
+        }
+        self.backend.sync().await.map_err(Error::backend)?;
+        for (node, param) in unmapped {
+            state.release_param_bus(node, &param);
+        }
+        for (_, node, _) in summers.iter().chain(&triggers) {
+            if !uncreated.contains(node) {
+                self.backend
+                    .retire_node(*node)
+                    .await
+                    .map_err(Error::backend)?;
+            }
+        }
+        for (_, node, _) in &adapters {
+            if !uncreated.contains(node) {
+                self.backend
+                    .retire_node(*node)
+                    .await
+                    .map_err(Error::backend)?;
+            }
+        }
+        let retired_targets: Vec<_> = summers
+            .iter()
+            .chain(&triggers)
+            .map(|(key, _, _)| key.clone())
+            .collect();
+        // No resources return on a partial free or a failed barrier.
+        for (key, node, bus) in summers {
+            state.param_summers.remove(&key);
+            uncreated.remove(&node);
+            state.free_node_id(node);
+            state.free_control_bus(bus);
+        }
+        for (key, node, bus) in triggers {
+            state.param_triggers.remove(&key);
+            uncreated.remove(&node);
+            state.free_node_id(node);
+            state.free_control_bus(bus);
+        }
+        for (key, node, bus) in adapters {
+            state.ar_to_kr_adapters.remove(&key);
+            failed_adapters.remove(&node);
+            uncreated.remove(&node);
+            state.free_node_id(node);
+            state.free_control_bus(bus);
+        }
+        Ok(retired_targets)
     }
 
     pub async fn finalize_params_with_shaping(
@@ -1301,55 +1576,41 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
             self.ensure_param_summer_group().await?;
         }
 
-        let (planned, summers_to_free, adapters_to_spawn, adapters_to_free, triggers_to_free) =
-            self.plan_param_actions(set_diff, bend_diff, trigger_diff, set_shaping, bend_shaping)
-                .await?;
-
-        for &(node, _) in &summers_to_free {
-            if let Err(e) = self.backend.free_node(node).await {
-                tracing::warn!(
-                    "RoutesHandler::finalize_params: failed to free old summer node {:?}: {}",
-                    node,
-                    e,
-                );
-            }
-        }
-        for &(node, _) in &triggers_to_free {
-            if let Err(e) = self.backend.free_node(node).await {
-                tracing::warn!(
-                    "RoutesHandler::finalize_params: failed to free old trigger link node {:?}: {}",
-                    node,
-                    e,
-                );
-            }
-        }
-        for &(node, _) in &adapters_to_free {
-            if let Err(e) = self.backend.free_node(node).await {
-                tracing::warn!(
-                    "RoutesHandler::finalize_params: failed to free old a2k adapter node {:?}: {}",
-                    node,
-                    e,
-                );
-            }
-        }
-        if !summers_to_free.is_empty()
-            || !triggers_to_free.is_empty()
-            || !adapters_to_free.is_empty()
+        let retired = match self
+            .retire_param_resources(set_diff, bend_diff, trigger_diff)
+            .await
         {
-            let mut state = self.state.write().await;
-            for (node, bus) in summers_to_free {
-                state.free_node_id(node);
-                state.free_control_bus(bus);
+            Ok(targets) => targets,
+            Err(err) => {
+                tracing::warn!(
+                    "Parameter route retirement retained complete ownership: {}",
+                    err
+                );
+                return Err(err);
             }
-            for (node, bus) in triggers_to_free {
-                state.free_node_id(node);
-                state.free_control_bus(bus);
-            }
-            for (node, bus) in adapters_to_free {
-                state.free_node_id(node);
-                state.free_control_bus(bus);
-            }
-        }
+        };
+        let mut effective_set_diff = set_diff.clone();
+        effective_set_diff
+            .updates
+            .extend(
+                retired
+                    .into_iter()
+                    .map(|(target, target_param)| ParamRoute {
+                        source_voice: VoiceId::new(0),
+                        source_port: String::new(),
+                        target,
+                        target_param,
+                    }),
+            );
+        let (planned, adapters_to_spawn) = self
+            .plan_param_actions(
+                &effective_set_diff,
+                bend_diff,
+                trigger_diff,
+                set_shaping,
+                bend_shaping,
+            )
+            .await?;
 
         // Spawn ar→kr adapters before any new summer so the summer's first
         // tick can read a populated kr bus rather than a freshly-allocated
@@ -1360,10 +1621,13 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
         if !adapters_to_spawn.is_empty() {
             let summer_group = self.ensure_param_summer_group().await?;
             for spawn in adapters_to_spawn {
+                self.uncreated_params.write().await.remove(&spawn.node);
+                self.failed_adapters.write().await.remove(&spawn.node);
                 let mut params = ParamMap::new();
                 params.insert("in_bus".to_string(), spawn.in_bus.raw() as f32);
                 params.insert("out_bus".to_string(), spawn.out_bus.raw() as f32);
-                self.backend
+                if let Err(err) = self
+                    .backend
                     .create_synth(
                         "a2k_adapter_1",
                         spawn.node,
@@ -1372,7 +1636,10 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
                         &params,
                     )
                     .await
-                    .map_err(Error::backend)?;
+                {
+                    self.failed_adapters.write().await.insert(spawn.node);
+                    return Err(Error::backend(err));
+                }
             }
         }
 
@@ -1383,13 +1650,9 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
         Ok(())
     }
 
-    /// Stage `state.param_routes_set` / `state.param_routes_bend` /
-    /// `state.param_routes_trigger` and `state.param_summers` /
-    /// `state.param_triggers` against the diffs, returning per-target actions
-    /// plus any summer / trigger nodes/buses to free on the backend
-    /// afterwards, plus the ar→kr adapters that need to be spawned (for
-    /// newly-introduced ar sources) or freed (for sources whose last param
-    /// route was removed).
+    /// Plan replacement bindings after retiring the old resources.
+    /// Registries retain ownership of attempted and not-yet-attempted creates
+    /// so a failed application can retire them before retrying.
     async fn plan_param_actions(
         &self,
         set_diff: &ParamRouteDiff,
@@ -1397,13 +1660,8 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
         trigger_diff: &ParamRouteDiff,
         set_shaping: &HashMap<(VoiceId, String, ParamRouteTarget, String), (f32, f32)>,
         bend_shaping: &HashMap<(VoiceId, String, ParamRouteTarget, String), (f32, f32)>,
-    ) -> Result<(
-        Vec<PlannedParamAction>,
-        Vec<(NodeId, ControlBusId)>,
-        Vec<AdapterSpawn>,
-        Vec<(NodeId, ControlBusId)>,
-        Vec<(NodeId, ControlBusId)>,
-    )> {
+    ) -> Result<(Vec<PlannedParamAction>, Vec<AdapterSpawn>)> {
+        let mut uncreated = self.uncreated_params.write().await;
         let mut state = self.state.write().await;
 
         apply_param_diff_to_map(&mut state, set_diff, ParamMapKind::Set);
@@ -1455,39 +1713,21 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
             .collect();
         for (sv, sp, in_bus) in need_adapter {
             let out_bus = state.alloc_control_bus()?;
-            let node = state.alloc_node_id()?;
+            let node = match state.alloc_node_id() {
+                Ok(node) => node,
+                Err(err) => {
+                    state.free_control_bus(out_bus);
+                    return Err(err);
+                }
+            };
             state.ar_to_kr_adapters.insert((sv, sp), (node, out_bus));
+            state.retain_node_buses(node, vec![in_bus], vec![out_bus]);
+            uncreated.insert(node);
             adapters_to_spawn.push(AdapterSpawn {
                 node,
                 in_bus,
                 out_bus,
             });
-        }
-
-        let mut adapters_to_free: Vec<(NodeId, ControlBusId)> = Vec::new();
-        let stale_adapter_keys: Vec<(VoiceId, String)> = state
-            .ar_to_kr_adapters
-            .keys()
-            .filter(|(sv, sp)| {
-                if !active_sources.contains(&(*sv, sp.clone())) {
-                    return true;
-                }
-                let Some(voice) = state.voices.get(sv) else {
-                    return true;
-                };
-                let port_rate = state
-                    .synthdef_outputs(&voice.config.synthdef)
-                    .into_iter()
-                    .find(|p| p.name == *sp)
-                    .map(|p| p.rate);
-                port_rate != Some(PortRate::Ar)
-            })
-            .cloned()
-            .collect();
-        for k in stale_adapter_keys {
-            if let Some((node, bus)) = state.ar_to_kr_adapters.remove(&k) {
-                adapters_to_free.push((node, bus));
-            }
         }
 
         // Build a deterministic order of affected target keys: removals
@@ -1513,25 +1753,7 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
         }
 
         let mut planned = Vec::with_capacity(affected.len());
-        let mut summers_to_free: Vec<(NodeId, ControlBusId)> = Vec::new();
-        let mut triggers_to_free: Vec<(NodeId, ControlBusId)> = Vec::new();
-
         for tgt in affected {
-            // Tear down any existing summer or trigger link for this
-            // target up-front. Respawning the summer whenever the
-            // (set ∪ bend) source set is non-empty ensures the summer's
-            // parameter list reflects the new source bus IDs and per-source
-            // scale/offset values; respawning the trigger link rebinds the
-            // forwarder when the source bus changes. Both maps are torn
-            // down here so a transition between verb kinds (e.g. SET → TRIGGER)
-            // frees the old kind's resources before the new one spawns.
-            if let Some(prev) = state.param_summers.remove(&tgt) {
-                summers_to_free.push((prev.node, ControlBusId::new(prev.bus.raw())));
-            }
-            if let Some((prev_node, prev_bus)) = state.param_triggers.remove(&tgt) {
-                triggers_to_free.push((prev_node, ControlBusId::new(prev_bus.raw())));
-            }
-
             // Voice targets contribute every active node + every note node;
             // fx targets contribute their single effect node.
             let target_nodes: Vec<NodeId> = match tgt.0 {
@@ -1646,6 +1868,15 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
                 ParamPlan::Unmap { restore_value }
             };
 
+            match &plan {
+                ParamPlan::Summer { summer_node, .. } => {
+                    uncreated.insert(*summer_node);
+                }
+                ParamPlan::TriggerLink { link_node, .. } => {
+                    uncreated.insert(*link_node);
+                }
+                ParamPlan::Unmap { .. } => {}
+            }
             planned.push(PlannedParamAction {
                 target: tgt.0,
                 target_param: tgt.1,
@@ -1654,13 +1885,7 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
             });
         }
 
-        Ok((
-            planned,
-            summers_to_free,
-            adapters_to_spawn,
-            adapters_to_free,
-            triggers_to_free,
-        ))
+        Ok((planned, adapters_to_spawn))
     }
 
     /// Allocate intermediate bus + summer node, register
@@ -1680,7 +1905,13 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
         let arity = used.len();
         let intermediate = state.alloc_control_bus()?;
         let intermediate_bus = BusId::new(intermediate.raw());
-        let summer_node = state.alloc_node_id()?;
+        let summer_node = match state.alloc_node_id() {
+            Ok(node) => node,
+            Err(err) => {
+                state.free_control_bus(intermediate);
+                return Err(err);
+            }
+        };
         let sources: Vec<ParamSummerSource> = used.to_vec();
         state.param_summers.insert(
             tgt.clone(),
@@ -1691,6 +1922,12 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
             },
         );
 
+        let mut control: Vec<_> = sources
+            .iter()
+            .map(|s| ControlBusId::new(s.bus.raw()))
+            .collect();
+        control.push(intermediate);
+        state.retain_node_buses(summer_node, Vec::new(), control);
         let target_group = state.param_summer_group.unwrap_or_else(|| NodeId::new(0));
 
         let mut params = ParamMap::new();
@@ -1726,11 +1963,22 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
     ) -> Result<ParamPlan> {
         let intermediate = state.alloc_control_bus()?;
         let intermediate_bus = BusId::new(intermediate.raw());
-        let link_node = state.alloc_node_id()?;
+        let link_node = match state.alloc_node_id() {
+            Ok(node) => node,
+            Err(err) => {
+                state.free_control_bus(intermediate);
+                return Err(err);
+            }
+        };
         state
             .param_triggers
             .insert(tgt.clone(), (link_node, intermediate_bus));
 
+        state.retain_node_buses(
+            link_node,
+            Vec::new(),
+            vec![ControlBusId::new(in_bus.raw()), intermediate],
+        );
         let target_group = state.param_summer_group.unwrap_or_else(|| NodeId::new(0));
 
         let mut params = ParamMap::new();
@@ -1750,34 +1998,17 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
         match action.plan {
             ParamPlan::Unmap { restore_value } => {
                 for node in &action.target_nodes {
-                    if let Err(e) = self
-                        .backend
+                    self.backend
                         .map_param_to_bus(*node, &action.target_param, u32::MAX)
                         .await
-                    {
-                        tracing::warn!(
-                            "RoutesHandler::finalize_params: unmap failed node={:?} param={:?}: {}",
-                            node,
-                            action.target_param,
-                            e,
-                        );
-                    }
+                        .map_err(Error::backend)?;
                 }
                 if let Some(value) = restore_value {
                     for node in action.target_nodes {
-                        if let Err(e) = self
-                            .backend
+                        self.backend
                             .set_param(node, &action.target_param, value)
                             .await
-                        {
-                            tracing::warn!(
-                                "RoutesHandler::finalize_params: restore set_param failed node={:?} param={:?} value={}: {}",
-                                node,
-                                action.target_param,
-                                value,
-                                e,
-                            );
-                        }
+                            .map_err(Error::backend)?;
                     }
                 }
             }
@@ -1788,6 +2019,7 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
                 params,
                 intermediate_bus,
             } => {
+                self.uncreated_params.write().await.remove(&summer_node);
                 self.backend
                     .create_synth(
                         &synthdef,
@@ -1799,6 +2031,11 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
                     .await
                     .map_err(Error::backend)?;
                 for node in action.target_nodes {
+                    self.state.write().await.retain_param_bus(
+                        node,
+                        &action.target_param,
+                        ControlBusId::new(intermediate_bus.raw()),
+                    );
                     self.backend
                         .map_param_to_bus(node, &action.target_param, intermediate_bus.raw())
                         .await
@@ -1811,6 +2048,7 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
                 params,
                 intermediate_bus,
             } => {
+                self.uncreated_params.write().await.remove(&link_node);
                 self.backend
                     .create_synth(
                         "port_tr_to_param_link_1",
@@ -1822,6 +2060,11 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
                     .await
                     .map_err(Error::backend)?;
                 for node in action.target_nodes {
+                    self.state.write().await.retain_param_bus(
+                        node,
+                        &action.target_param,
+                        ControlBusId::new(intermediate_bus.raw()),
+                    );
                     self.backend
                         .map_param_to_bus(node, &action.target_param, intermediate_bus.raw())
                         .await
@@ -1845,6 +2088,10 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
         port_name: &str,
         dest: &RouteDest,
     ) -> Result<Option<NodeId>> {
+        let key = (voice_id, port_name.to_string(), dest.clone());
+        if self.state.read().await.route_synths.contains_key(&key) {
+            return Ok(None);
+        }
         if matches!(dest, RouteDest::Muted) {
             tracing::debug!(
                 "RoutesHandler: muted route voice={:?} port={:?} — skipping mixer",
@@ -1946,7 +2193,10 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
 
         let link_node = {
             let mut state = self.state.write().await;
-            state.alloc_node_id()?
+            let node = state.alloc_node_id()?;
+            state.retain_node_buses(node, vec![link_in_bus, link_out_bus], Vec::new());
+            state.route_synths.insert(key.clone(), node);
+            node
         };
 
         let mut params = ParamMap::new();
@@ -1970,8 +2220,10 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
             .create_synth(synthdef_name, link_node, add_target, add_action, &params)
             .await
         {
-            let mut state = self.state.write().await;
-            state.free_node_id(link_node);
+            self.failed_outputs.write().await.push((key, link_node));
+            if let Err(cleanup) = self.retry_retirements().await {
+                tracing::warn!("Failed mixer creation retained ownership: {}", cleanup);
+            }
             return Err(Error::backend(err));
         }
 
@@ -2503,6 +2755,9 @@ mod tests {
         last_sets: Mutex<Vec<(NodeId, String, f32)>>,
         fail_next_create: AtomicBool,
         fail_next_set: AtomicBool,
+        failed_frees: Mutex<HashSet<NodeId>>,
+        fail_sync: AtomicBool,
+        fail_next_map: AtomicBool,
     }
 
     impl MockBackend {
@@ -2516,6 +2771,9 @@ mod tests {
                 last_sets: Mutex::new(Vec::new()),
                 fail_next_create: AtomicBool::new(false),
                 fail_next_set: AtomicBool::new(false),
+                failed_frees: Mutex::new(HashSet::new()),
+                fail_sync: AtomicBool::new(false),
+                fail_next_map: AtomicBool::new(false),
             }
         }
         fn synths_created(&self) -> u32 {
@@ -2590,9 +2848,20 @@ mod tests {
         }
 
         async fn free_node(&self, node: NodeId) -> std::result::Result<(), Self::Error> {
+            if self.failed_frees.lock().unwrap().contains(&node) {
+                return Err(MockError);
+            }
             self.nodes_freed.fetch_add(1, Ordering::Relaxed);
             self.last_frees.lock().unwrap().push(node);
             Ok(())
+        }
+
+        async fn sync(&self) -> std::result::Result<(), Self::Error> {
+            if self.fail_sync.load(Ordering::Relaxed) {
+                Err(MockError)
+            } else {
+                Ok(())
+            }
         }
 
         async fn run_node(
@@ -2662,6 +2931,9 @@ mod tests {
             param: &str,
             bus: u32,
         ) -> std::result::Result<(), Self::Error> {
+            if self.fail_next_map.swap(false, Ordering::Relaxed) {
+                return Err(MockError);
+            }
             self.last_maps.lock().unwrap().push(MapCall {
                 node,
                 param: param.to_string(),
@@ -2942,7 +3214,7 @@ mod tests {
             .expect_err("failed addition aborts the route diff");
 
         assert!(
-            backend.frees().is_empty(),
+            !backend.frees().contains(&node_a),
             "old route mixer must not be freed when the new route cannot spawn"
         );
         let registry = state.read().await.route_synths.clone();
@@ -3437,7 +3709,7 @@ mod tests {
             vec![InputRouteSrc::Voice(source_id, "missing".to_string())],
         );
 
-        handler.finalize_input_routes(&desired).await.unwrap();
+        assert!(handler.finalize_input_routes(&desired).await.is_err());
 
         {
             let s = state.read().await;
@@ -4263,10 +4535,13 @@ mod tests {
         assert_eq!(last_map.node, target_node[0]);
         assert_eq!(last_map.bus, new_intermediate);
 
-        // Old intermediate bus is back in the pool — next alloc reuses it.
+        // Reuse is allowed after proof, including by this replacement itself.
         let mut s = state.write().await;
-        let reused = s.alloc_control_bus().unwrap().raw();
-        assert_eq!(reused, old_intermediate.raw(), "intermediate bus recycled");
+        let probe = s.alloc_control_bus().unwrap().raw();
+        if new_intermediate != old_intermediate.raw() {
+            assert_eq!(probe, old_intermediate.raw());
+        }
+        assert_ne!(probe, new_intermediate, "live replacement bus stays owned");
     }
 
     #[tokio::test]
@@ -5337,5 +5612,567 @@ mod tests {
         let last_map = backend.maps().last().unwrap().clone();
         assert_eq!(last_map.node, target_nodes[0]);
         assert_eq!(last_map.bus, u32::MAX, "cross-verb conflict unmaps");
+    }
+    #[tokio::test]
+    async fn output_failed_retirement_retains_node_and_borrowed_buses_then_releases_once() {
+        for barrier in [false, true] {
+            let (handler, backend, state, voice, port, group) = setup_voice_in_group(2).await;
+            let route = Route {
+                voice_id: voice,
+                port_name: port.clone(),
+                dest: RouteDest::Group(group),
+            };
+            handler
+                .finalize(&RouteDiff {
+                    additions: vec![route.clone()],
+                    removals: vec![],
+                })
+                .await
+                .unwrap();
+            let key = (voice, port, RouteDest::Group(group));
+            let (node, source_bus, dest_bus) = {
+                let s = state.read().await;
+                (
+                    s.route_synths[&key],
+                    s.voices[&voice].output_buses[0].1,
+                    s.groups[&group].audio_bus,
+                )
+            };
+            if barrier {
+                backend.fail_sync.store(true, Ordering::Relaxed);
+            } else {
+                backend.failed_frees.lock().unwrap().insert(node);
+            }
+            let removal = RouteDiff {
+                additions: vec![],
+                removals: vec![route],
+            };
+            assert!(handler.finalize(&removal).await.is_err());
+            {
+                let mut s = state.write().await;
+                assert_eq!(s.route_synths[&key], node);
+                s.free_audio_bus(source_bus, 2);
+                s.free_audio_bus(dest_bus, 2);
+                assert_ne!(s.alloc_node_id().unwrap(), node);
+                let probe = s.alloc_audio_bus(2).unwrap();
+                assert_ne!(probe, source_bus);
+                assert_ne!(probe, dest_bus);
+            }
+            backend.fail_sync.store(false, Ordering::Relaxed);
+            backend.failed_frees.lock().unwrap().clear();
+            handler.finalize(&removal).await.unwrap();
+            let frees = backend.nodes_freed();
+            handler.finalize(&removal).await.unwrap();
+            assert_eq!(backend.nodes_freed(), frees);
+            let mut s = state.write().await;
+            assert_eq!(s.alloc_node_id().unwrap(), node);
+            assert_ne!(s.alloc_node_id().unwrap(), node);
+            let returned = [s.alloc_audio_bus(2).unwrap(), s.alloc_audio_bus(2).unwrap()];
+            assert!(returned.contains(&source_bus));
+            assert!(returned.contains(&dest_bus));
+            assert!(!returned.contains(&s.alloc_audio_bus(2).unwrap()));
+        }
+    }
+
+    #[tokio::test]
+    async fn input_replacement_failure_retains_old_link_and_both_bus_claims() {
+        let (handler, backend, state, target, source) = setup_named_input_fixture(1, 1).await;
+        let old = input_route_map(target, vec![InputRouteSrc::Voice(source, "out".into())]);
+        handler.finalize_input_routes(&old).await.unwrap();
+        let node = *state
+            .read()
+            .await
+            .input_route_synths
+            .values()
+            .next()
+            .unwrap();
+        let desired = input_route_map(target, vec![InputRouteSrc::Silent]);
+        backend.failed_frees.lock().unwrap().insert(node);
+        assert!(handler.finalize_input_routes(&desired).await.is_err());
+        let (in_bus, out_bus) = {
+            let s = state.read().await;
+            assert_eq!(s.input_routes, old);
+            (
+                s.voices[&source].output_buses[0].1,
+                s.voices[&target].input_buses[0].1,
+            )
+        };
+        {
+            let mut s = state.write().await;
+            s.free_audio_bus(in_bus, 1);
+            s.free_audio_bus(out_bus, 1);
+            assert_ne!(s.alloc_audio_bus(1).unwrap(), in_bus);
+            assert_ne!(s.alloc_audio_bus(1).unwrap(), out_bus);
+        }
+        backend.failed_frees.lock().unwrap().clear();
+        // Remove rather than install a link into the deliberately returned target bus.
+        handler
+            .finalize_input_routes(&InputRouteMap::new())
+            .await
+            .unwrap();
+        let mut s = state.write().await;
+        let buses = [s.alloc_audio_bus(1).unwrap(), s.alloc_audio_bus(1).unwrap()];
+        assert!(buses.contains(&in_bus));
+        assert!(buses.contains(&out_bus));
+    }
+
+    #[tokio::test]
+    async fn failed_input_setup_retirement_is_retryable_and_keeps_dependent_bus() {
+        let (handler, backend, state, target, source) = setup_named_input_fixture(1, 1).await;
+        let desired = input_route_map(target, vec![InputRouteSrc::Voice(source, "out".into())]);
+        backend.fail_next_set();
+        backend.fail_sync.store(true, Ordering::Relaxed);
+        assert!(handler.finalize_input_routes(&desired).await.is_err());
+        let node = *state
+            .read()
+            .await
+            .input_route_synths
+            .values()
+            .next()
+            .unwrap();
+        {
+            let mut s = state.write().await;
+            let bus = s.voices[&target].input_buses[0].1;
+            s.free_audio_bus(bus, 1);
+            assert_ne!(s.alloc_audio_bus(1).unwrap(), bus);
+            assert_ne!(s.alloc_node_id().unwrap(), node);
+            assert!(s.input_routes.is_empty());
+        }
+        backend.fail_sync.store(false, Ordering::Relaxed);
+        handler.retry_retirements().await.unwrap();
+        let frees = backend.nodes_freed();
+        handler.retry_retirements().await.unwrap();
+        assert_eq!(backend.nodes_freed(), frees);
+        assert!(state.read().await.input_route_synths.is_empty());
+        assert_eq!(state.write().await.alloc_node_id().unwrap(), node);
+    }
+
+    #[tokio::test]
+    async fn failed_mixer_create_keeps_tentative_node_and_bus_until_explicit_retry() {
+        let (handler, backend, state, voice, port, group) = setup_voice_in_group(2).await;
+        backend.fail_next_create();
+        backend.fail_sync.store(true, Ordering::Relaxed);
+        let add = RouteDiff {
+            additions: vec![Route {
+                voice_id: voice,
+                port_name: port.clone(),
+                dest: RouteDest::Group(group),
+            }],
+            removals: vec![],
+        };
+        assert!(handler.finalize(&add).await.is_err());
+        let node = state.read().await.route_synths[&(voice, port, RouteDest::Group(group))];
+        assert_ne!(state.write().await.alloc_node_id().unwrap(), node);
+        backend.fail_sync.store(false, Ordering::Relaxed);
+        handler.retry_retirements().await.unwrap();
+        assert!(state.read().await.route_synths.is_empty());
+        assert_eq!(state.write().await.alloc_node_id().unwrap(), node);
+        let frees = backend.nodes_freed();
+        handler.retry_retirements().await.unwrap();
+        assert_eq!(backend.nodes_freed(), frees);
+    }
+
+    #[tokio::test]
+    async fn failed_mixer_cleanup_transfers_to_voice_owner_without_duplicate_retirement() {
+        let (handler, backend, state, voice, port, group) = setup_voice_in_group(2).await;
+        backend.fail_next_create();
+        backend.fail_sync.store(true, Ordering::Relaxed);
+        assert!(handler
+            .finalize(&RouteDiff {
+                additions: vec![Route {
+                    voice_id: voice,
+                    port_name: port,
+                    dest: RouteDest::Group(group)
+                }],
+                removals: vec![]
+            })
+            .await
+            .is_err());
+        let nodes = state.write().await.take_voice_route_nodes(voice);
+        backend.fail_sync.store(false, Ordering::Relaxed);
+        let frees = backend.nodes_freed();
+        handler.retry_retirements().await.unwrap();
+        assert_eq!(
+            backend.nodes_freed(),
+            frees,
+            "voice teardown owns the transferred allocation"
+        );
+        for node in nodes {
+            backend.retire_node(node).await.unwrap();
+            state.write().await.free_node_id(node);
+        }
+        handler.retry_retirements().await.unwrap();
+        assert_eq!(backend.nodes_freed(), frees + 1);
+    }
+
+    #[tokio::test]
+    async fn parameter_unmap_and_barrier_failures_retain_current_summer_and_bus() {
+        for fail_map in [true, false] {
+            let (handler, backend, state, sources, _, target, param, _) =
+                setup_split_fixture(1, 1).await;
+            let add = route_for_sources(&sources, target, &param);
+            handler
+                .finalize_params(&add, &ParamRouteDiff::default(), &ParamRouteDiff::default())
+                .await
+                .unwrap();
+            let key = (ParamRouteTarget::Voice(target), param);
+            let summer = state.read().await.param_summers[&key].clone();
+            let remove = ParamRouteDiff {
+                additions: vec![],
+                removals: add.additions,
+                updates: vec![],
+            };
+            if fail_map {
+                backend.fail_next_map.store(true, Ordering::Relaxed);
+            } else {
+                backend.fail_sync.store(true, Ordering::Relaxed);
+            }
+            assert!(handler
+                .finalize_params(
+                    &remove,
+                    &ParamRouteDiff::default(),
+                    &ParamRouteDiff::default()
+                )
+                .await
+                .is_err());
+            {
+                let mut s = state.write().await;
+                assert_eq!(s.param_summers[&key], summer);
+                assert!(!s.param_routes_set.is_empty());
+                assert_ne!(s.alloc_node_id().unwrap(), summer.node);
+                assert_ne!(s.alloc_control_bus().unwrap().raw(), summer.bus.raw());
+            }
+            backend.fail_sync.store(false, Ordering::Relaxed);
+            handler
+                .finalize_params(
+                    &remove,
+                    &ParamRouteDiff::default(),
+                    &ParamRouteDiff::default(),
+                )
+                .await
+                .unwrap();
+            let frees = backend.nodes_freed();
+            handler
+                .finalize_params(
+                    &remove,
+                    &ParamRouteDiff::default(),
+                    &ParamRouteDiff::default(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(backend.nodes_freed(), frees);
+            let mut s = state.write().await;
+            assert_eq!(s.alloc_node_id().unwrap(), summer.node);
+            assert_eq!(s.alloc_control_bus().unwrap().raw(), summer.bus.raw());
+            assert_ne!(s.alloc_control_bus().unwrap().raw(), summer.bus.raw());
+        }
+    }
+
+    #[tokio::test]
+    async fn partial_adapter_teardown_retains_summer_adapter_and_shared_control_buses() {
+        let (handler, backend, state, sources, source_buses, target, param, _) =
+            setup_ar_source_fixture(1, 1).await;
+        let add = route_for_sources(&sources, target, &param);
+        handler
+            .finalize_params(&add, &ParamRouteDiff::default(), &ParamRouteDiff::default())
+            .await
+            .unwrap();
+        let key = (ParamRouteTarget::Voice(target), param);
+        let summer = state.read().await.param_summers[&key].clone();
+        let adapter = state.read().await.ar_to_kr_adapters[&(sources[0], "out".into())];
+        backend.failed_frees.lock().unwrap().insert(adapter.0);
+        let remove = ParamRouteDiff {
+            additions: vec![],
+            removals: add.additions,
+            updates: vec![],
+        };
+        assert!(handler
+            .finalize_params(
+                &remove,
+                &ParamRouteDiff::default(),
+                &ParamRouteDiff::default()
+            )
+            .await
+            .is_err());
+        assert!(
+            backend.frees().contains(&summer.node),
+            "summer ended before adapter failure"
+        );
+        {
+            let mut s = state.write().await;
+            assert_eq!(s.param_summers[&key], summer);
+            assert_eq!(s.ar_to_kr_adapters[&(sources[0], "out".into())], adapter);
+            s.free_audio_bus(source_buses[0], 1);
+            let probe = s.alloc_node_id().unwrap();
+            assert_ne!(probe, summer.node);
+            assert_ne!(probe, adapter.0);
+            let probe = s.alloc_control_bus().unwrap();
+            assert_ne!(probe, adapter.1);
+            assert_ne!(probe.raw(), summer.bus.raw());
+            assert_ne!(s.alloc_audio_bus(1).unwrap(), source_buses[0]);
+        }
+        backend.failed_frees.lock().unwrap().clear();
+        handler
+            .finalize_params(
+                &remove,
+                &ParamRouteDiff::default(),
+                &ParamRouteDiff::default(),
+            )
+            .await
+            .unwrap();
+        let frees = backend.nodes_freed();
+        handler
+            .finalize_params(
+                &remove,
+                &ParamRouteDiff::default(),
+                &ParamRouteDiff::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(backend.nodes_freed(), frees);
+        let mut s = state.write().await;
+        let nodes = [s.alloc_node_id().unwrap(), s.alloc_node_id().unwrap()];
+        assert!(nodes.contains(&summer.node));
+        assert!(nodes.contains(&adapter.0));
+        let buses = [
+            s.alloc_control_bus().unwrap().raw(),
+            s.alloc_control_bus().unwrap().raw(),
+        ];
+        assert!(buses.contains(&summer.bus.raw()));
+        assert!(buses.contains(&adapter.1.raw()));
+        assert_eq!(s.alloc_audio_bus(1).unwrap(), source_buses[0]);
+    }
+
+    #[tokio::test]
+    async fn trigger_failed_retirement_keeps_link_bus_and_retries_once() {
+        let (handler, backend, state, sources, _, target, param, _) =
+            setup_trigger_fixture(1, 1).await;
+        let add = route_for_sources(&sources, target, &param);
+        handler
+            .finalize_params(&ParamRouteDiff::default(), &ParamRouteDiff::default(), &add)
+            .await
+            .unwrap();
+        let key = (ParamRouteTarget::Voice(target), param);
+        let (node, bus) = state.read().await.param_triggers[&key];
+        backend.failed_frees.lock().unwrap().insert(node);
+        let remove = ParamRouteDiff {
+            additions: vec![],
+            removals: add.additions,
+            updates: vec![],
+        };
+        assert!(handler
+            .finalize_params(
+                &ParamRouteDiff::default(),
+                &ParamRouteDiff::default(),
+                &remove
+            )
+            .await
+            .is_err());
+        assert_eq!(state.read().await.param_triggers[&key], (node, bus));
+        assert_ne!(
+            state.write().await.alloc_control_bus().unwrap().raw(),
+            bus.raw()
+        );
+        backend.failed_frees.lock().unwrap().clear();
+        handler
+            .finalize_params(
+                &ParamRouteDiff::default(),
+                &ParamRouteDiff::default(),
+                &remove,
+            )
+            .await
+            .unwrap();
+        let frees = backend.nodes_freed();
+        handler
+            .finalize_params(
+                &ParamRouteDiff::default(),
+                &ParamRouteDiff::default(),
+                &remove,
+            )
+            .await
+            .unwrap();
+        assert_eq!(backend.nodes_freed(), frees);
+        assert_eq!(
+            state.write().await.alloc_control_bus().unwrap().raw(),
+            bus.raw()
+        );
+    }
+    #[tokio::test]
+    async fn failed_adapter_create_retries_never_created_summer_without_backend_free() {
+        let (handler, backend, state, sources, _, target, param, _) =
+            setup_ar_source_fixture(1, 1).await;
+        backend.fail_next_create();
+        let add = route_for_sources(&sources, target, &param);
+        assert!(handler
+            .finalize_params(&add, &ParamRouteDiff::default(), &ParamRouteDiff::default())
+            .await
+            .is_err());
+        let uncreated = state.read().await.param_summers
+            [&(ParamRouteTarget::Voice(target), param.clone())]
+            .node;
+        assert!(handler.uncreated_params.read().await.contains(&uncreated));
+        handler
+            .finalize_params(&add, &ParamRouteDiff::default(), &ParamRouteDiff::default())
+            .await
+            .unwrap();
+        assert!(
+            !backend.frees().contains(&uncreated),
+            "never-sent creation has local retirement proof"
+        );
+        assert_eq!(
+            backend
+                .creates()
+                .iter()
+                .filter(|c| c.def == "a2k_adapter_1")
+                .count(),
+            1
+        );
+        assert_eq!(
+            backend
+                .creates()
+                .iter()
+                .filter(|c| c.def == "param_kr_modulate_1")
+                .count(),
+            1
+        );
+        assert!(handler.uncreated_params.read().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn reset_parameter_routes_retains_shared_adapter_until_all_consumers_retire() {
+        let (handler, backend, state, sources, _, target, param, _) =
+            setup_ar_source_fixture(1, 1).await;
+        let add = route_for_sources(&sources, target, &param);
+        handler
+            .finalize_params(&add, &ParamRouteDiff::default(), &ParamRouteDiff::default())
+            .await
+            .unwrap();
+        let adapter = state.read().await.ar_to_kr_adapters[&(sources[0], "out".into())];
+        backend.failed_frees.lock().unwrap().insert(adapter.0);
+        assert!(handler.retire_param_routes_for_retry().await.is_err());
+        {
+            let mut s = state.write().await;
+            assert_eq!(s.ar_to_kr_adapters[&(sources[0], "out".into())], adapter);
+            assert!(!s.param_summers.is_empty());
+            assert_ne!(s.alloc_control_bus().unwrap(), adapter.1);
+        }
+        backend.failed_frees.lock().unwrap().clear();
+        handler.retire_param_routes_for_retry().await.unwrap();
+        assert!(state.read().await.ar_to_kr_adapters.is_empty());
+        assert!(state.read().await.param_summers.is_empty());
+        handler
+            .finalize_params(&add, &ParamRouteDiff::default(), &ParamRouteDiff::default())
+            .await
+            .unwrap();
+        assert_eq!(state.read().await.ar_to_kr_adapters.len(), 1);
+        assert_eq!(state.read().await.param_summers.len(), 1);
+    }
+    #[tokio::test]
+    async fn parameter_replacement_failed_free_retains_old_binding_and_retry_rebuilds() {
+        let (handler, backend, state, sources, _, target, param, _) =
+            setup_split_fixture(2, 1).await;
+        let old = route_for_sources(&sources[..1], target, &param);
+        handler
+            .finalize_params(&ParamRouteDiff::default(), &old, &ParamRouteDiff::default())
+            .await
+            .unwrap();
+        let key = (ParamRouteTarget::Voice(target), param.clone());
+        let summer = state.read().await.param_summers[&key].clone();
+        let added = route_for_sources(&sources[1..], target, &param);
+        backend.failed_frees.lock().unwrap().insert(summer.node);
+        assert!(handler
+            .finalize_params(
+                &ParamRouteDiff::default(),
+                &added,
+                &ParamRouteDiff::default()
+            )
+            .await
+            .is_err());
+        assert_eq!(state.read().await.param_summers[&key], summer);
+        assert_eq!(
+            backend.synths_created(),
+            1,
+            "no replacement allocated on failed old retirement"
+        );
+        backend.failed_frees.lock().unwrap().clear();
+        handler
+            .finalize_params(
+                &ParamRouteDiff::default(),
+                &added,
+                &ParamRouteDiff::default(),
+            )
+            .await
+            .unwrap();
+        let s = state.read().await;
+        assert_eq!(s.param_summers[&key].arity(), 2);
+        assert_eq!(
+            backend.maps().last().unwrap().bus,
+            s.param_summers[&key].bus.raw()
+        );
+        drop(s);
+        let frees = backend.nodes_freed();
+        handler
+            .finalize_params(
+                &ParamRouteDiff::default(),
+                &ParamRouteDiff::default(),
+                &ParamRouteDiff::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(backend.nodes_freed(), frees);
+    }
+    #[tokio::test]
+    async fn released_param_readers_including_later_notes_pin_bus_until_node_retirement() {
+        for later_note in [false, true] {
+            let (handler, backend, state, sources, _, target, param, _) =
+                setup_split_fixture(1, 1).await;
+            let add = route_for_sources(&sources, target, &param);
+            handler
+                .finalize_params(&add, &ParamRouteDiff::default(), &ParamRouteDiff::default())
+                .await
+                .unwrap();
+            let bus =
+                state.read().await.param_summers[&(ParamRouteTarget::Voice(target), param)].bus;
+            let readers = {
+                let mut s = state.write().await;
+                if later_note {
+                    let node = s.alloc_node_id().unwrap();
+                    s.voices.get_mut(&target).unwrap().active_nodes.push(node);
+                    // This is the existing note/trigger inheritance seam.
+                    s.active_param_bindings_for_voice(target);
+                }
+                s.take_voice_param_routes(target);
+                s.voices.remove(&target).unwrap().active_nodes
+            };
+            let remove = ParamRouteDiff {
+                removals: add.additions,
+                ..Default::default()
+            };
+            handler
+                .finalize_params(
+                    &remove,
+                    &ParamRouteDiff::default(),
+                    &ParamRouteDiff::default(),
+                )
+                .await
+                .unwrap();
+            assert_ne!(
+                state.write().await.alloc_control_bus().unwrap().raw(),
+                bus.raw()
+            );
+            for (index, node) in readers.iter().enumerate() {
+                backend.retire_node(*node).await.unwrap();
+                state.write().await.free_node_id(*node);
+                if index + 1 < readers.len() {
+                    assert_ne!(
+                        state.write().await.alloc_control_bus().unwrap().raw(),
+                        bus.raw()
+                    );
+                }
+            }
+            let mut s = state.write().await;
+            assert_eq!(s.alloc_control_bus().unwrap().raw(), bus.raw());
+            assert_ne!(s.alloc_control_bus().unwrap().raw(), bus.raw());
+        }
     }
 }
