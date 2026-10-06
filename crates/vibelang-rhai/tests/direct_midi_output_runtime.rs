@@ -1274,7 +1274,7 @@ async fn scheduled_named_voice_pattern_opens_output_namespace_and_never_cached_i
         .unwrap();
     apply(&mut runtime, authored).await.unwrap();
     drive_scheduled_pattern(&mut runtime, 0.0).await;
-    wait_for_output(&observed, "Synth", &[0x92, 60, 127]).await;
+    wait_for_output(&observed, "Synth", &[0x92, 60, 88]).await;
     wait_for_output(&observed, "Synth", &[0x82, 60, 0]).await;
     let observed = observed.lock().unwrap();
     assert_eq!(observed.opens, vec![(MidiDeviceId::new(1), "Synth".into())]);
@@ -1282,7 +1282,7 @@ async fn scheduled_named_voice_pattern_opens_output_namespace_and_never_cached_i
     assert_eq!(
         observed.writes,
         vec![
-            ("Synth".into(), Write::Midi1(vec![0x92, 60, 127])),
+            ("Synth".into(), Write::Midi1(vec![0x92, 60, 88])),
             ("Synth".into(), Write::Midi1(vec![0x82, 60, 0]))
         ]
     );
@@ -1306,7 +1306,7 @@ async fn scheduled_voice_evaluation_open_reorder_retains_name_through_real_sched
     let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
     apply(&mut runtime, authored).await.unwrap();
     drive_scheduled_pattern(&mut runtime, 0.0).await;
-    wait_for_output(&observed, "Synth", &[0x9F, 61, 127]).await;
+    wait_for_output(&observed, "Synth", &[0x9F, 61, 88]).await;
     wait_for_output(&observed, "Synth", &[0x8F, 61, 0]).await;
     let observed = observed.lock().unwrap();
     assert_eq!(observed.opens, vec![(MidiDeviceId::new(0), "Synth".into())]);
@@ -1319,7 +1319,7 @@ async fn scheduled_same_named_reload_validates_reordered_inventory_and_keeps_hel
     let (mut runtime, inventory, observed) = named_runtime(&["Other", "Synth"]);
     apply(&mut runtime, authored.clone()).await.unwrap();
     drive_scheduled_pattern(&mut runtime, 0.0).await;
-    wait_for_output(&observed, "Synth", &[0x90, 60, 127]).await;
+    wait_for_output(&observed, "Synth", &[0x90, 60, 88]).await;
     let (voice_id, connection) = {
         let state = runtime.state().read().await;
         let (id, voice) = state.voices.iter().next().unwrap();
@@ -1373,7 +1373,7 @@ async fn scheduled_same_named_reload_validates_reordered_inventory_and_keeps_hel
                 .unwrap()
                 .writes
                 .iter()
-                .filter(|entry| entry.1 == Write::Midi1(vec![0x90, 60, 127]))
+                .filter(|entry| entry.1 == Write::Midi1(vec![0x90, 60, 88]))
                 .count()
                 >= 2
             {
@@ -1490,7 +1490,7 @@ async fn unchanged_named_voice_reload_rejects_missing_identity_before_touching_h
     let (mut runtime, inventory, observed) = named_runtime(&["Other", "Synth"]);
     apply(&mut runtime, authored.clone()).await.unwrap();
     drive_scheduled_pattern(&mut runtime, 0.0).await;
-    wait_for_output(&observed, "Synth", &[0x90, 60, 127]).await;
+    wait_for_output(&observed, "Synth", &[0x90, 60, 88]).await;
     let before = observed.lock().unwrap().writes.clone();
     let connection = runtime
         .state()
@@ -1557,7 +1557,7 @@ async fn scheduled_explicit_numeric_voice_keeps_positional_id_and_legacy_channel
         .unwrap();
     apply(&mut runtime, state).await.unwrap();
     drive_scheduled_pattern(&mut runtime, 0.0).await;
-    wait_for_output(&observed, "Other numeric connection", &[0x91, 60, 127]).await;
+    wait_for_output(&observed, "Other numeric connection", &[0x91, 60, 88]).await;
     wait_for_output(&observed, "Other numeric connection", &[0x81, 60, 0]).await;
     let observed = observed.lock().unwrap();
     assert_eq!(observed.enumerations, 0);
@@ -1594,7 +1594,7 @@ async fn named_voice_cc_and_gate_release_stay_on_same_endpoint_after_author_appl
     runtime.tick().await;
     wait_for_output(&observed, "Synth", &[0xB3, 74, 63]).await;
     drive_scheduled_pattern(&mut runtime, 0.0).await;
-    wait_for_output(&observed, "Synth", &[0x93, 60, 127]).await;
+    wait_for_output(&observed, "Synth", &[0x93, 60, 88]).await;
     wait_for_output(&observed, "Synth", &[0x83, 60, 0]).await;
     assert!(observed
         .lock()
@@ -1647,7 +1647,7 @@ async fn old_named_held_note_release_is_confirmed_before_retarget_and_new_schedu
     let (mut runtime, inventory, observed) = named_runtime(&["Synth", "Other"]);
     apply(&mut runtime, old).await.unwrap();
     drive_scheduled_pattern(&mut runtime, 0.0).await;
-    wait_for_output(&observed, "Synth", &[0x91, 60, 127]).await;
+    wait_for_output(&observed, "Synth", &[0x91, 60, 88]).await;
     inventory.lock().unwrap().names = vec!["Other".into(), "Synth".into()];
     apply(&mut runtime, new).await.unwrap();
     assert!(
@@ -1659,7 +1659,7 @@ async fn old_named_held_note_release_is_confirmed_before_retarget_and_new_schedu
         "old physical release must be confirmed by apply, before exposing the new endpoint"
     );
     drive_scheduled_pattern(&mut runtime, 4.0).await;
-    wait_for_output(&observed, "Other", &[0x94, 64, 127]).await;
+    wait_for_output(&observed, "Other", &[0x94, 64, 88]).await;
     let observed = observed.lock().unwrap();
     let old_off = observed
         .writes
@@ -1669,7 +1669,7 @@ async fn old_named_held_note_release_is_confirmed_before_retarget_and_new_schedu
     let new_on = observed
         .writes
         .iter()
-        .position(|(name, write)| name == "Other" && *write == Write::Midi1(vec![0x94, 64, 127]))
+        .position(|(name, write)| name == "Other" && *write == Write::Midi1(vec![0x94, 64, 88]))
         .unwrap();
     assert!(old_off < new_on);
     assert!(
@@ -1691,7 +1691,7 @@ async fn failed_old_named_note_release_retains_old_endpoint_and_pool_before_reta
     let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
     apply(&mut runtime, old).await.unwrap();
     drive_scheduled_pattern(&mut runtime, 0.0).await;
-    wait_for_output(&observed, "Synth", &[0x90, 60, 127]).await;
+    wait_for_output(&observed, "Synth", &[0x90, 60, 88]).await;
     let (voice_id, old_connection) = {
         let state = runtime.state().read().await;
         let (id, voice) = state.voices.iter().next().unwrap();
@@ -1713,7 +1713,7 @@ async fn failed_old_named_note_release_retains_old_endpoint_and_pool_before_reta
         .any(|note| note.note == 60));
     assert_eq!(
         observed.lock().unwrap().writes,
-        vec![("Synth".into(), Write::Midi1(vec![0x90, 60, 127]))]
+        vec![("Synth".into(), Write::Midi1(vec![0x90, 60, 88]))]
     );
 }
 
@@ -1770,7 +1770,7 @@ async fn unique_partial_voice_discovery_retains_full_name_and_rejects_a_partial_
     let (mut runtime, inventory, observed) = named_runtime(&["Synth Sound Out", "Other"]);
     apply(&mut runtime, authored.clone()).await.unwrap();
     drive_scheduled_pattern(&mut runtime, 0.0).await;
-    wait_for_output(&observed, "Synth Sound Out", &[0x90, 60, 127]).await;
+    wait_for_output(&observed, "Synth Sound Out", &[0x90, 60, 88]).await;
     wait_for_output(&observed, "Synth Sound Out", &[0x80, 60, 0]).await;
     inventory.lock().unwrap().names = vec!["Other".into(), "Synth Other Out".into()];
     let before = observed.lock().unwrap().writes.clone();
@@ -1865,7 +1865,7 @@ async fn scheduled_device_default_note_without_explicit_step_note_reaches_actual
     let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
     apply(&mut runtime, state).await.unwrap();
     drive_scheduled_pattern(&mut runtime, 0.0).await;
-    wait_for_output(&observed, "Synth", &[0x91, 67, 127]).await;
+    wait_for_output(&observed, "Synth", &[0x91, 67, 88]).await;
     assert!(observed
         .lock()
         .unwrap()
@@ -2316,6 +2316,49 @@ async fn invalid_device_default_notes_error_without_replacing_a_good_scheduled_d
                 ("Synth".into(), Write::Midi1(vec![0x90, 67, 88])),
                 ("Synth".into(), Write::Midi1(vec![0x80, 67, 0])),
             ]
+        );
+    }
+}
+
+#[tokio::test]
+async fn scheduled_public_step_tokens_multiply_voice_gain_before_midi_conversion() {
+    for (token, gain, velocity) in [
+        ("x", "", 88),
+        ("X", "", 127),
+        ("x", ".gain(0.5)", 44),
+        ("X", ".gain(0.5)", 63),
+    ] {
+        let state = discovered_engine(discovery(&["Synth"], &["Other", "Synth"]))
+            .execute(&format!(
+                r#"
+                set_tempo(120.0); set_quantization(0.0);
+                let v = voice("lead").on(midi_device("Synth").channel(2).note("G4")){gain};
+                pattern("p").on(v).step("{token}...").set_param("gate", 0.2).start();
+            "#
+            ))
+            .unwrap();
+        assert!(state.patterns.values().all(|pattern| pattern
+            .steps
+            .iter()
+            .all(|step| !step.params.contains_key("note"))));
+        let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
+        apply(&mut runtime, state).await.unwrap();
+        drive_scheduled_pattern(&mut runtime, 0.0).await;
+        wait_for_output(&observed, "Synth", &[0x91, 67, velocity]).await;
+        wait_for_output(&observed, "Synth", &[0x81, 67, 0]).await;
+        let observed = observed.lock().unwrap();
+        assert_eq!(observed.opens, vec![(MidiDeviceId::new(0), "Synth".into())]);
+        assert_eq!(
+            observed.writes,
+            vec![
+                ("Synth".into(), Write::Midi1(vec![0x91, 67, velocity])),
+                ("Synth".into(), Write::Midi1(vec![0x81, 67, 0])),
+            ],
+            "step {token}, voice setter {gain}"
+        );
+        assert!(
+            observed.write_times[1].duration_since(observed.write_times[0])
+                >= std::time::Duration::from_millis(80)
         );
     }
 }
