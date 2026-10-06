@@ -1873,3 +1873,428 @@ async fn scheduled_device_default_note_without_explicit_step_note_reaches_actual
         .iter()
         .all(|(name, _)| name == "Synth"));
 }
+
+#[tokio::test]
+async fn device_default_note_names_and_numbers_preserve_channel_velocity_gate_and_cc() {
+    for (value, note) in [("\"G4\"", 67), ("0", 0), ("127", 127)] {
+        let state = discovered_engine(discovery(&["Synth"], &["Other", "Synth"]))
+            .execute(&format!(
+                r#"
+                set_tempo(120.0); set_quantization(0.0);
+                let d = midi_device("Synth").channel(16).note({value});
+                if d.default_note != {note} {{ throw "wrong device default"; }}
+                let v = voice("lead").on(d).gain(0.5).cc_map("cutoff", 74).apply();
+                pattern("p").on(v).step("X...").set_param("gate", 0.2).apply().start();
+            "#
+            ))
+            .unwrap();
+        assert!(state.patterns.values().all(|pattern| pattern
+            .steps
+            .iter()
+            .all(|step| !step.params.contains_key("note"))));
+        let voice_id = *state.voices.keys().next().unwrap();
+        let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
+        apply(&mut runtime, state).await.unwrap();
+        runtime
+            .send(
+                vibelang_core::VoiceMessage::SetParam {
+                    id: voice_id,
+                    param: "cutoff".into(),
+                    value: 0.5,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+        wait_for_output(&observed, "Synth", &[0xBF, 74, 63]).await;
+        drive_scheduled_pattern(&mut runtime, 0.0).await;
+        wait_for_output(&observed, "Synth", &[0x9F, note, 63]).await;
+        wait_for_output(&observed, "Synth", &[0x8F, note, 0]).await;
+        let observed = observed.lock().unwrap();
+        let on = observed
+            .writes
+            .iter()
+            .position(|(_, write)| *write == Write::Midi1(vec![0x9F, note, 63]))
+            .unwrap();
+        let off = observed
+            .writes
+            .iter()
+            .position(|(_, write)| *write == Write::Midi1(vec![0x8F, note, 0]))
+            .unwrap();
+        assert!(
+            observed.write_times[off].duration_since(observed.write_times[on])
+                >= std::time::Duration::from_millis(80)
+        );
+        assert!(observed.writes.iter().all(|(name, _)| name == "Synth"));
+    }
+}
+
+#[tokio::test]
+async fn explicit_pattern_note_overrides_device_default_without_changing_token_velocity() {
+    let state = discovered_engine(discovery(&["Synth"], &["Other", "Synth"]))
+        .execute(
+            r#"
+            set_tempo(120.0); set_quantization(0.0);
+            let v = voice("lead").on(midi_device("Synth").channel(3).note("G4"));
+            pattern("p").on(v).step("x...").set_param("note", 60.0)
+                .set_param("gate", 0.2).start();
+        "#,
+        )
+        .unwrap();
+    let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
+    apply(&mut runtime, state).await.unwrap();
+    drive_scheduled_pattern(&mut runtime, 0.0).await;
+    wait_for_output(&observed, "Synth", &[0x92, 60, 88]).await;
+    wait_for_output(&observed, "Synth", &[0x82, 60, 0]).await;
+    assert_eq!(
+        observed.lock().unwrap().writes,
+        vec![
+            ("Synth".into(), Write::Midi1(vec![0x92, 60, 88])),
+            ("Synth".into(), Write::Midi1(vec![0x82, 60, 0])),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn device_default_note_does_not_replace_explicit_melody_or_live_voice_notes() {
+    let state = discovered_engine(discovery(&["Synth"], &["Other", "Synth"]))
+        .execute(
+            r#"
+            set_tempo(120.0); set_quantization(0.0);
+            let v = voice("lead").on(midi_device("Synth").channel(2).note("G4"));
+            melody("m").on(v).notes("C4").len(4.0).gate(0.05).start();
+        "#,
+        )
+        .unwrap();
+    let voice_id = *state.voices.keys().next().unwrap();
+    let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
+    apply(&mut runtime, state).await.unwrap();
+    drive_scheduled_pattern(&mut runtime, 0.0).await;
+    wait_for_output(&observed, "Synth", &[0x91, 60, 127]).await;
+    wait_for_output(&observed, "Synth", &[0x81, 60, 0]).await;
+    runtime
+        .send(
+            vibelang_core::VoiceMessage::NoteOn {
+                voice: voice_id,
+                note: 72,
+                velocity: 0.5,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    wait_for_output(&observed, "Synth", &[0x91, 72, 63]).await;
+    runtime
+        .send(
+            vibelang_core::VoiceMessage::NoteOff {
+                voice: voice_id,
+                note: 72,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    wait_for_output(&observed, "Synth", &[0x81, 72, 0]).await;
+    let observed = observed.lock().unwrap();
+    assert!(observed
+        .writes
+        .iter()
+        .all(|(name, write)| name == "Synth"
+            && !matches!(write, Write::Midi1(bytes) if bytes[1] == 67)));
+}
+
+#[tokio::test]
+async fn default_note_only_reload_hydrates_fresh_and_stale_handles_and_keeps_exact_output() {
+    let script = |note: &str| {
+        format!(
+            r#"
+            set_tempo(120.0); set_quantization(0.0);
+            let stale = voice("lead").on(midi_device("Synth").channel(3).note("C4"));
+            voice("lead").on(midi_device("Synth").channel(3).note("{note}"));
+            voice("lead").gain(1.0);
+            stale.channel(2).apply();
+            pattern("p").on(stale).step("x...").len(4.0).set_param("gate", 0.2).start();
+        "#
+        )
+    };
+    let mut engine = discovered_engine(discovery(&["Synth"], &["Other", "Synth"]));
+    let first = engine.execute(&script("G4")).unwrap();
+    let second = engine.execute(&script("A4")).unwrap();
+    let voice_id = *first.voices.keys().next().unwrap();
+    assert_eq!(first.voices[&voice_id].midi_default_note, Some(67));
+    assert_eq!(second.voices[&voice_id].midi_default_note, Some(69));
+    let mut expected = first.voices[&voice_id].clone();
+    expected.midi_default_note = Some(69);
+    assert_eq!(expected, second.voices[&voice_id]);
+    assert_eq!(first.patterns, second.patterns);
+    let (mut runtime, inventory, observed) = named_runtime(&["Synth", "Other"]);
+    apply(&mut runtime, first).await.unwrap();
+    drive_scheduled_pattern(&mut runtime, 0.0).await;
+    wait_for_output(&observed, "Synth", &[0x92, 67, 88]).await;
+    wait_for_output(&observed, "Synth", &[0x82, 67, 0]).await;
+    let connection = runtime.state().read().await.voices[&voice_id]
+        .config
+        .midi_output;
+    inventory.lock().unwrap().names = vec!["Other".into(), "Synth".into()];
+    apply(&mut runtime, second.clone()).await.unwrap();
+    {
+        let state = runtime.state().read().await;
+        assert_eq!(state.voices[&voice_id].config.midi_default_note, Some(69));
+        assert_eq!(state.voices[&voice_id].config.midi_output, connection);
+    }
+    drive_scheduled_pattern(&mut runtime, 4.0).await;
+    wait_for_output(&observed, "Synth", &[0x92, 69, 88]).await;
+    wait_for_output(&observed, "Synth", &[0x82, 69, 0]).await;
+    apply(&mut runtime, second).await.unwrap();
+    assert!(observed
+        .lock()
+        .unwrap()
+        .writes
+        .iter()
+        .all(|(name, _)| name == "Synth"));
+}
+
+#[tokio::test]
+async fn default_note_edit_preserves_already_held_pitch_and_its_original_gate_release() {
+    let script = |note: &str| {
+        format!(
+            r#"
+            set_tempo(120.0); set_quantization(0.0);
+            let v = voice("lead").on(midi_device("Synth").channel(2).note("{note}")).poly(8);
+            pattern("p").on(v).step("x...").len(4.0).set_param("gate", 2.0).start();
+        "#
+        )
+    };
+    let mut engine = discovered_engine(discovery(&["Synth"], &["Other", "Synth"]));
+    let first = engine.execute(&script("G4")).unwrap();
+    let voice_id = *first.voices.keys().next().unwrap();
+    let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
+    apply(&mut runtime, first).await.unwrap();
+    drive_scheduled_pattern(&mut runtime, 0.0).await;
+    wait_for_output(&observed, "Synth", &[0x91, 67, 88]).await;
+    apply(&mut runtime, engine.execute(&script("A4")).unwrap())
+        .await
+        .unwrap();
+    {
+        let state = runtime.state().read().await;
+        assert_eq!(state.voices[&voice_id].config.midi_default_note, Some(69));
+        assert!(state.midi_voice_pool[&voice_id]
+            .slots
+            .iter()
+            .flatten()
+            .any(|held| held.note == 67));
+    }
+    drive_scheduled_pattern(&mut runtime, 4.0).await;
+    wait_for_output(&observed, "Synth", &[0x91, 69, 88]).await;
+    wait_for_output(&observed, "Synth", &[0x81, 67, 0]).await;
+    wait_for_output(&observed, "Synth", &[0x81, 69, 0]).await;
+    assert!(observed
+        .lock()
+        .unwrap()
+        .writes
+        .iter()
+        .all(|(name, _)| name == "Synth"));
+}
+
+#[tokio::test]
+async fn default_note_retarget_confirms_old_endpoint_release_before_new_default_onset() {
+    let script = |target: &str, note: &str, channel: u8| {
+        format!(
+            r#"
+            set_tempo(120.0); set_quantization(0.0);
+            let v = voice("lead").on(midi_device("{target}").channel({channel}).note("{note}"));
+            pattern("p").on(v).step("x...").len(4.0).start();
+        "#
+        )
+    };
+    let mut engine = discovered_engine(discovery(&["Synth"], &["Synth", "Other"]));
+    let old = engine.execute(&script("Synth", "G4", 2)).unwrap();
+    let new = engine.execute(&script("Other", "A4", 5)).unwrap();
+    let (mut runtime, inventory, observed) = named_runtime(&["Synth", "Other"]);
+    apply(&mut runtime, old).await.unwrap();
+    drive_scheduled_pattern(&mut runtime, 0.0).await;
+    wait_for_output(&observed, "Synth", &[0x91, 67, 88]).await;
+    inventory.lock().unwrap().names = vec!["Other".into(), "Synth".into()];
+    apply(&mut runtime, new).await.unwrap();
+    assert!(observed
+        .lock()
+        .unwrap()
+        .writes
+        .contains(&("Synth".into(), Write::Midi1(vec![0x81, 67, 0]))));
+    drive_scheduled_pattern(&mut runtime, 4.0).await;
+    wait_for_output(&observed, "Other", &[0x94, 69, 88]).await;
+    let observed = observed.lock().unwrap();
+    let off = observed
+        .writes
+        .iter()
+        .position(|(name, write)| name == "Synth" && *write == Write::Midi1(vec![0x81, 67, 0]))
+        .unwrap();
+    let on = observed
+        .writes
+        .iter()
+        .position(|(name, write)| name == "Other" && *write == Write::Midi1(vec![0x94, 69, 88]))
+        .unwrap();
+    assert!(off < on);
+    assert!(!observed
+        .writes
+        .contains(&("Other".into(), Write::Midi1(vec![0x81, 67, 0]))));
+}
+
+#[tokio::test]
+async fn failed_default_note_retarget_keeps_old_default_and_held_note_ownership() {
+    let mut engine = discovered_engine(discovery(&["Synth"], &["Synth", "Other"]));
+    let old = engine
+        .execute(
+            r#"
+            set_tempo(120.0); set_quantization(0.0);
+            let v = voice("lead").on(midi_device("Synth").note("G4"));
+            pattern("p").on(v).step("x...").len(4.0).start();
+        "#,
+        )
+        .unwrap();
+    let new = engine
+        .execute(
+            r#"
+            set_tempo(120.0); set_quantization(0.0);
+            let v = voice("lead").on(midi_device("Other").note("A4"));
+            pattern("p").on(v).step("x...").len(4.0).start();
+        "#,
+        )
+        .unwrap();
+    let voice_id = *old.voices.keys().next().unwrap();
+    let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
+    apply(&mut runtime, old).await.unwrap();
+    drive_scheduled_pattern(&mut runtime, 0.0).await;
+    wait_for_output(&observed, "Synth", &[0x90, 67, 88]).await;
+    observed.lock().unwrap().fail_target = Some("Synth".into());
+    let error = apply(&mut runtime, new).await.unwrap_err();
+    assert!(error.to_string().contains("release") || error.to_string().contains("disconnected"));
+    let state = runtime.state().read().await;
+    assert_eq!(state.voices[&voice_id].config.midi_default_note, Some(67));
+    assert_eq!(
+        state.voices[&voice_id].config.midi_output_name.as_deref(),
+        Some("Synth")
+    );
+    assert!(state.midi_voice_pool[&voice_id]
+        .slots
+        .iter()
+        .flatten()
+        .any(|held| held.note == 67));
+    assert_eq!(
+        observed.lock().unwrap().writes,
+        vec![("Synth".into(), Write::Midi1(vec![0x90, 67, 88]))]
+    );
+}
+
+#[tokio::test]
+async fn numeric_device_default_note_keeps_positional_connection_and_legacy_channel() {
+    let state = discovered_engine(discovery(&["Synth"], &["Synth", "Other"]))
+        .execute(
+            r#"
+            set_tempo(120.0); set_quantization(0.0);
+            let v = voice("lead").on(midi_device(0).note(67)).channel(4);
+            pattern("p").on(v).step("x...").set_param("gate", 0.2).start();
+        "#,
+        )
+        .unwrap();
+    let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
+    runtime
+        .install_midi_output(
+            MidiDeviceId::new(0),
+            Box::new(TargetPort {
+                name: "numeric Other".into(),
+                capability: MidiOutputCapability::Midi1Only,
+                fail_after: None,
+                observed: observed.clone(),
+            }),
+        )
+        .unwrap();
+    apply(&mut runtime, state).await.unwrap();
+    drive_scheduled_pattern(&mut runtime, 0.0).await;
+    wait_for_output(&observed, "numeric Other", &[0x94, 67, 88]).await;
+    wait_for_output(&observed, "numeric Other", &[0x84, 67, 0]).await;
+    let observed = observed.lock().unwrap();
+    assert_eq!(observed.enumerations, 0);
+    assert!(observed
+        .writes
+        .iter()
+        .all(|(name, _)| name == "numeric Other"));
+}
+
+#[test]
+fn current_voice_default_note_survives_stale_handles_and_clears_on_source_replacement() {
+    let state = discovered_engine(discovery(&["Synth"], &["Other", "Synth"]))
+        .execute(
+            r#"
+            let stale = voice("lead").on(midi_device("Synth").note("C4"));
+            voice("lead").on(midi_device("Synth").note("G4"));
+            stale.gain(0.5).channel(4).apply();
+            pattern("p").on(stale).step("x...").apply();
+            melody("m").on(stale).notes("A4").apply();
+            let numeric = voice("numeric").on(midi_device("Synth").note("G4"));
+            numeric.on(midi_device(0));
+            let audio = voice("audio").on(midi_device("Synth").note("G4"));
+            audio.synth("default_note_audio_replacement");
+        "#,
+        )
+        .unwrap();
+    let lead = state
+        .voices
+        .values()
+        .find(|voice| voice.name == "lead")
+        .unwrap();
+    assert_eq!(lead.midi_default_note, Some(67));
+    assert_eq!(lead.midi_output_name.as_deref(), Some("Synth"));
+    assert_eq!(lead.midi_channel, 4);
+    assert_eq!(lead.params["amp"], 0.5);
+    assert!(state
+        .voices
+        .values()
+        .filter(|voice| voice.name != "lead")
+        .all(|voice| voice.midi_default_note.is_none()));
+}
+
+#[tokio::test]
+async fn invalid_device_default_notes_error_without_replacing_a_good_scheduled_default() {
+    for value in [
+        "-1", "128", "\"H4\"", "\"G#9\"", "\"C-2\"", "\"\"", "true", "67.0", "[]", "#{}",
+    ] {
+        let mut engine = discovered_engine(discovery(&["Synth"], &["Other", "Synth"]));
+        let error = engine
+            .execute(&format!(
+                "voice(\"bad\").on(midi_device(\"Synth\").note({value}));"
+            ))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("MidiDevice.note()"), "{value}: {error}");
+        let state = engine
+            .execute(&format!(
+                r#"
+            set_tempo(120.0); set_quantization(0.0);
+            let v = voice("lead").on(midi_device("Synth").note("G4"));
+            let rejected = false;
+            try {{ voice("lead").on(midi_device("Synth").note({value})); }}
+            catch (error) {{ rejected = true; }}
+            if !rejected {{ throw "invalid default was accepted"; }}
+            v.apply();
+            pattern("p").on(v).step("x...").set_param("gate", 0.2).start();
+        "#
+            ))
+            .unwrap();
+        let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
+        apply(&mut runtime, state).await.unwrap();
+        drive_scheduled_pattern(&mut runtime, 0.0).await;
+        wait_for_output(&observed, "Synth", &[0x90, 67, 88]).await;
+        wait_for_output(&observed, "Synth", &[0x80, 67, 0]).await;
+        assert_eq!(
+            observed.lock().unwrap().writes,
+            vec![
+                ("Synth".into(), Write::Midi1(vec![0x90, 67, 88])),
+                ("Synth".into(), Write::Midi1(vec![0x80, 67, 0])),
+            ]
+        );
+    }
+}

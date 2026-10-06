@@ -468,6 +468,11 @@ impl<B: Backend> PatternsHandler<B> {
                         .map(|v| v.config.params.clone())
                         .unwrap_or_default();
 
+                    #[cfg(feature = "midi")]
+                    let midi_default_note = state.voices.get(&voice_id).and_then(|voice| {
+                        voice.config.midi_output.and(voice.config.midi_default_note)
+                    });
+
                     for (step, abs_beat) in scheduled {
                         // Effective step params = the step's recorded params
                         // with the pattern's live fade overlay stamped on top.
@@ -507,6 +512,8 @@ impl<B: Backend> PatternsHandler<B> {
 
                         // Check for note parameter (for MIDI patterns)
                         let note = step_params.get("note").map(|n| *n as u8);
+                        #[cfg(feature = "midi")]
+                        let note = note.or(midi_default_note);
 
                         // Translate the recorded `gate` (beats) into a
                         // wall-clock duration so the dispatch loop can

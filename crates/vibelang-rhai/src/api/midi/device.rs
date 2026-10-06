@@ -164,31 +164,14 @@ impl MidiDevice {
     /// let synth = voice("synth").on(model15).channel(1).apply();
     /// pattern("bass").on(synth).step("x...").start();  // Sends A3 on each trigger
     /// ```
-    pub fn note(mut self, note: Dynamic) -> Self {
+    pub fn note(mut self, note: Dynamic) -> Result<Self, Box<EvalAltResult>> {
         let note_num = if note.is_int() {
-            note.as_int().unwrap_or(60).clamp(0, 127) as u8
-        } else if note.is_string() {
-            let name = note.into_string().unwrap_or_default();
-            match parse_note_name(&name) {
-                Some(n) => n,
-                None => {
-                    tracing::warn!(
-                        "Invalid note name '{}' for MIDI device '{}', defaulting to C4 (60)",
-                        name,
-                        self.name
-                    );
-                    60
-                }
-            }
+            Self::output_value("MidiDevice.note", "note", note.as_int().unwrap(), 0, 127)? as u8
         } else {
-            tracing::warn!(
-                "Invalid note type for MIDI device '{}', defaulting to C4 (60)",
-                self.name
-            );
-            60
+            note_number(note, "MidiDevice.note()")?
         };
         self.default_note = Some(note_num);
-        self
+        Ok(self)
     }
 
     /// Set the MIDI channel (1-16) for this device handle.

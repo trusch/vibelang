@@ -2100,6 +2100,8 @@ mod tests {
             #[cfg(feature = "midi")]
             midi_output_name: None,
             #[cfg(feature = "midi")]
+            midi_default_note: None,
+            #[cfg(feature = "midi")]
             midi_channel: 0,
             #[cfg(feature = "midi")]
             param_cc_map: std::collections::HashMap::new(),

@@ -3723,6 +3723,7 @@ impl<B: Backend> Runtime<B> {
                         {
                             voice.config.midi_output = new_config.midi_output;
                             voice.config.midi_output_name = new_config.midi_output_name.clone();
+                            voice.config.midi_default_note = new_config.midi_default_note;
                             voice.config.midi_channel = new_config.midi_channel;
                             voice.config.param_cc_map = new_config.param_cc_map.clone();
                         }

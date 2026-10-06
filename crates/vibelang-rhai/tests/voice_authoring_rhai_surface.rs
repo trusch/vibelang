@@ -631,3 +631,57 @@ async fn source_replacement_reaches_backend_and_each_evaluation_reads_authored_v
         .iter()
         .any(|(def, _, params)| def == "authoring_reload_old" && params["amp"] == 1.0));
 }
+
+#[cfg(all(feature = "midi", not(target_arch = "wasm32")))]
+#[tokio::test(flavor = "current_thread")]
+async fn midi_default_source_replacement_keeps_real_audio_pattern_trigger_and_velocity() {
+    use vibelang_core::types::MidiDeviceId;
+    use vibelang_rhai::api::midi::{register_device_inventory, MidiDeviceInventory};
+
+    let backend = CaptureBackend::default();
+    let mut runtime = Runtime::new(backend.clone());
+    load(&mut runtime, "authoring_default_note_audio").await;
+    let mut engine = ScriptEngine::new();
+    register_device_inventory(
+        engine.engine_mut(),
+        Arc::new(|| MidiDeviceInventory {
+            inputs: vec![(MidiDeviceId::new(0), "Synth".into())],
+            outputs: vec![(MidiDeviceId::new(1), "Synth".into())],
+            ..Default::default()
+        }),
+    );
+    let script = engine
+        .execute(
+            r#"
+            set_tempo(120.0); set_quantization(0.0);
+            let stale = voice("lead").on(midi_device("Synth").note("G4"));
+            stale.synth("authoring_default_note_audio").gain(0.5).apply();
+            pattern("p").on(stale).step("x...").start();
+        "#,
+        )
+        .unwrap();
+    let (_, voice) = voice_named(&script, "lead");
+    assert!(voice.midi_default_note.is_none());
+    assert!(voice.midi_output.is_none() && voice.midi_output_name.is_none());
+    assert!(script.midi_outputs.is_empty() && script.midi_output_endpoints.is_empty());
+    apply(&mut runtime, script).await;
+    runtime
+        .send(vibelang_core::TransportMessage::Start.into())
+        .await
+        .unwrap();
+    runtime.tick().await;
+    let calls = backend.0.lock().unwrap();
+    let audio: Vec<_> = calls
+        .creates
+        .iter()
+        .filter(|(def, _, _)| def == "authoring_default_note_audio")
+        .collect();
+    assert_eq!(
+        audio.len(),
+        1,
+        "the production pattern scheduler must trigger audio"
+    );
+    assert!((audio[0].2["amp"] - 0.35).abs() < 0.0001);
+    assert!(!audio[0].2.contains_key("note") && !audio[0].2.contains_key("freq"));
+    assert!(calls.creates.iter().all(|(def, _, _)| !def.is_empty()));
+}

@@ -62,6 +62,8 @@ pub struct Voice {
     midi_output_device: Option<MidiDeviceId>,
     #[cfg(feature = "midi")]
     midi_output_name: Option<String>,
+    #[cfg(feature = "midi")]
+    midi_default_note: Option<u8>,
     /// MIDI output channel (0-15).
     #[cfg(feature = "midi")]
     midi_channel: u8,
@@ -100,6 +102,8 @@ impl Voice {
             #[cfg(feature = "midi")]
             midi_output_name: None,
             #[cfg(feature = "midi")]
+            midi_default_note: None,
+            #[cfg(feature = "midi")]
             midi_channel: 0,
             #[cfg(feature = "midi")]
             param_cc_map: HashMap::new(),
@@ -129,6 +133,8 @@ impl Voice {
             midi_output_device: None,
             #[cfg(feature = "midi")]
             midi_output_name: None,
+            #[cfg(feature = "midi")]
+            midi_default_note: None,
             #[cfg(feature = "midi")]
             midi_channel: 0,
             #[cfg(feature = "midi")]
@@ -201,6 +207,7 @@ impl Voice {
         {
             self.midi_output_device = config.midi_output;
             self.midi_output_name = config.midi_output_name;
+            self.midi_default_note = config.midi_default_note;
             self.midi_channel = config.midi_channel;
             self.param_cc_map = config.param_cc_map;
         }
@@ -238,6 +245,7 @@ impl Voice {
         {
             self.midi_output_device = None;
             self.midi_output_name = None;
+            self.midi_default_note = None;
         }
     }
 
@@ -458,6 +466,7 @@ impl Voice {
         self.synth_name = None;
         self.midi_output_device = Some(output_id);
         self.midi_output_name = output_name;
+        self.midi_default_note = device.default_note;
         self.midi_channel = device.channel;
         self.publish_config();
         Ok(self)
@@ -836,6 +845,8 @@ impl Voice {
             #[cfg(feature = "midi")]
             midi_output_name: self.midi_output_name.clone(),
             #[cfg(feature = "midi")]
+            midi_default_note: self.midi_default_note,
+            #[cfg(feature = "midi")]
             midi_channel: self.midi_channel,
             #[cfg(feature = "midi")]
             param_cc_map: self.param_cc_map.clone(),
@@ -983,6 +994,8 @@ impl Voice {
             midi_output_device: None,
             #[cfg(feature = "midi")]
             midi_output_name: None,
+            #[cfg(feature = "midi")]
+            midi_default_note: None,
             #[cfg(feature = "midi")]
             midi_channel: 0,
         }
@@ -1208,6 +1221,8 @@ mod tests {
             midi_output_device: None,
             #[cfg(feature = "midi")]
             midi_output_name: None,
+            #[cfg(feature = "midi")]
+            midi_default_note: None,
             #[cfg(feature = "midi")]
             midi_channel: 0,
         }
