@@ -132,6 +132,9 @@ pub struct Runtime<B: Backend> {
     #[cfg(feature = "midi")]
     midi_output_endpoints: std::collections::HashMap<String, MidiOutputEndpoint>,
 
+    #[cfg(feature = "midi")]
+    midi_output_opener: Arc<dyn crate::handlers::MidiOutputOpener>,
+
     /// True while a reload's expensive buffer loads (samples, SFZ) are
     /// being staged on a side task. While set, incoming reloads queue in
     /// [`Self::pending_reloads`] and `SyncAndNotify` barriers defer to
@@ -326,6 +329,8 @@ impl<B: Backend> Runtime<B> {
             #[cfg(feature = "midi")]
             midi_output_endpoints: std::collections::HashMap::new(),
             #[cfg(feature = "midi")]
+            midi_output_opener: Arc::new(crate::handlers::MidirOutputOpener),
+            #[cfg(feature = "midi")]
             tick_count: 0,
             #[cfg(feature = "midi")]
             clock_thread_started: false,
@@ -359,6 +364,12 @@ impl<B: Backend> Runtime<B> {
         port: Box<dyn crate::handlers::MidiOutputPort>,
     ) -> Result<()> {
         self.midi.install_direct_output(device, port)
+    }
+
+    /// Supply an output inventory/opener for named direct output.
+    #[cfg(feature = "midi")]
+    pub fn set_midi_output_opener(&mut self, opener: Arc<dyn crate::handlers::MidiOutputOpener>) {
+        self.midi_output_opener = opener;
     }
 
     /// Send a message directly (convenience method).
@@ -2607,10 +2618,36 @@ impl<B: Backend> Runtime<B> {
         #[cfg(feature = "midi")]
         {
             let mut direct_ids = std::collections::HashSet::new();
+            let mut named_requests = std::collections::BTreeMap::new();
             for message in &new_state.midi_output_messages {
-                if let Some((device, _)) = crate::handlers::direct_output_event(message)? {
-                    direct_ids.insert(device);
+                match message {
+                    MidiOutputMessage::OpenNamed { endpoint } => {
+                        named_requests.insert(endpoint.stable_name.clone(), endpoint.clone());
+                    }
+                    MidiOutputMessage::Named { endpoint, message } => {
+                        if crate::handlers::direct_output_event(message)?.is_none() {
+                            return Err(Error::MidiError("named direct output requires a note, controller or program message".into()));
+                        }
+                        named_requests.insert(endpoint.stable_name.clone(), endpoint.clone());
+                    }
+                    _ => {
+                        if let Some((device, _)) = crate::handlers::direct_output_event(message)? {
+                            direct_ids.insert(device);
+                        }
+                    }
                 }
+            }
+            // Named direct connections never share an index-keyed cached port.
+            // Reopen from retained inventory handles each apply, including MIDI-only reloads.
+            let mut named_ports = std::collections::HashMap::new();
+            for (name, endpoint) in named_requests {
+                named_ports.insert(
+                    name,
+                    crate::handlers::open_named_midi_output(
+                        self.midi_output_opener.as_ref(),
+                        &endpoint,
+                    )?,
+                );
             }
             self.midi
                 .set_input_intents(&new_state.midi_input_intents)
@@ -2667,7 +2704,17 @@ impl<B: Backend> Runtime<B> {
             }
 
             for message in &new_state.midi_output_messages {
-                self.midi.preflight_direct_output(message)?;
+                if let MidiOutputMessage::Named { endpoint, message } = message {
+                    let (resolved, port) = &named_ports[&endpoint.stable_name];
+                    let (_, event) = crate::handlers::direct_output_event(message)?.unwrap();
+                    crate::handlers::preflight_output_event(
+                        resolved.id,
+                        &event,
+                        port.capability(),
+                    )?;
+                } else {
+                    self.midi.preflight_direct_output(message)?;
+                }
             }
 
             // Clock and realtime transport retain exact output names. Resolve
@@ -2803,11 +2850,20 @@ impl<B: Backend> Runtime<B> {
                 for message in &new_state.midi_output_messages {
                     if !matches!(
                         message,
-                        MidiOutputMessage::Start { .. }
+                        MidiOutputMessage::OpenNamed { .. }
+                            | MidiOutputMessage::Start { .. }
                             | MidiOutputMessage::Stop { .. }
                             | MidiOutputMessage::Continue { .. }
                     ) {
-                        self.midi.send_direct_output(message)?;
+                        if let MidiOutputMessage::Named { endpoint, message } = message {
+                            let (resolved, port) =
+                                named_ports.get_mut(&endpoint.stable_name).unwrap();
+                            let (_, event) =
+                                crate::handlers::direct_output_event(message)?.unwrap();
+                            crate::handlers::send_output_event(port.as_mut(), resolved.id, &event)?;
+                        } else {
+                            self.midi.send_direct_output(message)?;
+                        }
                     }
                 }
             }

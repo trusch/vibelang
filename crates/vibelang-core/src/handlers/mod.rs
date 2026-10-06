@@ -110,6 +110,12 @@ pub(crate) use voices::{voice_is_gated, voice_release_grace};
 pub use recordings::RecordingsHandler;
 
 #[cfg(feature = "midi")]
-pub(crate) use midi::direct_output_event;
+pub(crate) use midi::{
+    direct_output_event, open_named_midi_output, preflight_output_event, send_output_event,
+    MidirOutputOpener,
+};
 #[cfg(feature = "midi")]
-pub use midi::{MidiEventNotification, MidiHandler, MidiMessage, MidiOutputPort};
+pub use midi::{
+    MidiEventNotification, MidiHandler, MidiMessage, MidiOutputInventory, MidiOutputOpener,
+    MidiOutputPort,
+};

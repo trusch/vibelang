@@ -46,7 +46,12 @@ pub use callbacks::MidiCallbackManager;
 pub use clock::MidiClockManager;
 #[cfg(not(target_arch = "wasm32"))]
 pub use clock_thread::MidiClockThread;
-pub use output::{direct_output_event, MidiOutputManager, MidiOutputPort};
+pub use output::{
+    direct_output_event, MidiOutputInventory, MidiOutputManager, MidiOutputOpener, MidiOutputPort,
+};
+pub(crate) use output::{
+    open_named_midi_output, preflight_output_event, send_output_event, MidirOutputOpener,
+};
 pub use recording::MidiRecordingManager;
 pub use routing::MidiRoutingManager;
 pub use types::{CcRoute, KeyboardRoute, MidiEventNotification, MidiMessage, MidiRouting};

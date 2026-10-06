@@ -25,11 +25,22 @@ use super::midi2::{
     PerNotePressureBuilder,
 };
 
+/// Direction-specific identity for direct output; numeric handles remain positional.
+#[derive(Debug, Clone)]
+pub enum MidiDeviceOutput {
+    Numeric(MidiDeviceId),
+    Named(MidiOutputEndpoint),
+    Unavailable(String),
+}
+
 /// Handle to a MIDI device.
 #[derive(Debug, Clone, CustomType)]
 pub struct MidiDevice {
     /// Device ID.
     pub id: MidiDeviceId,
+
+    /// Direct-output identity, independent of the input ID.
+    pub output: MidiDeviceOutput,
 
     /// Device name.
     pub name: String,
@@ -66,12 +77,52 @@ impl MidiDevice {
     }
 
     fn output_endpoint(&self, action: &str) -> Result<MidiOutputEndpoint, Box<EvalAltResult>> {
-        resolve_midi_output_endpoint(&self.name).map_err(|error| {
+        let result = match &self.output {
+            MidiDeviceOutput::Named(endpoint) => Ok(endpoint.clone()),
+            // Numeric/input-only handles keep the existing exact-name clock
+            // convention; an unavailable direct selector never supplies an input index.
+            MidiDeviceOutput::Numeric(_) | MidiDeviceOutput::Unavailable(_) => {
+                resolve_midi_output_endpoint(&self.name).map_err(|error| error.to_string())
+            }
+        };
+        result.map_err(|error| {
             Box::new(EvalAltResult::ErrorRuntime(
                 format!("{action}(): {error}; no MIDI message was queued").into(),
                 Position::NONE,
             ))
         })
+    }
+
+    fn direct_output_id(&self) -> MidiDeviceId {
+        match &self.output {
+            MidiDeviceOutput::Numeric(id) => *id,
+            MidiDeviceOutput::Named(endpoint) => endpoint.id,
+            MidiDeviceOutput::Unavailable(_) => MidiDeviceId::new(u32::MAX),
+        }
+    }
+
+    fn queue_output(&self, message: MidiOutputMessage) -> Result<(), Box<EvalAltResult>> {
+        let message = match &self.output {
+            MidiDeviceOutput::Numeric(id) => {
+                context::with_state(|state| {
+                    state.midi_outputs.insert(*id);
+                });
+                message
+            }
+            MidiDeviceOutput::Named(endpoint) => MidiOutputMessage::Named {
+                endpoint: endpoint.clone(),
+                message: Box::new(message),
+            },
+            MidiDeviceOutput::Unavailable(reason) => {
+                return Err(
+                    format!("direct MIDI output: {reason}; no MIDI message was queued").into(),
+                );
+            }
+        };
+        context::with_state(|state| {
+            state.midi_output_messages.push(message);
+        });
+        Ok(())
     }
 
     /// Get the device ID as an integer.
@@ -303,11 +354,23 @@ impl MidiDevice {
     /// You can safely remove this call - methods like `note_on()`, `send_cc()`,
     /// and `enable_clock()` will automatically open the output.
     #[deprecated(note = "Devices are now auto-opened based on usage. This call can be removed.")]
-    pub fn open_output(self) -> Self {
-        context::with_state(|state| {
-            state.midi_outputs.insert(self.id);
-        });
-        self
+    pub fn open_output(self) -> Result<Self, Box<EvalAltResult>> {
+        match &self.output {
+            MidiDeviceOutput::Numeric(id) => context::with_state(|state| {
+                state.midi_outputs.insert(*id);
+            }),
+            MidiDeviceOutput::Named(endpoint) => context::with_state(|state| {
+                state
+                    .midi_output_messages
+                    .push(MidiOutputMessage::OpenNamed {
+                        endpoint: endpoint.clone(),
+                    });
+            }),
+            MidiDeviceOutput::Unavailable(reason) => {
+                return Err(format!("open_output(): {reason}").into())
+            }
+        }
+        Ok(self)
     }
 
     // === Direct MIDI Output Methods ===
@@ -328,16 +391,12 @@ impl MidiDevice {
         let note = Self::output_value("note_on", "note", note, 0, 127)?;
         let velocity = Self::output_value("note_on", "velocity", velocity, 0, 127)?;
         let msg = MidiOutputMessage::NoteOn {
-            device_id: self.id,
+            device_id: self.direct_output_id(),
             channel: (channel - 1) as u8,
             note: note as u8,
             velocity: velocity as u8,
         };
-        context::with_state(|state| {
-            state.midi_outputs.insert(self.id);
-            state.midi_output_messages.push(msg);
-        });
-        Ok(())
+        self.queue_output(msg)
     }
 
     /// Send a note-off message to this device.
@@ -349,15 +408,11 @@ impl MidiDevice {
         let channel = Self::output_value("note_off", "channel", channel, 1, 16)?;
         let note = Self::output_value("note_off", "note", note, 0, 127)?;
         let msg = MidiOutputMessage::NoteOff {
-            device_id: self.id,
+            device_id: self.direct_output_id(),
             channel: (channel - 1) as u8,
             note: note as u8,
         };
-        context::with_state(|state| {
-            state.midi_outputs.insert(self.id);
-            state.midi_output_messages.push(msg);
-        });
-        Ok(())
+        self.queue_output(msg)
     }
 
     /// Send a control change message to this device.
@@ -371,16 +426,12 @@ impl MidiDevice {
         let cc = Self::output_value("cc", "cc", cc, 0, 127)?;
         let value = Self::output_value("cc", "value", value, 0, 127)?;
         let msg = MidiOutputMessage::ControlChange {
-            device_id: self.id,
+            device_id: self.direct_output_id(),
             channel: (channel - 1) as u8,
             cc: cc as u8,
             value: value as u8,
         };
-        context::with_state(|state| {
-            state.midi_outputs.insert(self.id);
-            state.midi_output_messages.push(msg);
-        });
-        Ok(())
+        self.queue_output(msg)
     }
 
     /// Send a program change message to this device.
@@ -392,15 +443,11 @@ impl MidiDevice {
         let channel = Self::output_value("program_change", "channel", channel, 1, 16)?;
         let program = Self::output_value("program_change", "program", program, 0, 127)?;
         let msg = MidiOutputMessage::ProgramChange {
-            device_id: self.id,
+            device_id: self.direct_output_id(),
             channel: (channel - 1) as u8,
             program: program as u8,
         };
-        context::with_state(|state| {
-            state.midi_outputs.insert(self.id);
-            state.midi_output_messages.push(msg);
-        });
-        Ok(())
+        self.queue_output(msg)
     }
 
     /// Send a pitch bend message to this device.
@@ -412,15 +459,11 @@ impl MidiDevice {
         let channel = Self::output_value("pitch_bend", "channel", channel, 1, 16)?;
         let value = Self::output_value("pitch_bend", "value", value, -8192, 8191)?;
         let msg = MidiOutputMessage::PitchBend {
-            device_id: self.id,
+            device_id: self.direct_output_id(),
             channel: (channel - 1) as u8,
             value: value as i16,
         };
-        context::with_state(|state| {
-            state.midi_outputs.insert(self.id);
-            state.midi_output_messages.push(msg);
-        });
-        Ok(())
+        self.queue_output(msg)
     }
 
     // === MIDI 2.0 High-Resolution Output Methods ===
@@ -441,17 +484,13 @@ impl MidiDevice {
         let note = Self::output_value("note_on_hires", "note", note, 0, 127)?;
         let velocity = Self::output_value("note_on_hires", "velocity", velocity, 0, 65535)?;
         let msg = MidiOutputMessage::Midi2NoteOn {
-            device_id: self.id,
+            device_id: self.direct_output_id(),
             group: 0,
             channel: (channel - 1) as u8, // User-facing: 1-16
             note: note as u8,
             velocity: velocity as u16,
         };
-        context::with_state(|state| {
-            state.midi_outputs.insert(self.id);
-            state.midi_output_messages.push(msg);
-        });
-        Ok(())
+        self.queue_output(msg)
     }
 
     /// Send a high-resolution note-off message (MIDI 2.0).
@@ -465,17 +504,13 @@ impl MidiDevice {
         let note = Self::output_value("note_off_hires", "note", note, 0, 127)?;
         let velocity = Self::output_value("note_off_hires", "velocity", velocity, 0, 65535)?;
         let msg = MidiOutputMessage::Midi2NoteOff {
-            device_id: self.id,
+            device_id: self.direct_output_id(),
             group: 0,
             channel: (channel - 1) as u8, // User-facing: 1-16
             note: note as u8,
             velocity: velocity as u16,
         };
-        context::with_state(|state| {
-            state.midi_outputs.insert(self.id);
-            state.midi_output_messages.push(msg);
-        });
-        Ok(())
+        self.queue_output(msg)
     }
 
     /// Send a high-resolution control change message (MIDI 2.0).
@@ -489,17 +524,13 @@ impl MidiDevice {
         let cc = Self::output_value("cc_hires", "cc", cc, 0, 127)?;
         let value = Self::output_value("cc_hires", "value", value, 0, 4294967295)?;
         let msg = MidiOutputMessage::Midi2ControlChange {
-            device_id: self.id,
+            device_id: self.direct_output_id(),
             group: 0,
             channel: (channel - 1) as u8, // User-facing: 1-16
             controller: cc as u8,
             value: value as u32,
         };
-        context::with_state(|state| {
-            state.midi_outputs.insert(self.id);
-            state.midi_output_messages.push(msg);
-        });
-        Ok(())
+        self.queue_output(msg)
     }
 
     /// Send a high-resolution pitch bend message (MIDI 2.0).
@@ -507,16 +538,12 @@ impl MidiDevice {
         let channel = Self::output_value("pitch_bend_hires", "channel", channel, 1, 16)?;
         let value = Self::output_value("pitch_bend_hires", "value", value, 0, 4294967295)?;
         let msg = MidiOutputMessage::Midi2PitchBend {
-            device_id: self.id,
+            device_id: self.direct_output_id(),
             group: 0,
             channel: (channel - 1) as u8, // User-facing: 1-16
             value: value as u32,
         };
-        context::with_state(|state| {
-            state.midi_outputs.insert(self.id);
-            state.midi_output_messages.push(msg);
-        });
-        Ok(())
+        self.queue_output(msg)
     }
 
     /// Send a per-note pitch bend message (MIDI 2.0).
@@ -530,17 +557,13 @@ impl MidiDevice {
         let note = Self::output_value("send_per_note_bend", "note", note, 0, 127)?;
         let value = Self::output_value("send_per_note_bend", "value", value, 0, 4294967295)?;
         let msg = MidiOutputMessage::Midi2PerNotePitchBend {
-            device_id: self.id,
+            device_id: self.direct_output_id(),
             group: 0,
             channel: (channel - 1) as u8, // User-facing: 1-16
             note: note as u8,
             value: value as u32,
         };
-        context::with_state(|state| {
-            state.midi_outputs.insert(self.id);
-            state.midi_output_messages.push(msg);
-        });
-        Ok(())
+        self.queue_output(msg)
     }
 
     /// Send a per-note controller message (MIDI 2.0).
@@ -556,18 +579,14 @@ impl MidiDevice {
         let controller = Self::output_value("send_per_note_cc", "controller", controller, 0, 127)?;
         let value = Self::output_value("send_per_note_cc", "value", value, 0, 4294967295)?;
         let msg = MidiOutputMessage::Midi2PerNoteController {
-            device_id: self.id,
+            device_id: self.direct_output_id(),
             group: 0,
             channel: (channel - 1) as u8, // User-facing: 1-16
             note: note as u8,
             controller: controller as u8,
             value: value as u32,
         };
-        context::with_state(|state| {
-            state.midi_outputs.insert(self.id);
-            state.midi_output_messages.push(msg);
-        });
-        Ok(())
+        self.queue_output(msg)
     }
 
     /// Send a poly pressure (per-note aftertouch) message (MIDI 2.0).
@@ -582,17 +601,13 @@ impl MidiDevice {
         let pressure =
             Self::output_value("poly_pressure_hires", "pressure", pressure, 0, 4294967295)?;
         let msg = MidiOutputMessage::Midi2PolyPressure {
-            device_id: self.id,
+            device_id: self.direct_output_id(),
             group: 0,
             channel: (channel - 1) as u8, // User-facing: 1-16
             note: note as u8,
             pressure: pressure as u32,
         };
-        context::with_state(|state| {
-            state.midi_outputs.insert(self.id);
-            state.midi_output_messages.push(msg);
-        });
-        Ok(())
+        self.queue_output(msg)
     }
 
     // === Advanced Routing Builders ===

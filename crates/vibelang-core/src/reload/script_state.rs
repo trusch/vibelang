@@ -217,6 +217,14 @@ pub struct MidiCallbackConfig {
 #[cfg(feature = "midi")]
 #[derive(Clone, Debug, PartialEq)]
 pub enum MidiOutputMessage {
+    /// Explicit named open without a write (deprecated authoring compatibility).
+    OpenNamed { endpoint: MidiOutputEndpoint },
+    /// Direct output bound to an exact name in the output namespace.
+    /// The inner message's numeric ID is not used for routing.
+    Named {
+        endpoint: MidiOutputEndpoint,
+        message: Box<MidiOutputMessage>,
+    },
     // MIDI 1.0 messages
     /// Note on message.
     NoteOn {

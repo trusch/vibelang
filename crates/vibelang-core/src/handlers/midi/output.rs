@@ -852,7 +852,7 @@ impl MidiOutputPort for MidiOutputConnection {
     }
 }
 
-fn preflight_output_event(
+pub(crate) fn preflight_output_event(
     device: MidiDeviceId,
     event: &QueuedMidiEvent,
     capability: MidiOutputCapability,
@@ -913,6 +913,11 @@ pub fn direct_output_event(
 ) -> crate::Result<Option<(MidiDeviceId, QueuedMidiEvent)>> {
     use crate::reload::MidiOutputMessage as M;
     let (device, event) = match *message {
+        M::Named { .. } => {
+            return Err(Error::MidiError(
+                "named direct output must be resolved and opened by Runtime before dispatch".into(),
+            ))
+        }
         M::NoteOn {
             device_id,
             channel,
@@ -1062,7 +1067,9 @@ pub fn direct_output_event(
                 pressure,
             },
         ),
-        M::Start { .. } | M::Stop { .. } | M::Continue { .. } => return Ok(None),
+        M::OpenNamed { .. } | M::Start { .. } | M::Stop { .. } | M::Continue { .. } => {
+            return Ok(None)
+        }
     };
     event.validate()?;
     Ok(Some((device, event)))
@@ -1197,4 +1204,116 @@ impl<B: crate::Backend> super::MidiHandler<B> {
             })?;
         send_output_event(port, device, event)
     }
+}
+
+/// A single output enumeration whose port handles are retained through open.
+pub trait MidiOutputInventory: Send {
+    fn candidates(&self) -> Vec<(MidiDeviceId, String)>;
+    /// Read the name of the retained port handle immediately before connect.
+    fn current_name(&self, id: MidiDeviceId) -> crate::Result<String>;
+    fn connect(
+        self: Box<Self>,
+        endpoint: &crate::midi::MidiOutputEndpoint,
+    ) -> crate::Result<Box<dyn MidiOutputPort>>;
+}
+
+/// Supplies the actual output inventory at the direct-output open boundary.
+pub trait MidiOutputOpener: Send + Sync {
+    fn enumerate(&self) -> crate::Result<Box<dyn MidiOutputInventory>>;
+}
+
+pub struct MidirOutputOpener;
+
+struct MidirOutputInventory {
+    output: MidiOutput,
+    ports: Vec<midir::MidiOutputPort>,
+    candidates: Vec<(MidiDeviceId, String)>,
+}
+
+impl MidiOutputOpener for MidirOutputOpener {
+    fn enumerate(&self) -> crate::Result<Box<dyn MidiOutputInventory>> {
+        let output = MidiOutput::new("vibelang-direct-output").map_err(|error| {
+            Error::MidiError(format!("could not enumerate MIDI outputs: {error}"))
+        })?;
+        let ports = output.ports();
+        // Unreadable names cannot prove uniqueness, so fail closed.
+        let candidates = ports
+            .iter()
+            .enumerate()
+            .map(|(index, port)| {
+                output
+                    .port_name(port)
+                    .map(|name| (MidiDeviceId::new(index as u32), name))
+                    .map_err(|error| {
+                        Error::MidiError(format!("could not read MIDI output[{index}]: {error}"))
+                    })
+            })
+            .collect::<crate::Result<Vec<_>>>()?;
+        Ok(Box::new(MidirOutputInventory {
+            output,
+            ports,
+            candidates,
+        }))
+    }
+}
+
+impl MidiOutputInventory for MidirOutputInventory {
+    fn candidates(&self) -> Vec<(MidiDeviceId, String)> {
+        self.candidates.clone()
+    }
+
+    fn current_name(&self, id: MidiDeviceId) -> crate::Result<String> {
+        let port = self.ports.get(id.raw() as usize).ok_or_else(|| {
+            Error::MidiError(format!("output[{}] is stale; no retained port", id.raw()))
+        })?;
+        self.output
+            .port_name(port)
+            .map_err(|error| Error::MidiError(format!("output[{}] is stale: {error}", id.raw())))
+    }
+
+    fn connect(
+        self: Box<Self>,
+        endpoint: &crate::midi::MidiOutputEndpoint,
+    ) -> crate::Result<Box<dyn MidiOutputPort>> {
+        let port = self
+            .ports
+            .get(endpoint.id.raw() as usize)
+            .ok_or_else(|| Error::MidiError(format!("{endpoint} is stale; no retained port")))?;
+        // Connect the retained port handle, never re-enumerate by numeric index.
+        let connection = self
+            .output
+            .connect(port, "vibelang-direct-output")
+            .map_err(|error| Error::MidiError(format!("could not connect {endpoint}: {error}")))?;
+        Ok(Box::new(connection))
+    }
+}
+
+pub(crate) fn open_named_midi_output(
+    opener: &dyn MidiOutputOpener,
+    requested: &crate::midi::MidiOutputEndpoint,
+) -> crate::Result<(crate::midi::MidiOutputEndpoint, Box<dyn MidiOutputPort>)> {
+    let resolve_and_open = || {
+        let inventory = opener.enumerate()?;
+        let endpoint = crate::midi::resolve_midi_output_endpoint_from(
+            &requested.stable_name,
+            &inventory.candidates(),
+        )
+        .map_err(|error| Error::MidiError(error.to_string()))?;
+        let current_name = inventory.current_name(endpoint.id)?;
+        if current_name != endpoint.stable_name {
+            return Err(Error::MidiError(format!(
+                "{endpoint} is stale; retained output port is now {current_name:?}; no MIDI write was made"
+            )));
+        }
+        let port = inventory.connect(&endpoint)?;
+        Ok((endpoint, port))
+    };
+    resolve_and_open().map_err(|error: Error| Error::MidiOutputFailed {
+        device: requested.id,
+        operation: "open named direct output".into(),
+        reason: format!(
+            "output {:?}: {error}; no direct MIDI message was sent",
+            requested.stable_name
+        ),
+    })
 }

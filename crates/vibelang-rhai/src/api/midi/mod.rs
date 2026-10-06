@@ -45,7 +45,7 @@ mod routing;
 
 pub use bend_mapping::BendMapping;
 pub use cc_mapping::CcMapping;
-pub use device::MidiDevice;
+pub use device::{MidiDevice, MidiDeviceOutput};
 
 pub use midi2::{
     Cc32Route, GroupRoute, PerNoteControllerBuilder, PerNotePitchBendBuilder,
@@ -60,198 +60,211 @@ use vibelang_core::types::MidiDeviceId;
 
 use crate::context;
 
-/// List all available MIDI devices.
-///
-/// Returns an array of MidiDevice objects.
-pub fn list_midi_devices() -> Array {
-    use midir::{MidiInput, MidiOutput};
-    use std::collections::HashMap;
-
-    let mut devices = Vec::new();
-    let mut seen_names: HashMap<String, usize> = HashMap::new();
-
-    // List input devices
-    if let Ok(midi_in) = MidiInput::new("vibelang-rhai-list") {
-        for (idx, port) in midi_in.ports().iter().enumerate() {
-            if let Ok(name) = midi_in.port_name(port) {
-                let device = MidiDevice {
-                    id: MidiDeviceId::new(idx as u32),
-                    name: name.clone(),
-                    has_input: true,
-                    has_output: false,
-                    channel: 0,
-                    default_note: None,
-                };
-                devices.push(Dynamic::from(device));
-                seen_names.insert(name, idx);
-            }
-        }
-    }
-
-    // List output devices
-    if let Ok(midi_out) = MidiOutput::new("vibelang-rhai-list") {
-        for port in midi_out.ports().iter() {
-            if let Ok(name) = midi_out.port_name(port) {
-                // Check if we already have this device from input
-                if let Some(&existing_idx) = seen_names.get(&name) {
-                    // Update the existing device
-                    if let Some(dev) = devices.get_mut(existing_idx) {
-                        if let Some(d) = dev.clone().try_cast::<MidiDevice>() {
-                            let mut updated = d;
-                            updated.has_output = true;
-                            *dev = Dynamic::from(updated);
-                        }
-                    }
-                } else {
-                    let device = MidiDevice {
-                        id: MidiDeviceId::new(devices.len() as u32),
-                        name,
-                        has_input: false,
-                        has_output: true,
-                        channel: 0,
-                        default_note: None,
-                    };
-                    devices.push(Dynamic::from(device));
-                }
-            }
-        }
-    }
-
-    for input in list_pipewire_midi2_inputs() {
-        let device = MidiDevice {
-            id: input.id,
-            name: input.name,
-            has_input: true,
-            has_output: false,
-            channel: 0,
-            default_note: None,
-        };
-        devices.push(Dynamic::from(device));
-    }
-
-    for input in vibelang_core::midi::list_alsa_ump_inputs() {
-        let device = MidiDevice {
-            id: input.id,
-            name: input.name,
-            has_input: true,
-            has_output: false,
-            channel: 0,
-            default_note: None,
-        };
-        devices.push(Dynamic::from(device));
-    }
-
-    devices
+/// Direction-separated discovery data. IDs are local to each inventory.
+#[derive(Clone, Default)]
+pub struct MidiDeviceInventory {
+    pub inputs: Vec<(MidiDeviceId, String)>,
+    pub outputs: Vec<(MidiDeviceId, String)>,
+    pub input_aliases: Vec<(MidiDeviceId, String)>,
 }
 
-/// Get a MIDI device by name (partial match) or index.
-pub fn midi_device(name_or_idx: String) -> MidiDevice {
+fn device_inventory() -> MidiDeviceInventory {
     use midir::{MidiInput, MidiOutput};
-
-    // Try to parse as index first
-    if let Ok(idx) = name_or_idx.parse::<u32>() {
-        if let Ok(midi_in) = MidiInput::new("vibelang-rhai-get") {
-            if let Some(port) = midi_in.ports().get(idx as usize) {
-                if let Ok(name) = midi_in.port_name(port) {
-                    return MidiDevice {
-                        id: MidiDeviceId::new(idx),
-                        name,
-                        has_input: true,
-                        has_output: false,
-                        channel: 0,
-                        default_note: None,
-                    };
-                }
-            }
-        }
+    let mut inventory = MidiDeviceInventory::default();
+    if let Ok(input) = MidiInput::new("vibelang-rhai-discovery") {
+        inventory.inputs = input
+            .ports()
+            .iter()
+            .enumerate()
+            .filter_map(|(index, port)| {
+                input
+                    .port_name(port)
+                    .ok()
+                    .map(|name| (MidiDeviceId::new(index as u32), name))
+            })
+            .collect();
     }
-
-    // Search by name (partial match)
-    if let Ok(midi_in) = MidiInput::new("vibelang-rhai-get") {
-        for (idx, port) in midi_in.ports().iter().enumerate() {
-            if let Ok(name) = midi_in.port_name(port) {
-                if name.to_lowercase().contains(&name_or_idx.to_lowercase()) {
-                    return MidiDevice {
-                        id: MidiDeviceId::new(idx as u32),
-                        name,
-                        has_input: true,
-                        has_output: false,
-                        channel: 0,
-                        default_note: None,
-                    };
-                }
-            }
-        }
+    if let Ok(output) = MidiOutput::new("vibelang-rhai-discovery") {
+        inventory.outputs = output
+            .ports()
+            .iter()
+            .enumerate()
+            .filter_map(|(index, port)| {
+                output
+                    .port_name(port)
+                    .ok()
+                    .map(|name| (MidiDeviceId::new(index as u32), name))
+            })
+            .collect();
     }
-
-    // If not found in inputs, try outputs
-    if let Ok(midi_out) = MidiOutput::new("vibelang-rhai-get") {
-        for (idx, port) in midi_out.ports().iter().enumerate() {
-            if let Ok(name) = midi_out.port_name(port) {
-                if name.to_lowercase().contains(&name_or_idx.to_lowercase()) {
-                    return MidiDevice {
-                        id: MidiDeviceId::new(idx as u32),
-                        name,
-                        has_input: false,
-                        has_output: true,
-                        channel: 0,
-                        default_note: None,
-                    };
-                }
-            }
-        }
-    }
-
-    let needle = name_or_idx.to_lowercase();
     for input in vibelang_core::midi::list_alsa_ump_inputs() {
-        if input.name.to_lowercase().contains(&needle)
-            || input.node.to_lowercase().contains(&needle)
-        {
-            return MidiDevice {
-                id: input.id,
-                name: input.name,
-                has_input: true,
-                has_output: false,
-                channel: 0,
-                default_note: None,
-            };
-        }
+        inventory.input_aliases.push((input.id, input.node));
+        inventory.inputs.push((input.id, input.name));
     }
-
     for input in list_pipewire_midi2_inputs() {
-        if input.name.to_lowercase().contains(&needle)
-            || input.target_object.to_lowercase().contains(&needle)
-        {
-            return MidiDevice {
-                id: input.id,
-                name: input.name,
-                has_input: true,
-                has_output: false,
-                channel: 0,
-                default_note: None,
-            };
-        }
+        inventory
+            .input_aliases
+            .push((input.id, input.target_object));
+        inventory.inputs.push((input.id, input.name));
     }
+    inventory
+}
 
-    // Return a placeholder if not found — use sentinel ID so open_output/clock
-    // registration fail loudly instead of silently targeting device 0.
-    log::warn!(
-        "[MIDI] midi_device(\"{}\"): device not found, MIDI operations will be no-ops",
-        name_or_idx
-    );
+fn named_output(query: &str, outputs: &[(MidiDeviceId, String)]) -> MidiDeviceOutput {
+    use vibelang_core::midi::resolve_midi_output_endpoint_from;
+    let needle = query.to_lowercase();
+    let exact = outputs
+        .iter()
+        .filter(|(_, name)| name == query)
+        .cloned()
+        .collect::<Vec<_>>();
+    let matching = if exact.is_empty() {
+        outputs
+            .iter()
+            .filter(|(_, name)| name.to_lowercase().contains(&needle))
+            .cloned()
+            .collect::<Vec<_>>()
+    } else {
+        exact
+    };
+    match matching.as_slice() {
+        [(_, name)] => match resolve_midi_output_endpoint_from(name, outputs) {
+            Ok(endpoint) => MidiDeviceOutput::Named(endpoint),
+            Err(error) => MidiDeviceOutput::Unavailable(error.to_string()),
+        },
+        [] => MidiDeviceOutput::Unavailable(format!("MIDI output matching {query:?} is missing")),
+        _ => MidiDeviceOutput::Unavailable(format!(
+            "MIDI output matching {query:?} is ambiguous: {}; choose a unique exact output name",
+            matching
+                .iter()
+                .map(|(id, name)| format!("output[{}] {name:?}", id.raw()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
+fn midi_device_from_inventory(query: String, inventory: &MidiDeviceInventory) -> MidiDevice {
+    if let Ok(index) = query.parse::<u32>() {
+        let id = MidiDeviceId::new(index);
+        let input = inventory
+            .inputs
+            .iter()
+            .find(|(candidate, _)| *candidate == id);
+        let output = inventory
+            .outputs
+            .iter()
+            .find(|(candidate, _)| *candidate == id);
+        return MidiDevice {
+            id,
+            output: MidiDeviceOutput::Numeric(id),
+            name: input
+                .or(output)
+                .map(|(_, name)| name.clone())
+                .unwrap_or_else(|| format!("Unknown: {index}")),
+            has_input: input.is_some(),
+            has_output: output.is_some(),
+            channel: 0,
+            default_note: None,
+        };
+    }
+    let needle = query.to_lowercase();
+    let input = inventory.inputs.iter().find(|(id, name)| {
+        name.to_lowercase().contains(&needle)
+            || inventory
+                .input_aliases
+                .iter()
+                .any(|(alias_id, alias)| alias_id == id && alias.to_lowercase().contains(&needle))
+    });
+    let output = named_output(&query, &inventory.outputs);
+    let output_endpoint = match &output {
+        MidiDeviceOutput::Named(endpoint) => Some(endpoint),
+        _ => None,
+    };
     MidiDevice {
-        id: MidiDeviceId::new(u32::MAX),
-        name: format!("Unknown: {}", name_or_idx),
-        has_input: false,
-        has_output: false,
+        id: input
+            .map(|(id, _)| *id)
+            .or_else(|| output_endpoint.map(|endpoint| endpoint.id))
+            .unwrap_or(MidiDeviceId::new(u32::MAX)),
+        name: input
+            .map(|(_, name)| name.clone())
+            .or_else(|| output_endpoint.map(|endpoint| endpoint.stable_name.clone()))
+            .unwrap_or_else(|| format!("Unknown: {query}")),
+        has_input: input.is_some(),
+        has_output: output_endpoint.is_some(),
+        output,
         channel: 0,
         default_note: None,
     }
 }
 
-/// Get a MIDI device by index.
+fn list_midi_devices_from_inventory(inventory: &MidiDeviceInventory) -> Array {
+    let mut devices = Vec::new();
+    for (id, name) in &inventory.inputs {
+        devices.push(Dynamic::from(MidiDevice {
+            id: *id,
+            name: name.clone(),
+            has_input: true,
+            has_output: inventory.outputs.iter().any(|(_, output)| output == name),
+            output: named_output(name, &inventory.outputs),
+            channel: 0,
+            default_note: None,
+        }));
+    }
+    for (id, name) in &inventory.outputs {
+        if !inventory.inputs.iter().any(|(_, input)| input == name) {
+            devices.push(Dynamic::from(MidiDevice {
+                id: *id,
+                name: name.clone(),
+                has_input: false,
+                has_output: true,
+                output: named_output(name, &inventory.outputs),
+                channel: 0,
+                default_note: None,
+            }));
+        }
+    }
+    devices
+}
+
+/// List available handles with separate input and named-output identities.
+pub fn list_midi_devices() -> Array {
+    list_midi_devices_from_inventory(&device_inventory())
+}
+
+/// Get a device by partial name or explicit positional index.
+///
+/// Input methods retain input-first IDs. Direct output independently selects an
+/// exact output name, or a unique case-insensitive substring, and retains that
+/// full name through Runtime open. Missing/ambiguous output leaves input usable
+/// but direct output returns an error. Integer and numeric-string handles keep
+/// the existing numeric output connection/cache namespace without name rebinding.
+/// Clock/transport always retain stable output names, including numeric handles.
+pub fn midi_device(name_or_idx: String) -> MidiDevice {
+    midi_device_from_inventory(name_or_idx, &device_inventory())
+}
+
 pub fn midi_device_by_id(id: i64) -> MidiDevice {
     midi_device(id.to_string())
+}
+
+/// Replace discovery with an inventory provider while retaining the exported
+/// functions and production selection policy. Useful for embedded hosts/tests.
+pub fn register_device_inventory(
+    engine: &mut Engine,
+    inventory: std::sync::Arc<dyn Fn() -> MidiDeviceInventory + Send + Sync>,
+) {
+    let by_name = inventory.clone();
+    engine.register_fn("midi_device", move |name: String| {
+        midi_device_from_inventory(name, &by_name())
+    });
+    let by_index = inventory.clone();
+    engine.register_fn("midi_device", move |index: i64| {
+        midi_device_from_inventory(index.to_string(), &by_index())
+    });
+    engine.register_fn("list_midi_devices", move || {
+        list_midi_devices_from_inventory(&inventory())
+    });
 }
 
 /// Declare a stable, optional MIDI-1 input by logical role and exact ALSA client.
@@ -270,6 +283,9 @@ pub fn midi_input(role: String, exact_client: String) -> MidiDevice {
 
     MidiDevice {
         id: intent.device_id,
+        output: MidiDeviceOutput::Unavailable(
+            "midi_input() declares input only; use midi_device(output_name) for output".into(),
+        ),
         name: intent.exact_client,
         has_input: true,
         has_output: false,

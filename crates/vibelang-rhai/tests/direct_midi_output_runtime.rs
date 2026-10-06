@@ -4,14 +4,17 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use vibelang_core::reload::{MidiOutputMessage, ScriptState};
+use vibelang_core::midi::MidiOutputEndpoint;
+use vibelang_core::reload::{LooperControl, LooperSource, MidiOutputMessage, ScriptState};
 use vibelang_core::traits::MidiOutputCapability;
 use vibelang_core::types::MidiDeviceId;
 use vibelang_core::{
-    AddAction, Backend, BufferId, BufferInfo, Error, MidiHandler, MidiOutputPort, NodeId, ParamMap,
-    ReloadMessage, Runtime,
+    AddAction, Backend, BufferId, BufferInfo, Error, MidiHandler, MidiOutputInventory,
+    MidiOutputOpener, MidiOutputPort, NodeId, ParamMap, ReloadMessage, Runtime,
 };
-use vibelang_rhai::api::midi::MidiDevice;
+use vibelang_rhai::api::midi::{
+    register_device_inventory, MidiDevice, MidiDeviceInventory, MidiDeviceOutput,
+};
 use vibelang_rhai::ScriptEngine;
 
 const DEVICE: MidiDeviceId = MidiDeviceId::new(42);
@@ -110,6 +113,7 @@ fn engine() -> ScriptEngine {
         .engine_mut()
         .register_fn("recording_device", || MidiDevice {
             id: DEVICE,
+            output: MidiDeviceOutput::Numeric(DEVICE),
             name: "recording output".into(),
             has_input: false,
             has_output: true,
@@ -477,5 +481,693 @@ fn authored_message_to_an_unopened_output_returns_structured_failure() {
         .unwrap_err();
     assert!(
         matches!(error, Error::MidiOutputFailed { device, reason, .. } if device == DEVICE && reason.contains("output is not open"))
+    );
+}
+
+fn discovery(inputs: &[&str], outputs: &[&str]) -> MidiDeviceInventory {
+    let enumerate = |names: &[&str]| {
+        names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| (MidiDeviceId::new(index as u32), (*name).to_string()))
+            .collect()
+    };
+    MidiDeviceInventory {
+        inputs: enumerate(inputs),
+        outputs: enumerate(outputs),
+        ..Default::default()
+    }
+}
+
+fn discovered_engine(inventory: MidiDeviceInventory) -> ScriptEngine {
+    let mut engine = ScriptEngine::new();
+    // Inject enumeration only: the registered public functions use the same
+    // discovery/selection implementation as the default hardware provider.
+    register_device_inventory(engine.engine_mut(), Arc::new(move || inventory.clone()));
+    engine
+}
+
+fn author_named(inputs: &[&str], outputs: &[&str], body: &str) -> ScriptState {
+    discovered_engine(discovery(inputs, outputs))
+        .execute(&format!("let d = midi_device(\"Synth\"); {body}"))
+        .unwrap()
+}
+
+#[derive(Default)]
+struct OutputObservation {
+    enumerations: usize,
+    opens: Vec<(MidiDeviceId, String)>,
+    writes: Vec<(String, Write)>,
+}
+
+struct OutputInventoryState {
+    names: Vec<String>,
+    current_names: Option<Vec<String>>,
+    enumeration_failure: bool,
+    connect_failure: bool,
+    capability: MidiOutputCapability,
+    fail_after: Option<usize>,
+}
+
+struct RecordingOpener {
+    inventory: Arc<Mutex<OutputInventoryState>>,
+    observed: Arc<Mutex<OutputObservation>>,
+}
+
+struct RecordingInventory {
+    names: Vec<String>,
+    current_names: Vec<String>,
+    connect_failure: bool,
+    capability: MidiOutputCapability,
+    fail_after: Option<usize>,
+    observed: Arc<Mutex<OutputObservation>>,
+}
+
+impl MidiOutputOpener for RecordingOpener {
+    fn enumerate(&self) -> vibelang_core::Result<Box<dyn MidiOutputInventory>> {
+        let inventory = self.inventory.lock().unwrap();
+        self.observed.lock().unwrap().enumerations += 1;
+        if inventory.enumeration_failure {
+            return Err(Error::MidiError("injected inventory unavailable".into()));
+        }
+        Ok(Box::new(RecordingInventory {
+            names: inventory.names.clone(),
+            current_names: inventory
+                .current_names
+                .clone()
+                .unwrap_or_else(|| inventory.names.clone()),
+            connect_failure: inventory.connect_failure,
+            capability: inventory.capability,
+            fail_after: inventory.fail_after,
+            observed: self.observed.clone(),
+        }))
+    }
+}
+
+impl MidiOutputInventory for RecordingInventory {
+    fn candidates(&self) -> Vec<(MidiDeviceId, String)> {
+        self.names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| (MidiDeviceId::new(index as u32), name.clone()))
+            .collect()
+    }
+    fn current_name(&self, id: MidiDeviceId) -> vibelang_core::Result<String> {
+        self.current_names
+            .get(id.raw() as usize)
+            .cloned()
+            .ok_or_else(|| Error::MidiError("retained port disappeared".into()))
+    }
+    fn connect(
+        self: Box<Self>,
+        endpoint: &MidiOutputEndpoint,
+    ) -> vibelang_core::Result<Box<dyn MidiOutputPort>> {
+        if self.connect_failure {
+            return Err(Error::MidiError("injected connect failure".into()));
+        }
+        // This is the selected physical port, indexed into the supplied
+        // snapshot. No name selection/resolution or dispatch is copied here.
+        let name = self.current_names[endpoint.id.raw() as usize].clone();
+        self.observed
+            .lock()
+            .unwrap()
+            .opens
+            .push((endpoint.id, name.clone()));
+        Ok(Box::new(TargetPort {
+            name,
+            capability: self.capability,
+            fail_after: self.fail_after,
+            observed: self.observed.clone(),
+        }))
+    }
+}
+
+struct TargetPort {
+    name: String,
+    capability: MidiOutputCapability,
+    fail_after: Option<usize>,
+    observed: Arc<Mutex<OutputObservation>>,
+}
+
+impl TargetPort {
+    fn write(&self, write: Write) -> Result<(), String> {
+        let mut observed = self.observed.lock().unwrap();
+        if self.fail_after == Some(observed.writes.len()) {
+            return Err(format!("{} output disconnected", self.name));
+        }
+        observed.writes.push((self.name.clone(), write));
+        Ok(())
+    }
+}
+
+impl MidiOutputPort for TargetPort {
+    fn capability(&self) -> MidiOutputCapability {
+        self.capability
+    }
+    fn send_midi1(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.write(Write::Midi1(bytes.to_vec()))
+    }
+    fn send_ump(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.write(Write::Ump(bytes.to_vec()))
+    }
+}
+
+type NamedFixture = (
+    Runtime<NoAudio>,
+    Arc<Mutex<OutputInventoryState>>,
+    Arc<Mutex<OutputObservation>>,
+);
+
+fn named_runtime(outputs: &[&str]) -> NamedFixture {
+    let mut runtime = Runtime::new(NoAudio);
+    let inventory = Arc::new(Mutex::new(OutputInventoryState {
+        names: outputs.iter().map(|name| (*name).to_string()).collect(),
+        current_names: None,
+        enumeration_failure: false,
+        connect_failure: false,
+        capability: MidiOutputCapability::Midi1Only,
+        fail_after: None,
+    }));
+    let observed = Arc::new(Mutex::new(OutputObservation::default()));
+    runtime.set_midi_output_opener(Arc::new(RecordingOpener {
+        inventory: inventory.clone(),
+        observed: observed.clone(),
+    }));
+    (runtime, inventory, observed)
+}
+
+fn assert_named_endpoint(state: &ScriptState, id: u32, name: &str) {
+    assert!(
+        state.midi_outputs.is_empty(),
+        "named direct output must not enqueue input/numeric output IDs"
+    );
+    let MidiOutputMessage::Named { endpoint, message } = &state.midi_output_messages[0] else {
+        panic!("expected named direct message")
+    };
+    assert_eq!(endpoint.id, MidiDeviceId::new(id));
+    assert_eq!(endpoint.stable_name, name);
+    assert!(
+        matches!(message.as_ref(), MidiOutputMessage::ProgramChange { device_id, .. } if *device_id == endpoint.id)
+    );
+}
+
+#[tokio::test]
+async fn public_named_device_opens_synth_output_not_matching_input_index_or_cached_other() {
+    let state = author_named(&["Synth"], &["Other", "Synth"], "d.program_change(1, 42);");
+    assert_named_endpoint(&state, 1, "Synth");
+    let (mut runtime, _, observed) = named_runtime(&["Other", "Synth"]);
+    runtime
+        .install_midi_output(
+            MidiDeviceId::new(0),
+            Box::new(TargetPort {
+                name: "cached Other".into(),
+                capability: MidiOutputCapability::Midi1Only,
+                fail_after: None,
+                observed: observed.clone(),
+            }),
+        )
+        .unwrap();
+    apply(&mut runtime, state).await.unwrap();
+    let observed = observed.lock().unwrap();
+    assert_eq!(observed.opens, vec![(MidiDeviceId::new(1), "Synth".into())]);
+    assert_eq!(
+        observed.writes,
+        vec![("Synth".into(), Write::Midi1(vec![0xC0, 42]))]
+    );
+}
+
+#[tokio::test]
+async fn named_output_reorders_between_authoring_and_open_without_using_numeric_cache() {
+    let state = author_named(
+        &["Other Input", "Synth"],
+        &["Other", "Synth"],
+        "d.program_change(1, 42);",
+    );
+    let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
+    runtime
+        .install_midi_output(
+            MidiDeviceId::new(1),
+            Box::new(TargetPort {
+                name: "cached Other at old index".into(),
+                capability: MidiOutputCapability::Midi1Only,
+                fail_after: None,
+                observed: observed.clone(),
+            }),
+        )
+        .unwrap();
+    apply(&mut runtime, state).await.unwrap();
+    let observed = observed.lock().unwrap();
+    assert_eq!(observed.opens, vec![(MidiDeviceId::new(0), "Synth".into())]);
+    assert_eq!(
+        observed.writes,
+        vec![("Synth".into(), Write::Midi1(vec![0xC0, 42]))]
+    );
+}
+
+#[tokio::test]
+async fn identical_midi_only_reload_reopens_by_name_after_output_inventory_changes() {
+    let state = author_named(&["Synth"], &["Other", "Synth"], "d.program_change(1, 42);");
+    let (mut runtime, inventory, observed) = named_runtime(&["Other", "Synth"]);
+    apply(&mut runtime, state.clone()).await.unwrap();
+    inventory.lock().unwrap().names = vec!["Synth".into(), "Other".into()];
+    apply(&mut runtime, state).await.unwrap();
+    let observed = observed.lock().unwrap();
+    assert_eq!(observed.enumerations, 2);
+    assert_eq!(
+        observed.opens,
+        vec![
+            (MidiDeviceId::new(1), "Synth".into()),
+            (MidiDeviceId::new(0), "Synth".into())
+        ]
+    );
+    assert_eq!(
+        observed.writes,
+        vec![("Synth".into(), Write::Midi1(vec![0xC0, 42])); 2]
+    );
+}
+
+#[tokio::test]
+async fn partial_discovery_retains_full_output_name_independently_of_input_port_label() {
+    let state = author_named(
+        &["Synth Keyboard In"],
+        &["Other", "Synth Sound Out"],
+        "d.program_change(1, 42);",
+    );
+    assert_named_endpoint(&state, 1, "Synth Sound Out");
+    let (mut runtime, _, observed) = named_runtime(&["Synth Sound Out", "Other"]);
+    apply(&mut runtime, state).await.unwrap();
+    assert_eq!(
+        observed.lock().unwrap().writes,
+        vec![("Synth Sound Out".into(), Write::Midi1(vec![0xC0, 42]))]
+    );
+}
+
+#[tokio::test]
+async fn input_only_and_ambiguous_output_authoring_rejects_without_queuing_or_writing() {
+    for outputs in [
+        vec!["Other"],
+        vec!["Synth", "Synth"],
+        vec!["Synth Left", "Synth Right"],
+    ] {
+        let mut engine = discovered_engine(discovery(&["Synth"], &outputs));
+        let error = engine
+            .execute("midi_device(\"Synth\").program_change(1, 42);")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("missing") || error.contains("ambiguous"),
+            "{error}"
+        );
+        let state = engine
+            .execute(
+                "let d = midi_device(\"Synth\"); try { d.program_change(1, 42); } catch (err) { }",
+            )
+            .unwrap();
+        assert!(state.midi_outputs.is_empty() && state.midi_output_messages.is_empty());
+        let (mut runtime, _, observed) = named_runtime(&outputs);
+        apply(&mut runtime, state).await.unwrap();
+        let observed = observed.lock().unwrap();
+        assert_eq!(observed.enumerations, 0);
+        assert!(observed.opens.is_empty() && observed.writes.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn named_output_missing_or_ambiguous_at_apply_fails_whole_direct_batch_before_writes() {
+    let mut engine = discovered_engine(discovery(&["Synth"], &["Other", "Synth"]));
+    let state = engine
+        .execute(
+            "midi_device(0).program_change(1, 9); midi_device(\"Synth\").program_change(1, 42);",
+        )
+        .unwrap();
+    for outputs in [
+        vec!["Other"],
+        vec!["Synth Replacement"],
+        vec!["Synth", "Synth"],
+    ] {
+        let (mut runtime, _, observed) = named_runtime(&outputs);
+        runtime
+            .install_midi_output(
+                MidiDeviceId::new(0),
+                Box::new(TargetPort {
+                    name: "Other".into(),
+                    capability: MidiOutputCapability::Midi1Only,
+                    fail_after: None,
+                    observed: observed.clone(),
+                }),
+            )
+            .unwrap();
+        let error = apply(&mut runtime, state.clone()).await.unwrap_err();
+        assert!(
+            matches!(direct_error(&error), Error::MidiOutputFailed { reason, .. } if reason.contains("Synth") && (reason.contains("missing") || reason.contains("ambiguous")))
+        );
+        let observed = observed.lock().unwrap();
+        assert!(observed.opens.is_empty() && observed.writes.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn retained_port_name_change_is_rejected_by_production_open_check_before_connect_or_write() {
+    let state = author_named(&["Synth"], &["Other", "Synth"], "d.program_change(1, 42);");
+    let (mut runtime, inventory, observed) = named_runtime(&["Other", "Synth"]);
+    inventory.lock().unwrap().current_names = Some(vec!["Other".into(), "Different Device".into()]);
+    let error = apply(&mut runtime, state).await.unwrap_err();
+    assert!(
+        matches!(direct_error(&error), Error::MidiOutputFailed { reason, .. } if reason.contains("stale") && reason.contains("Different Device"))
+    );
+    let observed = observed.lock().unwrap();
+    assert!(observed.opens.is_empty() && observed.writes.is_empty());
+}
+
+#[tokio::test]
+async fn output_inventory_and_connect_failures_reach_real_reload_barrier_without_write() {
+    for enumeration_failure in [true, false] {
+        let state = author_named(&["Synth"], &["Other", "Synth"], "d.program_change(1, 42);");
+        let (mut runtime, inventory, observed) = named_runtime(&["Other", "Synth"]);
+        {
+            let mut inventory = inventory.lock().unwrap();
+            inventory.enumeration_failure = enumeration_failure;
+            inventory.connect_failure = !enumeration_failure;
+        }
+        let error = apply(&mut runtime, state).await.unwrap_err();
+        assert!(
+            matches!(direct_error(&error), Error::MidiOutputFailed { reason, .. } if reason.contains("Synth") && reason.contains("injected"))
+        );
+        let observed = observed.lock().unwrap();
+        assert!(observed.opens.is_empty() && observed.writes.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn explicit_numeric_string_and_integer_handles_keep_positional_output_policy() {
+    let mut engine = discovered_engine(discovery(&["Synth"], &["Other", "Synth"]));
+    let state = engine.execute("midi_device(0).program_change(1, 9); midi_device(\"0\").program_change(16, 42); midi_device(1).note_on(1, 60, 127);").unwrap();
+    let (mut runtime, _, observed) = named_runtime(&["Other", "Synth"]);
+    for (id, name) in [(0, "Other"), (1, "Synth")] {
+        runtime
+            .install_midi_output(
+                MidiDeviceId::new(id),
+                Box::new(TargetPort {
+                    name: name.into(),
+                    capability: MidiOutputCapability::Midi1Only,
+                    fail_after: None,
+                    observed: observed.clone(),
+                }),
+            )
+            .unwrap();
+    }
+    apply(&mut runtime, state).await.unwrap();
+    let observed = observed.lock().unwrap();
+    assert_eq!(
+        observed.enumerations, 0,
+        "explicit numeric output is not name-rebound"
+    );
+    assert_eq!(
+        observed.writes,
+        vec![
+            ("Other".into(), Write::Midi1(vec![0xC0, 9])),
+            ("Other".into(), Write::Midi1(vec![0xCF, 42])),
+            ("Synth".into(), Write::Midi1(vec![0x90, 60, 127])),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn discovered_list_handles_also_retain_direction_specific_output_identity() {
+    let mut engine = discovered_engine(discovery(&["Synth"], &["Other", "Synth"]));
+    let state = engine
+        .execute(
+            r#"for d in list_midi_devices() {
+        if d.name == "Synth" { d.program_change(1, 42); }
+        else if d.name == "Other" { d.program_change(1, 9); }
+    }"#,
+        )
+        .unwrap();
+    assert_named_endpoint(&state, 1, "Synth");
+    let (mut runtime, _, observed) = named_runtime(&["Other", "Synth"]);
+    apply(&mut runtime, state).await.unwrap();
+    assert_eq!(
+        observed.lock().unwrap().writes,
+        vec![
+            ("Synth".into(), Write::Midi1(vec![0xC0, 42])),
+            ("Other".into(), Write::Midi1(vec![0xC0, 9]))
+        ]
+    );
+}
+
+#[tokio::test]
+async fn named_direct_families_preserve_exact_midi1_conversion_and_actual_native_transport() {
+    let body = "d.program_change(16, 42); d.note_on(1, 60, 127); d.note_off(1, 60); d.cc(1, 74, 64); d.pitch_bend(1, 0); d.note_on_hires(1, 60, 65535); d.note_off_hires(1, 60, 65535); d.cc_hires(1, 74, 305419896); d.pitch_bend_hires(1, 2147483648); d.poly_pressure_hires(1, 60, 4294967295);";
+    for native in [false, true] {
+        let state = author_named(&["Synth"], &["Other", "Synth"], body);
+        let (mut runtime, inventory, observed) = named_runtime(&["Other", "Synth"]);
+        if native {
+            inventory.lock().unwrap().capability = MidiOutputCapability::Midi2Native;
+        }
+        apply(&mut runtime, state).await.unwrap();
+        let expected = if native {
+            vec![
+                Write::Ump(vec![0x20, 0xCF, 42, 0]),
+                Write::Ump(vec![0x20, 0x90, 60, 127]),
+                Write::Ump(vec![0x20, 0x80, 60, 0]),
+                Write::Ump(vec![0x20, 0xB0, 74, 64]),
+                Write::Ump(vec![0x20, 0xE0, 0, 64]),
+                Write::Ump(vec![0x40, 0x90, 60, 0, 0xFF, 0xFF, 0, 0]),
+                Write::Ump(vec![0x40, 0x80, 60, 0, 0xFF, 0xFF, 0, 0]),
+                Write::Ump(vec![0x40, 0xB0, 74, 0, 0x12, 0x34, 0x56, 0x78]),
+                Write::Ump(vec![0x40, 0xE0, 0, 0, 0x80, 0, 0, 0]),
+                Write::Ump(vec![0x40, 0xA0, 60, 0, 0xFF, 0xFF, 0xFF, 0xFF]),
+            ]
+        } else {
+            vec![
+                Write::Midi1(vec![0xCF, 42]),
+                Write::Midi1(vec![0x90, 60, 127]),
+                Write::Midi1(vec![0x80, 60, 0]),
+                Write::Midi1(vec![0xB0, 74, 64]),
+                Write::Midi1(vec![0xE0, 0, 64]),
+                Write::Midi1(vec![0x90, 60, 127]),
+                Write::Midi1(vec![0x80, 60, 127]),
+                Write::Midi1(vec![0xB0, 74, 9]),
+                Write::Midi1(vec![0xE0, 0, 64]),
+                Write::Midi1(vec![0xA0, 60, 127]),
+            ]
+        };
+        assert_eq!(
+            observed.lock().unwrap().writes,
+            expected
+                .into_iter()
+                .map(|write| ("Synth".into(), write))
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
+#[tokio::test]
+async fn named_unsupported_batch_and_partial_write_failure_remain_caller_visible() {
+    let state = author_named(
+        &["Synth"],
+        &["Other", "Synth"],
+        "d.program_change(1, 42); d.send_per_note_bend(1, 60, 2147483648);",
+    );
+    let (mut runtime, _, observed) = named_runtime(&["Other", "Synth"]);
+    let error = apply(&mut runtime, state).await.unwrap_err();
+    assert!(
+        matches!(direct_error(&error), Error::MidiOutputUnsupported { device, .. } if *device == MidiDeviceId::new(1))
+    );
+    assert!(observed.lock().unwrap().writes.is_empty());
+    let state = author_named(
+        &["Synth"],
+        &["Other", "Synth"],
+        "d.program_change(1, 42); d.cc(1, 74, 127);",
+    );
+    let (mut runtime, inventory, observed) = named_runtime(&["Other", "Synth"]);
+    inventory.lock().unwrap().fail_after = Some(1);
+    let error = apply(&mut runtime, state).await.unwrap_err();
+    assert!(
+        matches!(direct_error(&error), Error::MidiOutputFailed { device, reason, .. } if *device == MidiDeviceId::new(1) && reason.contains("disconnected"))
+    );
+    assert_eq!(
+        observed.lock().unwrap().writes,
+        vec![("Synth".into(), Write::Midi1(vec![0xC0, 42]))]
+    );
+}
+
+#[test]
+fn public_input_voice_looper_controller_and_clock_authoring_keep_separate_namespaces() {
+    let mut engine = discovered_engine(discovery(
+        &["Other Input", "Synth"],
+        &["Synth", "Other Output"],
+    ));
+    let state = engine
+        .execute(
+            r#"
+        let d = midi_device("Synth").channel(16);
+        if d.id != 1 || !d.has_input || !d.has_output { throw "wrong input identity"; }
+        let target = voice("lead").on(d);
+        d.route_to(target);
+        d.keys().channel(1).to(target);
+        d.map_cc(74).to(target, "amp", 0.0, 1.0);
+        looper("keys").source(d).record(d.button(36)).play(d.pedal(64)).to(target);
+        d.enable_clock(); d.disable_clock(); d.send_start(); d.send_stop(); d.send_continue();
+        d.program_change(1, 42);
+    "#,
+        )
+        .unwrap();
+    let voice = state
+        .voices
+        .values()
+        .find(|voice| voice.name == "lead")
+        .unwrap();
+    assert_eq!(voice.midi_output, Some(MidiDeviceId::new(0)));
+    assert_eq!(voice.midi_channel, 15);
+    assert_eq!(
+        state.midi_outputs.iter().copied().collect::<Vec<_>>(),
+        vec![MidiDeviceId::new(0)]
+    );
+    assert!(state.midi_inputs.contains(&MidiDeviceId::new(1)));
+    assert_eq!(
+        state.midi_keyboard_routes[0].device_id,
+        MidiDeviceId::new(1)
+    );
+    assert_eq!(
+        state.advanced_keyboard_routes[0].device_id,
+        MidiDeviceId::new(1)
+    );
+    assert_eq!(state.advanced_cc_routes[0].device_id, MidiDeviceId::new(1));
+    assert!(
+        matches!(&state.loopers[0].source, LooperSource::Midi { device_id, .. } if *device_id == MidiDeviceId::new(1))
+    );
+    let LooperControl::Midi { bindings } = &state.loopers[0].control else {
+        panic!("expected MIDI controls")
+    };
+    assert!(bindings
+        .iter()
+        .all(|binding| binding.device_id == MidiDeviceId::new(1)));
+    assert_eq!(bindings.len(), 2);
+    assert_eq!(state.midi_clock_outputs.len(), 2);
+    for request in &state.midi_clock_outputs {
+        assert_eq!(request.endpoint.stable_name, "Synth");
+        assert_eq!(request.endpoint.id, MidiDeviceId::new(0));
+    }
+    assert_eq!(state.midi_output_endpoints.len(), 1);
+    for message in &state.midi_output_messages {
+        match message {
+            MidiOutputMessage::Start { endpoint }
+            | MidiOutputMessage::Stop { endpoint }
+            | MidiOutputMessage::Continue { endpoint }
+            | MidiOutputMessage::Named { endpoint, .. } => {
+                assert_eq!(endpoint.id, MidiDeviceId::new(0));
+                assert_eq!(endpoint.stable_name, "Synth");
+            }
+            other => panic!("lost stable output name: {other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn exact_named_output_wins_over_other_partial_matches_and_inner_id_is_not_routing_identity() {
+    let mut state = author_named(
+        &["Synth"],
+        &["Synth Extra", "Synth"],
+        "d.program_change(1, 42);",
+    );
+    let MidiOutputMessage::Named { message, .. } = &mut state.midi_output_messages[0] else {
+        unreachable!()
+    };
+    let MidiOutputMessage::ProgramChange { device_id, .. } = message.as_mut() else {
+        unreachable!()
+    };
+    *device_id = MidiDeviceId::new(0);
+    let (mut runtime, _, observed) = named_runtime(&["Synth Extra", "Synth"]);
+    apply(&mut runtime, state).await.unwrap();
+    assert_eq!(
+        observed.lock().unwrap().writes,
+        vec![("Synth".into(), Write::Midi1(vec![0xC0, 42]))]
+    );
+}
+
+#[test]
+fn named_direct_output_preserves_original_integer_validation_and_input_only_intent_rejection() {
+    let mut engine = discovered_engine(discovery(&["Synth"], &["Other", "Synth"]));
+    for call in [
+        "d.note_on(17, 60, 127)",
+        "d.cc_hires(1, 74, 4294967296)",
+        "d.program_change(1, 256)",
+        "d.note_on_hires(1, 60, -1)",
+    ] {
+        let error = engine
+            .execute(&format!("let d = midi_device(\"Synth\"); {call};"))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("outside"), "{error}");
+        let state = engine
+            .execute(&format!(
+                "let d = midi_device(\"Synth\"); try {{ {call}; }} catch (err) {{ }}"
+            ))
+            .unwrap();
+        assert!(state.midi_outputs.is_empty() && state.midi_output_messages.is_empty());
+    }
+    let state = engine.execute("let d = midi_input(\"keyboard\", \"Synth\"); try { d.program_change(1, 42); } catch (err) { }").unwrap();
+    assert_eq!(state.midi_input_intents.len(), 1);
+    assert!(state.midi_outputs.is_empty() && state.midi_output_messages.is_empty());
+}
+
+#[tokio::test]
+async fn malformed_named_typed_payloads_fail_before_open_and_never_bypass_direct_validation() {
+    for nested_realtime in [true, false] {
+        let mut state = author_named(&["Synth"], &["Other", "Synth"], "d.program_change(1, 42);");
+        let MidiOutputMessage::Named { endpoint, message } = &mut state.midi_output_messages[0]
+        else {
+            unreachable!()
+        };
+        *message = Box::new(if nested_realtime {
+            MidiOutputMessage::Start {
+                endpoint: endpoint.clone(),
+            }
+        } else {
+            MidiOutputMessage::ProgramChange {
+                device_id: MidiDeviceId::new(0),
+                channel: 16,
+                program: 42,
+            }
+        });
+        let (mut runtime, _, observed) = named_runtime(&["Other", "Synth"]);
+        let error = apply(&mut runtime, state).await.unwrap_err();
+        assert!(matches!(
+            direct_error(&error),
+            Error::InvalidParam { .. } | Error::MidiError(_)
+        ));
+        let observed = observed.lock().unwrap();
+        assert_eq!(observed.enumerations, 0);
+        assert!(observed.opens.is_empty() && observed.writes.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn deprecated_named_explicit_open_uses_same_checked_opener_without_numeric_side_effects() {
+    let state = author_named(
+        &["Synth"],
+        &["Other", "Synth"],
+        "d.open_output().program_change(1, 42);",
+    );
+    assert!(state.midi_outputs.is_empty() && state.midi_output_endpoints.is_empty());
+    let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
+    runtime
+        .install_midi_output(
+            MidiDeviceId::new(0),
+            Box::new(TargetPort {
+                name: "cached Other".into(),
+                capability: MidiOutputCapability::Midi1Only,
+                fail_after: None,
+                observed: observed.clone(),
+            }),
+        )
+        .unwrap();
+    apply(&mut runtime, state).await.unwrap();
+    let observed = observed.lock().unwrap();
+    assert_eq!(observed.opens, vec![(MidiDeviceId::new(0), "Synth".into())]);
+    assert_eq!(
+        observed.writes,
+        vec![("Synth".into(), Write::Midi1(vec![0xC0, 42]))]
     );
 }
