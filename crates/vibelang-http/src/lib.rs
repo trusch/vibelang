@@ -348,3 +348,6 @@ mod param_duration_integration_tests;
 
 #[cfg(test)]
 mod fade_receipt_tests;
+
+#[cfg(test)]
+mod melody_fade_tests;

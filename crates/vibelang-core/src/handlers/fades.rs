@@ -174,8 +174,16 @@ impl<B: Backend> FadesHandler<B> {
                         }
                         vec![] // No live nodes to update
                     }
-                    FadeTarget::Melody(_) => {
-                        vec![] // Melody parameters are applied when notes trigger
+                    FadeTarget::Melody(id) => {
+                        if let Some(melody) = state.melodies.get_mut(id) {
+                            if data.is_complete {
+                                melody.write_param_to_all_notes(&data.param, data.value);
+                                melody.fade_overlay.remove(&data.param);
+                            } else {
+                                melody.fade_overlay.insert(data.param.clone(), data.value);
+                            }
+                        }
+                        vec![] // Newly scheduled notes consume this value, no live-node writes
                     }
                 };
 
@@ -260,7 +268,30 @@ impl<B: Backend> Fades for FadesHandler<B> {
                         })
                     })
                     .unwrap_or(0.0),
-                FadeTarget::Melody(_) => 0.0, // Melodies don't have persistent params
+                FadeTarget::Melody(id) => state
+                    .melodies
+                    .get(id)
+                    .and_then(|melody| {
+                        // Restarts use the last applied value. Before any fade,
+                        // use the first note's parameter, then its voice default.
+                        // Heterogeneous note content has no single shared value;
+                        // the first-note convention matches pattern fades.
+                        melody.fade_overlay.get(&config.param).copied().or_else(|| {
+                            melody
+                                .content
+                                .notes
+                                .first()
+                                .and_then(|note| note.params.get(&config.param).copied())
+                                .or_else(|| {
+                                    melody.content.voice.and_then(|voice| {
+                                        state.voices.get(&voice).and_then(|voice| {
+                                            voice.config.params.get(&config.param).copied()
+                                        })
+                                    })
+                                })
+                        })
+                    })
+                    .unwrap_or(0.0),
                 FadeTarget::Effect(id) => state
                     .effects
                     .get(id)
@@ -307,6 +338,14 @@ impl<B: Backend> Fades for FadesHandler<B> {
             if let Some(pattern) = state.patterns.get_mut(id) {
                 if let Some(value) = pattern.fade_overlay.remove(param) {
                     pattern.write_param_to_all_steps(param, value);
+                }
+            }
+        }
+
+        if let FadeTarget::Melody(id) = target {
+            if let Some(melody) = state.melodies.get_mut(id) {
+                if let Some(value) = melody.fade_overlay.remove(param) {
+                    melody.write_param_to_all_notes(param, value);
                 }
             }
         }

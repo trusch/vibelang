@@ -248,6 +248,11 @@ impl<B: Backend> MelodiesHandler<B> {
                     melody.scheduled_until = Some(w_to);
                     melody.loop_position = w_to % melody.content.length;
 
+                    // Runtime ticks fades first. Capture the last applied values
+                    // for this new scheduling window, never rewriting triggers
+                    // that already crossed the 50ms lookahead watermark.
+                    let fade_overlay = melody.fade_overlay.clone();
+
                     // Get voice info for triggering
                     let melody_name = melody.content.name.clone();
                     let notes_count = melody.content.notes.len();
@@ -315,7 +320,15 @@ impl<B: Backend> MelodiesHandler<B> {
                             voice_id,
                             note: note_event.note,
                             velocity: final_velocity,
-                            params: note_event.params.clone(),
+                            params: {
+                                let mut params = note_event.params.clone();
+                                params.extend(
+                                    fade_overlay
+                                        .iter()
+                                        .map(|(param, value)| (param.clone(), *value)),
+                                );
+                                params
+                            },
                             off_beat,
                             on_timestamp,
                             off_timestamp,

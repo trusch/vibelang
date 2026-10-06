@@ -467,6 +467,11 @@ pub struct MelodyState {
     /// Pending content swap for hot reload.
     /// When set, the new content will be applied at the specified quantization boundary.
     pub pending_content: Option<(Arc<MelodyContent>, ChangeQuant)>,
+
+    /// Last applied fade values for newly scheduled notes. Already queued or
+    /// sounding notes keep their parameters; completion/cancellation flushes
+    /// these values into content just as pattern fades do.
+    pub fade_overlay: ParamMap,
 }
 
 impl MelodyState {
@@ -479,6 +484,7 @@ impl MelodyState {
             loop_position: Beat::ZERO,
             scheduled_until: None,
             pending_content: None,
+            fade_overlay: ParamMap::new(),
         }
     }
 
@@ -535,7 +541,20 @@ impl MelodyState {
         self.content = new_content;
         true
     }
+
+    /// Persist a completed or cancelled fade without changing note timing,
+    /// pitch, velocity, duration or unrelated parameters.
+    pub fn write_param_to_all_notes(&mut self, param: &str, value: f32) {
+        let content = Arc::make_mut(&mut self.content);
+        for note in &mut content.notes {
+            note.params.insert(param.to_string(), value);
+        }
+    }
 }
+
+#[cfg(test)]
+#[path = "melody_fade_state_tests.rs"]
+mod melody_fade_state_tests;
 
 /// Internal state for a sequence.
 #[derive(Clone, Debug)]
