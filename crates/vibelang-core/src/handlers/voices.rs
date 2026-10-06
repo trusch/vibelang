@@ -1242,6 +1242,7 @@ impl<B: Backend> VoicesHandler<B> {
             }
 
             let node_id = state.alloc_node_id()?;
+            state.retain_voice_input_buses(id, node_id);
             let generation = bump_note_generation(&mut state, id, note);
 
             let voice = state.voices.get_mut(&id).ok_or(Error::VoiceNotFound(id))?;
@@ -2171,6 +2172,7 @@ impl<B: Backend> Voices for VoicesHandler<B> {
             let choke_group = voice.config.choke_group.clone();
 
             let node_id = state.alloc_node_id()?;
+            state.retain_voice_input_buses(id, node_id);
 
             // Handle choke groups: collect nodes to choke from other voices
             // in the same choke group. Gated voices are choked via gate=0 so

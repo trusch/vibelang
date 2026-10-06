@@ -368,7 +368,6 @@ pub struct RoutesHandler<B: Backend> {
     backend: Arc<B>,
     state: Arc<RwLock<State>>,
     failed_outputs: RwLock<Vec<((VoiceId, String, RouteDest), NodeId)>>,
-    failed_inputs: RwLock<Vec<((VoiceId, String, InputRouteSrc), NodeId)>>,
     failed_summer_group: RwLock<bool>,
     uncreated_params: RwLock<HashSet<NodeId>>,
     failed_adapters: RwLock<HashSet<NodeId>>,
@@ -391,8 +390,7 @@ struct InputRouteSpawn {
     target_group: NodeId,
     in_bus: BusId,
     out_bus: BusId,
-    target_param: String,
-    target_nodes: Vec<NodeId>,
+    target_bindings: Vec<(NodeId, String)>,
 }
 
 /// A single planned action against one `(target, target_param)` pair,
@@ -628,7 +626,6 @@ impl<B: Backend> RoutesHandler<B> {
             backend,
             state,
             failed_outputs: RwLock::new(Vec::new()),
-            failed_inputs: RwLock::new(Vec::new()),
             failed_summer_group: RwLock::new(false),
             uncreated_params: RwLock::new(HashSet::new()),
             failed_adapters: RwLock::new(HashSet::new()),
@@ -638,6 +635,7 @@ impl<B: Backend> RoutesHandler<B> {
     /// Retry failed mixer/input creations without losing voice-owned bus claims.
     /// Entries transferred to voice teardown are no longer ours to retire.
     pub async fn retry_retirements(&self) -> Result<()> {
+        self.retire_input_ports().await?;
         let mut failed = self.failed_outputs.write().await;
         while let Some((key, node)) = failed.last().cloned() {
             let mut state = self.state.write().await;
@@ -652,9 +650,8 @@ impl<B: Backend> RoutesHandler<B> {
             failed.pop();
         }
         drop(failed);
-        let mut failed = self.failed_inputs.write().await;
-        while let Some((key, node)) = failed.last().cloned() {
-            let mut state = self.state.write().await;
+        let mut state = self.state.write().await;
+        while let Some((key, node)) = state.failed_input_route_creations.last().cloned() {
             if state.input_route_synths.get(&key) == Some(&node) {
                 self.backend
                     .retire_node(node)
@@ -663,9 +660,66 @@ impl<B: Backend> RoutesHandler<B> {
                 state.input_route_synths.remove(&key);
                 state.free_node_id(node);
             }
-            failed.pop();
+            state.failed_input_route_creations.pop();
         }
         Ok(())
+    }
+
+    /// Retire schema-detached routers without forgetting old target readers.
+    /// Readers (including scheduled allocations and released tails) retain the
+    /// detached bus until their voice owner confirms retirement. Rebinding a
+    /// new schema cannot prove that an old allocation stopped reading it.
+    pub async fn retire_input_ports(&self) -> Result<()> {
+        let mut state = self.state.write().await;
+        let pending = state.retiring_input_ports.clone();
+        let mut failures = Vec::new();
+        for (index, mut port) in pending.into_iter().enumerate().rev() {
+            let mut remaining = Vec::new();
+            for (key, node) in port.routers {
+                // Voice deletion can transfer the router to its own reclaim.
+                if state.input_route_synths.get(&key) != Some(&node) {
+                    state
+                        .failed_input_route_creations
+                        .retain(|entry| entry != &(key.clone(), node));
+                    continue;
+                }
+                match self.backend.retire_node(node).await {
+                    Ok(()) => {
+                        state.input_route_synths.remove(&key);
+                        state
+                            .failed_input_route_creations
+                            .retain(|entry| entry != &(key.clone(), node));
+                        state.free_node_id(node);
+                    }
+                    Err(err) => {
+                        failures.push(Error::Backend(format!(
+                            "input router {:?} for {:?}/{}: {}",
+                            node, key.0, key.1, err
+                        )));
+                        remaining.push((key, node));
+                    }
+                }
+            }
+            port.routers = remaining;
+            if port.routers.is_empty() {
+                state.retiring_input_ports.remove(index);
+                if let Some(bus) = port.bus {
+                    match port.port.rate {
+                        PortRate::Ar => state.free_audio_bus(bus, port.port.channels),
+                        PortRate::Kr | PortRate::Tr => {
+                            state.free_control_bus(ControlBusId::new(bus.raw()))
+                        }
+                    }
+                }
+            } else {
+                state.retiring_input_ports[index] = port;
+            }
+        }
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::OperationsFailed { failures })
+        }
     }
 
     async fn retire_output_routes(&self, keys: &[(VoiceId, String, RouteDest)]) -> Result<()> {
@@ -964,33 +1018,43 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
                 )
                 .await
             {
-                self.failed_inputs
+                self.state
                     .write()
                     .await
+                    .failed_input_route_creations
                     .push((key.clone(), spawn.node));
-                if let Err(cleanup) = self.retry_retirements().await {
-                    tracing::warn!("Failed input creation retained ownership: {}", cleanup);
-                }
-                return Err(Error::backend(e));
+                let failure = Error::backend(e);
+                return match self.retry_retirements().await {
+                    Ok(()) => Err(failure),
+                    Err(cleanup) => Err(Error::OperationsFailed {
+                        failures: vec![failure, cleanup],
+                    }),
+                };
             }
 
-            for node in spawn.target_nodes {
+            for (node, target_param) in spawn.target_bindings {
+                // Retain even an uncertain set: it may have reached the backend.
+                self.state
+                    .write()
+                    .await
+                    .retain_input_bus(node, spawn.out_bus);
                 if let Err(e) = self
                     .backend
-                    .set_param(node, &spawn.target_param, spawn.out_bus.raw() as f32)
+                    .set_param(node, &target_param, spawn.out_bus.raw() as f32)
                     .await
                 {
-                    self.failed_inputs
+                    self.state
                         .write()
                         .await
+                        .failed_input_route_creations
                         .push((key.clone(), spawn.node));
-                    if let Err(cleanup) = self.retry_retirements().await {
-                        tracing::warn!(
-                            "Failed input configuration retained ownership: {}",
-                            cleanup
-                        );
-                    }
-                    return Err(Error::backend(e));
+                    let failure = Error::backend(e);
+                    return match self.retry_retirements().await {
+                        Ok(()) => Err(failure),
+                        Err(cleanup) => Err(Error::OperationsFailed {
+                            failures: vec![failure, cleanup],
+                        }),
+                    };
                 }
             }
 
@@ -1039,7 +1103,7 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
         };
 
         let inputs = state.synthdef_inputs(&synthdef);
-        let (input_index, input_port) = inputs
+        let (_, input_port) = inputs
             .iter()
             .enumerate()
             .find(|(_, p)| p.name == route.port_name)
@@ -1050,6 +1114,17 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
                 ))
             })?;
         Self::validate_input_port_for_link(input_port)?;
+
+        let target_bindings = target_nodes
+            .into_iter()
+            .filter_map(|node| {
+                let ports = state.input_ports_for_node(node).unwrap_or(&inputs);
+                ports
+                    .iter()
+                    .position(|old| old == input_port)
+                    .map(|index| (node, vibelang_dsp::builder::input_bus_param_name(index)))
+            })
+            .collect();
 
         let in_bus = Self::resolve_input_route_source_bus(&mut state, input_port, &route.src)?;
 
@@ -1098,8 +1173,7 @@ or `target.param(\"param\").modulate_by(source, \"port\")`.",
             target_group,
             in_bus,
             out_bus,
-            target_param: vibelang_dsp::builder::input_bus_param_name(input_index),
-            target_nodes,
+            target_bindings,
         })
     }
 

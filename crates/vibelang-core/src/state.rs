@@ -1190,6 +1190,11 @@ pub struct State {
     /// Bus claims survive route/link teardown and transfer with node ownership.
     node_bus_dependencies: HashMap<NodeId, (Vec<BusId>, Vec<ControlBusId>)>,
     node_param_bus_dependencies: HashMap<(NodeId, String), HashSet<ControlBusId>>,
+    node_input_bus_dependencies: HashMap<NodeId, HashSet<BusId>>,
+    node_input_ports: HashMap<NodeId, Vec<InputPort>>,
+    pub(crate) retiring_input_ports: Vec<InputPortRetirement>,
+    pub(crate) failed_input_route_creations:
+        Vec<((VoiceId, String, crate::handlers::InputRouteSrc), NodeId)>,
     deferred_audio_bus_returns: HashMap<BusId, u8>,
     deferred_control_bus_returns: HashSet<ControlBusId>,
 
@@ -1485,6 +1490,14 @@ pub struct MidiPoolNote {
     pub generation: u64,
 }
 
+/// Schema-detached input ownership, retained until matched router retirement.
+#[derive(Clone, Debug)]
+pub(crate) struct InputPortRetirement {
+    pub port: InputPort,
+    pub bus: Option<BusId>,
+    pub routers: Vec<((VoiceId, String, crate::handlers::InputRouteSrc), NodeId)>,
+}
+
 /// Live state of one `param_kr_modulate_<n>` summer instance.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParamSummerState {
@@ -1558,6 +1571,10 @@ impl Default for State {
             audio_buses: AudioBusAllocator::default(),
             node_bus_dependencies: HashMap::new(),
             node_param_bus_dependencies: HashMap::new(),
+            node_input_bus_dependencies: HashMap::new(),
+            node_input_ports: HashMap::new(),
+            retiring_input_ports: Vec::new(),
+            failed_input_route_creations: Vec::new(),
             deferred_audio_bus_returns: HashMap::new(),
             deferred_control_bus_returns: HashSet::new(),
             route_synths: HashMap::new(),
@@ -1628,6 +1645,8 @@ impl State {
     /// Return a node ID to the pool for reuse.
     pub fn free_node_id(&mut self, id: NodeId) {
         self.node_bus_dependencies.remove(&id);
+        self.node_input_bus_dependencies.remove(&id);
+        self.node_input_ports.remove(&id);
         self.node_param_bus_dependencies
             .retain(|(node, _), _| *node != id);
         self.node_ids.free(id.raw());
@@ -1642,6 +1661,29 @@ impl State {
         control: Vec<ControlBusId>,
     ) {
         self.node_bus_dependencies.insert(node, (audio, control));
+    }
+
+    pub(crate) fn retain_input_bus(&mut self, node: NodeId, bus: BusId) {
+        self.node_input_bus_dependencies
+            .entry(node)
+            .or_default()
+            .insert(bus);
+    }
+
+    pub(crate) fn input_ports_for_node(&self, node: NodeId) -> Option<&[InputPort]> {
+        self.node_input_ports.get(&node).map(Vec::as_slice)
+    }
+
+    pub(crate) fn retain_voice_input_buses(&mut self, voice_id: VoiceId, node: NodeId) {
+        let Some(voice) = self.voices.get(&voice_id) else {
+            return;
+        };
+        let ports = self.synthdef_inputs(&voice.config.synthdef);
+        let buses: Vec<_> = voice.input_buses.iter().map(|(_, bus)| *bus).collect();
+        self.node_input_ports.insert(node, ports);
+        for bus in buses {
+            self.retain_input_bus(node, bus);
+        }
     }
 
     pub(crate) fn retain_param_bus(&mut self, node: NodeId, param: &str, bus: ControlBusId) {
@@ -1661,12 +1703,20 @@ impl State {
         self.node_bus_dependencies
             .iter()
             .any(|(node, (audio, _))| !owned_nodes.contains(node) && audio.contains(&bus))
+            || self
+                .node_input_bus_dependencies
+                .iter()
+                .any(|(node, buses)| !owned_nodes.contains(node) && buses.contains(&bus))
     }
 
     fn audio_bus_is_retained(&self, bus: BusId) -> bool {
         self.node_bus_dependencies
             .values()
             .any(|(audio, _)| audio.contains(&bus))
+            || self
+                .node_input_bus_dependencies
+                .values()
+                .any(|buses| buses.contains(&bus))
     }
 
     fn control_bus_is_retained(&self, bus: ControlBusId) -> bool {

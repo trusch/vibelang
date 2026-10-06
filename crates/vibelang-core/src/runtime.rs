@@ -186,7 +186,7 @@ pub struct Runtime<B: Backend> {
     /// the voice creation/update phase and `groups.finalize()` so that the
     /// mixer synths sit between voices and the group link synth in SC tree
     /// order (voices → routes → effects → link synth → main).
-    routes: RoutesHandler<B>,
+    routes: Arc<RoutesHandler<B>>,
     #[cfg(not(target_arch = "wasm32"))]
     recordings: RecordingsHandler<B>,
     synthdefs: SynthDefsHandler<B>,
@@ -298,6 +298,7 @@ impl<B: Backend> Runtime<B> {
         voices_handler.set_midi_outputs(midi.output_channels());
         let voices = Arc::new(voices_handler);
 
+        let routes = Arc::new(RoutesHandler::new(backend.clone(), state.clone()));
         Self {
             backend: backend.clone(),
             state: state.clone(),
@@ -316,10 +317,10 @@ impl<B: Backend> Runtime<B> {
             effects: EffectsHandler::new(backend.clone(), state.clone()),
             samples: SamplesHandler::new(backend.clone(), state.clone()),
             sfz: SfzHandler::new(backend.clone(), state.clone()),
-            routes: RoutesHandler::new(backend.clone(), state.clone()),
+            routes: routes.clone(),
             #[cfg(not(target_arch = "wasm32"))]
             recordings: RecordingsHandler::new(backend.clone(), state.clone()),
-            synthdefs: SynthDefsHandler::new(backend.clone(), state.clone()),
+            synthdefs: SynthDefsHandler::with_routes(backend.clone(), state.clone(), routes),
             #[cfg(feature = "midi")]
             midi,
             #[cfg(feature = "midi")]

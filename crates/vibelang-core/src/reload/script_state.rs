@@ -1655,10 +1655,17 @@ pub struct InputPortReconcile {
     pub kept: Vec<InputPort>,
     pub removed: Vec<(InputPort, InputPortDropReason)>,
     pub dropped_routes: Vec<(VoiceId, String, InputPortDropReason)>,
+    /// Legacy report field: nodes scheduled for retirement, never recycled here.
     pub freed_route_nodes: Vec<crate::types::NodeId>,
+    /// Legacy report field: detached buses retained by State for confirmed cleanup.
     pub freed_input_buses: Vec<(String, crate::types::BusId)>,
 }
 
+/// Stage schema detachments while retaining their node and bus ownership.
+/// Call [`crate::handlers::RoutesHandler::retire_input_ports`] afterwards to
+/// confirm router retirement. The legacy `freed_*` report fields describe
+/// scheduled cleanup; callers must not recycle those IDs or buses themselves.
+/// Old target allocations retain detached buses until confirmed retirement.
 pub fn reconcile_voice_input_ports(
     state: &mut State,
     voice_id: VoiceId,
@@ -1752,34 +1759,41 @@ pub fn reconcile_voice_input_ports_from(
             dropped_routes.push((voice_id, old_input.name.clone(), reason.clone()));
         }
 
-        let route_keys: Vec<_> = state
+        let routers: Vec<_> = state
             .input_route_synths
-            .keys()
-            .filter(|(target, input_name, _)| *target == voice_id && input_name == &old_input.name)
-            .cloned()
+            .iter()
+            .filter(|((target, input_name, _), _)| {
+                *target == voice_id && input_name == &old_input.name
+            })
+            .filter(|(key, node)| {
+                !state.retiring_input_ports.iter().any(|port| {
+                    port.routers.iter().any(|(pending_key, pending_node)| {
+                        pending_key == *key && pending_node == *node
+                    })
+                })
+            })
+            .map(|(key, node)| (key.clone(), *node))
             .collect();
-        for route_key in route_keys {
-            if let Some(node_id) = state.input_route_synths.remove(&route_key) {
-                state.free_node_id(node_id);
-                freed_route_nodes.push(node_id);
-            }
-        }
+        freed_route_nodes.extend(routers.iter().map(|(_, node)| *node));
 
-        if let Some(voice) = state.voices.get_mut(&voice_id) {
-            if let Some(index) = voice
+        let bus = state.voices.get_mut(&voice_id).and_then(|voice| {
+            voice
                 .input_buses
                 .iter()
                 .position(|(name, _)| name == &old_input.name)
-            {
-                let (_, bus) = voice.input_buses.remove(index);
-                freed_input_buses.push((old_input.name.clone(), bus));
-                match old_input.rate {
-                    PortRate::Ar => state.free_audio_bus(bus, old_input.channels),
-                    PortRate::Kr | PortRate::Tr => {
-                        state.free_control_bus(crate::types::ControlBusId::new(bus.raw()));
-                    }
-                }
-            }
+                .map(|index| voice.input_buses.remove(index).1)
+        });
+        if let Some(bus) = bus {
+            freed_input_buses.push((old_input.name.clone(), bus));
+        }
+        if bus.is_some() || !routers.is_empty() {
+            state
+                .retiring_input_ports
+                .push(crate::state::InputPortRetirement {
+                    port: old_input.clone(),
+                    bus,
+                    routers,
+                });
         }
     }
 
@@ -2090,7 +2104,7 @@ mod tests {
     }
 
     #[test]
-    fn input_port_removed_drops_route_and_warns() {
+    fn input_port_removed_drops_desired_route_and_retains_resources() {
         let old = vec![input_port("carrier", 1), input_port("side", 1)];
         let (mut state, script, voice_id, synthdef) =
             input_reconcile_fixture(&old, Some("carrier"));
@@ -2113,7 +2127,8 @@ mod tests {
             .input_buses
             .iter()
             .any(|(name, _)| name == "carrier"));
-        assert!(state.input_route_synths.is_empty());
+        assert_eq!(state.input_route_synths.len(), 1);
+        assert_eq!(state.retiring_input_ports.len(), 1);
         assert!(logs_contain_drop(
             &logs,
             &synthdef,
@@ -2140,6 +2155,41 @@ mod tests {
         assert!(routes.is_empty());
         assert_eq!(state.synthdef_inputs(&synthdef), vec![input_port("new", 1)]);
         assert!(logs_contain_drop(&logs, &synthdef, "old", "input removed"));
+    }
+
+    #[test]
+    fn input_schema_reconcile_retains_router_id_and_bus_without_backend_proof() {
+        let (mut state, script, voice, _) =
+            input_reconcile_fixture(&[input_port("in", 1)], Some("in"));
+        let bus = state.voices[&voice].input_buses[0].1;
+        let node = *state.input_route_synths.values().next().unwrap();
+        let mut routes = script.input_routes;
+        let report = reconcile_voice_input_ports(&mut state, voice, &[], &mut routes);
+        assert_eq!(report.freed_route_nodes, vec![node]);
+        assert_eq!(report.freed_input_buses, vec![("in".to_string(), bus)]);
+        assert_eq!(state.input_route_synths.len(), 1);
+        assert_ne!(state.alloc_node_id().unwrap(), node);
+        assert_ne!(state.alloc_audio_bus(1).unwrap(), bus);
+        let retry = reconcile_voice_input_ports(&mut state, voice, &[], &mut routes);
+        assert!(retry.removed.is_empty());
+        assert_eq!(state.retiring_input_ports.len(), 1);
+    }
+
+    #[test]
+    fn input_schema_repeated_changes_keep_one_complete_original_retirement() {
+        let (mut state, script, voice, _) =
+            input_reconcile_fixture(&[input_port("in", 1)], Some("in"));
+        let bus = state.voices[&voice].input_buses[0].1;
+        let node = *state.input_route_synths.values().next().unwrap();
+        let mut routes = script.input_routes;
+        reconcile_voice_input_ports(&mut state, voice, &[input_port("in", 2)], &mut routes);
+        reconcile_voice_input_ports(&mut state, voice, &[input_port("in", 1)], &mut routes);
+        reconcile_voice_input_ports(&mut state, voice, &[], &mut routes);
+        assert_eq!(state.retiring_input_ports.len(), 1);
+        let retained = &state.retiring_input_ports[0];
+        assert_eq!(retained.port, input_port("in", 1));
+        assert_eq!(retained.bus, Some(bus));
+        assert_eq!(retained.routers[0].1, node);
     }
 
     #[test]

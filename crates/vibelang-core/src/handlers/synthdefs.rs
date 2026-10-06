@@ -2,6 +2,7 @@
 
 use crate::backend::Backend;
 use crate::compat::RwLock;
+use crate::handlers::RoutesHandler;
 use crate::state::State;
 use crate::synthdefs::generate_builtins;
 use crate::traits::SynthDefs;
@@ -13,6 +14,7 @@ use std::sync::Arc;
 pub struct SynthDefsHandler<B: Backend> {
     backend: Arc<B>,
     state: Arc<RwLock<State>>,
+    routes: Arc<RoutesHandler<B>>,
 }
 
 pub struct SynthDefBlob {
@@ -29,7 +31,20 @@ pub struct SynthDefPreflightReport {
 impl<B: Backend> SynthDefsHandler<B> {
     /// Create a new synthdefs handler.
     pub fn new(backend: Arc<B>, state: Arc<RwLock<State>>) -> Self {
-        Self { backend, state }
+        let routes = Arc::new(RoutesHandler::new(backend.clone(), state.clone()));
+        Self::with_routes(backend, state, routes)
+    }
+
+    pub(crate) fn with_routes(
+        backend: Arc<B>,
+        state: Arc<RwLock<State>>,
+        routes: Arc<RoutesHandler<B>>,
+    ) -> Self {
+        Self {
+            backend,
+            state,
+            routes,
+        }
     }
 
     /// Load all built-in synthdefs.
@@ -114,7 +129,7 @@ impl<B: Backend> SynthDefsHandler<B> {
         let outputs = vibelang_dsp::get_synthdef_outputs(name);
         let inputs = vibelang_dsp::get_synthdef_inputs(name).unwrap_or_default();
 
-        let input_route_nodes_to_free = {
+        {
             let mut state = self.state.write().await;
             state.synthdefs.insert(name.to_string());
 
@@ -132,7 +147,6 @@ impl<B: Backend> SynthDefsHandler<B> {
             }
             if voice_ids.is_empty() {
                 state.synthdef_inputs.insert(name.to_string(), inputs);
-                Vec::new()
             } else {
                 // Snapshot the old input set ONCE: the first voice's
                 // reconcile overwrites `state.synthdef_inputs[name]`, so a
@@ -141,24 +155,19 @@ impl<B: Backend> SynthDefsHandler<B> {
                 // bus/route teardown.
                 let old_inputs = state.synthdef_inputs(name);
                 let mut current_input_routes = std::mem::take(&mut state.input_routes);
-                let mut nodes = Vec::new();
                 for voice_id in voice_ids {
-                    let reconcile = crate::reload::reconcile_voice_input_ports_from(
+                    crate::reload::reconcile_voice_input_ports_from(
                         &mut state,
                         voice_id,
                         &old_inputs,
                         &inputs,
                         &mut current_input_routes,
                     );
-                    nodes.extend(reconcile.freed_route_nodes);
                 }
                 state.input_routes = current_input_routes;
-                nodes
             }
-        };
-        for node_id in input_route_nodes_to_free {
-            let _ = self.backend.free_node(node_id).await;
         }
+        self.routes.retire_input_ports().await?;
 
         Ok(())
     }
