@@ -16,7 +16,15 @@ Builder/Ref/revision program and atomic-v2 contract are not integrated here.
 are removed. Imports under `stdlib/modulators/` move to `stdlib/cv/`:
 `modulators/lfo/lfo_sine.vibe` becomes `cv/lfo/lfo_sine.vibe`, with the
 same synth id `lfo_sine` and parameters `rate`, `lo`, `hi`, `phase`.
-A CV voice must select its synth and run continuously.
+A CV voice must select its synth and run continuously. The old envelope folder
+also changes spelling; use actual paths rather than a blanket prefix rewrite:
+
+| Historical import | Candidate import |
+|---|---|
+| `stdlib/modulators/lfo/lfo_sine.vibe` | `stdlib/cv/lfo/lfo_sine.vibe` |
+| `stdlib/modulators/envelope/envelope_follower.vibe` | `stdlib/cv/envelopes/envelope_follower.vibe` |
+| `stdlib/modulators/index.vibe` | `stdlib/cv/index.vibe` |
+
 
 Before (historical v0.4.0 API; not executable on the candidate):
 
@@ -275,7 +283,7 @@ See [REVIEW_TODO](REVIEW_TODO.md) for required verification and residual scope.
 
 Play state is not exchanged when peers first merge into a session (Link SDK
 behaviour); press play or stop once on either side after connecting. See
-`kb/link-howto.md`.
+[kb/link-howto.md](kb/link-howto.md).
 
 ## Named-Input Processors
 
@@ -291,22 +299,23 @@ behaviour); press play or stop once on either side after connecting. See
   pre-fader bus when no explicit script route overrides it.
 - **Hot-reload input-port reconciliation** (`ea1156c`) - renaming, removing,
   or changing the width of an input drops dependent routes with warnings and
-  frees materialized `input_link_*` resources.
+  retires `input_link_*` resources, retaining uncertain ownership for retry.
 - **First-batch stdlib processors** (`4c1fa21`) - `stdlib/processors/` now
   includes mono/stereo passthrough, lowpass, and ring-mod processors plus
   `crossfade_stereo` and `mixer4_stereo`, matching the
   `design-named-input-stdlib-primitive-catalogue` contract.
 
-Deferred: control-rate named input jacks are not public yet; fan-in verbs such as `from_all` and
-`add_from` are not implemented; stereo-to-mono downmixing remains explicit
+Deferred: control-rate named input jacks are not public yet; fan-in verbs such
+as `from_all` and `add_from` are not implemented; stereo-to-mono downmixing remains explicit
 rather than implicit.
 
 ## Fixed
 
 - **Named input route stabilization** - unpatched declared inputs receive valid
-  shared silent buses, materialized input-route state advances after successful link creation,
-  with retry paths for failed additions (candidate regressions unrun), and group/stereo sources routed to mono inputs are rejected
-  as width mismatches instead of being implicitly downmixed.
+  shared silent buses. Materialized input-route state advances after successful
+  link creation, with retry paths for failed additions (candidate regressions
+  unrun). Group/stereo sources routed to mono inputs reject width mismatches
+  instead of implicitly downmixing.
 
 # VibeLang v0.4.0
 

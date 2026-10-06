@@ -8,23 +8,24 @@
 
 (defvar vibelang-tempel-templates
   '(vibelang-mode
-    ("voi" "let " (p "name" name) " = voice()\n"
-     "    .synth(\"" (p "synth") "\")\n"
-     "    .volume(" (p "1.0" vol) ");\n")
-    ("grp" "let " (p "name" name) " = group()\n"
-     "    .add(" (p "voice_name") ");\n")
-    ("pat" "let " (p "name" name) " = pattern(\"" (p "pattern") "\");\n")
-    ("mel" "let " (p "name" name) " = melody([\n"
-     "    \"" (p "C4") "\",\n"
-     "]);\n")
-    ("fx"  "let " (p "name" name) " = fx()\n"
-     "    .synth(\"" (p "reverb") "\");\n")
-    ("loop" "midi_device(\"" (p "device") "\")\n"
+    ("voi" "let " (p "kick" name) " = voice(\"" (p "kick") "\")\n"
+     "    .synth(\"" (p "kick_808") "\")\n"
+     "    .gain(" (p "1.0" gain) ");\n")
+    ("grp" "let " (p "drums" name) " = group(\"" (p "Drums") "\").body(|| {\n"
+     "    " p "\n"
+     "});\n")
+    ("pat" "let " (p "beat" name) " = pattern(\"" (p "beat") "\")\n"
+     "    .on(" (p "kick") ").step(\"" (p "x... x... x... x...") "\").start();\n")
+    ("mel" "let " (p "line" name) " = melody(\"" (p "line") "\")\n"
+     "    .on(" (p "kick") ").notes(\"" (p "C4 - E4 -") "\").start();\n")
+    ("fx" "let " (p "room" name) " = fx(\"" (p "room") "\")\n"
+     "    .synth(\"" (p "reverb") "\").param(\"mix\", " (p "0.3") ").apply();\n")
+    ("loop" "midi_device(\"" (p "Keyboard") "\")\n"
      "    .looper()\n"
-     "    .to(" (p "voice_name") ");\n")
-    ("cc"  "midi_device(\"" (p "device") "\")\n"
+     "    .to(" (p "kick") ");\n")
+    ("cc" "midi_device(\"" (p "Keyboard") "\")\n"
      "    .map_cc(" (p "14" cc) ")\n"
-     "    .to(" (p "group_or_voice") ", \"" (p "amp") "\", 0.0, 1.0);\n"))
+     "    .to(" (p "group(\"Drums\")") ", \"" (p "amp") "\", 0.0, 1.0);\n"))
   "VibeLang tempel templates.")
 
 (defun vibelang-setup-templates ()

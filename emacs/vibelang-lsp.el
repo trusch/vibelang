@@ -28,7 +28,7 @@
   :group 'vibelang
   :prefix "vibelang-lsp-")
 
-(defcustom vibelang-lsp-server-command '("vibelang" "lsp")
+(defcustom vibelang-lsp-server-command '("vibe" "lsp")
   "Command to start the VibeLang LSP server."
   :type '(repeat string)
   :group 'vibelang-lsp)

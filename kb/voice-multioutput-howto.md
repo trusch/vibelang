@@ -9,7 +9,9 @@
 > **Status snapshot:** v1 (audio-only) + v2 (kr-rate ports, CV-to-param
 > routing) + v3 (per-source attenuverter shaping, ar→param coercion,
 > sample-accurate trigger ports, multi-target audio fan-out) all
-> shipped. The canonical kr-routing surfaces are `.to_param`
+> source integrated for the native 0.5.0 candidate (UNQUALIFIED / HOLD).
+> Examples and candidate regression execution remain pending. These routing
+> generation labels are separate from the unintegrated M00–M14 API program. The canonical kr-routing surfaces are `.to_param`
 > (source-first SET) and `.param(...).modulate_by(...)` (target-first
 > BEND), see §3c, both with chainable `.scale(s)` / `.offset(o)`
 > per-source shaping (§3d). Audio-rate sources reach kr params via
@@ -30,7 +32,10 @@ to several destinations without splitting it into sibling voices.
 The companion named-input surface lets synthdefs expose patchable audio
 input jacks. Declare inputs with `.input(...)`, read them in `body_map` as
 `p.inputs.<name>`, and patch them from scripts with
-`target.input("name").from(source)`.
+`target.input("name").from(source)`. Select a source port with
+`target.input("name").from(source, "port")` or
+`source.output("port").to_input(target, "name")`. Widths must match;
+repatching a target input replaces its cable, without public input fan-in.
 
 Worked example: `examples/spectraphon_multiout.vibe` (committed at
 `2f03112`) wires the four ports of `spectraphon` (`sine`, `sub`,
@@ -127,8 +132,8 @@ call — explicit routes always win over the default in the merge step
 
 ## 3. Overriding routes — terminal verbs
 
-`voice.output(name)` returns a chainable `RouteHandle`. Pick exactly one
-terminal verb to commit the route:
+`voice.output(name)` returns a chainable `RouteHandle`. A terminal verb
+commits the route; group terminals can chain additively:
 
 | Verb | Effect | Port rate |
 |---|---|---|
@@ -145,7 +150,7 @@ The dual surface lives on the **target** voice via
 
 | Verb | Effect | Port rate |
 |---|---|---|
-| `.modulate_by(source, "port")` | **Target-first (BEND).** Same registry entry as `.to_param`, written from the receiving side. Multi-source fan-in to one param is supported here (see §3c). | kr only |
+| `.modulate_by(source, "port")` | **Target-first (BEND).** Adds sources to the authored baseline; SET replaces that baseline. Multi-source fan-in to one param is supported here (see §3c). | kr only |
 
 Both `.to_param(...)` and `.modulate_by(...)` accept chainable
 `.scale(s)` / `.offset(o)` modifiers (see §3d) for per-source
@@ -189,7 +194,7 @@ is no longer needed.
 ### 3a. `.to_current_group()` failure
 
 `to_current_group()` errors when the voice has no explicit group set —
-i.e. it's still in the implicit `main` group. The error names the port
+i.e. it was authored at the empty root rather than inside a group body. The error names the port
 and points at the two fixes:
 
 ```
@@ -198,7 +203,7 @@ call `.group("name")` on the voice first, or write
 `.to(group("name"))` to target a group explicitly
 ```
 
-The implicit-`main` distinction matters: `to_current_group()` is
+The empty authoring root is distinct from the hardware main output: `to_current_group()` is
 specifically a "use whatever I already configured" shortcut, not a
 synonym for `to_main()`. If main is what you want, say `to_main()`
 explicitly.
@@ -211,19 +216,18 @@ auto-mixes up into its parent group, so the FX'd signal sums back into
 the main path without any extra wiring.
 
 ```rhai
-// Wet group: owns the FX chain. Every voice routed here gets the
-// reverb + delay applied, then the result mixes up into `leads`.
-let evens_fx = group("evens_fx")
-    .effect("reverb_jpverb")
-    .effect("delay_short");
+import "stdlib/instruments/spectral/spectraphon.vibe";
+import "stdlib/effects/reverbs/reverb.vibe";
+import "stdlib/effects/delays/delay.vibe";
+// Full canonical names: leads and leads/evens_fx (no implicit main/).
 let leads = group("leads");
-
-let v = voice("spec")
-    .synth("spectraphon")
-    .group(leads);
-
-v.output("even").to(evens_fx);    // wet: through reverb + delay → leads
-v.output("odd").to(leads);        // dry: straight into leads
+let evens_fx = group("leads/evens_fx").body(|| {
+    fx("wet_verb").synth("reverb").param("mix", 0.5).apply();
+    fx("wet_delay").synth("delay").param("time", 0.25).apply();
+});
+let v = voice("spec").synth("spectraphon").group("leads");
+v.output("even").to(evens_fx);    // wet → leads/evens_fx → leads
+v.output("odd").to(leads);        // dry → leads
 ```
 
 Why this is the canonical idiom for per-port FX:
@@ -261,15 +265,15 @@ direction and intent:
 * **`target.param("param").modulate_by(source, "port")` — target-first
   BEND.** Read as "this param is bent by these sources." Multi-source
   fan-in is supported here: chain `.modulate_by` calls and the runtime
-  spawns a `param_kr_sum_<N>` summer that mixes each source bus before
+  spawns a `param_kr_modulate_<N>` summer that adds each source to the authored baseline before
   `/n_map`-ing the target. Use this when the target is the natural
   subject — e.g. a voice's freq is bent by env + LFO together.
 
 SET and BEND feed sibling registries: `param_routes_set` (source-first
 authoring) and `param_routes_bend` (target-first authoring). They share
-the same `param_kr_modulate_<n>` summer infrastructure on finalize, so
-direction is purely an authoring choice — but the registries are
-separate, so calling both `.to_param` and `.modulate_by` on the same
+the same `param_kr_modulate_<n>` summer infrastructure on finalize.
+SET uses baseline zero while BEND keeps the authored baseline. The registries
+are separate, so calling both `.to_param` and `.modulate_by` on the same
 `(target, param)` is rejected with a clean cross-verb conflict error
 pointing at the verb you should pick. Trigger routes (`.to_trigger`,
 §3f) live in a third registry (`param_routes_trigger`); the three are
@@ -285,7 +289,7 @@ Common rules:
 * **Param must exist on the target synthdef.** Unknown params produce
   a clean error citing the target voice, its synthdef, and the full
   set of available params.
-* **Group/Main/Muted destinations stay single per replace-variant** —
+* **Main/Muted replace the destination variant; Group sends are additive** —
   switching from `.to_main()` to `.to_param(...)` etc. clears the
   prior dest. Both kr-routing surfaces are additive across distinct
   `(target, param)` pairs (and `.to(group)` is additive across

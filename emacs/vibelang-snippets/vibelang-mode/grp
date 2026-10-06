@@ -1,5 +1,6 @@
 # name: group
 # key: grp
 # --
-let ${1:name} = group()
-    .add(${2:voice_name});
+let ${1:drums} = group("${2:Drums}").body(|| {
+    $0
+});

@@ -15,7 +15,12 @@ updated: 2026-03-11T08:36:06.215141834+01:00
 
 ## Functions
 
-- `voice("name")` → VoiceBuilder — create a named voice
+- `voice("name")` → VoiceBuilder — create or retrieve a current-script authoring voice
+
+Named mutations/getters use current authored config, not backend-live values.
+Fresh explicit source declarations replace config; incomplete pre-source builders
+remain local, and sourceless `.apply()`/`.run()` reject. This is the current
+legacy authoring handle, not a separate v2 Ref/revision contract.
 
 ## VoiceBuilder Methods
 
@@ -56,21 +61,23 @@ Input route methods:
 
 - `.from(source_voice)` reads the source voice's default output port
   named `"out"`.
+- `.from(source_voice, "port")` selects a named source output; equivalently,
+  `source_voice.output("port").to_input(target, "input")`.
 - `.from(group("name"))` reads that group's stereo mix bus.
 - `.from_current_group()` reads the target voice's explicit group. It
   errors if the target voice has no explicit `.group("...")`.
 - `.disconnect()` replaces the route with silence.
 - Repeating `.from(...)` on the same `(target voice, input name)` replaces
   the prior cable. It does not add fan-in.
-- Routes are materialized atomically: the runtime advances the materialized
-  input-route state only after backend link creation succeeds, so a later
-  no-change reload can retry a failed link.
+- Materialized input-route state advances after successful backend link
+  creation; later no-change reloads can retry failed additions. This is not
+  whole-reload atomicity or a cleanup-safety qualification.
 
 Width matching is strict:
 
 - The target input width comes from the synthdef declaration:
   `.input("name")` is mono, `.input("name", 2)` is stereo.
-- A source voice contributes its default output port `"out"`; that port's
+- A source voice contributes the selected output (default `"out"`); that port's
   declared width must match the target input width.
 - A group source is stereo. Routing a group into a mono input is rejected as a
   width mismatch; there is no implicit downmix.

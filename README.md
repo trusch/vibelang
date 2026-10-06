@@ -231,15 +231,21 @@ processors. Patch them from scripts with
 group, current group, or silence.
 
 ```ts
+import "stdlib/leads/synth/lead_saw.vibe";
 define_synthdef("lowpass_box")
     .input("in", 2)
     .param("cutoff", 1200.0)
-    .body_map(|p| rlpf_ar(p.inputs.in, p.cutoff, 0.4));
-
+    .body_map(|p| [
+        rlpf_ar(p.inputs["in"][0], p.cutoff, 0.4),
+        rlpf_ar(p.inputs["in"][1], p.cutoff, 0.4)
+    ]);
+let source = voice("source").synth("lead_saw");
 let target = voice("filter").synth("lowpass_box");
-target.input("in").from(source);
-// Select a port: target.input("in").from(source, "dry");
-// Or source.output("dry").to_input(target, "in");
+target.input("in").from(source, "out");
+// Equivalent source-first cable:
+source.output("out").to_input(target, "in");
+source.run();
+target.run();
 ```
 
 The standard library ships the first named-input processor catalogue under

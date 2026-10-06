@@ -15,6 +15,12 @@ implemented as an alternate time source for the transport, not as a
 drift-correction loop: every runtime tick captures the Link session state
 and derives tempo, current beat and play state from it.
 
+Current candidate verification is pending. Link-free profiles hide `--link`
+and reject script/HTTP enabling with an unsupported-feature error; they do not
+silently accept it with a warning. An explicitly configured disabled quantum is
+remembered when enabling later without a new quantum. Historical peer results
+below are not current-candidate audio/device qualification.
+
 ## Enabling
 
 Three surfaces feed the same runtime message; use whichever fits.

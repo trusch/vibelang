@@ -18,20 +18,29 @@ VibeLang supports **MIDI input** and **MIDI output** (experimental).
 ## MIDI Input
 
 ```rhai
-let midi = midi_open("vibe");
-midi_monitor(true);                   // print MIDI messages to console
-midi.keyboard().to(voice_object);     // route keyboard to voice
+import "stdlib/synths/tb303.vibe";
+let lead = voice("lead").synth("tb303_bass");
+midi_device("Keyboard").keys().channel(1).to(lead);
+let synth = midi_device("Synth").channel(1);
+voice("hardware").on(synth);
+synth.program_change(1, 42);
 ```
 
-## Status
+MIDI requires the `midi` Cargo feature, enabled in the default CLI. Device
+selection depends on real connected endpoints; unavailable/ambiguous named
+outputs reject instead of reusing input enumeration indices. Candidate device
+and audio execution remains unqualified.
 
-- MIDI input: experimental
-- MIDI output: planned/in development
+Direct device channels are 1..16, program/note/CC values 0..127. Legacy
+`Voice.channel` and channel getters remain zero-based 0..15; prefer the device
+setter before `.on(device)`. `MidiDevice.note_on/note_off` send MIDI; those
+methods are not available on audio Voices.
 
-## Feature Flag
-
-MIDI requires a Cargo feature flag:
-
-```bash
-cargo install vibelang-cli --features midi
-```
+High-resolution direct methods use actual connected transport capabilities.
+Stock midir outputs MIDI1 bytes with defined downscaling, not native UMP.
+Per-note messages without an equivalent, nonzero UMP groups and unsupported
+note attributes reject before batch writes. Full-resolution UMP requires an
+installed UMP output transport; the shipped midir driver has none. Partial
+write failures do not roll back earlier output. Input UMP support does not
+establish direct high-resolution hardware qualification. See the current
+[MIDI API notes](../../../../crates/vibelang-rhai/src/api/midi/README.md).

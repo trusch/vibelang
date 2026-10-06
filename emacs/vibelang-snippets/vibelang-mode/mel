@@ -1,6 +1,5 @@
 # name: melody
 # key: mel
 # --
-let ${1:name} = melody([
-    "${2:C4}",
-]);
+let ${1:line} = melody("$1")
+    .on(${2:kick}).notes("${3:C4 - E4 -}").start();

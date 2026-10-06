@@ -18,7 +18,9 @@ VibeLang supports **SFZ instruments** — sample-based sounds using the open SFZ
 ## Creation
 
 ```rhai
-let piano = sfz_voice("piano", "path/to/piano.sfz").gain(db(-6));
+let instrument = load_sfz("piano", "path/to/piano.sfz");
+let piano = voice("piano").on(instrument).gain(db(-6));
+melody("piano_line").on(piano).notes("C4 - E4 - | G4 - - .").start();
 ```
 
 ## How It Works
@@ -29,9 +31,18 @@ let piano = sfz_voice("piano", "path/to/piano.sfz").gain(db(-6));
 
 ## Known Issues
 
-**pitch_keycenter**: Samples need `pitch_keycenter` for correct pitch. Without it, the system assumes the sample was recorded at the played note.
+**pitch_keycenter**: Set it to the recorded sample's MIDI pitch for predictable
+repitching. Missing values use parser defaults, not an inferred recording pitch.
 
-**NOTE_OFF (critical)**: SFZ voices use NOTE_ON/NOTE_OFF (MIDI-style), but melodies don't automatically send NOTE_OFF. The envelope stays in sustain while PlayBuf has finished. **Workaround**: use `.note_off(note)` manually or use regular (non-SFZ) voices.
+Melodies schedule note-offs and SFZ playback releases through the gate.
+Voice `note_on`/`note_off` are unregistered; there is no manual Voice workaround.
+Current sustain/loop audio and cleanup failure paths remain unqualified.
+
+SFZ selects the first matching region; layering is unsupported. Invalidation
+compares only the declared path: same-path `.sfz`, include and referenced WAV
+edits are not detected. Watchers filter to `.vibe`; saving the script does not
+invalidate those assets. Change the declared path/name or restart after edits.
+This limitation is broader than WAV-only invalidation and is not repaired here.
 
 ## Playback Rate
 

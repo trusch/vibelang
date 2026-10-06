@@ -16,7 +16,7 @@ Add the `emacs/` directory to your load path and require the mode:
 
 ### Optional: LSP (eglot, Emacs 29+)
 
-LSP is enabled automatically when `vibelang-enable-lsp` is non-nil (the default). You need the `vibelang` binary on your PATH:
+LSP is enabled automatically when `vibelang-enable-lsp` is non-nil (the default). You need the `vibe` binary on your PATH:
 
 ```elisp
 ;; To use lsp-mode instead of eglot:
@@ -30,6 +30,17 @@ Add this to your mode hook to activate snippet expansion:
 ```elisp
 (add-hook 'vibelang-mode-hook #'vibelang-setup-templates)
 ```
+
+The template defaults use `voice("kick").synth("kick_808").gain(...)`,
+`group("Drums").body(...)`, `pattern("beat").on(kick).step(...).start()`,
+`melody("line").on(kick).notes(...).start()` and
+`fx("room").synth("reverb").param(...).apply()`. Import
+`stdlib/drums/kicks/kick_808.vibe` and `stdlib/effects/reverbs/reverb.vibe`
+first; expand FX inside the intended group's body. `cc` targets the authored
+`group("Drums")`; `loop` targets `kick` and requires a matching MIDI input.
+There is no `group.add/effect/fx`, `voice.volume` or array melody constructor.
+These are candidate source snippets, pending ScriptEngine/CLI integration
+execution; see the [migration guide](../RELEASE_NOTES.md#migrating-from-v040).
 
 Tempel is preferred; yasnippet is used as a fallback if tempel is not available.
 
@@ -213,7 +224,7 @@ All variables are in the `vibelang` customization group (`M-x customize-group RE
 | Variable                       | Default               | Description                                     |
 |-------------------------------|-----------------------|-------------------------------------------------|
 | `vibelang-enable-lsp`          | `t`                   | Enable LSP when opening .vibe files             |
-| `vibelang-lsp-server-command`  | `'("vibelang" "lsp")` | Command to start the LSP server                 |
+| `vibelang-lsp-server-command`  | `'("vibe" "lsp")` | Command to start the LSP server                 |
 | `vibelang-lsp-use-eglot`       | `t`                   | Use eglot (Emacs 29+); `nil` to use lsp-mode   |
 
 ---
@@ -237,4 +248,4 @@ The mode is split across several files, each with a focused responsibility:
 - **WebSocket** (`ws-port`) — receives high-frequency `playback.tick` / `playback.bar` / transport events for visualization and header-line updates.
 - **HTTP** (`api-port`, same port by default) — sends commands: eval, transport start/stop, mute/solo, BPM changes.
 
-The LSP server runs as a separate process (`vibelang lsp`) and communicates over stdio, independent of the WebSocket.
+The LSP server runs as a separate process (`vibe lsp`) and communicates over stdio, independent of the WebSocket.

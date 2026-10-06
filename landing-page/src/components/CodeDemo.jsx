@@ -51,7 +51,7 @@ pattern("hat").on(hat).step("x.x.x.x.x.x.x.x.").start();
     description: 'Darude\'s 1999 anthem. The drop that defined a generation.',
     code: `// Dududududu
 set_tempo(136);
-import "stdlib/synths/leads/lead_saw.vibe";
+import "stdlib/leads/synth/lead_saw.vibe";
 import "stdlib/drums/kicks/kick_909.vibe";
 
 let lead = voice("lead").synth("lead_saw").poly(1);
@@ -86,8 +86,8 @@ melody("funk").on(bass)
     code: `// Space and atmosphere
 set_tempo(90);
 import "stdlib/pads/ambient/pad_warm.vibe";
-import "stdlib/effects/reverb.vibe";
-import "stdlib/effects/delay.vibe";
+import "stdlib/effects/reverbs/reverb.vibe";
+import "stdlib/effects/delays/delay.vibe";
 
 let pad = voice("pad").synth("pad_warm").poly(4);
 
@@ -127,22 +127,23 @@ melody("hook").on(lead)
 set_tempo(120);
 import "stdlib/drums/kicks/kick_909.vibe";
 import "stdlib/drums/snares/snare_808.vibe";
-import "stdlib/synths/leads/lead_saw.vibe";
+import "stdlib/leads/synth/lead_saw.vibe";
 
 let kick = voice("kick").synth("kick_909");
 let snare = voice("snare").synth("snare_808");
 let lead = voice("lead").synth("lead_saw").poly(4);
 
 // Define your building blocks
-pattern("verse_kick").on(kick).step("x...x...x...x...");
-pattern("verse_snare").on(snare).step("....x.......x...");
-melody("verse_lead").on(lead).notes("C4 - E4 - G4 - - - | A4 - G4 - E4 - - -");
+let verse_kick = pattern("verse_kick").on(kick).step("x...x...x...x...").apply();
+let verse_snare = pattern("verse_snare").on(snare).step("....x.......x...").apply();
+let verse_lead = melody("verse_lead").on(lead)
+    .notes("C4 - E4 - G4 - - - | A4 - G4 - E4 - - -").apply();
 
 // Arrange them on a timeline
 sequence("song")
-    .clip(pattern("verse_kick"), beat(0), beat(32))
-    .clip(pattern("verse_snare"), beat(8), beat(32))
-    .clip(melody("verse_lead"), beat(16), beat(32))
+    .clip(bars(0)..bars(8), verse_kick)
+    .clip(bars(2)..bars(8), verse_snare)
+    .clip(bars(4)..bars(8), verse_lead)
     .start();`
   },
   {
@@ -152,25 +153,18 @@ sequence("song")
     code: `// Send MIDI to external hardware
 set_tempo(128);
 
-// Open a MIDI output device
-let hw = midi_out("USB MIDI Device");
-
-// Create a MIDI voice on channel 1
-let bass = voice("hw_bass")
-    .midi(hw, 1)
-    .poly(4);
-
-// Play melodies on external gear
+// Native MIDI-feature profile; requires a matching connected output.
+// Device channels are 1..16 (legacy Voice.channel remains 0..15).
+let hw = midi_device("USB MIDI Device").channel(1);
+let bass = voice("hw_bass").on(hw).poly(4);
 melody("bass_line").on(bass)
     .notes("C2 - - E2 | G2 - - C2")
-    .velocity(100)
     .start();
-
-// Send CC messages for filter sweeps
-pattern("filter").on(bass)
-    .step("x.x.x.x.x.x.x.x.")
-    .cc(74, [0, 20, 40, 60, 80, 100, 120, 100])
-    .start();`
+// Direct output is dispatched during evaluation/application, not a CC pattern.
+hw.program_change(1, 42);
+hw.cc(1, 74, 80);
+// Stock midir sends MIDI1; high-resolution methods downscale where supported.
+// Per-note messages without a MIDI1 equivalent reject. Hardware is unqualified.`
   },
 ];
 

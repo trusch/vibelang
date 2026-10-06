@@ -23,10 +23,17 @@ cargo install vibelang-cli
 
 ```bash
 vibe my_song.vibe                  # play with hot reload
-vibe run my_song.vibe -w           # explicit watch mode
-vibe my_song.vibe -I ../lib        # additional import search path
+vibe run --no-watch my_song.vibe   # opt out of default watch
+vibe run -I ../lib my_song.vibe        # additional import search path
 vibe --help                        # show help
 ```
+
+The executable is `vibe`; `vibelang`, `-w` and runtime `--ext-*` flags are not
+current commands. Default-feature local scripts enable fs/exec/net; disable
+with `--no-extensions`, or `--no-fs`, `--no-exec`, `--no-net` individually.
+HTTP `/eval` disables them unless `--api-allow-extensions` is supplied.
+Registry install selects published artifacts, not the unpublished native
+0.5.0 candidate. See [migrations](../../../../RELEASE_NOTES.md#migrating-from-v040).
 
 ## Prerequisites
 

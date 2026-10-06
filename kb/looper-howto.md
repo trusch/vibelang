@@ -13,6 +13,10 @@ starts a take, `silence` bars of quiet or a fixed `.bars(n)` close it —
 the classic `midi_device(..).looper()` behaviour, now for audio too) or
 **MIDI buttons**: a single footswitch, or one button per action.
 
+Loopers require the `midi` feature, including audio loopers. These native
+candidate examples are source-backed and pending execution, not hardware or
+cleanup qualification. There are no separate audio/MIDI looper constructors.
+
 ## Script surface
 
 ```rhai
@@ -63,7 +67,7 @@ looper("bass_4bar").source(voice("bass_in")).bars(4).apply();   // sound starts,
 | `.feedback(sw)` / `.feedback(0.8)` | CC-bound or static overdub feedback (audio) |
 | `.level(sw)` | CC-bound playback level (audio) |
 | `.bars(n)` / `.free()` | fixed bar count / no snapping (default: performer-defined, snapped to whole bars) |
-| `.quantize(beats)` | grid for recorded MIDI notes (default off) |
+| `.quantize(beats)` | grid for recorded MIDI notes; `0` turns off, positive minimum 0.0625 beats |
 | `.silence(bars)` | auto mode: bars of quiet that close the take (default 1) |
 | `.threshold(db)` / `.silence_threshold(db)` | auto mode, audio: onset / quiet levels in dBFS (defaults -40 / -50, hysteresis) |
 | `.lookback(secs)` | auto mode, audio, `.free()` only: pre-roll kept before the onset (default 0.1 s) |
@@ -101,7 +105,8 @@ MIDI looper:
 
 * **MIDI**: the first note-on starts a bar-aligned take; a note during
   playback starts the next take.
-* **Audio**: the `looper_audio*` synthdef follows the input level and
+* **Audio**: the `looper_audio*` synthdef follows channel magnitudes (so
+  antiphase stereo does not cancel onset detection in source) and
   reports "sound" above `threshold` and "silence" below
   `silence_threshold` (a `SendTrig`, id 100, forwarded by the backend to
   the looper manager). The first sound while idle starts a take on the

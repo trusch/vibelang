@@ -1,5 +1,5 @@
 # name: fx
 # key: fx
 # --
-let ${1:name} = fx()
-    .synth("${2:reverb}");
+let ${1:room} = fx("$1")
+    .synth("${2:reverb}").param("mix", ${3:0.3}).apply();

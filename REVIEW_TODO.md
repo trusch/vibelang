@@ -2,12 +2,50 @@
 
 Source: CODE_REVIEW.md (2026-03-11)
 
+## Native 0.5.0 candidate — source implemented, verification pending (2026-10-06)
+
+**UNQUALIFIED / HOLD.** This ledger describes source based on candidate
+`0a6776c7464511ca9fe19704e0818d885a603201` (parent `313d4bef`). It is not
+canonical-main delivery, test acceptance, publication or hardware qualification.
+The three release audits used main `90ea46c` against v0.4.0; their findings
+are mapped below to current source. All new candidate regressions and changed
+examples remain UNRUN by the deliberate sole-verifier policy. Required sample/SFZ
+cleanup retry work is still active and must pass before release safety claims.
+
+| Audit scope | Current source / docs disposition | Remaining gate |
+|---|---|---|
+| API H1, release R1/R4 | `backends/scsynth.rs` wire identities, retained retirement ownership; `core/lib.rs` feature guards and Linux-only PipeWire source integrated | Delayed notification/free failure and intended native feature profiles; no wasm32/platform qualification |
+| API H2 | Runtime operation errors and fallible barriers integrated; failures may leave partial state | Independent failure injection and public operation outcomes; no universal rollback/atomicity/cancellation guarantee |
+| API H3/M6 | Shared session `BufferAllocator`, named reservations, logical sample attachment; raw SampleHandle IDs reject | REQUIRED cleanup retry integration plus allocation/free failures, collisions/reordering/recording ownership; source is not tested-safe |
+| API H4/M1/M2 | Bounded Euclid, effective pattern params/length/lookup, named voice authored-state mutation/getters integrated | Exported ScriptEngine → Runtime → observable backend tests |
+| API M3 | Direct program/hires dispatch, true transport capabilities, named output identity, inherited default note integrated | Direct bytes/UMP/rejection tests and scheduled note velocity/identity oracles; physical MIDI unqualified |
+| API M4/M5/M7 | Hierarchical parents, original-width hardware bounds, disabled Link quantum and unavailable-feature rejection integrated | Group ordering/bounds and Link-free/Link peer gates |
+| Bounded looper edges | `quantize(0)` off and channel-magnitude stereo onset integrated | Looper regressions; live pedal/line-in, latency and current audio unqualified |
+| Docs F2 / HTTP | Effective pattern/melody edit processing; positive quantize/fade durations explicitly 422 unsupported; recognized unsupported fields reject; named object schemas | Exact HTTP/client payload tests; dedicated `/fades` timing; queued creates are not evaluated/backend receipts |
+| Docs F3 | Compile syntax-only; Evaluate counts versus Apply queued/pending semantics repaired in source | JS/WASM operation regressions; generated WASM/browser/audio remain unqualified |
+| Docs F4/F10 | Registered-signature consumer metadata and BufWr/catalogue source corrections integrated | Consumer metadata/signature integration; counts do not prove UGen host availability |
+| Docs F1/F5–F9/F11 | Active guides, tutorial defaults, KB, editor snippets and selectable web examples corrected; [migration](RELEASE_NOTES.md#migrating-from-v040) published as reviewable source | Dedicated migration/example/editor integration task then sole verifier; no example execution claimed |
+| Docs F12 | Canonical ignored CLAUDE routing notes read; precise corrected content supplied in ticket for coordinator synchronization | No own local ignored CLAUDE existed; canonical disk synchronization outstanding |
+| API M8 / AP-3 | SFZ `.sfz`/include/WAV same-path invalidation remains path-only, now documented accurately | Justified bounded limitation; no reload fix claimed |
+| Release preparation | Separate package/version/stdlib-upgrade/procedure task remains pending | Coherent identity, archives/dependency resolution/clean upgrade and independent final review |
+
+Native source scope includes CV SET/BEND, selected audio inputs, additive group
+fan-out, unified loopers and Link. The separate M00–M14 Builder/Ref/revision
+program is not integrated. Registry availability, generated WASM, current rack
+sound, physical hardware and untested platform artifacts are not advertised.
+The general `examples/morphagene_loop.vibe` raw-file-buffer example is outside
+this bounded docs patch and needs coordinator REQUIRED-or-justified-deferred
+disposition in `fix-retire-raw-samplehandle-buffer-wiring-in-shipped-morphagene-file-example`.
+Active Morphagene KB advice now marks that custom file-buffer path unsupported.
+Historical checked boxes below record past work, not fresh candidate passes.
+
+
 ## Rack Audio Audit Close-Out (2026-05-16)
 
 Harness: `scripts/rack_smoke_audio_audit.py`
 
-Seven rack examples are in the final musical-band target after the rack audio
-v2 sweep:
+Historical measurements from the 2026-05-16 rack audio sweep follow. They do
+not qualify the current native candidate or every physical rack:
 
 | Rack | Peak dBFS | RMS dBFS | Status |
 |------|----------:|---------:|--------|
@@ -21,13 +59,13 @@ v2 sweep:
 
 Known limitations:
 
-- `mutable_rack` remains blocked on
-  `mutable-rack-output-limiter-soft-clipper-to-tame-mi-ugen-transients`;
-  Mi UGen transients still need a rack-local output limiter or soft clipper.
-- `erica_techno` remains blocked on
-  `investigate-erica-techno-gain-bypass-21-dbfs-despite-all-vibe-trims`;
-  the remaining fix is a narrow Rust gain-bypass investigation rather than
-  broad rack trimming.
+- `mutable_rack`: the old zero-param-route-finalizer claim is superseded by
+  production callers in `runtime.rs`; current limiter/transient/audio acceptance
+  remains open, not established by that source correction.
+- `erica_techno`: gain-bypass/final-output routing changes landed (`c4dc659`,
+  `ad9d095`, `ef0a27e`); current final limited output routes through
+  `output_trim.to_main()`. The old narrow Rust fix request is superseded;
+  current sonic/physical qualification remains pending.
 
 ## Critical
 
@@ -48,21 +86,21 @@ Known limitations:
   `vibelang_dsp::notes` (`parse_note_name` + unclamped `parse_note_name_raw`);
   core re-exports it via `vibelang_core::midi::parse_note_name`, and the
   wasm/http/lsp copies were replaced with thin delegating wrappers
-- [x] **CR-9** Voice with empty synthdef — now logs warning
+- [x] **CR-9** Historical warning repair; candidate Rhai empty-source and
+  sourceless terminal calls now reject explicitly (regressions UNRUN)
 - [x] **CR-10** Pattern `.on()` doesn't verify voice exists — now warns
-- [x] **CR-11** MIDI channel convention — standardized to 1-16 (musician convention)
+- [x] **CR-11** Device setters/direct output use 1..16; legacy `Voice.channel`
+  and channel getters retain zero-based 0..15 compatibility
 - [x] **CR-12** ControlBusAllocator never reclaims buses — free-list reclamation wired
   through voice/effect/route/summer/adapter/trigger teardown and reload port diffs;
   exhaustion now returns `Error::IdsExhausted` instead of panicking the runtime task
-- [x] **CR-13** node_id and buffer_id allocators never reclaim — buffer IDs freed on
-  sample/SFZ unload and recording cancel; node IDs recycled on group/effect/route
-  teardown and on voice delete/stop, polyphony eviction, choke, and same-pitch
-  retrigger (all explicit `/n_free` paths); all four `expect()` exhaustion panics
-  converted to `Error::IdsExhausted` results. Still leaked (ambiguous lifetime,
-  skipped deliberately): node IDs of gate-released nodes (`note_off`,
-  `graceful_delete`) and self-freeing one-shot synths (doneAction=2, incl. the
-  MIDI-fallback packed-event synths) — reclaiming those safely needs `/n_end`
-  bookkeeping that dedupes against explicit-free recycling
+- [x] **CR-13** Historical freelist/exhaustion repairs landed. The old blanket
+  claim that gate-released/gracefully-deleted node IDs are deliberately leaked
+  is superseded by pending reclaim and lifecycle tracking. Candidate source
+  translates runtime IDs to fresh wire IDs and retains node/bus ownership on
+  uncertain retirement. Delayed notifications, self-ended nodes, failed frees
+  and cancellation diagnostics still need exact-candidate tests; sample/SFZ
+  cleanup retry work remains REQUIRED. No universal safe-recycling claim.
 - [x] **CR-14** Fade duration not validated — minimum 1/64th note
 - [x] **CR-15** Pattern swing — already clamped (false positive)
 
@@ -91,19 +129,21 @@ Known limitations:
 All ten hotlist items landed (reload staging off the tick task, gate-release
 teardown, route-mixer placement, effect chain order, pattern anchoring +
 content swaps, MIDI dispatch threads, param diff snapshots, synthdef body
-hashing + shared-port reconcile, de-click package, sample/SFZ buffer-swap
-safety). Known limitations deliberately left open:
+hashing + shared-port reconcile, de-click package, sample/SFZ buffer swaps). This historical close-out does not qualify current
+cleanup internals. Known limitations deliberately left open:
 
 - [ ] **AP-1** Buffers displaced by a sample/SFZ content reload are freed
   after a fixed 500 ms grace; a loop-mode note still reading past that goes
-  silent (no glitch). Proper fix needs per-buffer node refcounting —
+  silent or be cut. Proper fix needs per-buffer node refcounting —
   adjacent to the `/n_end` bookkeeping already noted in CR-13
 - [ ] **AP-2** Direct `SampleMessage::Load`/`SfzMessage::Load` (non-reload
   path) still load inline on the runtime task; only reload rides the
   off-task staging plan
-- [ ] **AP-3** SFZ change detection is path-only: editing a .sfz's
-  *referenced sample files* in place isn't detected (the buffer-swap
-  discipline keeps it safe once detected)
+- [ ] **AP-3** SFZ change detection is path-only: same-path edits to the `.sfz`
+  text itself, includes and referenced WAV files are not invalidated. Watchers
+  only see `.vibe`; saving the script does not reload those assets. Change the
+  declared instrument path/name or restart. Cleanup retry work is independently
+  required; no buffer-safety qualification follows from this limitation note.
 - [ ] **AP-4** Route-diff mixer frees (re-routing a live voice) are still
   immediate, not grace-deferred — re-routing mid-note can truncate the
   routed tail
@@ -113,8 +153,9 @@ safety). Known limitations deliberately left open:
 ## Performance Sweep 2 (2026-07-08)
 
 Second perf/quality pass over the audio path, reload system, and startup.
-All ten landed; verified by `cargo test` (1027 core/dsp/sfz tests green) and
-the resynthesizer smoke (`examples/resynthesizer/smoke.sh` PASS).
+Historical July results recorded `cargo test` (1027 core/dsp/sfz tests green)
+and resynthesizer smoke (`examples/resynthesizer/smoke.sh` PASS). Those counts
+are not fresh evidence for this changed candidate.
 
 - [x] **PS2-1** 50 ms `thread::sleep` per synthdef deploy removed
   (`vibelang-dsp/src/api.rs` `deploy_synthdef_ir`/`deploy_fx_ir`) — was
@@ -147,7 +188,7 @@ the resynthesizer smoke (`examples/resynthesizer/smoke.sh` PASS).
   steps + rebuilding the `Arc<PatternContent>` every 2 ms tick; final value
   flushed into content once on completion/cancel. `Patterns::set_param` and
   the sequence fade-start share the one-shot `write_param_to_all_steps`.
-- [x] **PS2-8** File watchers filtered to `.vibe` scripts (both `-w` and TUI
+- [x] **PS2-8** File watchers filtered to `.vibe` scripts (default CLI watch and TUI
   watchers); TUI watcher flipped to Recursive so subdir imports are seen —
   stops WAV renders / editor swaps / git ops from triggering full reloads.
 - [x] **PS2-9** Reload diff no longer deep-clones every entity config to test
@@ -161,7 +202,9 @@ the resynthesizer smoke (`examples/resynthesizer/smoke.sh` PASS).
 
 ## Low (deferred)
 
-- [ ] **CR-16** Voice auto-syncs before configuration
+- [ ] **CR-16** Historical auto-sync concern: current source keeps incomplete
+  pre-source values local, then hydrates named mutations from authored config.
+  Dedicated authoring-state behavior verification remains pending.
 - [ ] **CR-17** Missing documentation on helpers
 - [ ] **CR-18** Magic numbers in epsilon calculation
 - [ ] **CR-19** Lossy f64→f32 undocumented

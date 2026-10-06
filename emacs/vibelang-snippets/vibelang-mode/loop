@@ -1,6 +1,6 @@
 # name: loop
 # key: loop
 # --
-midi_device("${1:device}")
+midi_device("${1:Keyboard}")
     .looper()
-    .to(${2:voice_name});
+    .to(${2:kick});

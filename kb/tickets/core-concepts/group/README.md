@@ -13,6 +13,11 @@ updated: 2026-05-08T21:17:32+02:00
 
 # Group
 
+The authoring root has no implicit `main/` prefix: a top-level `Drums` body
+contains nested `Drums/Kit`. Slash paths are absolute; single names in bodies
+are contextual unless a global alias matches. Use full canonical paths for
+external references. Missing ancestors are materialized by current source.
+
 A **group** bundles voices, patterns, and melodies into a logical unit — like a bus/submix in a DAW. Groups enable shared effects and volume control.
 
 ## Creation
@@ -72,7 +77,7 @@ See `examples/multi_body_authoring/main.vibe` and
 ## Group Controls
 
 ```rhai
-let drums = get_group("Drums");
+let drums = group("Drums");
 drums.gain(db(-3));      // adjust group volume
 drums.mute();            // mute entire group
 drums.unmute();
@@ -82,7 +87,7 @@ drums.solo(true);        // solo (mute all others)
 ## Audio Routing
 
 - Bus 0: main audio output (JACK/hardware)
-- Buses 16+: group buses for submixing
+- Private group buses start after the configured hardware input/output buses
 - Link synths route group buses to main output automatically
 
 ## Aliases
@@ -94,7 +99,7 @@ a second group.
 
 ```rhai
 // groups.vibe
-group("main/Arrangement/Drums").alias("drums").alias("kit");
+group("Arrangement/Drums").alias("drums").alias("kit");
 ```
 
 ```rhai
@@ -104,8 +109,8 @@ group("kit").gain(db(-3));
 ```
 
 Alias lookup happens before contextual group creation. In the example above,
-`kit` resolves to `main/Arrangement/Drums` everywhere after the alias is
-registered; it does not become `main/Song/kit` just because the reference appears
+`kit` resolves to `Arrangement/Drums` everywhere after the alias is
+registered; it does not become `Song/kit` just because the reference appears
 inside a `Song` group body.
 
 Aliases work with repeated bodies. Once an alias exists, a later
@@ -125,5 +130,5 @@ retarget earlier references.
 Capitalized: `"Drums"`, `"Bass"`, `"Synth"`, `"Pad"`
 
 Prefer capitalized canonical group names for structure and lower-case aliases
-for cross-file references, for example `main/Arrangement/Drums` with alias
+for cross-file references, for example `Arrangement/Drums` with alias
 `drums`.

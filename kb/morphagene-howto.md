@@ -53,7 +53,7 @@ m.output("eosg").to_param(target, "gate");
 
 | Param | Default | Meaning |
 |---|---:|---|
-| `bufnum` | 0.0 | Active Reel buffer. Use `sample(...).bufnum` or `reel(...).bufnum`. |
+| `bufnum` | 0.0 | Active Reel buffer. Use `reel(...).bufnum` (scratch memory); file SampleHandle raw IDs reject. |
 | `num_splices` | 1.0 | Number of evenly divided Splices in the Reel. |
 | `organize` | 0.0 | Selects the pending Splice. Audible changes commit at EOS. |
 | `sos` | 0.0 | Sound-On-Sound amount. Values above `0.001` also enable recording. |
@@ -68,25 +68,20 @@ m.output("eosg").to_param(target, "gate");
 
 ## Loading A Reel
 
-For file-backed playback, pass the sample buffer directly into `bufnum`.
-Do not use `voice.on(sample)`; that path targets generic sample synthdefs and
-adds params Morphagene does not use.
+File-backed custom-buffer playback through `sample(...).bufnum` is unsupported
+in the native 0.5.0 candidate: the raw SampleHandle getter now raises an error
+instead of exposing placeholder zero. `voice.on(sample_handle)` is supported
+for generic file-sample playback, but selects the generic sample synth and is
+not a way to attach that file buffer to Morphagene. There is no public logical
+file-buffer custom-param attachment API. Use generated or recorded scratch
+Reels below for Morphagene; candidate buffer cleanup/audio remains unqualified.
+
+For recorded or generated scratch Reels, use the helper wrapper around
+`allocate_buffer`. Named reservations persist within the session; ownership
+cleanup and audio verification remain required:
 
 ```vibe
 import "stdlib/instruments/sampler/morphagene.vibe";
-
-let reel = sample("reel", "samples/loop.wav").loop_mode(true);
-
-voice("morph")
-    .synth("morphagene")
-    .set_param("bufnum", reel.bufnum)
-    .set_param("vari_speed", 0.7937);
-```
-
-For hot-reload-safe recording or generated Reels, use the helper wrapper around
-`allocate_buffer`:
-
-```vibe
 let r = reel("blank_reel", 480000, 2);  // 10 seconds at 48 kHz
 
 let v = voice("morph")

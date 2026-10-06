@@ -13,11 +13,15 @@ updated: 2026-05-08T21:17:32+02:00
 
 # Group API
 
+The authoring root is empty: top-level `Drums`, nested `Drums/Kit`. Slash paths
+are absolute; single names in bodies are contextual unless an alias resolves
+them globally. `main/` appears only if explicitly authored. Current source
+materializes missing ancestors. Candidate examples remain pending verification.
+
 ## Functions
 
 - `define_group("Name", || { ... })` — create a group with a closure
 - `group("Name")` → Group — create or retrieve a group handle
-- `get_group("Name")` → Group — retrieve existing group
 
 ## Group Methods
 
@@ -36,7 +40,7 @@ define_group("Drums", || {
     fx("verb").synth("reverb").param("room", 0.2).apply();
 });
 
-get_group("Drums").gain(db(-3));
+group("Drums").gain(db(-3));
 ```
 
 ## Repeated Bodies
@@ -74,8 +78,8 @@ Group aliases are author-facing names for existing groups. The syntax is
 returns the canonical group handle instead of creating another group.
 
 Aliases are resolved before contextual group creation. This matters inside group
-bodies and included files: if `drums` is an alias for `main/Arrangement/Drums`,
-then `group("drums")` resolves to `main/Arrangement/Drums` everywhere, even from
+bodies and included files: if `drums` is an alias for `Arrangement/Drums`,
+then `group("drums")` resolves to `Arrangement/Drums` everywhere, even from
 inside another group body where `group("drums")` would otherwise create a nested
 contextual group.
 
@@ -85,19 +89,19 @@ look like paths. Aliases map directly to the canonical group target, so chaining
 through an alias is normalized:
 
 ```rhai
-group("main/Arrangement/Drums").alias("drums");
-group("drums").alias("kit"); // kit also points to main/Arrangement/Drums
+group("Arrangement/Drums").alias("drums");
+group("drums").alias("kit"); // kit also points to Arrangement/Drums
 ```
 
 Alias targets and repeated bodies compose: `group("kit").body(...)` appends to
-`main/Arrangement/Drums` after `kit` is registered, even when the call appears in
+`Arrangement/Drums` after `kit` is registered, even when the call appears in
 another file or inside a different current group body.
 
 ### Multi-File Example
 
 ```rhai
 // groups.vibe
-let drums = group("main/Arrangement/Drums")
+let drums = group("Arrangement/Drums")
     .alias("drums")
     .alias("kit")
     .gain(db(-3));
@@ -105,13 +109,17 @@ let drums = group("main/Arrangement/Drums")
 
 ```rhai
 // parts/kick.vibe
+import "stdlib/drums/kicks/kick_808.vibe";
+import "stdlib/effects/reverbs/reverb.vibe";
 // After groups.vibe has been included/evaluated, this resolves to
-// main/Arrangement/Drums instead of creating parts/kick's contextual "kit".
+// Arrangement/Drums instead of creating parts/kick's contextual "kit".
 voice("kick")
     .synth("kick_808")
     .group("kit");
 
-group("kit").effect("reverb_jpverb");
+group("kit").body(|| {
+    fx("kit_room").synth("reverb").param("mix", 0.2).apply();
+});
 ```
 
 ### Conflict Rules
@@ -119,10 +127,10 @@ group("kit").effect("reverb_jpverb");
 Registering the same alias for the same canonical group is idempotent.
 Registering the same alias for a different group is a hard authoring error.
 Aliases must be single relative names: `main`, names containing `/`, and
-absolute-looking names such as `main/Drums` are invalid.
+absolute-looking names such as `Drums` are invalid.
 
 Aliases also claim their raw token for the whole evaluation. If a script has
-already used `group("kit")` contextually to create `main/Song/kit`, then a later
-`group("main/Drums").alias("kit")` must fail unless it points to that same
+already used `group("kit")` contextually to create `Song/kit`, then a later
+`group("Drums").alias("kit")` must fail unless it points to that same
 canonical group. Declaring the alias first makes later `group("kit")` references
 resolve to the alias target instead of creating contextual groups.

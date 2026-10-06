@@ -88,12 +88,11 @@ set_tempo(70);
 
 define_group("Pads", || {
     let pad = voice("pad").synth("pad_warm").poly(4).gain(db(-9));
-    pad.note_on(57, 0.4);  // A3
-    pad.note_on(60, 0.4);  // C4
-    pad.note_on(64, 0.4);  // E4
-    pad.note_on(67, 0.3);  // G4
-})
-.fx("reverb", #{ room: 0.9, damp: 0.4, mix: 0.6 });
+    melody("pad_chords").on(pad)
+        .notes("[A3 C4 E4 G4] - - - | [F3 A3 C4 E4] - - -").start();
+    fx("pad_room").synth("reverb")
+        .param("room", 0.9).param("damp", 0.4).param("mix", 0.6).apply();
+});
 `
   },
   {
@@ -118,8 +117,9 @@ define_group("Drums", || {
 define_group("Acid", || {
     let acid = voice("acid").synth("acid_303_classic").gain(db(-9));
     melody("squelch").on(acid).notes("A2 A2 . A3 | A2 . G2 . | A2 A2 . A3 | C3 . A2 .").gate(0.2).start();
-})
-.fx("delay", #{ time: 0.188, feedback: 0.4, mix: 0.3 });
+    fx("acid_echo").synth("delay")
+        .param("time", 0.188).param("feedback", 0.4).param("mix", 0.3).apply();
+});
 `
   },
   {
@@ -146,12 +146,11 @@ define_group("Drums", || {
 
 define_group("Keys", || {
     let keys = voice("keys").synth("rhodes_dark").poly(4).gain(db(-12));
-    keys.note_on(60, 0.4);  // C4
-    keys.note_on(64, 0.4);  // E4
-    keys.note_on(67, 0.4);  // G4
-    keys.note_on(71, 0.3);  // B4
-})
-.fx("reverb", #{ room: 0.5, damp: 0.6, mix: 0.3 });
+    melody("keys_chords").on(keys)
+        .notes("[C4 E4 G4 B4] - - - | [A3 C4 E4 G4] - - -").start();
+    fx("keys_room").synth("reverb")
+        .param("room", 0.5).param("damp", 0.6).param("mix", 0.3).apply();
+});
 `
   }
 ];

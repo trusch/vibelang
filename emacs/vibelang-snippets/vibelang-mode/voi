@@ -1,6 +1,6 @@
 # name: voice
 # key: voi
 # --
-let ${1:name} = voice()
-    .synth("${2:synth}")
-    .volume(${3:1.0});
+let ${1:kick} = voice("$1")
+    .synth("${2:kick_808}")
+    .gain(${3:1.0});

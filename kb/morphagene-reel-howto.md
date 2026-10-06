@@ -54,8 +54,8 @@ waveform into the Reel via `record_buf_ar` with `loop=0` +
 `preset` selects the waveform: 0 = saw, 1 = square, 2 = sine, 3 = pink
 noise, ≥4 = silence.
 
-**Re-runs on every script execution that calls it.** To keep SOS
-overdubs safe across hot-reload, gate the call behind a flag:
+**Re-runs on every script execution that calls it.** To avoid deliberately overwriting SOS
+overdubs on each reload, gate the call behind a flag:
 
 ```rhai
 let bake_default = true;        // first run
@@ -97,20 +97,15 @@ melody("morph_hold").on(v).notes("C3").apply();
 | Multi-Reel hot-swap (registry)      | Trivial    | Allocate multiple Reels with distinct names; pick which one to attach via Rhai conditionals. |
 | Reel color cycling (UI parity)      | Out of scope | Display tier, not the synthdef.                  |
 
-## .wav-backed Reels (alternative path)
+## File-backed custom Reels: unsupported raw-ID path
 
-When you want a Reel seeded from an existing `.wav` and don't care about
-SOS-overdub persistence, the existing `sample()` API still works:
+The native 0.5.0 candidate rejects `SampleHandle.bufnum` and `.buffer_id` during
+script evaluation. The former `sample("reel", "loop.wav")` → custom synth
+`set_param("bufnum", sample_handle.bufnum)` advice is invalid. Generic sample
+playback uses `voice(...).on(sample_handle)`; it does not attach a logical file
+buffer to the Morphagene synth. No such custom-param API is exposed.
 
-```rhai
-let reel_buf = sample("reel", "samples/loop.wav").loop_mode(true);
-let v = voice("morph")
-    .synth("morphagene")
-    .set_param("bufnum", reel_buf.bufnum) /* ... */;
-```
-
-Pass `sample.bufnum` directly into the morphagene voice. The cost of
-the `.wav`-backed path is that hot-reload re-loads the `.wav`, so any
-SOS-overdubbed content during the previous session is overwritten by
-the on-disk source on every edit. Use the `reel(...)` +
-`allocate_buffer` path when SOS overdubs must survive hot-reload.
+Use the `reel(...)` / `allocate_buffer(...)` scratch-memory pattern above for
+generated or recorded Reels. Named reservations share the finite session pool
+with samples, SFZ and recordings; cleanup retry and held-reader behavior still
+require qualification. See [current migrations](../RELEASE_NOTES.md#migrating-from-v040).
