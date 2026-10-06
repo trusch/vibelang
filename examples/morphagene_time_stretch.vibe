@@ -24,18 +24,30 @@
 // out a 1/3.5 s … 18 Hz valid range; outside, behavior degrades (slow:
 // stutter; fast: read overruns) but is not enforced in DSP.
 //
-// Drop a stereo loop at `samples/loop.wav`. Sustained, pitched material
-// (vocal pad, drone, sustained note) makes the time-stretch shape clear;
-// short percussive material works too but the stretch is less audible.
+// Generate a sustained 110 Hz sine Reel: 192000 mono frames (4 s at 48 kHz)
+// provide a simple pitch reference while the clock controls grain advance.
+// These helpers use allocate_buffer's shared session ledger. Playback starts
+// while the Reel fills; durations above assume a 48 kHz backend. The bake
+// runs again on each evaluation; set bake_default=false after the first fill
+// to retain scratch content across edits with the same name/frames/channels.
+// File-backed SampleHandle attachment to custom buffer params is unsupported;
+// its raw bufnum/buffer_id getters reject during script evaluation.
 
-import "stdlib/instruments/sampler/morphagene.vibe";
+import "stdlib/instruments/sampler/morphagene.vibe" as sampler;
 import "stdlib/effects/reverbs/hall_reverb.vibe";
 import "stdlib/cv/triggers/cv_clock.vibe";
 import "stdlib/cv/lfo/lfo_sine.vibe";
 
 set_tempo(96);
 
-let reel = sample("reel", "samples/loop.wav").loop_mode(true);
+let reel = sampler::reel("stretch_reel", 192000, 1);
+let bake_default = true;
+if bake_default {
+    sampler::reel_fill_preset(reel, 2)
+        .set_param("freq", 110.0)
+        .set_param("amp", 0.5)
+        .run();
+}
 
 // Tempo-locked clock: 96 BPM × division=2 = 192 BPM = 3.2 Hz pulses.
 // Each pulse advances one Gene-Size step through the splice. With
@@ -44,25 +56,27 @@ let reel = sample("reel", "samples/loop.wav").loop_mode(true);
 let stretch_clock = voice("stretch_clock")
     .synth("cv_clock")
     .set_param("bpm", 96.0)
-    .set_param("division", 2.0);    // 8th-note pulses → 3.2 Hz
+    .set_param("division", 2.0)     // 8th-note pulses → 3.2 Hz
+    .run();
 
 // Slow Vari-Speed wobble — in Time Stretch this is *pitch*, not time.
-// Range -0.3..+0.3 ≈ ±1 octave-ish around unity (cubic mapping).
+// Range -0.3..+0.5 crosses reverse, halt and forward pitch (cubic mapping).
 let pitch_lfo = voice("pitch_lfo")
     .synth("lfo_sine")
     .set_param("rate", 0.07)        // 1 cycle ≈ 14 s
     .set_param("lo", -0.3)
-    .set_param("hi", 0.5);
+    .set_param("hi", 0.5)
+    .run();
 
 let stretch = define_group("TimeStretch", || {
     let v = voice("morph_stretch")
         .synth("morphagene")
-        .set_param("bufnum", reel.bufnum)
-        .set_param("num_splices", 1.0)        // single splice = whole reel
         .set_param("slide", 0.0)
         .set_param("gene_size", 0.4)          // mid-range; not pulsar
         .set_param("morph", 0.6)              // > 0.46 → Time Stretch
         .gain(db(-9));
+
+    sampler::reel_attach(v, reel);
 
     v.param("clk").modulate_by(stretch_clock, "out");
     v.param("vari_speed").modulate_by(pitch_lfo, "out");  // becomes pitch in Stretch

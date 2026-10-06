@@ -20,18 +20,30 @@
 // At small gene_size the result is dense pulsar/dust; at moderate
 // gene_size with morph past 12:00 the source disintegrates into a panned
 // cloud; at morph past 2:30 random pitch-up adds the manual's "???*"
-// chimera octaves. Drop a stereo loop at `samples/loop.wav` (48 kHz
-// preferred) — a sustained pad or vocal makes the grain identity audible.
-// With no sample present this script still runs but outputs silence.
+// chimera octaves. Generate 192000 mono frames of pink noise (4 s at
+// 48 kHz) as broadband material for the grain-size and overlap sweeps.
+// These helpers use allocate_buffer's shared session ledger. Playback starts
+// while the Reel fills; durations above assume a 48 kHz backend. The bake
+// runs again on each evaluation; set bake_default=false after the first fill
+// to retain scratch content across edits with the same name/frames/channels.
+// File-backed SampleHandle attachment to custom buffer params is unsupported;
+// its raw bufnum/buffer_id getters reject during script evaluation.
 
-import "stdlib/instruments/sampler/morphagene.vibe";
+import "stdlib/instruments/sampler/morphagene.vibe" as sampler;
 import "stdlib/effects/reverbs/plate_reverb.vibe";
 import "stdlib/cv/lfo/lfo_tri.vibe";
 import "stdlib/cv/lfo/lfo_saw.vibe";
 
 set_tempo(96);
 
-let reel = sample("reel", "samples/loop.wav").loop_mode(true);
+let reel = sampler::reel("granular_reel", 192000, 1);
+let bake_default = true;
+if bake_default {
+    sampler::reel_fill_preset(reel, 3)
+        .set_param("freq", 110.0)
+        .set_param("amp", 0.4)
+        .run();
+}
 
 // Gene-Size LFO: triangle, 1 cycle per 16 bars at 96 BPM (≈ 0.025 Hz).
 // Range capped at 0.85 — beyond that the grain duration approaches the
@@ -41,7 +53,8 @@ let gene_size_lfo = voice("gene_size_lfo")
     .set_param("rate", 0.025)     // 1 cycle / 16 bars at 96 BPM
     .set_param("lo", 0.0)
     .set_param("hi", 0.85)
-    .set_param("phase", 0.0);
+    .set_param("phase", 0.0)
+    .run();
 
 // Morph LFO: rising saw, 1 cycle per 8 bars (2× faster than Gene-Size).
 // Walks 0.0 → 1.0 → reset, traversing the full spawn-cadence staircase
@@ -52,16 +65,17 @@ let morph_lfo = voice("morph_lfo")
     .set_param("rate", 0.05)      // 1 cycle / 8 bars at 96 BPM
     .set_param("lo", 0.0)
     .set_param("hi", 1.0)
-    .set_param("phase", 0.0);
+    .set_param("phase", 0.0)
+    .run();
 
 let granular = define_group("Granular", || {
     let v = voice("morph_grain")
         .synth("morphagene")
-        .set_param("bufnum", reel.bufnum)
-        .set_param("num_splices", 1.0)        // single splice = whole reel
         .set_param("vari_speed", 0.7937)      // ≈ unity rate (cube root of 0.5)
         .set_param("slide", 0.0)
         .gain(db(-9));
+
+    sampler::reel_attach(v, reel);
 
     v.param("gene_size").modulate_by(gene_size_lfo, "out");
     v.param("morph").modulate_by(morph_lfo, "out");

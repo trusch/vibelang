@@ -26,15 +26,31 @@
 // pitched; this simpler varispeed patch advances each voice at a different
 // speed, so a longer splice will phase out of unison.
 //
-// Drop a stereo loop at `samples/loop.wav`. A pitched, sustained source
-// (vocal pad, sustained note, drone) makes the chord shape audible.
+// Generate a 220 Hz sine Reel: 96000 mono frames (2 s at 48 kHz), divided
+// into eight 0.25 s splices. Each splice holds 55 sine cycles at that rate
+// so the four Vari-Speed readers have a common pitched reference.
+// These helpers use allocate_buffer's shared session ledger. Playback starts
+// while the Reel fills; durations above assume a 48 kHz backend. The bake
+// runs again on each evaluation; set bake_default=false after the first fill
+// to retain scratch content across edits with the same name/frames/channels.
+// File-backed SampleHandle attachment to custom buffer params is unsupported;
+// its raw bufnum/buffer_id getters reject during script evaluation.
 
-import "stdlib/instruments/sampler/morphagene.vibe";
+import "stdlib/instruments/sampler/morphagene.vibe" as sampler;
 import "stdlib/effects/reverbs/hall_reverb.vibe";
 
 set_tempo(72);
 
-let reel = sample("reel", "samples/loop.wav").loop_mode(true);
+let reel = sampler::reel("chord_reel", 96000, 1);
+// With splices_buf=0, the helper uses this count for even division.
+reel.splices = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875];
+let bake_default = true;
+if bake_default {
+    sampler::reel_fill_preset(reel, 2)
+        .set_param("freq", 220.0)
+        .set_param("amp", 0.45)
+        .run();
+}
 
 // Use the first region of an evenly divided Reel. Arbitrary splice markers are
 // not imported yet, so `num_splices` is the practical patching control.
@@ -50,39 +66,39 @@ let v_octave    = 1.0;      // +12 ST (rate 2.000)
 let chord = define_group("PitchedChord", || {
     let v1 = voice("root")
         .synth("morphagene")
-        .set_param("bufnum", reel.bufnum)
-        .set_param("num_splices", 8.0)
         .set_param("organize", 0.0)
         .set_param("vari_speed", v_unison)
         .set_param("amp", 0.4)
         .gain(db(-9));
 
+    sampler::reel_attach(v1, reel);
+
     let v2 = voice("third")
         .synth("morphagene")
-        .set_param("bufnum", reel.bufnum)
-        .set_param("num_splices", 8.0)
         .set_param("organize", 0.0)
         .set_param("vari_speed", v_major3)
         .set_param("amp", 0.35)
         .gain(db(-12));
 
+    sampler::reel_attach(v2, reel);
+
     let v3 = voice("fifth")
         .synth("morphagene")
-        .set_param("bufnum", reel.bufnum)
-        .set_param("num_splices", 8.0)
         .set_param("organize", 0.0)
         .set_param("vari_speed", v_perfect5)
         .set_param("amp", 0.35)
         .gain(db(-12));
 
+    sampler::reel_attach(v3, reel);
+
     let v4 = voice("oct")
         .synth("morphagene")
-        .set_param("bufnum", reel.bufnum)
-        .set_param("num_splices", 8.0)
         .set_param("organize", 0.0)
         .set_param("vari_speed", v_octave)
         .set_param("amp", 0.3)
         .gain(db(-15));
+
+    sampler::reel_attach(v4, reel);
 
     melody("hold_root").on(v1).notes("C3").apply();
     melody("hold_third").on(v2).notes("C3").apply();

@@ -18,21 +18,43 @@
 // and each clock just retriggers the same Gene — a "stuck" effect.
 //
 // This example uses a moderate clock and small Gene-Size so each pulse
-// is an audible micro-event, with Vari-Speed slightly below unity so
-// the chronological walk through the splice is forward but pitched
-// down a touch.
+// is an audible micro-event, with Vari-Speed at approximately unity so
+// the chronological walk through the splice stays forward. Lower the
+// positive Vari-Speed setting to transpose the grains down.
 //
-// Drop a stereo loop at `samples/loop.wav`. Material with rhythmic or
-// transient detail (drum loop, percussion, dialog) makes the per-pulse
-// Gene boundaries easy to hear.
+// Generate a 165 Hz square-wave Reel: 192000 mono frames (4 s at 48 kHz).
+// The fill gate creates 50 ms bursts at 4 Hz, giving the clocked Gene
+// advance transient boundaries to traverse.
+// These helpers use allocate_buffer's shared session ledger. Playback starts
+// while the Reel fills; durations above assume a 48 kHz backend. The bake
+// runs again on each evaluation; set bake_default=false after the first fill
+// to retain scratch content across edits with the same name/frames/channels.
+// File-backed SampleHandle attachment to custom buffer params is unsupported;
+// its raw bufnum/buffer_id getters reject during script evaluation.
 
-import "stdlib/instruments/sampler/morphagene.vibe";
+import "stdlib/instruments/sampler/morphagene.vibe" as sampler;
 import "stdlib/effects/reverbs/plate_reverb.vibe";
 import "stdlib/cv/triggers/cv_clock.vibe";
+import "stdlib/cv/lfo/lfo_square.vibe";
 
 set_tempo(110);
 
-let reel = sample("reel", "samples/loop.wav").loop_mode(true);
+let reel = sampler::reel("shift_reel", 192000, 1);
+let bake_default = true;
+if bake_default {
+    let fill_cv = voice("shift_fill_gate")
+        .synth("lfo_square")
+        .set_param("rate", 4.0)
+        .set_param("lo", 0.0)
+        .set_param("hi", 0.5)
+        .set_param("width", 0.2)
+        .run();
+    let fill = sampler::reel_fill_preset(reel, 1)
+        .set_param("freq", 165.0)
+        .set_param("amp", 0.5)
+        .run();
+    fill_cv.output("out").to_param(fill, "amp");
+}
 
 // Tempo-locked clock: 110 BPM × division=4 = 7.33 Hz (16th-note pulses).
 // At gene_size ≈ 0.2 the gene is a few hundred ms; each clock advances
@@ -40,18 +62,19 @@ let reel = sample("reel", "samples/loop.wav").loop_mode(true);
 let shift_clock = voice("shift_clock")
     .synth("cv_clock")
     .set_param("bpm", 110.0)
-    .set_param("division", 4.0);    // 16th-note pulses → 7.33 Hz
+    .set_param("division", 4.0)     // 16th-note pulses → 7.33 Hz
+    .run();
 
 let shift = define_group("GeneShift", || {
     let v = voice("morph_shift")
         .synth("morphagene")
-        .set_param("bufnum", reel.bufnum)
-        .set_param("num_splices", 1.0)        // single splice = whole reel
         .set_param("slide", 0.0)
         .set_param("vari_speed", 0.7937)      // ≈ unity rate (cube root of 0.5)
         .set_param("gene_size", 0.2)          // short Gene; chunky shift
         .set_param("morph", 0.2)              // < 0.46 → Gene Shift
         .gain(db(-9));
+
+    sampler::reel_attach(v, reel);
 
     v.param("clk").modulate_by(shift_clock, "out");
 

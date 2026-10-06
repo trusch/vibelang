@@ -8,8 +8,8 @@
 // (gap → 1:1 → 2:1 → 3:1 + per-grain pan → 4:1 + per-grain pitch-up),
 // Story D's clocked playback modes (Gene Shift, Time Stretch) plus the
 // EOSG (End-of-Gene/Splice Gate) computation, and Story E's Reel
-// persistence model — a thin .vibe wrapper around `allocate_buffer` /
-// `sample` so SOS-recorded content survives hot-reload. Per
+// persistence model — a thin .vibe wrapper around `allocate_buffer`
+// so scratch/SOS-recorded content survives unchanged hot-reload. Per
 // `kb/morphagene-synthdef-plan.md` §3 (Reel/Splice/Gene hierarchy),
 // §4 (UGen mapping), §6.B + §6.C + §6.D + §6.E.
 //
@@ -17,11 +17,11 @@
 //   The Reel is just a script-allocated buffer wired into the synthdef's
 //   `bufnum` param. `fn reel(name, frames, channels)` calls the existing
 //   `allocate_buffer` Rhai API (commit 7a6eebe) — the same name → same
-//   bufnum across reloads, contents persist as long as the call stays in
-//   the script. A `sample()`-backed alternative (`fn reel_from_sample`)
-//   is provided when you want the Reel seeded from a `.wav` (the .wav
-//   reload re-seeds, so SOS overdubs are not preserved by that path —
-//   use `reel(...)` for SOS-safe Reels).
+//   bufnum across reloads with unchanged name/frames/channels, using the
+//   shared session buffer ledger. File-backed SampleHandle attachment to
+//   custom synth buffer params is unsupported: its raw bufnum/buffer_id
+//   getters reject. These helpers allocate scratch Reels and can fill
+//   them with generated waveforms; they do not load a .wav into a Reel.
 //
 //   Splice metadata travels with the script as a Rhai array on the Reel
 //   object (`r.splices`) for authoring/bookkeeping. For uneven Splices,
@@ -40,8 +40,8 @@
 //   (saw / square / sine / noise / silence) into the Reel via
 //   `record_buf_ar` with `loop=0` + `doneAction=2`. The fill voice frees
 //   itself when the buffer is full. Re-runs on every script execution
-//   that calls `reel_fill_preset` — guard with a `let _bake = false`
-//   flag during normal use so SOS recordings aren't overwritten.
+//   that runs `sampler::reel_fill_preset(...).run()` — guard with a
+//   bake flag during normal use so existing scratch content is retained.
 //
 // Splice model (Story B + custom metadata):
 //   With `splices_buf == 0`, the Reel is logically divided into
@@ -576,15 +576,18 @@ fn reel_attach(voice, reel) {
 
 // `reel_fill_preset(reel, preset)` — bake a default waveform into the Reel.
 //
-// Spawns a one-shot `morphagene_reel_fill` voice that writes a saw / square
+// Returns a `morphagene_reel_fill` voice; call .run() to write a saw / square
 // / sine / pink-noise / silence pattern into the Reel buffer, then frees
 // itself when the buffer is full (doneAction=2 on the inner record_buf_ar).
 //
-// Re-runs on every script reload that calls this. To keep SOS recordings
-// safe across edits, gate the call behind a flag:
+// The bake repeats on each evaluation that runs the fill. To retain
+// scratch/SOS content across edits, gate the call behind a flag:
 //
 //     let bake_default = false;
-//     if bake_default { reel_fill_preset(r, 0); }   // or guard at app layer
+//     if bake_default { sampler::reel_fill_preset(r, 0).run(); }
+//
+// Import this module as sampler before calling its namespaced helpers.
+// Set the flag true for an initial fill; readers start while it fills.
 //
 // preset values:
 //   0 → saw      (descending harmonics, comb-filtered grain texture)
@@ -600,21 +603,23 @@ fn reel_fill_preset(reel, preset) {
         .set_param("preset", preset.to_float());
 }
 
-// .wav-backed Reels: keep the existing pattern from
-// `examples/morphagene_loop.vibe` —
+// Scratch/generated Reels: see `examples/morphagene_loop.vibe`.
 //
-//     let reel = sample("reel", "samples/loop.wav").loop_mode(true);
-//     let v = voice("morph")
-//         .synth("morphagene")
-//         .set_param("bufnum", reel.bufnum)...
+//     import "stdlib/instruments/sampler/morphagene.vibe" as sampler;
+//     let r = sampler::reel("morph_reel", 48000, 1);
+//     let bake_default = true;
+//     if bake_default { sampler::reel_fill_preset(r, 0).run(); }
+//     let v = voice("morph").synth("morphagene");
+//     sampler::reel_attach(v, r).run();
 //
-// Pass `sample.bufnum` directly into the morphagene voice — the
-// `.on(sample)` builder is shaped for `sample_voice`/`warp_voice` and
-// would silently inject envelope/rate/loop params morphagene doesn't
-// accept. Hot-reload re-loads the .wav, so any SOS-overdubbed content
-// during the previous session is overwritten by the on-disk source on
-// every edit. Use `reel(...)` + `allocate_buffer` (above) when SOS
-// recordings must survive hot-reload.
+// The shared allocator reserves a stable scratch buffer for the name.
+// Keeping name/frames/channels unchanged retains its contents on reload;
+// running the fill again overwrites them. Set bake_default=false after
+// the initial fill to retain recorded content during subsequent edits.
+// The mono fill writes channel 0; use a one-channel Reel for these presets.
+// File SampleHandle.bufnum/buffer_id access is rejected, and .on(sample)
+// selects file playback rather than attaching a file to morphagene's
+// custom bufnum parameter. No public file-backed Reel helper is provided.
 
 //
 // # Usage: `morphagene`

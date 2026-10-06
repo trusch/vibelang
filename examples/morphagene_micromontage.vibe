@@ -4,59 +4,82 @@
 // The synthdef commits Organize changes at EOS, so quick edits do not click in
 // the middle of a splice.
 //
-// Drop a stereo loop at `samples/loop.wav` (any length up to ~2.9 min,
-// 48 kHz preferred). With no sample present this script still runs but
-// outputs silence.
+// Generate a square-wave Reel with a changing pitch: 384000 mono frames
+// (8 s at 48 kHz). A running saw LFO sweeps the fill frequency over 8 s,
+// giving the eight equal splices different source pitches for the tape cuts.
+// These helpers use allocate_buffer's shared session ledger. Playback starts
+// while the Reel fills; durations above assume a 48 kHz backend. The bake
+// runs again on each evaluation; set bake_default=false after the first fill
+// to retain scratch content across edits with the same name/frames/channels.
+// File-backed SampleHandle attachment to custom buffer params is unsupported;
+// its raw bufnum/buffer_id getters reject during script evaluation.
 
-import "stdlib/instruments/sampler/morphagene.vibe";
+import "stdlib/instruments/sampler/morphagene.vibe" as sampler;
 import "stdlib/effects/reverbs/plate_reverb.vibe";
+import "stdlib/cv/lfo/lfo_saw.vibe";
 
 set_tempo(110);
 
-let reel = sample("reel", "samples/loop.wav").loop_mode(true);
+let reel = sampler::reel("montage_reel", 384000, 1);
+// With splices_buf=0, the helper uses this count for even division.
+reel.splices = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875];
+let bake_default = true;
+if bake_default {
+    let fill_cv = voice("montage_fill_pitch")
+        .synth("lfo_saw")
+        .set_param("rate", 0.125)
+        .set_param("lo", 110.0)
+        .set_param("hi", 880.0)
+        .run();
+    let fill = sampler::reel_fill_preset(reel, 1)
+        .set_param("freq", 110.0)
+        .set_param("amp", 0.5)
+        .run();
+    fill_cv.output("out").to_param(fill, "freq");
+}
 
 // Four equal-splice regions from an 8-splice Reel. Arbitrary marker positions
 // and WAV cue chunks are deferred; the current synthdef divides the Reel evenly.
 let splices = define_group("Splices", || {
     let a = voice("splice_a")
         .synth("morphagene")
-        .set_param("bufnum", reel.bufnum)
-        .set_param("num_splices", 8.0)
         .set_param("organize", 0.00)
         .set_param("vari_speed", 0.7937)         // ≈ unity rate (cube root of 0.5)
         .set_param("slide", 0.0)
         .set_param("amp", 0.55)
         .gain(db(-6));
 
+    sampler::reel_attach(a, reel);
+
     let b = voice("splice_b")
         .synth("morphagene")
-        .set_param("bufnum", reel.bufnum)
-        .set_param("num_splices", 8.0)
         .set_param("organize", 0.25)
         .set_param("vari_speed", 0.63)           // ≈ -12 ST (rate ≈ 0.5)
         .set_param("slide", 0.25)
         .set_param("amp", 0.55)
         .gain(db(-6));
 
+    sampler::reel_attach(b, reel);
+
     let c = voice("splice_c")
         .synth("morphagene")
-        .set_param("bufnum", reel.bufnum)
-        .set_param("num_splices", 8.0)
         .set_param("organize", 0.62)
         .set_param("vari_speed", -0.5)            // gentle reverse
         .set_param("slide", 0.5)
         .set_param("amp", 0.55)
         .gain(db(-6));
 
+    sampler::reel_attach(c, reel);
+
     let d = voice("splice_d")
         .synth("morphagene")
-        .set_param("bufnum", reel.bufnum)
-        .set_param("num_splices", 8.0)
         .set_param("organize", 0.87)
         .set_param("vari_speed", 1.0)             // top forward (+12 ST)
         .set_param("slide", 0.0)
         .set_param("amp", 0.55)
         .gain(db(-6));
+
+    sampler::reel_attach(d, reel);
 
     // One short note per splice voice. The synthdef's EOS-hold means the
     // selected Organize region is committed at the first wrap.
