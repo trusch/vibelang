@@ -101,6 +101,94 @@ define_id_resolver!(
     |g| g.name
 );
 
+/// Resolve voice-create group references without changing legacy numeric/default
+/// queue semantics. Named references must identify exactly one published group.
+pub(crate) async fn resolve_voice_create_group(
+    state: &std::sync::Arc<crate::AppState>,
+    reference: Option<&str>,
+) -> Result<
+    vibelang_core::GroupId,
+    (
+        axum::http::StatusCode,
+        axum::Json<crate::models::ErrorResponse>,
+    ),
+> {
+    use crate::models::ErrorResponse;
+    use axum::{http::StatusCode, Json};
+    use vibelang_core::GroupId;
+
+    let Some(reference) = reference else {
+        return Ok(GroupId::new(0));
+    };
+    if let Ok(id) = reference.parse::<u32>() {
+        return Ok(GroupId::new(id));
+    }
+    if reference.chars().all(|c| c.is_ascii_digit())
+        || reference
+            .strip_prefix('-')
+            .map(|part| part.chars().all(|c| c.is_ascii_digit()))
+            .unwrap_or(false)
+        || reference.chars().any(char::is_control)
+        || reference
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse::bad_request(&format!(
+                "Invalid group path '{}': expected a u32 ID or a non-empty group name/path",
+                reference
+            ))),
+        ));
+    }
+
+    state
+        .with_state(|s| {
+            let mut matches = Vec::new();
+            for (id, group) in &s.groups {
+                let leaf = reference.rsplit('/').next().unwrap();
+                if group.name != reference && (!reference.contains('/') || group.name != leaf) {
+                    continue;
+                }
+                let mut parts = vec![group.name.as_str()];
+                let mut visited = std::collections::HashSet::from([*id]);
+                let mut parent = group.parent;
+                while let Some(parent_id) = parent {
+                    let ancestor = s.groups.get(&parent_id)
+                        .filter(|_| visited.insert(parent_id))
+                        .ok_or_else(|| {
+                            let message = format!(
+                                "Invalid group metadata for path '{reference}': missing or cyclic parent; no creation queued"
+                            );
+                            (StatusCode::BAD_REQUEST, Json(ErrorResponse::bad_request(&message)))
+                        })?;
+                    parts.push(ancestor.name.as_str());
+                    parent = ancestor.parent;
+                }
+                parts.reverse();
+                if group.name == reference || parts.join("/") == reference {
+                    matches.push(*id);
+                }
+            }
+            match matches.as_slice() {
+                [id] => Ok(*id),
+                [] => Err((
+                    StatusCode::NOT_FOUND,
+                    Json(ErrorResponse::not_found(&format!(
+                        "Group '{reference}' not found; no creation queued"
+                    ))),
+                )),
+                _ => Err((
+                    StatusCode::CONFLICT,
+                    Json(ErrorResponse::new("ambiguous_group", &format!(
+                        "Group '{reference}' is ambiguous; use a numeric ID or unique full path; no creation queued"
+                    ))),
+                )),
+            }
+        })
+        .await
+}
+
 define_id_resolver!(
     /// Resolve a pattern by numeric id or declared name.
     resolve_pattern_id,

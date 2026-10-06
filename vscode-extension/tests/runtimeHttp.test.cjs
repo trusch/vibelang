@@ -218,3 +218,38 @@ test('unpublished voice leaves sample preview without note-on or playback-starte
     await browser._playSampleFull('42');
     assert.deepEqual(calls, []);
 });
+
+test('full sample preview surfaces group errors without a dependent request or playback identity', async (t) => {
+    const { SampleBrowser } = loadSource('views/sampleBrowser.ts');
+    const originalFetch = global.fetch;
+    const originalError = console.error;
+    console.error = () => {};
+    t.after(() => { global.fetch = originalFetch; console.error = originalError; });
+    for (const [status, error, message] of [
+        [404, 'not_found', "Group 'main' not found; no creation queued"],
+        [409, 'ambiguous_group', "Group 'main' is ambiguous; no creation queued"],
+        [400, 'bad_request', "Invalid group metadata for path 'main'; no creation queued"],
+    ]) {
+        const calls = [];
+        const feedback = [];
+        errors.length = 0;
+        global.fetch = async (url, options) => {
+            calls.push({ path: new URL(url).pathname, method: options.method, body: JSON.parse(options.body) });
+            return new Response(JSON.stringify({ error, message }), { status });
+        };
+        const browser = Object.create(SampleBrowser.prototype);
+        browser._store = { runtime: client(), state: { samples: [{ id: '42', synthdef_name: 'test' }] } };
+        browser._stopSamplePlayback = async () => {};
+        browser._choppingPlaybackVoice = null;
+        browser._panel = { webview: { postMessage: value => feedback.push(value) } };
+        await browser._playSampleFull('42');
+        assert.deepEqual(calls, [{ path: '/voices', method: 'POST', body: {
+            name: '_vibelang_chopping_preview', synth_name: 'test', group_path: 'main', polyphony: 1,
+        } }]);
+        assert.deepEqual(feedback, []);
+        assert.equal(browser._choppingPlaybackVoice, null);
+        assert.equal(errors.length, 1);
+        assert.ok(errors[0].includes(`HTTP ${status}:`));
+        assert.ok(errors[0].includes(message));
+    }
+});

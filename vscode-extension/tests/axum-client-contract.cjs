@@ -116,10 +116,10 @@ async function main() {
             browser._stopSamplePlayback = async () => {};
             const priorRequests = requests.length;
             await browser._playSampleFull('42');
-            // Existing group_path:"main" domain400 is retained and must not
-            // turn into a pending or applied preview through caller adaptation.
-            assert.equal(requests.length, priorRequests + 1);
-            assert.deepEqual(feedback, []);
+            assert.equal(requests.length, priorRequests + 4);
+            assert.deepEqual(feedback, [{ type: 'playbackStarted', sampleId: '42' }]);
+            assert.equal(browser._choppingPlaybackVoice, '_vibelang_chopping_preview');
+            assert.deepEqual(errors, []);
             break;
         }
         case 'unsupported-create-fields': {
@@ -141,7 +141,8 @@ async function main() {
         case 'preview-create-fields': {
             const { SampleBrowser } = loadSource('views/sampleBrowser.ts');
             const variant = process.argv[3];
-            const numericFixture = process.argv[4] === 'numeric-fixture';
+            const disposition = process.argv[4];
+            const succeeds = disposition === 'main' || disposition === 'other-main-id';
             const selected = [];
             const creates = [];
             const createVoice = runtime.createVoice.bind(runtime);
@@ -152,9 +153,7 @@ async function main() {
                     synth_name: 'test', group_path: 'main',
                     polyphony: variant === 'synth-pitch' || variant === 'sample-pitch' ? 8 : 1,
                 });
-                // Explicit test fixture bridge for the separately tracked main400.
-                // Unadapted runs below must still reject the actual production path.
-                return createVoice(numericFixture ? { ...payload, group_path: '1' } : payload);
+                return createVoice(payload);
             };
             const browser = Object.create(SampleBrowser.prototype);
             browser._store = { runtime, state: {
@@ -177,7 +176,7 @@ async function main() {
             clearTimeout(browser._testNoteOffTimeout);
             clearTimeout(browser._testCleanupTimeout);
             assert.equal(creates.length, 1);
-            if (numericFixture) {
+            if (succeeds) {
                 const note = requests.find(request => request.path.endsWith('/note-on'));
                 assert.ok(note, 'published preview must send a dependent note');
                 assert.deepEqual(JSON.parse(note.body), {
@@ -186,6 +185,7 @@ async function main() {
                 const voice = await runtime.getVoice('2');
                 assert.equal(voice.synth_name, 'test');
                 assert.equal(voice.gain, 1, 'read model is authored amp, not preview velocity');
+                assert.equal(voice.group_path, disposition === 'main' ? '37' : '7001');
                 assert.deepEqual(voice.params, {});
                 assert.ok(voice.active_notes.includes(variant.endsWith('-pitch') ? 64 : 60));
                 assert.deepEqual(errors, []);
@@ -195,10 +195,16 @@ async function main() {
                 assert.equal(requests.length, 1);
                 assert.equal(browser._testVoiceActive, false);
                 assert.ok(!selected.includes('playbackStarted'));
-                if (variant !== 'full') {
-                    assert.equal(errors.length, 1);
-                    assert.match(errors[0], /HTTP 400:.*must be a number/);
-                }
+                assert.equal(browser._choppingPlaybackVoice, null);
+                assert.equal(browser._activeTestNotes.size, 0);
+                assert.equal(errors.length, 1);
+                const diagnostic = {
+                    missing: /HTTP 404:.*Group 'main' not found/,
+                    ambiguous: /HTTP 409:.*Group 'main' is ambiguous/,
+                    invalid: /HTTP 400:.*Invalid group metadata/,
+                }[disposition];
+                assert.ok(diagnostic, 'explicit failure disposition');
+                assert.match(errors[0], diagnostic);
             }
             break;
         }

@@ -628,9 +628,9 @@ async fn domain_validation_and_closed_queue_errors_remain_distinct_from_shape_er
         (
             "POST",
             "/voices",
-            r#"{"group_id":"g"}"#,
-            StatusCode::BAD_REQUEST,
-            "must be a number",
+            r#"{"group_id":"missing"}"#,
+            StatusCode::NOT_FOUND,
+            "Group 'missing' not found",
         ),
         (
             "POST",

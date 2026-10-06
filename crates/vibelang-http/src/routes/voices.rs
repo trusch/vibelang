@@ -1,13 +1,13 @@
 //! Voices endpoint handlers.
 
-use crate::routes::resolve::resolve_voice_id;
+use crate::routes::resolve::{resolve_voice_create_group, resolve_voice_id};
 use axum::{
     extract::{Path, State},
     http::StatusCode,
     Json,
 };
 use std::sync::Arc;
-use vibelang_core::{GroupId, ParamMap, VoiceConfig, VoiceId, VoiceMessage};
+use vibelang_core::{ParamMap, VoiceConfig, VoiceId, VoiceMessage};
 
 use crate::{
     models::{
@@ -361,21 +361,7 @@ pub async fn create_voice(
         })
         .await;
 
-    // Parse group ID (default to root group if not specified)
-    let group_id = if let Some(gid) = &req.group_path {
-        gid.parse::<u32>().map(GroupId::new).map_err(|_| {
-            (
-                StatusCode::BAD_REQUEST,
-                Json(ErrorResponse::bad_request(&format!(
-                    "Invalid group path '{}': must be a number",
-                    gid
-                ))),
-            )
-        })?
-    } else {
-        // Use root group (ID 0)
-        GroupId::new(0)
-    };
+    let group_id = resolve_voice_create_group(&state, req.group_path.as_deref()).await?;
 
     // Build voice config - synth_name is required
     let voice_name = req

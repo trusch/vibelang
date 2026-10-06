@@ -389,8 +389,8 @@ async fn resource_and_domain_errors_remain_distinct_from_unsupported_and_queue_a
             "POST",
             "/voices",
             r#"{"group_path":"main"}"#,
-            StatusCode::BAD_REQUEST,
-            "must be a number",
+            StatusCode::NOT_FOUND,
+            "Group 'main' not found",
         ),
         (
             "POST",
@@ -501,6 +501,21 @@ async fn actual_client_scenario(scenario: &str) {
     use tower::ServiceExt;
 
     let (mut runtime, app) = fixture().await;
+    if scenario == "queued-creates" {
+        runtime
+            .send(
+                vibelang_core::GroupMessage::Create {
+                    id: vibelang_core::GroupId::new(37),
+                    name: "main".into(),
+                    parent: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+    }
+    let backend = runtime.backend().clone();
     let capacity = queue_capacity(&mut runtime).await;
     let before = snapshot(&app).await;
     let shared = runtime.state().clone();
@@ -538,7 +553,7 @@ async fn actual_client_scenario(scenario: &str) {
                     // One genuine missing GET precedes processing. Subsequent
                     // GET polls drive actual core publication, without a sleep
                     // or snapshot being used to fabricate POST application.
-                    if scenario == "queued-creates" && method == "GET" && matches!(path, "/voices/2" | "/samples/42") {
+                    if scenario == "queued-creates" && method == "GET" && matches!(path, "/voices/2" | "/voices/3" | "/samples/42") {
                         let reads = reads.entry(path.into()).or_default();
                         *reads += 1;
                         if *reads > 1 { runtime.as_mut().unwrap().tick().await; }
@@ -558,10 +573,28 @@ async fn actual_client_scenario(scenario: &str) {
                         assert_eq!(queued["state"], json!("queued"));
                         let state = shared.read().await;
                         if path == "/voices" {
-                            assert!(!state.voices.contains_key(&vibelang_core::VoiceId::new(2)));
+                            let id = queued["id"].as_str().unwrap().parse::<u32>().unwrap();
+                            assert!(!state.voices.contains_key(&vibelang_core::VoiceId::new(id)));
                         } else {
                             assert!(!state.samples.contains_key(&vibelang_core::SampleId::new(42)));
                         }
+                    }
+                    if scenario == "queued-creates" && path == "/voices/3" {
+                        assert_eq!(status, if reads[path] == 1 { 404 } else { 200 });
+                    }
+                    if scenario == "queued-creates" && method == "POST" && path == "/voices/_vibelang_chopping_preview/note-on" {
+                        assert_eq!(status, 200);
+                        assert_eq!(reads["/voices/3"], 2);
+                        assert_eq!(backend.triggers.lock().unwrap().len(), 1, "dependent note still only queued");
+                        let runtime = runtime.as_mut().unwrap();
+                        assert_eq!(shared.read().await.voices[&vibelang_core::VoiceId::new(3)].config.group, vibelang_core::GroupId::new(37));
+                        runtime.tick().await;
+                        let state = shared.read().await;
+                        let sends = backend.triggers.lock().unwrap();
+                        assert_eq!(sends.len(), 2);
+                        assert_eq!(sends[1]["amp"], 0.7);
+                        assert_eq!(sends[1]["out"], state.groups[&vibelang_core::GroupId::new(37)].audio_bus.raw() as f32);
+                        assert!((sends[1]["freq"] - 261.62555_f32).abs() < 0.001);
                     }
                     let reply = json!({"kind":"response", "status":status, "headers":{"content-type":content_type}, "body":String::from_utf8(bytes.to_vec()).unwrap()});
                     input.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
@@ -591,8 +624,12 @@ async fn actual_client_scenario(scenario: &str) {
     } else {
         assert!(reads["/voices/2"] >= 2);
         assert_eq!(reads["/samples/42"], 2);
+        assert_eq!(reads["/voices/3"], 2);
         let state = shared.read().await;
         assert!(state.voices[&vibelang_core::VoiceId::new(2)]
+            .note_nodes
+            .contains_key(&60));
+        assert!(state.voices[&vibelang_core::VoiceId::new(3)]
             .note_nodes
             .contains_key(&60));
         assert!(state
@@ -912,7 +949,7 @@ async fn actual_editor_client_rejects_mixed_voice_create_fields_without_enqueue(
     actual_client_scenario("unsupported-create-fields").await;
 }
 
-async fn actual_preview_scenario(variant: &str, numeric_fixture: bool) {
+async fn actual_preview_scenario(variant: &str, disposition: &str) {
     use axum::{
         body::{to_bytes, Body},
         http::Request,
@@ -921,9 +958,53 @@ async fn actual_preview_scenario(variant: &str, numeric_fixture: bool) {
     use std::{path::PathBuf, process::Stdio};
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
     use tower::ServiceExt;
-    use vibelang_core::VoiceId;
+    use vibelang_core::{GroupId, GroupMessage, VoiceId};
 
     let (mut runtime, app) = fixture().await;
+    let succeeds = matches!(disposition, "main" | "other-main-id");
+    let main_id = GroupId::new(if disposition == "other-main-id" {
+        7001
+    } else {
+        37
+    });
+    if disposition != "missing" {
+        runtime
+            .send(
+                GroupMessage::Create {
+                    id: main_id,
+                    name: "main".into(),
+                    parent: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        if disposition == "ambiguous" {
+            runtime
+                .send(
+                    GroupMessage::Create {
+                        id: GroupId::new(93),
+                        name: "main".into(),
+                        parent: None,
+                    }
+                    .into(),
+                )
+                .await
+                .unwrap();
+        }
+        runtime.tick().await;
+        if disposition == "invalid" {
+            // Fault injection: published metadata cannot safely identify a path.
+            runtime
+                .state()
+                .write()
+                .await
+                .groups
+                .get_mut(&main_id)
+                .unwrap()
+                .parent = Some(main_id);
+        }
+    }
     let capacity = queue_capacity(&mut runtime).await;
     let before = snapshot(&app).await;
     let backend = runtime.backend().clone();
@@ -932,11 +1013,7 @@ async fn actual_preview_scenario(variant: &str, numeric_fixture: bool) {
         .arg(root.join("vscode-extension/tests/axum-client-contract.cjs"))
         .arg("preview-create-fields")
         .arg(variant)
-        .arg(if numeric_fixture {
-            "numeric-fixture"
-        } else {
-            "production-domain"
-        })
+        .arg(disposition)
         .current_dir(&root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -965,6 +1042,7 @@ async fn actual_preview_scenario(variant: &str, numeric_fixture: bool) {
                     if method == "GET" && path == "/voices/2" {
                         reads += 1;
                         if reads > 1 { runtime.tick().await; }
+                        assert!(succeeds);
                     }
                     let mut request = Request::builder().method(method).uri(path);
                     for (key, value) in wire["headers"].as_object().unwrap() {
@@ -984,8 +1062,8 @@ async fn actual_preview_scenario(variant: &str, numeric_fixture: bool) {
                         assert_eq!(payload["synth_name"], json!("test"));
                         assert_eq!(snapshot(&app).await, before);
                         assert!(backend.triggers.lock().unwrap().is_empty());
-                        if numeric_fixture {
-                            assert_eq!(payload["group_path"], json!("1"));
+                        if succeeds {
+                            assert_eq!(payload["group_path"], json!("main"));
                             assert_eq!(status, StatusCode::ACCEPTED);
                             let receipt: Value = serde_json::from_slice(&bytes).unwrap();
                             assert_eq!(receipt["operation"], json!("create_voice"));
@@ -997,22 +1075,44 @@ async fn actual_preview_scenario(variant: &str, numeric_fixture: bool) {
                             assert_eq!(fill_free_slots(&runtime, bpm), capacity - 1);
                         } else {
                             assert_eq!(payload["group_path"], json!("main"));
-                            assert_eq!(status, StatusCode::BAD_REQUEST);
+                            let (expected_status, code, detail) = match disposition {
+                                "missing" => (StatusCode::NOT_FOUND, "not_found", "Group 'main' not found"),
+                                "ambiguous" => (StatusCode::CONFLICT, "ambiguous_group", "Group 'main' is ambiguous"),
+                                "invalid" => (StatusCode::BAD_REQUEST, "bad_request", "Invalid group metadata"),
+                                _ => panic!("unexpected disposition"),
+                            };
+                            assert_eq!(status, expected_status);
                             let error: Value = serde_json::from_slice(&bytes).unwrap();
-                            assert_eq!(error["error"], json!("bad_request"));
-                            assert!(error["message"].as_str().unwrap().contains("must be a number"));
+                            assert_eq!(error["error"], json!(code));
+                            assert!(error["message"].as_str().unwrap().contains(detail));
+                            assert!(error.get("pending").is_none());
                         }
+                    } else if method == "GET" && path == "/voices/2" {
+                        assert_eq!(status, if reads == 1 { StatusCode::NOT_FOUND } else { StatusCode::OK });
+                        if reads == 1 {
+                            assert!(!runtime.state().read().await.voices.contains_key(&VoiceId::new(2)));
+                        } else {
+                            assert_eq!(runtime.state().read().await.voices[&VoiceId::new(2)].config.group, main_id);
+                        }
+                        assert!(backend.triggers.lock().unwrap().is_empty() || reads == 3);
                     } else if method == "POST" && path.ends_with("/note-on") {
-                        assert!(numeric_fixture);
+                        assert!(succeeds);
                         assert_eq!(status, StatusCode::OK);
                         assert!(backend.triggers.lock().unwrap().is_empty(), "note enqueue is not backend success");
                         let note: Value = serde_json::from_str(wire["body"].as_str().unwrap()).unwrap();
                         assert_eq!(note["velocity"], json!(0.7));
                         assert_eq!(note["note"], json!(if variant.ends_with("-pitch") { 64 } else { 60 }));
                         runtime.tick().await;
+                        assert!(reads >= 2, "publication precedes the dependent note");
+                        let state = runtime.state().read().await;
+                        assert_eq!(state.voices[&VoiceId::new(2)].config.group, main_id);
+                        let expected_out = state.groups[&main_id].audio_bus.raw() as f32;
                         let sends = backend.triggers.lock().unwrap();
                         assert_eq!(sends.len(), 1);
                         assert_eq!(sends[0].get("amp"), Some(&0.7_f32), "real core forwards preview level to the test backend sender");
+                        assert_eq!(sends[0].get("out"), Some(&expected_out), "sender targets the resolved group's audio channel");
+                        let expected_freq = if variant.ends_with("-pitch") { 329.62756_f32 } else { 261.62555_f32 };
+                        assert!((sends[0]["freq"] - expected_freq).abs() < 0.001, "sender preserves the requested E4/C4 note");
                     }
                     let reply = json!({"kind":"response", "status":status.as_u16(), "headers":{"content-type":content_type}, "body":String::from_utf8(bytes.to_vec()).unwrap()});
                     input.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
@@ -1021,7 +1121,7 @@ async fn actual_preview_scenario(variant: &str, numeric_fixture: bool) {
                 "done" => {
                     assert_eq!(wire["requests"], json!(count));
                     assert_eq!(wire["sourceAccesses"], json!(0));
-                    assert_eq!(count, if numeric_fixture { 5 } else { 1 });
+                    assert_eq!(count, if succeeds { 5 } else { 1 });
                     break;
                 }
                 "failure" => panic!("actual preview {variant}: {}", wire["error"]),
@@ -1032,11 +1132,14 @@ async fn actual_preview_scenario(variant: &str, numeric_fixture: bool) {
     drop(input);
     let status = child.wait().await.unwrap();
     assert!(status.success(), "{}", diagnostics.await.unwrap());
-    if numeric_fixture {
+    if succeeds {
         assert_eq!(reads, 3);
         let state = runtime.state().read().await;
         let voice = &state.voices[&VoiceId::new(2)];
         assert_eq!(voice.config.synthdef, "test");
+        assert_eq!(voice.config.group, main_id);
+        assert_eq!(voice.config.midi_channel, 0);
+        assert!(voice.config.midi_output.is_none());
         assert_eq!(
             voice.config.polyphony,
             if variant.ends_with("-pitch") { 8 } else { 1 }
@@ -1057,16 +1160,26 @@ async fn actual_preview_scenario(variant: &str, numeric_fixture: bool) {
 }
 
 #[tokio::test]
-async fn all_five_actual_previews_keep_independent_main_group_domain_rejection() {
+async fn all_five_actual_previews_resolve_real_main_and_preserve_normalized_sender_level() {
     for variant in ["sample", "synth", "synth-pitch", "sample-pitch", "full"] {
-        actual_preview_scenario(variant, false).await;
+        actual_preview_scenario(variant, "main").await;
     }
 }
 
 #[tokio::test]
-async fn all_five_actual_previews_use_real_normalized_amp_with_explicit_numeric_group_fixture() {
+async fn all_five_actual_previews_resolve_main_at_another_id_without_a_caller_bridge() {
     for variant in ["sample", "synth", "synth-pitch", "sample-pitch", "full"] {
-        actual_preview_scenario(variant, true).await;
+        actual_preview_scenario(variant, "other-main-id").await;
+    }
+}
+
+#[tokio::test]
+async fn all_five_actual_previews_reject_missing_ambiguous_or_invalid_groups_without_notes_or_ui_success(
+) {
+    for disposition in ["missing", "ambiguous", "invalid"] {
+        for variant in ["sample", "synth", "synth-pitch", "sample-pitch", "full"] {
+            actual_preview_scenario(variant, disposition).await;
+        }
     }
 }
 
@@ -1119,4 +1232,321 @@ async fn supported_voice_create_inputs_preserve_late_core_validation_and_pending
         assert_eq!(snapshot(&app).await, before);
         assert!(runtime.backend().triggers.lock().unwrap().is_empty());
     }
+}
+
+#[tokio::test]
+async fn voice_create_names_full_paths_and_numeric_aliases_publish_the_exact_group() {
+    use vibelang_core::{GroupId, GroupMessage, VoiceId};
+
+    for (reference, expected) in [
+        (json!({"group_path":"g"}), 1),
+        (json!({"group_id":"g"}), 1),
+        (json!({"group_path":"37"}), 37),
+        (json!({"group_id":"37"}), 37),
+        (json!({"group_path":"00037"}), 37),
+        (json!({"group_path":"+37"}), 37),
+        (json!({"group_id":"g/main"}), 37),
+        (json!({"group_path":"g/main"}), 37),
+        (json!({"group_path":"other/main"}), 93),
+        (json!({"group_path":"4294967295"}), u32::MAX),
+    ] {
+        let (mut runtime, app) = fixture().await;
+        for (id, name, parent) in [
+            (37, "main", Some(GroupId::new(1))),
+            (81, "other", None),
+            (98, "37", None),
+            (93, "main", Some(GroupId::new(81))),
+            (u32::MAX, "max-id", None),
+        ] {
+            runtime
+                .send(
+                    GroupMessage::Create {
+                        id: GroupId::new(id),
+                        name: name.into(),
+                        parent,
+                    }
+                    .into(),
+                )
+                .await
+                .unwrap();
+        }
+        runtime.tick().await;
+        let capacity = queue_capacity(&mut runtime).await;
+        let before = snapshot(&app).await;
+        let mut body = reference;
+        body["name"] = json!("selected");
+        body["synth_name"] = json!("test");
+        body["params"] = json!({"amp":0.25,"cutoff":321});
+        let reply = send(&app, "POST", "/voices", &body.to_string()).await;
+        assert_eq!(reply.status, StatusCode::ACCEPTED, "{}", reply.body);
+        assert_eq!(reply.body["state"], json!("queued"));
+        assert_eq!(snapshot(&app).await, before);
+        assert_eq!(
+            send(&app, "GET", "/voices/2", "").await.status,
+            StatusCode::NOT_FOUND
+        );
+        let bpm = runtime.state().read().await.tempo;
+        assert_eq!(fill_free_slots(&runtime, bpm), capacity - 1);
+        runtime.tick().await;
+        let state = runtime.state().read().await;
+        let config = &state.voices[&VoiceId::new(2)].config;
+        assert_eq!(config.group, GroupId::new(expected));
+        assert_eq!(config.params["amp"], 0.25);
+        assert_eq!(config.params["cutoff"], 321.0);
+        assert!(runtime.backend().triggers.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn voice_create_group_diagnostics_never_enqueue_or_fall_back_to_a_live_group() {
+    use vibelang_core::{GroupId, GroupMessage};
+
+    let (mut runtime, app) = fixture().await;
+    for (id, parent) in [(37, None), (93, Some(GroupId::new(1)))] {
+        runtime
+            .send(
+                GroupMessage::Create {
+                    id: GroupId::new(id),
+                    name: "main".into(),
+                    parent,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+    }
+    runtime.tick().await;
+    let capacity = queue_capacity(&mut runtime).await;
+    let before = snapshot(&app).await;
+    for (reference, status, code) in [
+        ("main", StatusCode::CONFLICT, "ambiguous_group"),
+        ("unpublished", StatusCode::NOT_FOUND, "not_found"),
+        ("other/main", StatusCode::NOT_FOUND, "not_found"),
+        ("", StatusCode::BAD_REQUEST, "bad_request"),
+        ("/main", StatusCode::BAD_REQUEST, "bad_request"),
+        ("main/", StatusCode::BAD_REQUEST, "bad_request"),
+        ("g//main", StatusCode::BAD_REQUEST, "bad_request"),
+        ("g/../main", StatusCode::BAD_REQUEST, "bad_request"),
+        ("g/./main", StatusCode::BAD_REQUEST, "bad_request"),
+        ("main\n", StatusCode::BAD_REQUEST, "bad_request"),
+        ("-1", StatusCode::BAD_REQUEST, "bad_request"),
+        ("4294967296", StatusCode::BAD_REQUEST, "bad_request"),
+    ] {
+        let body = json!({"name":"rejected","synth_name":"test","group_path":reference});
+        let reply = send(&app, "POST", "/voices", &body.to_string()).await;
+        assert_eq!(reply.status, status, "{}", reply.body);
+        assert_eq!(reply.body["error"], json!(code));
+        assert!(reply.body.get("pending").is_none());
+        assert_eq!(snapshot(&app).await, before);
+        assert_empty_queue(&mut runtime, capacity).await;
+        assert_eq!(snapshot(&app).await, before);
+        assert!(runtime.backend().triggers.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn voice_create_rejects_missing_and_cyclic_parent_metadata_before_enqueue() {
+    use vibelang_core::{GroupId, GroupMessage};
+
+    for parent in [GroupId::new(37), GroupId::new(99999)] {
+        let (mut runtime, app) = fixture().await;
+        runtime
+            .send(
+                GroupMessage::Create {
+                    id: GroupId::new(37),
+                    name: "main".into(),
+                    parent: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+        // Model corrupt/stale publication without creating a test-only resolver.
+        runtime
+            .state()
+            .write()
+            .await
+            .groups
+            .get_mut(&GroupId::new(37))
+            .unwrap()
+            .parent = Some(parent);
+        let capacity = queue_capacity(&mut runtime).await;
+        let before = snapshot(&app).await;
+        for reference in ["main", "g/main"] {
+            let body = json!({"synth_name":"test","group_path":reference});
+            let reply = send(&app, "POST", "/voices", &body.to_string()).await;
+            assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+            assert!(reply.body["message"]
+                .as_str()
+                .unwrap()
+                .contains("missing or cyclic parent"));
+            assert_empty_queue(&mut runtime, capacity).await;
+            assert_eq!(snapshot(&app).await, before);
+        }
+    }
+}
+
+#[tokio::test]
+async fn named_group_creation_preserves_closed_queue_validation_order() {
+    use vibelang_core::{GroupId, GroupMessage};
+
+    let (mut runtime, app) = fixture().await;
+    runtime
+        .send(
+            GroupMessage::Create {
+                id: GroupId::new(37),
+                name: "main".into(),
+                parent: None,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    let before = snapshot(&app).await;
+    drop(runtime);
+    for (body, status, code) in [
+        (
+            r#"{"synth_name":"test","group_path":"main"}"#,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "queue_closed",
+        ),
+        (
+            r#"{"synth_name":"test","group_path":"missing"}"#,
+            StatusCode::NOT_FOUND,
+            "not_found",
+        ),
+        (
+            r#"{"synth_name":"test","group_path":"main","gain":0.7}"#,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "unsupported",
+        ),
+    ] {
+        let reply = send(&app, "POST", "/voices", body).await;
+        assert_eq!(reply.status, status);
+        assert_eq!(reply.body["error"], json!(code));
+        assert!(reply.body.get("pending").is_none());
+        assert_eq!(snapshot(&app).await, before);
+    }
+}
+
+#[tokio::test]
+async fn named_group_resolution_does_not_reserve_identity_or_bypass_later_core_validation() {
+    use vibelang_core::{GroupId, GroupMessage};
+
+    let (mut runtime, app) = fixture().await;
+    runtime
+        .send(
+            GroupMessage::Create {
+                id: GroupId::new(37),
+                name: "main".into(),
+                parent: None,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    runtime
+        .send(
+            GroupMessage::Delete {
+                id: GroupId::new(37),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    let reply = send(
+        &app,
+        "POST",
+        "/voices",
+        r#"{"name":"late","synth_name":"test","group_path":"main"}"#,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::ACCEPTED);
+    assert_eq!(reply.body["state"], json!("queued"));
+    assert_eq!(
+        send(&app, "GET", "/voices/2", "").await.status,
+        StatusCode::NOT_FOUND
+    );
+    let handle = runtime.handle();
+    let barrier = handle.sync_and_wait();
+    tokio::pin!(barrier);
+    let error = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        loop {
+            if let Some(result) = barrier.as_mut().now_or_never() {
+                break result.unwrap_err();
+            }
+            runtime.tick().await;
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(error.to_string().contains("not found"), "{error}");
+    assert_eq!(
+        send(&app, "GET", "/voices/2", "").await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert!(runtime.backend().triggers.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn named_group_core_publication_is_not_a_backend_barrier_success_receipt() {
+    use std::sync::atomic::Ordering;
+    use vibelang_core::{GroupId, GroupMessage};
+
+    let (mut runtime, app) = fixture().await;
+    runtime
+        .send(
+            GroupMessage::Create {
+                id: GroupId::new(37),
+                name: "main".into(),
+                parent: None,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    runtime.backend().fail_sync.store(true, Ordering::SeqCst);
+    let reply = send(
+        &app,
+        "POST",
+        "/voices",
+        r#"{"name":"pending","synth_name":"test","group_path":"main"}"#,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::ACCEPTED);
+    assert_eq!(reply.body["pending"], json!(true));
+    runtime.tick().await;
+    let published = send(&app, "GET", "/voices/2", "").await;
+    assert_eq!(published.status, StatusCode::OK);
+    assert_eq!(published.body["group_path"], json!("37"));
+    let handle = runtime.handle();
+    let barrier = handle.sync_and_wait();
+    tokio::pin!(barrier);
+    let error = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        loop {
+            if let Some(result) = barrier.as_mut().now_or_never() {
+                break result.unwrap_err();
+            }
+            runtime.tick().await;
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        error
+            .to_string()
+            .contains("injected backend barrier failure"),
+        "{error}"
+    );
+    assert_eq!(
+        send(&app, "GET", "/voices/2", "").await.status,
+        StatusCode::OK
+    );
+    assert!(runtime.backend().triggers.lock().unwrap().is_empty());
 }

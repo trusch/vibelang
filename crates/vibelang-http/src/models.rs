@@ -285,6 +285,7 @@ pub struct VoiceCreate {
     pub polyphony: Option<u8>,
     /// Non-null gain is unsupported: note-on velocity overrides authored amp.
     pub gain: Option<f32>,
+    /// Numeric ID, unique published group name, or full parent path. Null/absent keeps ID 0.
     #[serde(alias = "group_id")]
     pub group_path: Option<String>,
     #[serde(default)]

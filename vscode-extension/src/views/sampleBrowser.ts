@@ -1033,7 +1033,6 @@ ${paramsCode}
 
             // Create a temporary voice for playback
             const voiceName = '_vibelang_chopping_preview';
-            this._choppingPlaybackVoice = voiceName;
 
             const voice = await runtime.createVoice({
                 name: voiceName,
@@ -1048,6 +1047,8 @@ ${paramsCode}
             // Play the sample
             await runtime.noteOn(voiceName, 60, SampleBrowser.PREVIEW_VELOCITY);
 
+            this._choppingPlaybackVoice = voiceName;
+
             // Notify webview that playback started
             this._panel.webview.postMessage({
                 type: 'playbackStarted',
@@ -1055,6 +1056,7 @@ ${paramsCode}
             });
         } catch (err) {
             console.error('Failed to play sample:', err);
+            vscode.window.showErrorMessage(`Failed to play sample: ${err}`);
         }
     }
 
