@@ -60,6 +60,8 @@ pub struct Voice {
     /// MIDI output device (if routing to external MIDI).
     #[cfg(feature = "midi")]
     midi_output_device: Option<MidiDeviceId>,
+    #[cfg(feature = "midi")]
+    midi_output_name: Option<String>,
     /// MIDI output channel (0-15).
     #[cfg(feature = "midi")]
     midi_channel: u8,
@@ -96,6 +98,8 @@ impl Voice {
             #[cfg(feature = "midi")]
             midi_output_device: None,
             #[cfg(feature = "midi")]
+            midi_output_name: None,
+            #[cfg(feature = "midi")]
             midi_channel: 0,
             #[cfg(feature = "midi")]
             param_cc_map: HashMap::new(),
@@ -123,6 +127,8 @@ impl Voice {
             mono_legato: false,
             #[cfg(feature = "midi")]
             midi_output_device: None,
+            #[cfg(feature = "midi")]
+            midi_output_name: None,
             #[cfg(feature = "midi")]
             midi_channel: 0,
             #[cfg(feature = "midi")]
@@ -194,6 +200,7 @@ impl Voice {
         #[cfg(feature = "midi")]
         {
             self.midi_output_device = config.midi_output;
+            self.midi_output_name = config.midi_output_name;
             self.midi_channel = config.midi_channel;
             self.param_cc_map = config.param_cc_map;
         }
@@ -230,6 +237,7 @@ impl Voice {
         #[cfg(feature = "midi")]
         {
             self.midi_output_device = None;
+            self.midi_output_name = None;
         }
     }
 
@@ -434,35 +442,25 @@ impl Voice {
     /// The channel is taken from the MidiDevice. Use `midi_device("name").channel(n)`
     /// to configure the channel before passing to this method.
     #[cfg(feature = "midi")]
-    pub fn on_midi_device(mut self, device: MidiDevice) -> Self {
-        self.clear_source();
-        self.synth_name = None;
-        // Discovery retains the output namespace independently of input IDs.
-        let output_id = match &device.output {
-            super::midi::MidiDeviceOutput::Named(endpoint) => endpoint.id,
-            super::midi::MidiDeviceOutput::Numeric(id) => {
-                super::midi::resolve_output_device_id(&device.name).unwrap_or(*id)
+    pub fn on_midi_device(mut self, device: MidiDevice) -> Result<Self, Box<EvalAltResult>> {
+        let (output_id, output_name) = match &device.output {
+            super::midi::MidiDeviceOutput::Named(endpoint) => {
+                (endpoint.id, Some(endpoint.stable_name.clone()))
             }
+            super::midi::MidiDeviceOutput::Numeric(id) => (*id, None),
             super::midi::MidiDeviceOutput::Unavailable(reason) => {
-                super::midi::resolve_output_device_id(&device.name).unwrap_or_else(|| {
-                    tracing::warn!(
-                        "on_midi_device: '{}': {}; legacy voice fallback uses id {}",
-                        device.name,
-                        reason,
-                        device.id.raw()
-                    );
-                    device.id
-                })
+                return Err(
+                    format!("Voice.on(): {reason}; no MIDI voice output was configured").into(),
+                );
             }
         };
+        self.clear_source();
+        self.synth_name = None;
         self.midi_output_device = Some(output_id);
+        self.midi_output_name = output_name;
         self.midi_channel = device.channel;
-        // Mark this device for output opening during reload
-        context::with_state(|state| {
-            state.midi_outputs.insert(output_id);
-        });
         self.publish_config();
-        self
+        Ok(self)
     }
 
     /// Set the MIDI channel (0-15) for MIDI output.
@@ -836,6 +834,8 @@ impl Voice {
             #[cfg(feature = "midi")]
             midi_output: self.midi_output_device,
             #[cfg(feature = "midi")]
+            midi_output_name: self.midi_output_name.clone(),
+            #[cfg(feature = "midi")]
             midi_channel: self.midi_channel,
             #[cfg(feature = "midi")]
             param_cc_map: self.param_cc_map.clone(),
@@ -981,6 +981,8 @@ impl Voice {
             param_cc_map: HashMap::new(),
             #[cfg(feature = "midi")]
             midi_output_device: None,
+            #[cfg(feature = "midi")]
+            midi_output_name: None,
             #[cfg(feature = "midi")]
             midi_channel: 0,
         }
@@ -1204,6 +1206,8 @@ mod tests {
             param_cc_map: HashMap::new(),
             #[cfg(feature = "midi")]
             midi_output_device: None,
+            #[cfg(feature = "midi")]
+            midi_output_name: None,
             #[cfg(feature = "midi")]
             midi_channel: 0,
         }

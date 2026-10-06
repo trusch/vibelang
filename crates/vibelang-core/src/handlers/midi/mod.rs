@@ -1203,6 +1203,33 @@ impl<B: Backend> MidiHandler<B> {
         Ok(sender)
     }
 
+    pub(crate) fn named_output_ids(&self) -> Arc<Mutex<std::collections::HashSet<MidiDeviceId>>> {
+        self.output_manager.named_output_ids.clone()
+    }
+
+    pub(crate) fn install_named_scheduled_output(
+        &self,
+        id: MidiDeviceId,
+        port: Box<dyn MidiOutputPort>,
+    ) -> Result<()> {
+        self.output_manager
+            .create_connected_output_channel(id, port)?;
+        self.output_manager
+            .named_output_ids
+            .lock()
+            .map_err(|e| Error::MidiError(e.to_string()))?
+            .insert(id);
+        Ok(())
+    }
+
+    pub(crate) fn scheduled_output_available(&self, id: MidiDeviceId) -> bool {
+        self.output_manager.scheduled_output_available(id)
+    }
+
+    pub(crate) fn take_scheduled_output_errors(&self) -> Vec<Error> {
+        self.output_manager.take_scheduled_errors()
+    }
+
     /// Close an output channel.
     ///
     /// This unregisters the device from the realtime service and closes the output thread.

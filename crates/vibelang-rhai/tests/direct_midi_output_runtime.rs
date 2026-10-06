@@ -518,6 +518,8 @@ struct OutputObservation {
     enumerations: usize,
     opens: Vec<(MidiDeviceId, String)>,
     writes: Vec<(String, Write)>,
+    write_times: Vec<std::time::Instant>,
+    fail_target: Option<String>,
 }
 
 struct OutputInventoryState {
@@ -612,10 +614,13 @@ struct TargetPort {
 impl TargetPort {
     fn write(&self, write: Write) -> Result<(), String> {
         let mut observed = self.observed.lock().unwrap();
-        if self.fail_after == Some(observed.writes.len()) {
+        if observed.fail_target.as_deref() == Some(self.name.as_str())
+            || self.fail_after == Some(observed.writes.len())
+        {
             return Err(format!("{} output disconnected", self.name));
         }
         observed.writes.push((self.name.clone(), write));
+        observed.write_times.push(std::time::Instant::now());
         Ok(())
     }
 }
@@ -1020,9 +1025,10 @@ fn public_input_voice_looper_controller_and_clock_authoring_keep_separate_namesp
         .unwrap();
     assert_eq!(voice.midi_output, Some(MidiDeviceId::new(0)));
     assert_eq!(voice.midi_channel, 15);
-    assert_eq!(
-        state.midi_outputs.iter().copied().collect::<Vec<_>>(),
-        vec![MidiDeviceId::new(0)]
+    assert_eq!(voice.midi_output_name.as_deref(), Some("Synth"));
+    assert!(
+        state.midi_outputs.is_empty(),
+        "named voices retain their output name, not an index-keyed open request"
     );
     assert!(state.midi_inputs.contains(&MidiDeviceId::new(1)));
     assert_eq!(
@@ -1170,4 +1176,677 @@ async fn deprecated_named_explicit_open_uses_same_checked_opener_without_numeric
         observed.writes,
         vec![("Synth".into(), Write::Midi1(vec![0xC0, 42]))]
     );
+}
+
+fn scheduled_voice_script(target: &str, note: u8, channel: u8, gate: Option<f64>) -> String {
+    let gate = gate
+        .map(|beats| format!(".set_param(\"gate\", {beats})"))
+        .unwrap_or_default();
+    format!(
+        r#"
+        set_tempo(120.0); set_quantization(0.0);
+        let v = voice("lead").on(midi_device({target}).channel({channel}).note("C4")).poly(1).cc_map("cutoff", 74);
+        pattern("scheduled").on(v).step("x...").len(4.0).set_param("note", {note}.0){gate}.start();
+    "#
+    )
+}
+
+fn author_scheduled(
+    inputs: &[&str],
+    outputs: &[&str],
+    target: &str,
+    note: u8,
+    channel: u8,
+    gate: Option<f64>,
+) -> ScriptState {
+    discovered_engine(discovery(inputs, outputs))
+        .execute(&scheduled_voice_script(target, note, channel, gate))
+        .unwrap()
+}
+
+async fn drive_scheduled_pattern(runtime: &mut Runtime<NoAudio>, beat: f64) {
+    runtime
+        .send(
+            vibelang_core::TransportMessage::Seek {
+                beat: vibelang_core::Beat::from_f64(beat),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime
+        .send(vibelang_core::TransportMessage::Start.into())
+        .await
+        .unwrap();
+    runtime.tick().await;
+}
+
+async fn wait_for_output(observed: &Arc<Mutex<OutputObservation>>, name: &str, bytes: &[u8]) {
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            if observed
+                .lock()
+                .unwrap()
+                .writes
+                .iter()
+                .any(|(target, write)| target == name && write == &Write::Midi1(bytes.to_vec()))
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .expect("the real scheduler must deliver the expected write to the recorded actual port");
+}
+
+async fn midi_barrier(runtime: &mut Runtime<NoAudio>) -> vibelang_core::Result<()> {
+    let handle = runtime.handle();
+    let (result, ()) = tokio::join!(handle.sync_and_wait(), runtime.tick());
+    result
+}
+
+#[tokio::test]
+async fn scheduled_named_voice_pattern_opens_output_namespace_and_never_cached_input_index() {
+    let authored = author_scheduled(
+        &["Synth"],
+        &["Other", "Synth"],
+        "\"Synth\"",
+        60,
+        3,
+        Some(0.2),
+    );
+    let voice = authored.voices.values().next().unwrap();
+    assert_eq!(voice.midi_output, Some(MidiDeviceId::new(1)));
+    assert_eq!(voice.midi_output_name.as_deref(), Some("Synth"));
+    assert!(authored.midi_outputs.is_empty());
+    let (mut runtime, _, observed) = named_runtime(&["Other", "Synth"]);
+    runtime
+        .install_midi_output(
+            MidiDeviceId::new(0),
+            Box::new(TargetPort {
+                name: "Other".into(),
+                capability: MidiOutputCapability::Midi1Only,
+                fail_after: None,
+                observed: observed.clone(),
+            }),
+        )
+        .unwrap();
+    apply(&mut runtime, authored).await.unwrap();
+    drive_scheduled_pattern(&mut runtime, 0.0).await;
+    wait_for_output(&observed, "Synth", &[0x92, 60, 127]).await;
+    wait_for_output(&observed, "Synth", &[0x82, 60, 0]).await;
+    let observed = observed.lock().unwrap();
+    assert_eq!(observed.opens, vec![(MidiDeviceId::new(1), "Synth".into())]);
+    assert!(observed.writes.iter().all(|(name, _)| name == "Synth"));
+    assert_eq!(
+        observed.writes,
+        vec![
+            ("Synth".into(), Write::Midi1(vec![0x92, 60, 127])),
+            ("Synth".into(), Write::Midi1(vec![0x82, 60, 0]))
+        ]
+    );
+    assert!(
+        observed.write_times[1].duration_since(observed.write_times[0])
+            >= std::time::Duration::from_millis(75),
+        "gate releases must preserve the scheduler deadline (0.2 beats at 120bpm)"
+    );
+}
+
+#[tokio::test]
+async fn scheduled_voice_evaluation_open_reorder_retains_name_through_real_scheduler() {
+    let authored = author_scheduled(
+        &["Synth"],
+        &["Other", "Synth"],
+        "\"Synth\"",
+        61,
+        16,
+        Some(0.2),
+    );
+    let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
+    apply(&mut runtime, authored).await.unwrap();
+    drive_scheduled_pattern(&mut runtime, 0.0).await;
+    wait_for_output(&observed, "Synth", &[0x9F, 61, 127]).await;
+    wait_for_output(&observed, "Synth", &[0x8F, 61, 0]).await;
+    let observed = observed.lock().unwrap();
+    assert_eq!(observed.opens, vec![(MidiDeviceId::new(0), "Synth".into())]);
+    assert!(observed.writes.iter().all(|(name, _)| name == "Synth"));
+}
+
+#[tokio::test]
+async fn scheduled_same_named_reload_validates_reordered_inventory_and_keeps_held_connection() {
+    let authored = author_scheduled(&["Synth"], &["Other", "Synth"], "\"Synth\"", 60, 1, None);
+    let (mut runtime, inventory, observed) = named_runtime(&["Other", "Synth"]);
+    apply(&mut runtime, authored.clone()).await.unwrap();
+    drive_scheduled_pattern(&mut runtime, 0.0).await;
+    wait_for_output(&observed, "Synth", &[0x90, 60, 127]).await;
+    let (voice_id, connection) = {
+        let state = runtime.state().read().await;
+        let (id, voice) = state.voices.iter().next().unwrap();
+        (*id, voice.config.midi_output)
+    };
+    runtime
+        .install_midi_output(
+            MidiDeviceId::new(1),
+            Box::new(TargetPort {
+                name: "Other".into(),
+                capability: MidiOutputCapability::Midi1Only,
+                fail_after: None,
+                observed: observed.clone(),
+            }),
+        )
+        .unwrap();
+    inventory.lock().unwrap().names = vec!["Synth".into(), "Other".into()];
+    apply(&mut runtime, authored).await.unwrap();
+    assert_eq!(
+        runtime.state().read().await.voices[&voice_id]
+            .config
+            .midi_output,
+        connection
+    );
+    assert!(
+        !observed
+            .lock()
+            .unwrap()
+            .writes
+            .iter()
+            .any(|(_, write)| matches!(write, Write::Midi1(bytes) if bytes[0] & 0xF0 == 0x80)),
+        "same-name reload must retain the held note"
+    );
+    runtime
+        .send(
+            vibelang_core::VoiceMessage::NoteOff {
+                voice: voice_id,
+                note: 60,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    wait_for_output(&observed, "Synth", &[0x80, 60, 0]).await;
+    drive_scheduled_pattern(&mut runtime, 4.0).await;
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            if observed
+                .lock()
+                .unwrap()
+                .writes
+                .iter()
+                .filter(|(_, write)| **write == Write::Midi1(vec![0x90, 60, 127]))
+                .count()
+                >= 2
+            {
+                break;
+            }
+            runtime.tick().await;
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let observed = observed.lock().unwrap();
+    assert_eq!(
+        observed.opens,
+        vec![
+            (MidiDeviceId::new(1), "Synth".into()),
+            (MidiDeviceId::new(0), "Synth".into())
+        ]
+    );
+    assert!(observed.writes.iter().all(|(name, _)| name == "Synth"));
+}
+
+#[tokio::test]
+async fn scheduled_voice_input_only_duplicate_and_partial_ambiguity_reject_before_open_or_panic() {
+    for outputs in [
+        vec!["Other"],
+        vec!["Synth", "Synth"],
+        vec!["Synth Left", "Synth Right"],
+    ] {
+        let mut engine = discovered_engine(discovery(&["Synth"], &outputs));
+        let script = scheduled_voice_script("\"Synth\"", 60, 1, None);
+        let error = engine.execute(&script).unwrap_err().to_string();
+        assert!(
+            error.contains("missing") || error.contains("ambiguous"),
+            "{error}"
+        );
+        let state = engine
+            .execute(&format!("try {{ {script} }} catch (err) {{ }}"))
+            .unwrap();
+        assert!(
+            state.voices.is_empty() && state.patterns.is_empty() && state.midi_outputs.is_empty()
+        );
+        let (mut runtime, _, observed) = named_runtime(&outputs);
+        apply(&mut runtime, state).await.unwrap();
+        drive_scheduled_pattern(&mut runtime, 0.0).await;
+        let observed = observed.lock().unwrap();
+        assert_eq!(observed.enumerations, 0);
+        assert!(observed.opens.is_empty() && observed.writes.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn scheduled_named_voice_apply_missing_duplicate_and_partial_replacement_reject_without_writes(
+) {
+    let state = author_scheduled(&["Synth"], &["Other", "Synth"], "\"Synth\"", 60, 1, None);
+    for outputs in [
+        vec!["Other"],
+        vec!["Synth", "Synth"],
+        vec!["Synth Left", "Synth Right"],
+    ] {
+        let (mut runtime, _, observed) = named_runtime(&outputs);
+        let error = apply(&mut runtime, state.clone()).await.unwrap_err();
+        assert!(matches!(
+            direct_error(&error),
+            Error::MidiOutputFailed { .. }
+        ));
+        assert!(runtime.state().read().await.voices.is_empty());
+        let observed = observed.lock().unwrap();
+        assert!(observed.opens.is_empty() && observed.writes.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn scheduled_named_voice_stale_retained_handle_rejects_before_connect_or_panic() {
+    let state = author_scheduled(&["Synth"], &["Other", "Synth"], "\"Synth\"", 60, 1, None);
+    let (mut runtime, inventory, observed) = named_runtime(&["Other", "Synth"]);
+    inventory.lock().unwrap().current_names = Some(vec!["Synth".into(), "Other".into()]);
+    let error = apply(&mut runtime, state).await.unwrap_err();
+    assert!(
+        matches!(direct_error(&error), Error::MidiOutputFailed { reason, .. } if reason.contains("stale"))
+    );
+    assert!(runtime.state().read().await.voices.is_empty());
+    let observed = observed.lock().unwrap();
+    assert!(observed.opens.is_empty() && observed.writes.is_empty());
+}
+
+#[tokio::test]
+async fn scheduled_named_voice_unavailable_inventory_and_failed_open_are_caller_visible() {
+    for enumeration_failure in [true, false] {
+        let (mut runtime, inventory, observed) = named_runtime(&["Other", "Synth"]);
+        {
+            let mut inventory = inventory.lock().unwrap();
+            inventory.enumeration_failure = enumeration_failure;
+            inventory.connect_failure = !enumeration_failure;
+        }
+        let error = apply(
+            &mut runtime,
+            author_scheduled(&["Synth"], &["Other", "Synth"], "\"Synth\"", 60, 1, None),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(direct_error(&error), Error::MidiOutputFailed { reason, .. } if reason.contains("injected"))
+        );
+        assert!(runtime.state().read().await.voices.is_empty());
+        let observed = observed.lock().unwrap();
+        assert!(observed.opens.is_empty() && observed.writes.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn unchanged_named_voice_reload_rejects_missing_identity_before_touching_held_endpoint() {
+    let authored = author_scheduled(&["Synth"], &["Other", "Synth"], "\"Synth\"", 60, 1, None);
+    let (mut runtime, inventory, observed) = named_runtime(&["Other", "Synth"]);
+    apply(&mut runtime, authored.clone()).await.unwrap();
+    drive_scheduled_pattern(&mut runtime, 0.0).await;
+    wait_for_output(&observed, "Synth", &[0x90, 60, 127]).await;
+    let before = observed.lock().unwrap().writes.clone();
+    let connection = runtime
+        .state()
+        .read()
+        .await
+        .voices
+        .values()
+        .next()
+        .unwrap()
+        .config
+        .midi_output;
+    inventory.lock().unwrap().names = vec!["Other".into()];
+    let error = apply(&mut runtime, authored).await.unwrap_err();
+    assert!(
+        matches!(direct_error(&error), Error::MidiOutputFailed { reason, .. } if reason.contains("missing"))
+    );
+    assert_eq!(
+        runtime
+            .state()
+            .read()
+            .await
+            .voices
+            .values()
+            .next()
+            .unwrap()
+            .config
+            .midi_output,
+        connection
+    );
+    assert_eq!(observed.lock().unwrap().writes, before);
+}
+
+#[tokio::test]
+async fn scheduled_explicit_numeric_voice_keeps_positional_id_and_legacy_channel() {
+    let mut engine = discovered_engine(discovery(&["Synth"], &["Other", "Synth"]));
+    let state = engine
+        .execute(&format!(
+            "{} voice(\"lead\").channel(1);",
+            scheduled_voice_script("0", 60, 1, Some(0.2))
+        ))
+        .unwrap();
+    assert!(state
+        .voices
+        .values()
+        .next()
+        .unwrap()
+        .midi_output_name
+        .is_none());
+    assert_eq!(
+        state.voices.values().next().unwrap().midi_output,
+        Some(MidiDeviceId::new(0))
+    );
+    let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
+    runtime
+        .install_midi_output(
+            MidiDeviceId::new(0),
+            Box::new(TargetPort {
+                name: "Other numeric connection".into(),
+                capability: MidiOutputCapability::Midi1Only,
+                fail_after: None,
+                observed: observed.clone(),
+            }),
+        )
+        .unwrap();
+    apply(&mut runtime, state).await.unwrap();
+    drive_scheduled_pattern(&mut runtime, 0.0).await;
+    wait_for_output(&observed, "Other numeric connection", &[0x91, 60, 127]).await;
+    wait_for_output(&observed, "Other numeric connection", &[0x81, 60, 0]).await;
+    let observed = observed.lock().unwrap();
+    assert_eq!(observed.enumerations, 0);
+    assert!(observed
+        .writes
+        .iter()
+        .all(|(name, _)| name == "Other numeric connection"));
+}
+
+#[tokio::test]
+async fn named_voice_cc_and_gate_release_stay_on_same_endpoint_after_author_apply_reorder() {
+    let state = author_scheduled(
+        &["Synth"],
+        &["Other", "Synth"],
+        "\"Synth\"",
+        60,
+        4,
+        Some(0.2),
+    );
+    let voice_id = *state.voices.keys().next().unwrap();
+    let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
+    apply(&mut runtime, state).await.unwrap();
+    runtime
+        .send(
+            vibelang_core::VoiceMessage::SetParam {
+                id: voice_id,
+                param: "cutoff".into(),
+                value: 0.5,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    wait_for_output(&observed, "Synth", &[0xB3, 74, 63]).await;
+    drive_scheduled_pattern(&mut runtime, 0.0).await;
+    wait_for_output(&observed, "Synth", &[0x93, 60, 127]).await;
+    wait_for_output(&observed, "Synth", &[0x83, 60, 0]).await;
+    assert!(observed
+        .lock()
+        .unwrap()
+        .writes
+        .iter()
+        .all(|(name, _)| name == "Synth"));
+}
+
+#[tokio::test]
+async fn scheduled_named_write_failure_reaches_runtime_receipt_and_never_numeric_fallback() {
+    let authored = author_scheduled(&["Synth"], &["Other", "Synth"], "\"Synth\"", 60, 1, None);
+    let (mut runtime, _, observed) = named_runtime(&["Other", "Synth"]);
+    observed.lock().unwrap().fail_target = Some("Synth".into());
+    runtime
+        .install_midi_output(
+            MidiDeviceId::new(1),
+            Box::new(TargetPort {
+                name: "Other cached".into(),
+                capability: MidiOutputCapability::Midi1Only,
+                fail_after: None,
+                observed: observed.clone(),
+            }),
+        )
+        .unwrap();
+    apply(&mut runtime, authored.clone()).await.unwrap();
+    drive_scheduled_pattern(&mut runtime, 0.0).await;
+    let error = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+            if let Err(error) = midi_barrier(&mut runtime).await {
+                break error;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(error.to_string().contains("Synth output disconnected"));
+    let error = apply(&mut runtime, authored).await.unwrap_err();
+    assert!(
+        matches!(direct_error(&error), Error::MidiOutputFailed { reason, .. } if reason.contains("unavailable"))
+    );
+    assert!(observed.lock().unwrap().writes.is_empty());
+}
+
+#[tokio::test]
+async fn old_named_held_note_release_is_confirmed_before_retarget_and_new_scheduled_note() {
+    let old = author_scheduled(&["Synth"], &["Synth", "Other"], "\"Synth\"", 60, 2, None);
+    let new = author_scheduled(&["Synth"], &["Other", "Synth"], "\"Other\"", 64, 5, None);
+    let (mut runtime, inventory, observed) = named_runtime(&["Synth", "Other"]);
+    apply(&mut runtime, old).await.unwrap();
+    drive_scheduled_pattern(&mut runtime, 0.0).await;
+    wait_for_output(&observed, "Synth", &[0x91, 60, 127]).await;
+    inventory.lock().unwrap().names = vec!["Other".into(), "Synth".into()];
+    apply(&mut runtime, new).await.unwrap();
+    assert!(
+        observed
+            .lock()
+            .unwrap()
+            .writes
+            .contains(&("Synth".into(), Write::Midi1(vec![0x81, 60, 0]))),
+        "old physical release must be confirmed by apply, before exposing the new endpoint"
+    );
+    drive_scheduled_pattern(&mut runtime, 4.0).await;
+    wait_for_output(&observed, "Other", &[0x94, 64, 127]).await;
+    let observed = observed.lock().unwrap();
+    let old_off = observed
+        .writes
+        .iter()
+        .position(|(name, write)| name == "Synth" && *write == Write::Midi1(vec![0x81, 60, 0]))
+        .unwrap();
+    let new_on = observed
+        .writes
+        .iter()
+        .position(|(name, write)| name == "Other" && *write == Write::Midi1(vec![0x94, 64, 127]))
+        .unwrap();
+    assert!(old_off < new_on);
+    assert!(
+        observed
+            .writes
+            .iter()
+            .all(|(_, write)| !matches!(write, Write::Midi1(bytes) if bytes == &[0xFC])),
+        "scheduler receipts must never emit transport Stop"
+    );
+    assert!(!observed
+        .writes
+        .contains(&("Other".into(), Write::Midi1(vec![0x81, 60, 0]))));
+}
+
+#[tokio::test]
+async fn failed_old_named_note_release_retains_old_endpoint_and_pool_before_retarget() {
+    let old = author_scheduled(&["Synth"], &["Synth", "Other"], "\"Synth\"", 60, 1, None);
+    let new = author_scheduled(&["Synth"], &["Synth", "Other"], "\"Other\"", 64, 1, None);
+    let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
+    apply(&mut runtime, old).await.unwrap();
+    drive_scheduled_pattern(&mut runtime, 0.0).await;
+    wait_for_output(&observed, "Synth", &[0x90, 60, 127]).await;
+    let (voice_id, old_connection) = {
+        let state = runtime.state().read().await;
+        let (id, voice) = state.voices.iter().next().unwrap();
+        (*id, voice.config.midi_output)
+    };
+    observed.lock().unwrap().fail_target = Some("Synth".into());
+    let error = apply(&mut runtime, new).await.unwrap_err();
+    assert!(error.to_string().contains("release") || error.to_string().contains("disconnected"));
+    let state = runtime.state().read().await;
+    assert_eq!(state.voices[&voice_id].config.midi_output, old_connection);
+    assert_eq!(
+        state.voices[&voice_id].config.midi_output_name.as_deref(),
+        Some("Synth")
+    );
+    assert!(state.midi_voice_pool[&voice_id]
+        .slots
+        .iter()
+        .flatten()
+        .any(|note| note.note == 60));
+    assert_eq!(
+        observed.lock().unwrap().writes,
+        vec![("Synth".into(), Write::Midi1(vec![0x90, 60, 127]))]
+    );
+}
+
+#[test]
+fn named_voice_state_hydration_preserves_name_and_numeric_or_audio_retarget_clears_it() {
+    let mut engine = discovered_engine(discovery(&["Synth"], &["Other", "Synth"]));
+    let state = engine
+        .execute(
+            r#"
+        let old = voice("lead").on(midi_device("Synth"));
+        voice("lead").channel(4).gain(0.5);
+        old.apply(); pattern("p").on(old).step("x...").apply();
+    "#,
+        )
+        .unwrap();
+    let voice = state.voices.values().next().unwrap();
+    assert_eq!(voice.midi_output_name.as_deref(), Some("Synth"));
+    assert_eq!(voice.midi_channel, 4);
+    assert_eq!(voice.params["amp"], 0.5);
+    let state = engine
+        .execute(
+            r#"
+        voice("numeric").on(midi_device("Synth")).on(midi_device(0));
+        voice("audio").on(midi_device("Synth")).synth("authoring_audio");
+    "#,
+        )
+        .unwrap();
+    assert!(state
+        .voices
+        .values()
+        .all(|voice| voice.midi_output_name.is_none()));
+}
+
+#[tokio::test]
+async fn unique_partial_voice_discovery_retains_full_name_and_rejects_a_partial_replacement() {
+    let authored = author_scheduled(
+        &["Synth Keyboard In"],
+        &["Other", "Synth Sound Out"],
+        "\"Synth\"",
+        60,
+        1,
+        Some(0.2),
+    );
+    assert_eq!(
+        authored
+            .voices
+            .values()
+            .next()
+            .unwrap()
+            .midi_output_name
+            .as_deref(),
+        Some("Synth Sound Out")
+    );
+    let (mut runtime, inventory, observed) = named_runtime(&["Synth Sound Out", "Other"]);
+    apply(&mut runtime, authored.clone()).await.unwrap();
+    drive_scheduled_pattern(&mut runtime, 0.0).await;
+    wait_for_output(&observed, "Synth Sound Out", &[0x90, 60, 127]).await;
+    wait_for_output(&observed, "Synth Sound Out", &[0x80, 60, 0]).await;
+    inventory.lock().unwrap().names = vec!["Other".into(), "Synth Other Out".into()];
+    let before = observed.lock().unwrap().writes.clone();
+    let error = apply(&mut runtime, authored).await.unwrap_err();
+    assert!(
+        matches!(direct_error(&error), Error::MidiOutputFailed { reason, .. } if reason.contains("missing"))
+    );
+    assert_eq!(observed.lock().unwrap().writes, before);
+}
+
+#[tokio::test]
+async fn missing_named_voice_rejects_valid_numeric_direct_batch_before_any_write() {
+    let mut engine = discovered_engine(discovery(&["Synth"], &["Other", "Synth"]));
+    let state = engine
+        .execute(&format!(
+            "midi_device(0).program_change(1, 9); {}",
+            scheduled_voice_script("\"Synth\"", 60, 1, None)
+        ))
+        .unwrap();
+    let (mut runtime, _, observed) = named_runtime(&["Other"]);
+    runtime
+        .install_midi_output(
+            MidiDeviceId::new(0),
+            Box::new(TargetPort {
+                name: "Other numeric".into(),
+                capability: MidiOutputCapability::Midi1Only,
+                fail_after: None,
+                observed: observed.clone(),
+            }),
+        )
+        .unwrap();
+    let error = apply(&mut runtime, state).await.unwrap_err();
+    assert!(
+        matches!(direct_error(&error), Error::MidiOutputFailed { reason, .. } if reason.contains("missing"))
+    );
+    assert!(observed.lock().unwrap().writes.is_empty());
+}
+
+#[tokio::test]
+async fn private_named_connection_cannot_be_selected_or_replaced_as_explicit_numeric() {
+    let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
+    let state = author_scheduled(&["Synth"], &["Synth", "Other"], "\"Synth\"", 60, 1, None);
+    apply(&mut runtime, state).await.unwrap();
+    let connection = runtime
+        .state()
+        .read()
+        .await
+        .voices
+        .values()
+        .next()
+        .unwrap()
+        .config
+        .midi_output
+        .unwrap();
+    let error = runtime
+        .install_midi_output(
+            connection,
+            Box::new(TargetPort {
+                name: "Wrong replacement".into(),
+                capability: MidiOutputCapability::Midi1Only,
+                fail_after: None,
+                observed: observed.clone(),
+            }),
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("private named connection"));
+    let mut engine = discovered_engine(discovery(&[], &["Other"]));
+    let numeric = engine
+        .execute(&format!(
+            "midi_device({}).program_change(1, 9);",
+            connection.raw()
+        ))
+        .unwrap();
+    let error = apply(&mut runtime, numeric).await.unwrap_err();
+    assert!(
+        matches!(direct_error(&error), Error::MidiOutputFailed { reason, .. } if reason.contains("collides"))
+    );
+    assert!(observed.lock().unwrap().writes.is_empty());
 }

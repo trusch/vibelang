@@ -102,6 +102,10 @@ pub struct VoiceConfig {
     #[cfg(feature = "midi")]
     pub midi_output: Option<MidiDeviceId>,
 
+    /// Exact named output identity; `midi_output` becomes a private connection ID at apply.
+    #[cfg(feature = "midi")]
+    pub midi_output_name: Option<String>,
+
     /// MIDI channel for output (0-15).
     #[cfg(feature = "midi")]
     pub midi_channel: u8,
@@ -161,6 +165,7 @@ impl VoiceConfig {
                 #[cfg(feature = "midi")]
                 {
                     self.midi_output == other.midi_output
+                        && self.midi_output_name == other.midi_output_name
                         && self.midi_channel == other.midi_channel
                         && self.param_cc_map == other.param_cc_map
                 }
@@ -188,6 +193,8 @@ impl VoiceConfig {
             #[cfg(feature = "midi")]
             midi_output: None,
             #[cfg(feature = "midi")]
+            midi_output_name: None,
+            #[cfg(feature = "midi")]
             midi_channel: 0,
             mono_legato: false,
             #[cfg(feature = "midi")]
@@ -205,6 +212,7 @@ impl VoiceConfig {
     #[cfg(feature = "midi")]
     pub fn with_midi_output(mut self, device: MidiDeviceId, channel: u8) -> Self {
         self.midi_output = Some(device);
+        self.midi_output_name = None;
         self.midi_channel = channel.min(15);
         self
     }

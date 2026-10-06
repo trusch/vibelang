@@ -154,6 +154,8 @@ pub struct VoicesHandler<B: Backend> {
     #[cfg(feature = "midi")]
     midi_outputs: Option<MidiOutputChannels>,
     #[cfg(feature = "midi")]
+    named_midi_outputs: Arc<Mutex<std::collections::HashSet<MidiDeviceId>>>,
+    #[cfg(feature = "midi")]
     tracked_notes: Arc<Mutex<TrackedNoteRegistry>>,
 }
 
@@ -164,6 +166,8 @@ impl<B: Backend> Clone for VoicesHandler<B> {
             state: Arc::clone(&self.state),
             #[cfg(feature = "midi")]
             midi_outputs: self.midi_outputs.clone(),
+            #[cfg(feature = "midi")]
+            named_midi_outputs: self.named_midi_outputs.clone(),
             #[cfg(feature = "midi")]
             tracked_notes: Arc::clone(&self.tracked_notes),
         }
@@ -205,6 +209,8 @@ impl<B: Backend> VoicesHandler<B> {
             state,
             #[cfg(feature = "midi")]
             midi_outputs: None,
+            #[cfg(feature = "midi")]
+            named_midi_outputs: Arc::new(Mutex::new(std::collections::HashSet::new())),
             #[cfg(feature = "midi")]
             tracked_notes: Arc::new(Mutex::new(TrackedNoteRegistry::default())),
         }
@@ -545,6 +551,22 @@ impl<B: Backend> VoicesHandler<B> {
         self.midi_outputs = Some(outputs);
     }
 
+    #[cfg(feature = "midi")]
+    pub(crate) fn set_named_midi_outputs(
+        &mut self,
+        ids: Arc<Mutex<std::collections::HashSet<MidiDeviceId>>>,
+    ) {
+        self.named_midi_outputs = ids;
+    }
+
+    #[cfg(feature = "midi")]
+    fn is_named_midi_output(&self, id: MidiDeviceId) -> bool {
+        self.named_midi_outputs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&id)
+    }
+
     /// Get a MIDI sender for a device ID (if available).
     #[cfg(feature = "midi")]
     fn get_midi_sender(&self, device_id: MidiDeviceId) -> Option<Sender<ScheduledMidiEvent>> {
@@ -715,6 +737,23 @@ impl<B: Backend> VoicesHandler<B> {
         event: QueuedMidiEvent,
         at: Option<Instant>,
     ) -> Result<()> {
+        if self.is_named_midi_output(device_id) {
+            let fail = |reason: String| Error::MidiOutputFailed {
+                device: device_id,
+                operation: "enqueue named scheduled output".into(),
+                reason,
+            };
+            let sender = self
+                .get_midi_sender(device_id)
+                .ok_or_else(|| fail("named output is unavailable".into()))?;
+            let scheduled = match at {
+                Some(timestamp) => event.at(timestamp),
+                None => event.immediate(),
+            };
+            return sender
+                .try_send(scheduled)
+                .map_err(|error| fail(error.to_string()));
+        }
         // Try direct path first (lower latency).
         match self.get_midi_sender(device_id) {
             Some(sender) => {
@@ -909,31 +948,62 @@ impl<B: Backend> VoicesHandler<B> {
         id: VoiceId,
         new_output: Option<MidiDeviceId>,
         new_channel: u8,
-    ) {
+    ) -> Result<()> {
         let cleanup = {
             let mut state = self.state.write().await;
             let Some(voice) = state.voices.get(&id) else {
-                return;
+                return Ok(());
             };
             let old_output = voice.config.midi_output;
             let old_channel = voice.config.midi_channel;
-
             if (old_output, old_channel) == (new_output, new_channel) {
-                return;
+                return Ok(());
             }
-
             let Some(device_id) = old_output else {
-                return;
+                return Ok(());
             };
-            clear_voice_note_generations(&mut state, id);
+            let old_pool = state.midi_voice_pool.get(&id).cloned();
             let events = midi_pool_clear(&mut state, id, old_channel);
+            // Keep the owner in shared state throughout the write/receipt await.
+            // Cancellation or partial delivery must leave a retryable old pool.
+            if let Some(pool) = old_pool {
+                state.midi_voice_pool.insert(id, pool);
+            }
             (device_id, events)
         };
-
         let (device_id, events) = cleanup;
-        for event in events {
-            let _ = self.send_midi_event_now(device_id, event).await;
+        let release = async {
+            for event in events {
+                self.send_midi_event_now(device_id, event).await?;
+            }
+            if self.is_named_midi_output(device_id) {
+                let (notify, mut receipt) = crate::compat::channel(1);
+                let sender = self
+                    .get_midi_sender(device_id)
+                    .ok_or_else(|| Error::MidiError("old named output is unavailable".into()))?;
+                sender
+                    .try_send(ScheduledMidiEvent::barrier(notify))
+                    .map_err(|error| {
+                        Error::MidiError(format!(
+                            "old named endpoint release was not queued: {error}"
+                        ))
+                    })?;
+                crate::compat::timeout(Duration::from_secs(2), receipt.recv())
+                    .await
+                    .map_err(|_| Error::MidiError("old named endpoint release timed out".into()))?
+                    .ok_or_else(|| {
+                        Error::MidiError("old named endpoint release failed".into())
+                    })??;
+            }
+            Ok(())
         }
+        .await;
+        let mut state = self.state.write().await;
+        if release.is_ok() {
+            state.midi_voice_pool.remove(&id);
+            clear_voice_note_generations(&mut state, id);
+        }
+        release
     }
 
     /// Lookahead-aware note-on.
@@ -4727,7 +4797,8 @@ mod tests {
 
             handler
                 .release_midi_endpoint_before_retarget(v, Some(new_device), 9)
-                .await;
+                .await
+                .unwrap();
 
             {
                 let state = state.read().await;
@@ -4755,7 +4826,8 @@ mod tests {
             let _ = drained(&old_rx);
             handler
                 .release_midi_endpoint_before_retarget(v, None, 0)
-                .await;
+                .await
+                .unwrap();
 
             assert_eq!(drained(&old_rx), vec![("off", 0, 60, 0)]);
             let state = state.read().await;
@@ -4772,7 +4844,8 @@ mod tests {
             let _ = drained(&old_rx);
             handler
                 .release_midi_endpoint_before_retarget(v, Some(MidiDeviceId::new(DEV as u32)), 0)
-                .await;
+                .await
+                .unwrap();
 
             assert!(drained(&old_rx).is_empty());
             {

@@ -10,7 +10,7 @@ use crate::types::ids::MidiDeviceId;
 use crate::Error;
 use crossbeam_channel::{Receiver, Sender};
 use midir::{MidiOutput, MidiOutputConnection};
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -46,6 +46,8 @@ pub struct OutputThreadState {
 /// Manager for MIDI output channels and threads.
 pub struct MidiOutputManager {
     direct_ports: Mutex<HashMap<MidiDeviceId, Box<dyn MidiOutputPort>>>,
+    pub(crate) named_output_ids: Arc<Mutex<HashSet<MidiDeviceId>>>,
+    scheduled_errors: Arc<Mutex<Vec<Error>>>,
 
     /// Output channel senders (for realtime service integration).
     /// Maps device ID to the sender channel.
@@ -72,6 +74,8 @@ impl MidiOutputManager {
     pub fn new() -> Self {
         Self {
             direct_ports: Mutex::new(HashMap::new()),
+            named_output_ids: Arc::new(Mutex::new(HashSet::new())),
+            scheduled_errors: Arc::new(Mutex::new(Vec::new())),
             output_channels: Arc::new(Mutex::new(HashMap::new())),
             clock_channels: Arc::new(Mutex::new(HashMap::new())),
             output_threads: Arc::new(Mutex::new(HashMap::new())),
@@ -200,6 +204,91 @@ impl MidiOutputManager {
         Ok((tx, capability))
     }
 
+    /// Schedule through an already-connected, identity-validated port using the normal timed queue.
+    pub fn create_connected_output_channel(
+        &self,
+        id: MidiDeviceId,
+        port: Box<dyn MidiOutputPort>,
+    ) -> crate::Result<()> {
+        if self.get_output_channel(id).is_some() {
+            return Err(Error::MidiError(format!(
+                "scheduled output {id:?} is already installed"
+            )));
+        }
+        let capability = port.capability();
+        let (tx, rx) = crossbeam_channel::bounded::<ScheduledMidiEvent>(1024);
+        let (clock_tx, clock_rx) =
+            crossbeam_channel::bounded::<QueuedMidiEvent>(MIDI_CLOCK_CHANNEL_CAPACITY);
+        let running = Arc::new(AtomicBool::new(true));
+        let connection = ScheduledOutputPort {
+            port,
+            device: id,
+            running: running.clone(),
+            errors: self.scheduled_errors.clone(),
+        };
+        let thread_running = running.clone();
+        let handle = thread::Builder::new()
+            .name(format!("midi-connected-{}", id.raw()))
+            .spawn(move || {
+                run_output_thread(
+                    connection,
+                    rx,
+                    clock_rx,
+                    thread_running,
+                    id.raw(),
+                    capability,
+                )
+            })
+            .map_err(|error| {
+                Error::MidiError(format!("could not start MIDI scheduler: {error}"))
+            })?;
+        self.output_channels
+            .lock()
+            .map_err(|e| Error::MidiError(e.to_string()))?
+            .insert(id, tx);
+        self.clock_channels
+            .lock()
+            .map_err(|e| Error::MidiError(e.to_string()))?
+            .insert(id, clock_tx);
+        self.device_capabilities
+            .lock()
+            .map_err(|e| Error::MidiError(e.to_string()))?
+            .insert(id, capability);
+        self.output_threads
+            .lock()
+            .map_err(|e| Error::MidiError(e.to_string()))?
+            .insert(
+                id,
+                OutputThreadState {
+                    handle,
+                    running,
+                    capability,
+                },
+            );
+        Ok(())
+    }
+
+    pub fn scheduled_output_available(&self, id: MidiDeviceId) -> bool {
+        self.output_threads
+            .lock()
+            .ok()
+            .and_then(|threads| {
+                threads
+                    .get(&id)
+                    .map(|thread| thread.running.load(Ordering::SeqCst))
+            })
+            .unwrap_or(false)
+    }
+
+    pub fn take_scheduled_errors(&self) -> Vec<Error> {
+        std::mem::take(
+            &mut *self
+                .scheduled_errors
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+        )
+    }
+
     /// Close an output channel and stop its background thread.
     pub fn close_output_channel(&self, id: MidiDeviceId) {
         // Remove the sender
@@ -251,8 +340,8 @@ impl MidiOutputManager {
 /// translation layer handles upscaling.
 ///
 /// For `Midi1Only` devices, values are downscaled to 7-bit MIDI 1.0.
-fn run_output_thread(
-    mut conn: MidiOutputConnection,
+fn run_output_thread<P: MidiOutputPort>(
+    mut conn: P,
     rx: Receiver<ScheduledMidiEvent>,
     clock_rx: Receiver<QueuedMidiEvent>,
     running: Arc<AtomicBool>,
@@ -302,7 +391,18 @@ fn run_output_thread(
                     dropped_clocks
                 );
             }
-            send_event_to_connection(&mut conn, &event.event, device_id, capability);
+            if let Some(notify) = event.completion {
+                let result = if running.load(Ordering::SeqCst) {
+                    Ok(())
+                } else {
+                    Err(Error::MidiError(
+                        "scheduled output failed before release barrier".into(),
+                    ))
+                };
+                let _ = notify.try_send(result);
+            } else {
+                send_event_to_connection(&mut conn, &event.event, device_id, capability);
+            }
             send_clock_channel_events(&mut conn, &clock_rx, device_id, capability);
         }
 
@@ -357,8 +457,8 @@ fn run_output_thread(
     tracing::info!("[MIDI_OUT_{}] Background thread exiting", device_id);
 }
 
-fn send_clock_channel_events(
-    conn: &mut MidiOutputConnection,
+fn send_clock_channel_events<P: MidiOutputPort>(
+    conn: &mut P,
     clock_rx: &Receiver<QueuedMidiEvent>,
     device_id: u32,
     capability: MidiOutputCapability,
@@ -462,25 +562,79 @@ fn pop_due_event(
     Some((event, dropped))
 }
 
-fn send_event_to_connection(
-    conn: &mut MidiOutputConnection,
+fn send_event_to_connection<P: MidiOutputPort>(
+    conn: &mut P,
     event: &QueuedMidiEvent,
     device_id: u32,
-    capability: MidiOutputCapability,
+    _capability: MidiOutputCapability,
 ) {
-    let bytes = encode_event_for_capability(event, capability);
+    if let Err(error) = send_output_event(conn, MidiDeviceId::new(device_id), event) {
+        tracing::warn!("[MIDI_OUT_{}] Failed to send MIDI: {}", device_id, error);
+    }
+}
 
-    if !bytes.is_empty() {
-        tracing::debug!(
-            "[MIDI_OUT_{}] Sending {:?} ({} bytes: {:02x?})",
-            device_id,
-            event,
-            bytes.len(),
-            bytes
-        );
-        if let Err(e) = conn.send(&bytes) {
-            tracing::warn!("[MIDI_OUT_{}] Failed to send MIDI: {}", device_id, e);
+struct ScheduledOutputPort {
+    port: Box<dyn MidiOutputPort>,
+    device: MidiDeviceId,
+    running: Arc<AtomicBool>,
+    errors: Arc<Mutex<Vec<Error>>>,
+}
+
+impl ScheduledOutputPort {
+    fn record_write(
+        &self,
+        result: std::result::Result<(), String>,
+    ) -> std::result::Result<(), String> {
+        if let Err(reason) = &result {
+            if self.running.swap(false, Ordering::SeqCst) {
+                self.errors.lock().unwrap_or_else(|e| e.into_inner()).push(
+                    Error::MidiOutputFailed {
+                        device: self.device,
+                        operation: "scheduled output write".into(),
+                        reason: reason.clone(),
+                    },
+                );
+            }
         }
+        result
+    }
+}
+
+impl MidiOutputPort for ScheduledOutputPort {
+    fn capability(&self) -> MidiOutputCapability {
+        self.port.capability()
+    }
+    fn send_midi1(&mut self, bytes: &[u8]) -> std::result::Result<(), String> {
+        if !self.running.load(Ordering::SeqCst) {
+            return Err("scheduled output is unavailable".into());
+        }
+        let result = self.port.send_midi1(bytes);
+        self.record_write(result)
+    }
+    fn send_ump(&mut self, bytes: &[u8]) -> std::result::Result<(), String> {
+        if !self.running.load(Ordering::SeqCst) {
+            return Err("scheduled output is unavailable".into());
+        }
+        let result = self.port.send_ump(bytes);
+        self.record_write(result)
+    }
+}
+
+#[derive(Clone)]
+struct SharedOutputPort(Arc<Mutex<Box<dyn MidiOutputPort>>>);
+
+impl MidiOutputPort for SharedOutputPort {
+    fn capability(&self) -> MidiOutputCapability {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .capability()
+    }
+    fn send_midi1(&mut self, bytes: &[u8]) -> std::result::Result<(), String> {
+        self.0.lock().map_err(|e| e.to_string())?.send_midi1(bytes)
+    }
+    fn send_ump(&mut self, bytes: &[u8]) -> std::result::Result<(), String> {
+        self.0.lock().map_err(|e| e.to_string())?.send_ump(bytes)
     }
 }
 
@@ -1077,7 +1231,7 @@ pub fn direct_output_event(
 
 impl<B: crate::Backend> super::MidiHandler<B> {
     /// Install an already-connected direct output, including a native UMP transport.
-    /// Scheduled voice output continues to use its existing output channel.
+    /// Direct and scheduled writes share this same connected transport.
     pub fn install_direct_output(
         &self,
         device: MidiDeviceId,
@@ -1088,6 +1242,19 @@ impl<B: crate::Backend> super::MidiHandler<B> {
             .direct_ports
             .lock()
             .map_err(|e| Error::MidiError(e.to_string()))?;
+        if self
+            .output_manager
+            .named_output_ids
+            .lock()
+            .map_err(|e| Error::MidiError(e.to_string()))?
+            .contains(&device)
+        {
+            return Err(Error::MidiOutputFailed {
+                device,
+                operation: "install numeric output".into(),
+                reason: "ID belongs to a private named connection".into(),
+            });
+        }
         if ports.contains_key(&device) {
             return Err(Error::MidiOutputFailed {
                 device,
@@ -1095,7 +1262,10 @@ impl<B: crate::Backend> super::MidiHandler<B> {
                 reason: "a direct output is already installed; close it before replacement".into(),
             });
         }
-        ports.insert(device, port);
+        let shared = SharedOutputPort(Arc::new(Mutex::new(port)));
+        self.output_manager
+            .create_connected_output_channel(device, Box::new(shared.clone()))?;
+        ports.insert(device, Box::new(shared));
         Ok(())
     }
 

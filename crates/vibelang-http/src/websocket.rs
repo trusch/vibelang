@@ -772,6 +772,7 @@ mod tests {
                     modulator_only: false,
                     mono_legato: false,
                     midi_output: None,
+                    midi_output_name: None,
                     midi_channel: 0,
                     param_cc_map: HashMap::new(),
                 },

@@ -134,6 +134,8 @@ pub struct Runtime<B: Backend> {
 
     #[cfg(feature = "midi")]
     midi_output_opener: Arc<dyn crate::handlers::MidiOutputOpener>,
+    #[cfg(feature = "midi")]
+    named_midi_voice_connections: std::collections::HashMap<String, MidiDeviceId>,
 
     /// True while a reload's expensive buffer loads (samples, SFZ) are
     /// being staged on a side task. While set, incoming reloads queue in
@@ -299,6 +301,8 @@ impl<B: Backend> Runtime<B> {
         let mut voices_handler = VoicesHandler::new(backend.clone(), state.clone());
         #[cfg(feature = "midi")]
         voices_handler.set_midi_outputs(midi.output_channels());
+        #[cfg(feature = "midi")]
+        voices_handler.set_named_midi_outputs(midi.named_output_ids());
         let voices = Arc::new(voices_handler);
 
         let routes = Arc::new(RoutesHandler::new(backend.clone(), state.clone()));
@@ -331,6 +335,8 @@ impl<B: Backend> Runtime<B> {
             #[cfg(feature = "midi")]
             midi_output_opener: Arc::new(crate::handlers::MidirOutputOpener),
             #[cfg(feature = "midi")]
+            named_midi_voice_connections: std::collections::HashMap::new(),
+            #[cfg(feature = "midi")]
             tick_count: 0,
             #[cfg(feature = "midi")]
             clock_thread_started: false,
@@ -356,7 +362,7 @@ impl<B: Backend> Runtime<B> {
         }
     }
 
-    /// Install an already-connected direct MIDI output without device enumeration.
+    /// Install an already-connected MIDI transport for direct and scheduled output.
     #[cfg(feature = "midi")]
     pub fn install_midi_output(
         &self,
@@ -366,7 +372,7 @@ impl<B: Backend> Runtime<B> {
         self.midi.install_direct_output(device, port)
     }
 
-    /// Supply an output inventory/opener for named direct output.
+    /// Supply the retained-port inventory/opener for named direct and scheduled output.
     #[cfg(feature = "midi")]
     pub fn set_midi_output_opener(&mut self, opener: Arc<dyn crate::handlers::MidiOutputOpener>) {
         self.midi_output_opener = opener;
@@ -591,6 +597,8 @@ impl<B: Backend> Runtime<B> {
         // Tick MIDI (process incoming messages)
         #[cfg(feature = "midi")]
         self.midi.tick().await;
+        #[cfg(feature = "midi")]
+        self.collect_scheduled_midi_errors();
 
         // Note: MIDI clock output is now handled by the dedicated clock thread
         // started in run(). The clock thread reads transport state from
@@ -899,6 +907,8 @@ impl<B: Backend> Runtime<B> {
                         self.tick_voice_retirements().await;
                         self.tick_group_retirements().await;
                         let backend = self.backend.clone();
+                        #[cfg(feature = "midi")]
+                        self.collect_scheduled_midi_errors();
                         let failures = std::mem::take(&mut self.pending_errors);
                         tokio::spawn(async move {
                             let result = Self::barrier_result(
@@ -914,6 +924,8 @@ impl<B: Backend> Runtime<B> {
                         self.tick_effect_retirements().await;
                         self.tick_voice_retirements().await;
                         self.tick_group_retirements().await;
+                        #[cfg(feature = "midi")]
+                        self.collect_scheduled_midi_errors();
                         let failures = std::mem::take(&mut self.pending_errors);
                         let result = Self::barrier_result(
                             self.backend.sync().await.map_err(Error::backend),
@@ -1686,6 +1698,8 @@ impl<B: Backend> Runtime<B> {
         self.tick_group_retirements().await;
         let notifies = std::mem::take(&mut self.deferred_sync_notifies);
         let backend = self.backend.clone();
+        #[cfg(feature = "midi")]
+        self.collect_scheduled_midi_errors();
         let failures = std::mem::take(&mut self.pending_errors);
         tokio::spawn(async move {
             let result =
@@ -1971,9 +1985,12 @@ impl<B: Backend> Runtime<B> {
 
     async fn apply_reload_inner(
         &mut self,
-        new_state: reload::ScriptState,
+        mut new_state: reload::ScriptState,
         staged: &mut reload::StagedReloadAssets,
     ) -> Result<()> {
+        #[cfg(feature = "midi")]
+        self.prepare_named_midi_voice_outputs(&mut new_state)
+            .map_err(|error| Self::reload_failure("open_midi_devices", false, error))?;
         let (diff, input_routes) = self
             .build_reload_diff(&new_state)
             .await
@@ -2361,6 +2378,15 @@ impl<B: Backend> Runtime<B> {
                 .copied()
                 .chain(structurally_recreated_voices.iter().copied())
                 .collect();
+            #[cfg(feature = "midi")]
+            for (id, config) in &diff.voices.updated {
+                if state.voices.get(id).is_some_and(|voice| {
+                    (voice.config.midi_output, voice.config.midi_channel)
+                        != (config.midi_output, config.midi_channel)
+                }) {
+                    affected_voices.insert(*id);
+                }
+            }
             for (id, voice) in &state.voices {
                 if diff.groups.deleted.contains(&voice.config.group) {
                     affected_voices.insert(*id);
@@ -2405,6 +2431,43 @@ impl<B: Backend> Runtime<B> {
             );
             crate::compat::sleep(drain).await;
             self.sync_backend("after scheduler lookahead drain").await?;
+        }
+        #[cfg(feature = "midi")]
+        {
+            // Confirm old named note releases before any structural/delete phase
+            // can remove their endpoint config or expose a replacement voice.
+            for (id, config) in &diff.voices.updated {
+                let old_named = self
+                    .state
+                    .read()
+                    .await
+                    .voices
+                    .get(id)
+                    .is_some_and(|voice| voice.config.midi_output_name.is_some());
+                if old_named {
+                    self.voices
+                        .release_midi_endpoint_before_retarget(
+                            *id,
+                            config.midi_output,
+                            config.midi_channel,
+                        )
+                        .await?;
+                }
+            }
+            for id in &diff.voices.deleted {
+                let old_named = self
+                    .state
+                    .read()
+                    .await
+                    .voices
+                    .get(id)
+                    .is_some_and(|voice| voice.config.midi_output_name.is_some());
+                if old_named {
+                    self.voices
+                        .release_midi_endpoint_before_retarget(*id, None, 0)
+                        .await?;
+                }
+            }
         }
         Ok(())
     }
@@ -2623,6 +2686,115 @@ impl<B: Backend> Runtime<B> {
         Ok(())
     }
 
+    /// Retain named voice connections independently of observed inventory positions.
+    #[cfg(feature = "midi")]
+    fn prepare_named_midi_voice_outputs(&mut self, script: &mut reload::ScriptState) -> Result<()> {
+        let mut numeric_ids = script.midi_outputs.clone();
+        numeric_ids.extend(
+            script
+                .voices
+                .values()
+                .filter(|voice| voice.midi_output_name.is_none())
+                .filter_map(|voice| voice.midi_output),
+        );
+        for message in &script.midi_output_messages {
+            if !matches!(
+                message,
+                MidiOutputMessage::Named { .. } | MidiOutputMessage::OpenNamed { .. }
+            ) {
+                if let Some((id, _)) = crate::handlers::direct_output_event(message)? {
+                    numeric_ids.insert(id);
+                }
+            }
+        }
+        if let Some(id) = self
+            .named_midi_voice_connections
+            .values()
+            .find(|id| numeric_ids.contains(*id))
+        {
+            return Err(Error::MidiOutputFailed {
+                device: *id,
+                operation: "open numeric output".into(),
+                reason:
+                    "numeric output collides with a private named connection; no output was opened"
+                        .into(),
+            });
+        }
+        let mut requests = std::collections::BTreeMap::new();
+        for voice in script.voices.values() {
+            if let Some(name) = &voice.midi_output_name {
+                let id = voice.midi_output.ok_or_else(|| {
+                    Error::MidiError("named MIDI voice is missing its output identity".into())
+                })?;
+                requests.insert(
+                    name.clone(),
+                    MidiOutputEndpoint {
+                        id,
+                        stable_name: name.clone(),
+                    },
+                );
+            }
+        }
+        // Validate every requested identity before installing any scheduled sender.
+        // Even unchanged reloads inspect current retained output handles, never a cached index.
+        let mut opened = Vec::new();
+        for (name, endpoint) in requests {
+            let (_, port) = crate::handlers::open_named_midi_output(
+                self.midi_output_opener.as_ref(),
+                &endpoint,
+            )?;
+            if let Some(id) = self.named_midi_voice_connections.get(&name) {
+                if !self.midi.scheduled_output_available(*id) {
+                    return Err(Error::MidiOutputFailed {
+                        device: *id,
+                        operation: "validate named scheduled output".into(),
+                        reason: format!(
+                            "output {name:?} is unavailable; its old connection was not replaced"
+                        ),
+                    });
+                }
+            }
+            opened.push((name, port));
+        }
+        for (name, port) in opened {
+            if self.named_midi_voice_connections.contains_key(&name) {
+                continue;
+            }
+            // These IDs identify connections, never positions in a device inventory.
+            // Reserve around explicit numeric and installed outputs and never recycle them.
+            let mut raw = u32::MAX;
+            let id = loop {
+                let id = MidiDeviceId::new(raw);
+                if !numeric_ids.contains(&id)
+                    && !self
+                        .named_midi_voice_connections
+                        .values()
+                        .any(|existing| *existing == id)
+                    && self.midi.get_output_channel(id).is_none()
+                {
+                    break id;
+                }
+                raw = raw
+                    .checked_sub(1)
+                    .ok_or_else(|| Error::MidiError("MIDI connection IDs exhausted".into()))?;
+            };
+            self.midi.install_named_scheduled_output(id, port)?;
+            self.named_midi_voice_connections.insert(name, id);
+        }
+        for voice in script.voices.values_mut() {
+            if let Some(name) = &voice.midi_output_name {
+                voice.midi_output = Some(self.named_midi_voice_connections[name]);
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "midi")]
+    fn collect_scheduled_midi_errors(&mut self) {
+        self.pending_errors
+            .extend(self.midi.take_scheduled_output_errors());
+    }
+
     /// Opens MIDI devices and dispatches immediate MIDI output messages before voices are created.
     async fn phase_open_midi_devices(&mut self, new_state: &reload::ScriptState) -> Result<()> {
         #[cfg(not(feature = "midi"))]
@@ -2697,6 +2869,13 @@ impl<B: Backend> Runtime<B> {
                 .midi_outputs
                 .iter()
                 .copied()
+                .chain(
+                    new_state
+                        .voices
+                        .values()
+                        .filter(|voice| voice.midi_output_name.is_none())
+                        .filter_map(|voice| voice.midi_output),
+                )
                 .chain(direct_ids.iter().copied())
                 .collect();
             midi_output_ids.sort_by_key(|id| id.raw());
@@ -2704,7 +2883,12 @@ impl<B: Backend> Runtime<B> {
             for device_id in &midi_output_ids {
                 tracing::debug!("Reload: opening MIDI output {:?}", device_id);
                 if let Err(e) = self.midi.open_output(*device_id).await {
-                    if direct_ids.contains(device_id) {
+                    if direct_ids.contains(device_id)
+                        || new_state
+                            .voices
+                            .values()
+                            .any(|voice| voice.midi_output == Some(*device_id))
+                    {
                         return Err(Error::MidiOutputFailed {
                             device: *device_id,
                             operation: "open direct output".into(),
@@ -3522,7 +3706,7 @@ impl<B: Backend> Runtime<B> {
                         new_config.midi_output,
                         new_config.midi_channel,
                     )
-                    .await;
+                    .await?;
                 // Update the stored config for non-param fields (name, polyphony, etc.)
                 #[cfg_attr(not(feature = "midi"), allow(unused_variables))]
                 let polyphony_changed = {
@@ -3538,6 +3722,7 @@ impl<B: Backend> Runtime<B> {
                         #[cfg(feature = "midi")]
                         {
                             voice.config.midi_output = new_config.midi_output;
+                            voice.config.midi_output_name = new_config.midi_output_name.clone();
                             voice.config.midi_channel = new_config.midi_channel;
                             voice.config.param_cc_map = new_config.param_cc_map.clone();
                         }

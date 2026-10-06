@@ -194,6 +194,7 @@ pub struct ScheduledMidiEvent {
     pub event: QueuedMidiEvent,
     /// Creation order, used to break timestamp ties in the output heap.
     seq: u64,
+    pub(crate) completion: Option<crate::compat::Sender<crate::Result<()>>>,
 }
 
 impl ScheduledMidiEvent {
@@ -203,7 +204,14 @@ impl ScheduledMidiEvent {
             timestamp,
             event,
             seq: SCHEDULED_EVENT_SEQ.fetch_add(1, Ordering::Relaxed),
+            completion: None,
         }
+    }
+
+    pub(crate) fn barrier(notify: crate::compat::Sender<crate::Result<()>>) -> Self {
+        let mut barrier = Self::immediate(QueuedMidiEvent::Stop);
+        barrier.completion = Some(notify);
+        barrier
     }
 
     /// Create an immediate event (timestamp = now).
