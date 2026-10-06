@@ -11,8 +11,8 @@ use vibelang_core::{GroupId, ParamMap, VoiceConfig, VoiceId, VoiceMessage};
 
 use crate::{
     models::{
-        ErrorResponse, NoteOffRequest, NoteOnRequest, ParamSet, TriggerRequest, Voice, VoiceCreate,
-        VoiceUpdate,
+        ErrorResponse, JsonObject, NoteOffRequest, NoteOnRequest, ParamSet, TriggerRequest, Voice,
+        VoiceCreate, VoiceUpdate,
     },
     AppState,
 };
@@ -246,7 +246,7 @@ pub async fn note_off(
 pub async fn set_voice_param(
     State(state): State<Arc<AppState>>,
     Path((id, param)): Path<(String, String)>,
-    Json(req): Json<ParamSet>,
+    Json(JsonObject(req)): Json<JsonObject<ParamSet>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let voice_id = resolve_voice_id(&state, &id).await?;
 

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use vibelang_core::{GroupId, GroupMessage};
 
 use crate::{
-    models::{ErrorResponse, Group, GroupUpdate, ParamSet},
+    models::{ErrorResponse, Group, GroupUpdate, JsonObject, ParamSet},
     AppState,
 };
 
@@ -249,7 +249,7 @@ pub async fn unsolo_group(
 pub async fn set_group_param(
     State(state): State<Arc<AppState>>,
     Path((id, param)): Path<(String, String)>,
-    Json(req): Json<ParamSet>,
+    Json(JsonObject(req)): Json<JsonObject<ParamSet>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let group_id = resolve_group_id(&state, &id).await?;
 

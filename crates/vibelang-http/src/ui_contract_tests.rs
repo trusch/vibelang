@@ -365,3 +365,214 @@ async fn positional_json_arrays_are_rejected_as_non_object_edits_and_controls() 
         assert_eq!(exchange(&mut runtime, &router, &read).await, before);
     }
 }
+
+#[tokio::test]
+async fn non_object_authoring_bodies_fail_without_runtime_processing() {
+    let (runtime, _, _) = edit_tests::fixture().await;
+    let router = app(&runtime);
+    let mut runtime = Some(runtime);
+    for entity in ["patterns/p", "melodies/m"] {
+        let started = exchange(
+            &mut runtime,
+            &router,
+            &json!({"method": "POST",
+            "path": format!("/{entity}/start"), "headers": {"content-type": "application/json"},
+            "body": "{}"}),
+        )
+        .await;
+        assert_eq!(started["status"], 200, "{started}");
+    }
+    let mut snapshots = Vec::new();
+    for path in ["/patterns/p", "/melodies/m", "/voices/v", "/groups/g"] {
+        let read = json!({"method": "GET", "path": path, "headers": {}, "body": ""});
+        snapshots.push((read.clone(), exchange(&mut runtime, &router, &read).await));
+    }
+    for (method, path) in [
+        ("PATCH", "/patterns/p"),
+        ("PATCH", "/melodies/m"),
+        ("POST", "/patterns"),
+        ("POST", "/melodies"),
+        ("POST", "/patterns/p/start"),
+        ("POST", "/patterns/p/stop"),
+        ("POST", "/melodies/m/start"),
+        ("POST", "/melodies/m/stop"),
+        ("PUT", "/patterns/p/params/cutoff"),
+        ("PUT", "/voices/v/params/cutoff"),
+        ("PUT", "/groups/g/params/amp"),
+        ("PUT", "/effects/missing/params/amp"),
+    ] {
+        for body in ["[]", "[0]", "[1,null]", "null", "true", "8", "\"edit\""] {
+            let wire = json!({"method": method, "path": path,
+                "headers": {"content-type": "application/json"}, "body": body});
+            let response =
+                tokio::time::timeout(Duration::from_secs(1), exchange(&mut None, &router, &wire))
+                    .await
+                    .expect("invalid shape must complete without ticking the runtime");
+            assert_eq!(
+                response["status"], 422,
+                "{method} {path} {body}: {response}"
+            );
+            assert_eq!(
+                response["headers"]["content-type"],
+                "text/plain; charset=utf-8"
+            );
+            assert!(
+                response["body"]
+                    .as_str()
+                    .unwrap()
+                    .contains("JSON object with named fields"),
+                "{response}"
+            );
+        }
+    }
+    runtime.as_mut().unwrap().tick().await;
+    for (read, before) in snapshots {
+        assert_eq!(exchange(&mut runtime, &router, &read).await, before);
+    }
+}
+
+#[tokio::test]
+async fn positional_create_and_nested_event_records_are_rejected_before_enqueue() {
+    let (runtime, _, _) = edit_tests::fixture().await;
+    let router = app(&runtime);
+    let mut runtime = Some(runtime);
+    let pattern_read = json!({"method": "GET", "path": "/patterns/p", "headers": {}, "body": ""});
+    let melody_read = json!({"method": "GET", "path": "/melodies/m", "headers": {}, "body": ""});
+    let before_pattern = exchange(&mut runtime, &router, &pattern_read).await;
+    let before_melody = exchange(&mut runtime, &router, &melody_read).await;
+    for (method, path, body) in [
+        ("POST", "/patterns", json!(["new", "v", 8, [], null, {}, 0])),
+        ("POST", "/melodies", json!(["new", "v", 8, [], null, {}])),
+        ("PATCH", "/patterns/p", json!({"events": [[0, {}]]})),
+        (
+            "PATCH",
+            "/melodies/m",
+            json!({"events": [[0, "60", null, 1, 0.8, {}]]}),
+        ),
+        (
+            "POST",
+            "/patterns",
+            json!({"name": "new", "voice_name": "v", "events": [[0, {}]]}),
+        ),
+        (
+            "POST",
+            "/melodies",
+            json!({"name": "new", "voice_name": "v", "events": [[0, "60", null, 1, 0.8, {}]]}),
+        ),
+    ] {
+        let response = tokio::time::timeout(Duration::from_secs(1), exchange(&mut None, &router,
+            &json!({"method": method, "path": path, "headers": {"content-type": "application/json"}, "body": body.to_string()})))
+            .await.expect("positional records must not need runtime processing");
+        assert_eq!(response["status"], 422, "{response}");
+        let detail = response["body"].as_str().unwrap();
+        assert!(detail.contains("JSON object with named fields"), "{detail}");
+        if body.is_object() {
+            assert!(
+                detail.contains("events[0]"),
+                "nested error path must survive: {detail}"
+            );
+        }
+    }
+    runtime.as_mut().unwrap().tick().await;
+    assert_eq!(
+        exchange(&mut runtime, &router, &pattern_read).await,
+        before_pattern
+    );
+    assert_eq!(
+        exchange(&mut runtime, &router, &melody_read).await,
+        before_melody
+    );
+    let state = runtime.as_ref().unwrap().state().read().await;
+    assert_eq!(state.patterns.len(), 1);
+    assert_eq!(state.melodies.len(), 1);
+}
+
+#[tokio::test]
+async fn object_guard_preserves_duplicate_unknown_and_typed_field_errors() {
+    let (runtime, _, _) = edit_tests::fixture().await;
+    let router = app(&runtime);
+    for (path, body, detail) in [
+        (
+            "/patterns/p",
+            r#"{"loop_beats":4,"loop_beats":8}"#,
+            "duplicate field",
+        ),
+        (
+            "/melodies/m",
+            r#"{"loop_beats":4,"loop_beats":8}"#,
+            "duplicate field",
+        ),
+        ("/patterns/p", r#"{"unexpected":8}"#, "unknown field"),
+        ("/melodies/m", r#"{"unexpected":8}"#, "unknown field"),
+        (
+            "/patterns/p",
+            r#"{"events":[{"beat":"now"}]}"#,
+            "events[0].beat",
+        ),
+        (
+            "/melodies/m",
+            r#"{"events":[{"beat":0,"note":60}]}"#,
+            "events[0].note",
+        ),
+    ] {
+        let response = tokio::time::timeout(Duration::from_secs(1), exchange(&mut None, &router,
+            &json!({"method": "PATCH", "path": path, "headers": {"content-type": "application/json"}, "body": body})))
+            .await.expect("invalid named fields must fail before runtime processing");
+        assert_eq!(response["status"], 422, "{response}");
+        assert!(
+            response["body"].as_str().unwrap().contains(detail),
+            "{response}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn sparse_object_defaults_null_fields_and_json_media_types_still_apply() {
+    let (runtime, _, _) = edit_tests::fixture().await;
+    let router = app(&runtime);
+    let mut runtime = Some(runtime);
+    for entity in ["patterns/p", "melodies/m"] {
+        let response = exchange(&mut runtime, &router, &json!({"method": "PATCH",
+            "path": format!("/{entity}"), "headers": {"content-type": "application/json; charset=utf-8"},
+            "body": "{\"events\":null,\"loop_beats\":8}"})).await;
+        assert_eq!(response["status"], 200, "{response}");
+        let value: Value = serde_json::from_str(response["body"].as_str().unwrap()).unwrap();
+        assert_eq!(value["loop_beats"], 8.0);
+        assert_eq!(value["events"].as_array().unwrap().len(), 1);
+        for (verb, body, expected) in [
+            ("start", "{\"quantize_beats\":null}", "playing"),
+            ("stop", "{}", "stopped"),
+            ("start", "{\"quantize_beats\":0}", "playing"),
+        ] {
+            let response = exchange(&mut runtime, &router, &json!({"method": "POST",
+                "path": format!("/{entity}/{verb}"), "headers": {"content-type": "application/vnd.vibelang+json"},
+                "body": body})).await;
+            assert_eq!(response["status"], 200, "{response}");
+            let value: Value = serde_json::from_str(response["body"].as_str().unwrap()).unwrap();
+            assert_eq!(value["status"]["state"], expected);
+        }
+    }
+    let response = exchange(
+        &mut runtime,
+        &router,
+        &json!({"method": "PUT",
+        "path": "/patterns/p/params/cutoff", "headers": {"content-type": "application/json"},
+        "body": "{\"value\":321}"}),
+    )
+    .await;
+    assert_eq!(response["status"], 200, "{response}");
+    for entity in ["patterns", "melodies"] {
+        let response = exchange(
+            &mut runtime,
+            &router,
+            &json!({"method": "POST",
+            "path": format!("/{entity}"), "headers": {"content-type": "application/json"},
+            "body": "{\"name\":\"empty\",\"voice_name\":\"v\"}"}),
+        )
+        .await;
+        assert_eq!(response["status"], 201, "{response}");
+        let value: Value = serde_json::from_str(response["body"].as_str().unwrap()).unwrap();
+        assert_eq!(value["loop_beats"], 4.0);
+        assert_eq!(value["events"], json!([]));
+    }
+}

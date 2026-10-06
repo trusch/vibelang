@@ -5,6 +5,51 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+/// Require named JSON fields while retaining typed Serde validation and errors.
+#[derive(Debug)]
+pub(crate) struct JsonObject<T>(pub T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for JsonObject<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ObjectVisitor<T>(std::marker::PhantomData<T>);
+
+        impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for ObjectVisitor<T> {
+            type Value = JsonObject<T>;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a JSON object with named fields")
+            }
+
+            fn visit_map<M: serde::de::MapAccess<'de>>(
+                self,
+                map: M,
+            ) -> Result<Self::Value, M::Error> {
+                T::deserialize(serde::de::value::MapAccessDeserializer::new(map)).map(JsonObject)
+            }
+        }
+
+        deserializer.deserialize_map(ObjectVisitor(std::marker::PhantomData))
+    }
+}
+
+fn deserialize_object_vec<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Vec::<JsonObject<T>>::deserialize(deserializer)
+        .map(|objects| objects.into_iter().map(|object| object.0).collect())
+}
+
+fn deserialize_optional_object_vec<'de, D, T>(deserializer: D) -> Result<Option<Vec<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<Vec<JsonObject<T>>>::deserialize(deserializer)
+        .map(|objects| objects.map(|objects| objects.into_iter().map(|object| object.0).collect()))
+}
+
 // =============================================================================
 // Source Location (for navigation to code)
 // =============================================================================
@@ -262,6 +307,7 @@ pub struct PatternEvent {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PatternUpdate {
+    #[serde(default, deserialize_with = "deserialize_optional_object_vec")]
     pub events: Option<Vec<PatternEvent>>,
     pub pattern_string: Option<String>,
     pub loop_beats: Option<f64>,
@@ -280,7 +326,7 @@ pub struct PatternCreate {
     #[serde(default = "default_loop_beats")]
     pub loop_beats: f64,
     /// Pattern events.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_object_vec")]
     pub events: Vec<PatternEvent>,
     /// Step pattern string (e.g., "x..x..x.").
     pub pattern_string: Option<String>,
@@ -358,7 +404,7 @@ pub struct MelodyCreate {
     #[serde(default = "default_loop_beats")]
     pub loop_beats: f64,
     /// Melody events (notes with beat positions).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_object_vec")]
     pub events: Vec<MelodyEvent>,
     /// Melody string notation (e.g., "C4 D4 E4").
     pub melody_string: Option<String>,
@@ -370,6 +416,7 @@ pub struct MelodyCreate {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MelodyUpdate {
+    #[serde(default, deserialize_with = "deserialize_optional_object_vec")]
     pub events: Option<Vec<MelodyEvent>>,
     pub melody_string: Option<String>,
     pub lanes: Option<Vec<String>>,
@@ -688,5 +735,55 @@ impl ErrorResponse {
 
     pub fn internal(message: &str) -> Self {
         Self::new("internal_error", message)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_object_preserves_optional_parameter_fields_and_defaults() {
+        let JsonObject(param) =
+            serde_json::from_str::<JsonObject<ParamSet>>(r#"{"value":0.5}"#).unwrap();
+        assert_eq!(param.value, 0.5);
+        assert_eq!(param.fade_beats, None);
+        let JsonObject(param) =
+            serde_json::from_str::<JsonObject<ParamSet>>(r#"{"value":0.5,"fade_beats":2}"#)
+                .unwrap();
+        assert_eq!(param.fade_beats, Some(2.0));
+        for body in ["[]", "[0.5,null]", "null", "0.5", "true", r#""edit""#] {
+            let error = serde_json::from_str::<JsonObject<ParamSet>>(body).unwrap_err();
+            assert!(error.is_data(), "{body}: {error}");
+            assert!(error.to_string().contains("JSON object with named fields"));
+        }
+        let error =
+            serde_json::from_str::<JsonObject<ParamSet>>(r#"{"value":0.5,"value":1}"#).unwrap_err();
+        assert!(error.to_string().contains("duplicate field"));
+    }
+
+    #[test]
+    fn named_event_objects_preserve_defaults_and_parameters() {
+        let JsonObject(pattern) = serde_json::from_str::<JsonObject<PatternCreate>>(
+            r#"{"name":"p","voice_name":"v","events":[{"beat":1}]}"#,
+        )
+        .unwrap();
+        assert_eq!(pattern.loop_beats, 4.0);
+        assert_eq!(pattern.swing, 0.0);
+        assert!(pattern.params.is_empty());
+        assert_eq!(pattern.events[0].beat, 1.0);
+        assert!(pattern.events[0].params.is_none());
+        let JsonObject(melody) = serde_json::from_str::<JsonObject<MelodyCreate>>(
+            r#"{"name":"m","voice_name":"v","events":[{"beat":1,"note":"C4","duration":0.5,"velocity":0.25,"params":{"cutoff":321}}]}"#,
+        )
+        .unwrap();
+        assert_eq!(melody.loop_beats, 4.0);
+        assert!(melody.params.is_empty());
+        let event = &melody.events[0];
+        assert_eq!(event.note, "C4");
+        assert_eq!(event.duration, Some(0.5));
+        assert_eq!(event.velocity, Some(0.25));
+        assert!(event.frequency.is_none());
+        assert_eq!(event.params.as_ref().unwrap()["cutoff"], 321.0);
     }
 }

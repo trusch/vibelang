@@ -15,8 +15,8 @@ use vibelang_core::{
 
 use crate::{
     models::{
-        ErrorResponse, LoopState, LoopStatus, Pattern, PatternCreate, PatternEvent, PatternUpdate,
-        StartRequest, StopRequest,
+        ErrorResponse, JsonObject, LoopState, LoopStatus, Pattern, PatternCreate, PatternEvent,
+        PatternUpdate, StartRequest, StopRequest,
     },
     AppState,
 };
@@ -263,7 +263,7 @@ pub async fn get_pattern(
 pub async fn update_pattern(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Json(update): Json<PatternUpdate>,
+    Json(JsonObject(update)): Json<JsonObject<PatternUpdate>>,
 ) -> Result<Json<Pattern>, ApiError> {
     let pattern_id = resolve_pattern_id(&state, &id).await?;
     if update.events.is_some() && update.pattern_string.is_some() {
@@ -301,10 +301,10 @@ pub async fn update_pattern(
 pub async fn start_pattern(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Json(req): Json<Option<StartRequest>>,
+    Json(JsonObject(req)): Json<JsonObject<StartRequest>>,
 ) -> Result<Json<Pattern>, ApiError> {
     let pattern_id = resolve_pattern_id(&state, &id).await?;
-    immediate_timing(req.and_then(|req| req.quantize_beats))?;
+    immediate_timing(req.quantize_beats)?;
     apply(&state, PatternMessage::Start { id: pattern_id }.into()).await?;
     get_pattern(State(state), Path(id)).await
 }
@@ -313,10 +313,10 @@ pub async fn start_pattern(
 pub async fn stop_pattern(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Json(req): Json<Option<StopRequest>>,
+    Json(JsonObject(req)): Json<JsonObject<StopRequest>>,
 ) -> Result<Json<Pattern>, ApiError> {
     let pattern_id = resolve_pattern_id(&state, &id).await?;
-    immediate_timing(req.and_then(|req| req.quantize_beats))?;
+    immediate_timing(req.quantize_beats)?;
     apply(&state, PatternMessage::Stop { id: pattern_id }.into()).await?;
     get_pattern(State(state), Path(id)).await
 }
@@ -325,7 +325,7 @@ pub async fn stop_pattern(
 pub async fn set_pattern_param(
     State(state): State<Arc<AppState>>,
     Path((id, param)): Path<(String, String)>,
-    Json(req): Json<crate::models::ParamSet>,
+    Json(JsonObject(req)): Json<JsonObject<crate::models::ParamSet>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let pattern_id = resolve_pattern_id(&state, &id).await?;
 
@@ -349,7 +349,7 @@ pub async fn set_pattern_param(
 /// POST /patterns - Create a new pattern
 pub async fn create_pattern(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<PatternCreate>,
+    Json(JsonObject(req)): Json<JsonObject<PatternCreate>>,
 ) -> Result<(StatusCode, Json<Pattern>), (StatusCode, Json<ErrorResponse>)> {
     if req.name.trim().is_empty() {
         return Err(invalid("name must be nonempty"));

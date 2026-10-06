@@ -10,7 +10,7 @@ use std::sync::Arc;
 use vibelang_core::{EffectId, EffectMessage};
 
 use crate::{
-    models::{Effect, EffectUpdate, ErrorResponse, ParamSet},
+    models::{Effect, EffectUpdate, ErrorResponse, JsonObject, ParamSet},
     AppState,
 };
 
@@ -132,7 +132,7 @@ pub async fn delete_effect(
 pub async fn set_effect_param(
     State(state): State<Arc<AppState>>,
     Path((id, param)): Path<(String, String)>,
-    Json(req): Json<ParamSet>,
+    Json(JsonObject(req)): Json<JsonObject<ParamSet>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let effect_id = resolve_effect_id(&state, &id).await?;
 

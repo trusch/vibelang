@@ -18,8 +18,8 @@ use vibelang_core::{
 
 use crate::{
     models::{
-        ErrorResponse, LoopState, LoopStatus, Melody, MelodyCreate, MelodyEvent, MelodyUpdate,
-        StartRequest, StopRequest,
+        ErrorResponse, JsonObject, LoopState, LoopStatus, Melody, MelodyCreate, MelodyEvent,
+        MelodyUpdate, StartRequest, StopRequest,
     },
     AppState,
 };
@@ -134,7 +134,7 @@ pub async fn get_melody(
 pub async fn update_melody(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Json(update): Json<MelodyUpdate>,
+    Json(JsonObject(update)): Json<JsonObject<MelodyUpdate>>,
 ) -> Result<Json<Melody>, ApiError> {
     let melody_id = resolve_melody_id(&state, &id).await?;
     let content_fields = usize::from(update.events.is_some())
@@ -173,10 +173,10 @@ pub async fn update_melody(
 pub async fn start_melody(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Json(req): Json<Option<StartRequest>>,
+    Json(JsonObject(req)): Json<JsonObject<StartRequest>>,
 ) -> Result<Json<Melody>, ApiError> {
     let melody_id = resolve_melody_id(&state, &id).await?;
-    immediate_timing(req.and_then(|req| req.quantize_beats))?;
+    immediate_timing(req.quantize_beats)?;
     apply(&state, MelodyMessage::Start { id: melody_id }.into()).await?;
     get_melody(State(state), Path(id)).await
 }
@@ -185,10 +185,10 @@ pub async fn start_melody(
 pub async fn stop_melody(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Json(req): Json<Option<StopRequest>>,
+    Json(JsonObject(req)): Json<JsonObject<StopRequest>>,
 ) -> Result<Json<Melody>, ApiError> {
     let melody_id = resolve_melody_id(&state, &id).await?;
-    immediate_timing(req.and_then(|req| req.quantize_beats))?;
+    immediate_timing(req.quantize_beats)?;
     apply(&state, MelodyMessage::Stop { id: melody_id }.into()).await?;
     get_melody(State(state), Path(id)).await
 }
@@ -238,7 +238,7 @@ fn event_notes(events: Vec<MelodyEvent>) -> Result<Vec<NoteEvent>, ApiError> {
 /// POST /melodies - Create a new melody
 pub async fn create_melody(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<MelodyCreate>,
+    Json(JsonObject(req)): Json<JsonObject<MelodyCreate>>,
 ) -> Result<(StatusCode, Json<Melody>), (StatusCode, Json<ErrorResponse>)> {
     if req.name.trim().is_empty() {
         return Err(invalid("name must be nonempty"));
