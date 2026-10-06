@@ -254,13 +254,25 @@ fn assert_authored(case: &Case, authored: &ScriptState, bake: bool) -> BufferId 
 }
 
 fn synth<'a>(calls: &'a [Call], node: vibelang_core::NodeId, definition: &str) -> &'a ParamMap {
-    calls
-        .iter()
-        .find_map(|call| match call {
-            Call::Synth(name, id, _, _, p, _) if *id == node && name == definition => Some(p),
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("actual backend synth {definition} at {node:?}"))
+    let mut identity_events = calls.iter().rev().filter(|call| match call {
+        Call::Synth(_, id, _, _, _, _) | Call::Group(id, _) | Call::Free(id) => *id == node,
+        _ => false,
+    });
+    let current = identity_events
+        .next()
+        .unwrap_or_else(|| panic!("missing current backend node {node:?}"));
+    let Call::Synth(name, _, _, _, p, _) = current else {
+        panic!("current backend node {node:?} is not a live synth: {current:?}")
+    };
+    assert_eq!(
+        name, definition,
+        "current backend synth definition at {node:?}"
+    );
+    assert!(
+        matches!(identity_events.next(), None | Some(Call::Free(_))),
+        "ambiguous backend node {node:?}: multiple creations without a free"
+    );
+    p
 }
 
 async fn assert_materialized(case: &Case, f: &Fixture, authored: &ScriptState, bake: bool) {
@@ -1142,4 +1154,114 @@ async fn gene_shift_whole_script_square_gate_set_and_clock_bend() {
         clips: &[("shift_hold", 0.0, 32.0)],
     })
     .await;
+}
+
+#[cfg(test)]
+mod capture_lifetime_tests {
+    use super::*;
+    use vibelang_core::NodeId;
+
+    fn creation(node: NodeId, target: NodeId, definition: &str, organize: f32) -> Call {
+        Call::Synth(
+            definition.into(),
+            node,
+            target,
+            AddAction::After,
+            ParamMap::from([("organize".into(), organize)]),
+            None,
+        )
+    }
+
+    #[test]
+    fn current_capture_tracks_reused_id_across_reader_voices() {
+        let node = NodeId::new(2048);
+        let splice_b_router = NodeId::new(2049);
+        let splice_d_router = NodeId::new(2050);
+        let mut calls = vec![
+            creation(node, splice_b_router, "morphagene", 0.25),
+            Call::Free(node),
+            Call::Sync,
+            creation(node, splice_d_router, "morphagene", 0.87),
+            Call::Free(splice_b_router),
+            Call::Map(node, "clk".into(), 32),
+            Call::Set(node, "gate".into(), 1.0, None),
+        ];
+        let Call::Synth(_, _, _, _, current, _) = &calls[3] else {
+            unreachable!()
+        };
+        assert!(std::ptr::eq(synth(&calls, node, "morphagene"), current));
+        params(synth(&calls, node, "morphagene"), &[("organize", 0.87)]);
+
+        calls.extend([
+            Call::Free(node),
+            Call::Sync,
+            creation(node, splice_d_router, "morphagene", 0.62),
+        ]);
+        params(synth(&calls, node, "morphagene"), &[("organize", 0.62)]);
+    }
+
+    #[test]
+    fn current_capture_does_not_rescue_an_older_matching_literal() {
+        let node = NodeId::new(2048);
+        let target = NodeId::new(2049);
+        let calls = [
+            creation(node, target, "morphagene", 0.87),
+            Call::Free(node),
+            Call::Sync,
+            creation(node, target, "morphagene", 0.25),
+        ];
+        let actual = synth(&calls, node, "morphagene");
+        params(actual, &[("organize", 0.25)]);
+        assert!(std::panic::catch_unwind(|| params(actual, &[("organize", 0.87)])).is_err());
+    }
+
+    #[test]
+    fn current_capture_rejects_missing_and_freed_nodes() {
+        let node = NodeId::new(2048);
+        let other = NodeId::new(2049);
+        let calls = [creation(other, node, "morphagene", 0.87)];
+        assert!(std::panic::catch_unwind(|| synth(&calls, node, "morphagene")).is_err());
+        assert!(std::panic::catch_unwind(|| synth(&[], node, "morphagene")).is_err());
+
+        let calls = [
+            creation(node, other, "morphagene", 0.25),
+            Call::Free(node),
+            creation(node, other, "morphagene", 0.87),
+            Call::Free(node),
+            Call::Sync,
+        ];
+        assert!(std::panic::catch_unwind(|| synth(&calls, node, "morphagene")).is_err());
+    }
+
+    #[test]
+    fn current_capture_rejects_reassignment_to_another_definition_or_group() {
+        let node = NodeId::new(2048);
+        let target = NodeId::new(2049);
+        let mut calls = vec![
+            creation(node, target, "morphagene", 0.87),
+            Call::Free(node),
+            creation(node, target, "lfo_saw", 0.25),
+        ];
+        assert!(std::panic::catch_unwind(|| synth(&calls, node, "morphagene")).is_err());
+        params(synth(&calls, node, "lfo_saw"), &[("organize", 0.25)]);
+
+        calls.extend([Call::Free(node), Call::Group(node, target)]);
+        assert!(std::panic::catch_unwind(|| synth(&calls, node, "morphagene")).is_err());
+    }
+
+    #[test]
+    fn current_capture_rejects_creations_without_a_lifetime_boundary() {
+        let node = NodeId::new(2048);
+        let target = NodeId::new(2049);
+        for first in [
+            creation(node, target, "morphagene", 0.25),
+            creation(node, target, "lfo_saw", 0.25),
+            Call::Group(node, target),
+        ] {
+            let mut calls = vec![first, creation(node, target, "morphagene", 0.87)];
+            assert!(std::panic::catch_unwind(|| synth(&calls, node, "morphagene")).is_err());
+            calls.extend([Call::Free(node), creation(node, target, "morphagene", 0.62)]);
+            params(synth(&calls, node, "morphagene"), &[("organize", 0.62)]);
+        }
+    }
 }
