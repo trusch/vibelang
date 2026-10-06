@@ -333,3 +333,6 @@ mod truthfulness_tests;
 
 #[cfg(test)]
 mod group_control_tests;
+
+#[cfg(test)]
+mod ui_extension_tests;

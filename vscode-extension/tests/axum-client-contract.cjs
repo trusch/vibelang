@@ -17,7 +17,7 @@ global.fetch = async (url, options) => {
     assert.equal(next.done, false, 'Axum must return the actual response');
     const response = JSON.parse(next.value);
     assert.equal(response.kind, 'response');
-    return new Response(response.body, { status: response.status, headers: response.headers });
+    return new Response(response.body || null, { status: response.status, headers: response.headers });
 };
 
 const errors = [];
@@ -93,7 +93,157 @@ async function editRoundtrip(patternName = 'p', melodyName = 'm') {
     assert.deepEqual((await runtime.getMelody(melodyName)).events, []);
 }
 
+async function httpOperation(method, endpoint, body) {
+    const response = await fetch('http://localhost:1605' + endpoint, {
+        method, headers: { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await response.text();
+    return { status: response.status, body: text ? JSON.parse(text) : null };
+}
+
+async function extensionScenario(scenario) {
+    switch (scenario) {
+        case 'extension-rejections': {
+            const before = await runtime.getVoice('v');
+            for (const fields of [{ gain: 0 }, { synth_name: 'other', polyphony: 2 }]) {
+                await assert.rejects(runtime.updateVoice('v', { params: { cutoff: 321 }, ...fields }),
+                    /HTTP 422:.*no edits queued/);
+            }
+            await assert.rejects(runtime.updateTransport({ bpm: 131, quantization_beats: 8 }),
+                /HTTP 422:.*quantization_beats; no edits queued/);
+            await assert.rejects(runtime.updateSequence('s', { loop_beats: 32, clips: [] }),
+                /HTTP 422:.*loop_beats, clips; no edits queued/);
+            for (const [fields, detail] of [[{ gain: 0 }, 'gain'], [{ sample: '' }, 'sample'],
+                [{ sfz: '' }, 'sfz'], [{ gain: 0.7, sample: '42', sfz: 'piano' }, 'gain, sample, sfz']]) {
+                await assert.rejects(runtime.createVoice({ name: 'rejected', synth_name: 'test',
+                    group_path: 'g/main', params: { amp: 0.25 }, ...fields }),
+                    new RegExp('HTTP 422:.*fields: ' + detail + '; no creation queued'));
+            }
+            assert.deepEqual(await runtime.getVoice('v'), before);
+            break;
+        }
+        case 'extension-supported': {
+            const before = await runtime.getVoice('v');
+            const accepted = await runtime.updateVoice('v', { gain: null, synth_name: null,
+                polyphony: null, params: { cutoff: 321, amp: 0.5 } });
+            assert.deepEqual(accepted, before, 'PATCH response describes pre-processing state');
+            assert.equal((await runtime.getVoice('v')).params.cutoff, 321);
+            assert.equal((await runtime.getVoice('v')).gain, 0.5);
+            const transport = await runtime.getTransport();
+            const queued = await runtime.updateTransport({ quantization_beats: null, bpm: 131,
+                time_signature: { numerator: 3, denominator: 4 } });
+            assert.equal(queued.bpm, transport.bpm);
+            const published = await runtime.getTransport();
+            assert.equal(published.bpm, 131);
+            assert.deepEqual(published.time_signature, { numerator: 3, denominator: 4 });
+            await runtime.triggerVoice('v');
+            await runtime.noteOn('v', 64, 0.7);
+            assert.equal((await runtime.getVoice('v')).gain, 0.5);
+            break;
+        }
+        case 'extension-creates': {
+            const queued = await runtime.createVoice({ name: 'independent/preview', synth_name: 'test',
+                group_path: 'g/main', gain: null, sample: null, sfz: null, params: { amp: 0.25 } });
+            assert.deepEqual(Object.keys(queued).sort(), ['id', 'name', 'operation', 'pending', 'state']);
+            assert.equal(queued.operation, 'create_voice');
+            assert.equal(queued.state, 'queued');
+            assert.equal(queued.pending, true);
+            const voice = await runtime.waitForVoice(queued.id);
+            assert.equal(voice.group_path, '37');
+            assert.equal(voice.gain, 0.25);
+            const sample = await runtime.loadSample('independent.wav', '42');
+            assert.deepEqual(sample, { operation: 'load_sample', id: '42', state: 'queued', pending: true });
+            assert.equal(await runtime.getSample(sample.id), null);
+            assert.equal((await runtime.getSample(sample.id)).path, 'independent.wav');
+            // RuntimeManager has no createSequence entrypoint: exercise the public HTTP endpoint.
+            const sequence = await httpOperation('POST', '/sequences', { name: 'independent/sequence',
+                loop_beats: 12, clips: [] });
+            assert.equal(sequence.status, 202);
+            assert.deepEqual(sequence.body, { operation: 'create_sequence', id: sequence.body.id,
+                name: 'independent/sequence', state: 'queued', pending: true });
+            const endpoint = '/sequences/' + sequence.body.id;
+            assert.equal((await httpOperation('GET', endpoint)).status, 404);
+            const published = await httpOperation('GET', endpoint);
+            assert.equal(published.status, 200);
+            assert.equal(published.body.loop_beats, 12);
+            break;
+        }
+        case 'extension-closed': {
+            await assert.rejects(runtime.createVoice({ synth_name: 'test', group_path: 'g/main' }), /HTTP 503:.*closed/);
+            await assert.rejects(runtime.loadSample('independent.wav', '42'), /HTTP 503:.*closed/);
+            const reply = await httpOperation('POST', '/sequences', { name: 'closed' });
+            assert.equal(reply.status, 503);
+            assert.equal(reply.body.error, 'queue_closed');
+            assert.equal(reply.body.pending, undefined);
+            assert.equal(await runtime.getVoice('2'), null);
+            assert.equal(await runtime.getSample('42'), null);
+            break;
+        }
+        case 'extension-groups': {
+            for (const reference of ['main', 'g/main']) {
+                await assert.rejects(runtime.muteGroup(reference), /HTTP 409:.*ambiguous/);
+                await assert.rejects(runtime.updateGroup(reference, { params: { amp: 0.25 } }), /HTTP 409:.*ambiguous/);
+                const fade = await httpOperation('POST', '/fades/group/' + encodeURIComponent(reference),
+                    { param: 'amp', to: 0.25, duration_beats: 4 });
+                assert.equal(fade.status, 409);
+                assert.equal(fade.body.error, 'ambiguous_group');
+            }
+            await assert.rejects(runtime.muteGroup('99999'), /HTTP 404:/);
+            await runtime.muteGroup('37');
+            assert.equal((await runtime.getGroup('37')).muted, true);
+            assert.equal((await runtime.getGroup('other/main')).muted, false);
+            await runtime.updateGroup('other/main', { params: { amp: 0.25 } });
+            assert.equal((await runtime.getGroup('other/main')).params.amp, 0.25);
+            await runtime.setGroupParam('unique', 'pan', 0.5);
+            assert.equal((await runtime.getGroup('unique')).params.pan, 0.5);
+            const fade = await httpOperation('POST', '/fades/group/other%2Fmain',
+                { param: 'amp', from: 0.25, to: 0.125, duration_beats: 0 });
+            assert.equal(fade.status, 204);
+            assert.equal((await runtime.getGroup('other/main')).params.amp, 0.125);
+            assert.ok(requests.some(r => r.path === '/groups/other%2Fmain'));
+            break;
+        }
+        default: {
+            assert.ok(scenario.startsWith('extension-preview-'));
+            const disposition = scenario.slice('extension-preview-'.length);
+            const { SampleBrowser } = loadSource('views/sampleBrowser.ts');
+            const feedback = [];
+            const browser = Object.create(SampleBrowser.prototype);
+            browser._store = { runtime, state: { samples: [{ id: '42', synthdef_name: 'test' }] } };
+            browser._panel = { webview: { postMessage: message => feedback.push(message) } };
+            browser._choppingPlaybackVoice = null;
+            await browser._playSampleFull('42');
+            const create = requests.find(r => r.path === '/voices');
+            assert.deepEqual(JSON.parse(create.body), { name: '_vibelang_chopping_preview',
+                synth_name: 'test', group_path: 'main', polyphony: 1 });
+            if (disposition === 'success') {
+                assert.deepEqual(feedback, [{ type: 'playbackStarted', sampleId: '42' }]);
+                const note = requests.find(r => r.path.endsWith('/note-on'));
+                assert.deepEqual(JSON.parse(note.body), { note: 60, velocity: 0.7 });
+                assert.equal((await runtime.getVoice('_vibelang_chopping_preview')).group_path, '37');
+                assert.deepEqual(errors, []);
+            } else {
+                assert.equal(requests.some(r => r.path.endsWith('/note-on')), false);
+                assert.deepEqual(feedback, []);
+                assert.equal(browser._choppingPlaybackVoice, null);
+                assert.equal(errors.length, 1);
+                const detail = { missing: /HTTP 404:.*not found/, ambiguous: /HTTP 409:.*ambiguous/,
+                    invalid: /HTTP 400:.*Invalid group metadata/,
+                    late: /still unavailable; queued creation may still apply or may have failed/ }[disposition];
+                assert.match(errors[0], detail);
+            }
+        }
+    }
+}
+
 async function main() {
+    if (process.argv[2].startsWith('extension-')) {
+        await extensionScenario(process.argv[2]);
+        assert.equal(sourceAccesses, 0);
+        process.stdout.write(JSON.stringify({ kind: 'done', requests: requests.length, errors, sourceAccesses }) + '\n');
+        return;
+    }
     switch (process.argv[2]) {
         case 'queued-creates': {
             const queued = await runtime.createVoice({ name: 'preview', synth_name: 'test', group_path: '1', params: { cutoff: 321 } });

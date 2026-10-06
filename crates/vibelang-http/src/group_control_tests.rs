@@ -22,7 +22,7 @@ use vibelang_core::{
 };
 
 #[derive(Clone, Debug, PartialEq)]
-enum Effect {
+pub(super) enum Effect {
     Create(NodeId),
     Free(NodeId),
     Run(NodeId, bool),
@@ -30,18 +30,18 @@ enum Effect {
     Map(NodeId, String, u32),
 }
 
-struct GroupBackend {
-    inner: EditBackend,
+pub(super) struct GroupBackend {
+    pub(super) inner: EditBackend,
     effects: Mutex<Vec<Effect>>,
     clock: Mutex<Instant>,
 }
 
 impl GroupBackend {
-    fn effects(&self) -> Vec<Effect> {
+    pub(super) fn effects(&self) -> Vec<Effect> {
         self.effects.lock().unwrap().clone()
     }
 
-    fn clear(&self) {
+    pub(super) fn clear(&self) {
         self.effects.lock().unwrap().clear();
     }
 }
@@ -142,9 +142,9 @@ impl Backend for GroupBackend {
     }
 }
 
-type GroupRuntime = Runtime<GroupBackend>;
+pub(super) type GroupRuntime = Runtime<GroupBackend>;
 
-async fn fixture(reverse: bool) -> (GroupRuntime, Router) {
+pub(super) async fn fixture(reverse: bool) -> (GroupRuntime, Router) {
     let mut runtime = Runtime::new(GroupBackend {
         inner: EditBackend::default(),
         effects: Mutex::new(Vec::new()),
@@ -197,7 +197,7 @@ async fn fixture(reverse: bool) -> (GroupRuntime, Router) {
     (runtime, app)
 }
 
-fn fill_free_slots(runtime: &GroupRuntime) -> usize {
+pub(super) fn fill_free_slots(runtime: &GroupRuntime) -> usize {
     let mut count = 0;
     while runtime
         .handle()
