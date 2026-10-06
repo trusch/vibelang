@@ -19,3 +19,6 @@ pub mod sequences;
 pub mod synthdefs;
 pub mod transport;
 pub mod voices;
+
+#[cfg(test)]
+mod fade_identity_integration_tests;
