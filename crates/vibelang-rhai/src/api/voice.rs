@@ -20,7 +20,10 @@ use super::sample::SampleHandle;
 use super::sfz::SfzHandle;
 use crate::context;
 
-/// A Voice builder for creating and configuring voices.
+/// A voice builder and current-script authoring handle.
+///
+/// Source declarations publish the builder's configuration. Other operations on
+/// a declared name read the current script configuration, never backend state.
 #[derive(Debug, Clone, CustomType)]
 pub struct Voice {
     /// Voice name.
@@ -144,6 +147,92 @@ impl Voice {
         self.name = context::resolve_auto_name(&base);
     }
 
+    fn current_config(&self) -> Option<VoiceConfig> {
+        let id = context::get_voice_id(&self.name)?;
+        context::with_state(|state| state.voices.get(&id).cloned())
+    }
+
+    fn config_group_path(config: &VoiceConfig) -> String {
+        context::with_state(|state| {
+            let mut parts = Vec::new();
+            let mut group = Some(config.group);
+            while let Some(id) = group {
+                let Some(config) = state.groups.get(&id) else {
+                    break;
+                };
+                parts.push(config.name.clone());
+                group = config.parent;
+            }
+            parts.reverse();
+            parts.join("/")
+        })
+    }
+
+    /// Refresh before a mutation so stale Rhai value copies cannot restore old
+    /// fields or a replaced source. Undeclared builders retain their local data.
+    fn refresh_from_state(&mut self) -> bool {
+        let Some(config) = self.current_config() else {
+            return false;
+        };
+        self.group_path = Self::config_group_path(&config);
+        self.synth_name = (!config.synthdef.is_empty()).then_some(config.synthdef);
+        self.polyphony = config.polyphony;
+        self.gain = config.params.get("amp").copied().unwrap_or(1.0);
+        self.params = config.params;
+        self.muted = config.muted;
+        self.soloed = config.soloed;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.sfz_instrument = config.sfz_instrument;
+        }
+        self.sample_id = config.sample_id;
+        self.trigger_mode = config.trigger_mode;
+        self.round_robin_count = config.round_robin_count;
+        self.choke_group = config.choke_group;
+        self.modulator_only = config.modulator_only;
+        self.mono_legato = config.mono_legato;
+        #[cfg(feature = "midi")]
+        {
+            self.midi_output_device = config.midi_output;
+            self.midi_channel = config.midi_channel;
+            self.param_cc_map = config.param_cc_map;
+        }
+        true
+    }
+
+    fn clear_source(&mut self) {
+        if self.sample_id.is_some() {
+            for param in [
+                "one_shot",
+                "attack",
+                "sustain",
+                "release",
+                "amp",
+                "rate",
+                "loop",
+                "speed",
+                "pitch",
+                "windowSize",
+                "overlaps",
+                "_offset_secs",
+                "_length_secs",
+                "_release_secs",
+            ] {
+                self.params.remove(param);
+            }
+            self.trigger_mode = "gate".to_string();
+        }
+        self.sample_id = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.sfz_instrument = None;
+        }
+        #[cfg(feature = "midi")]
+        {
+            self.midi_output_device = None;
+        }
+    }
+
     // === Getters ===
 
     /// Get the voice ID (name).
@@ -160,22 +249,49 @@ impl Voice {
 
     /// Get the synth name.
     pub fn get_synth_name(&mut self) -> String {
-        self.synth_name.clone().unwrap_or_default()
+        self.current_config()
+            .map(|config| config.synthdef)
+            .unwrap_or_else(|| self.synth_name.clone().unwrap_or_default())
     }
 
-    /// Get the gain.
+    /// Get the current authored amplitude (not a live backend value).
     pub fn get_gain(&mut self) -> f64 {
-        self.gain as f64
+        self.current_config()
+            .map(|config| config.params.get("amp").copied().unwrap_or(1.0))
+            .unwrap_or(self.gain) as f64
     }
 
     /// Get the polyphony.
     pub fn get_polyphony(&mut self) -> i64 {
-        self.polyphony as i64
+        self.current_config()
+            .map(|config| config.polyphony)
+            .unwrap_or(self.polyphony) as i64
     }
 
     /// Get the group path.
     pub fn get_group_path(&mut self) -> String {
-        self.group_path.clone()
+        self.current_config()
+            .as_ref()
+            .map(Self::config_group_path)
+            .unwrap_or_else(|| self.group_path.clone())
+    }
+
+    /// Read an explicitly authored parameter; backend defaults are unavailable.
+    pub fn get_param(&mut self, param: String) -> Result<f64, Box<EvalAltResult>> {
+        let config = self.current_config();
+        config
+            .as_ref()
+            .map(|config| &config.params)
+            .unwrap_or(&self.params)
+            .get(&param)
+            .map(|value| *value as f64)
+            .ok_or_else(|| {
+                format!(
+                    "voice '{}': parameter '{}' has no authored value",
+                    self.name, param
+                )
+                .into()
+            })
     }
 
     // === Builder methods ===
@@ -189,24 +305,31 @@ impl Voice {
     /// is already claimed to point at a different group), which is now
     /// propagated as an error instead of silently using the raw name.
     pub fn group(mut self, group: String) -> Result<Self, Box<EvalAltResult>> {
+        self.refresh_from_state();
         self.group_path = context::resolve_group_reference(&group)
             .map_err(|err| super::group::alias_error(err, Position::NONE))?;
-        self.sync_to_state();
+        self.publish_config();
         Ok(self)
     }
 
     /// Set the synth for this voice.
     pub fn synth(mut self, synth_name: String) -> Self {
+        self.clear_source();
         self.synth_name = Some(synth_name);
-        self.sync_to_state();
+        self.publish_config();
         self
     }
 
     /// Set the sound source (synthdef name).
-    pub fn on(mut self, source: String) -> Self {
-        self.synth_name = Some(source);
-        self.sync_to_state();
-        self
+    pub fn on(self, source: String) -> Self {
+        self.synth(source)
+    }
+
+    fn synth_checked(self, source: String) -> Result<Self, Box<EvalAltResult>> {
+        if source.trim().is_empty() {
+            return Err("voice sound source must be a nonempty synthdef name".into());
+        }
+        Ok(self.synth(source))
     }
 
     /// Set the sound source to a sample.
@@ -219,6 +342,12 @@ impl Voice {
         }
         // Get sample ID and config from context
         if let Some(sample_id) = context::get_sample_id(&sample.id) {
+            if !context::with_state(|state| state.samples.contains_key(&sample_id)) {
+                return Err(
+                    format!("sample '{}' is not declared in this script", sample.id).into(),
+                );
+            }
+            self.clear_source();
             self.sample_id = Some(sample_id);
 
             context::with_state(|state| {
@@ -278,7 +407,7 @@ impl Voice {
             return Err(format!("sample '{}' is not declared in this script", sample.id).into());
         }
 
-        self.sync_to_state();
+        self.publish_config();
         Ok(self)
     }
 
@@ -289,13 +418,14 @@ impl Voice {
     /// the note and velocity.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn on_sfz(mut self, sfz: SfzHandle) -> Self {
+        self.clear_source();
         // Get the SFZ ID for this instrument
         let sfz_id = context::get_or_create_sfz_id(&sfz.id);
         self.sfz_instrument = Some(sfz_id);
         // SFZ voices use sfz_voice_mono or sfz_voice_stereo synthdef
         // The runtime will select the appropriate one based on the sample
         self.synth_name = Some("sfz_voice_stereo".to_string());
-        self.sync_to_state();
+        self.publish_config();
         self
     }
 
@@ -305,6 +435,8 @@ impl Voice {
     /// to configure the channel before passing to this method.
     #[cfg(feature = "midi")]
     pub fn on_midi_device(mut self, device: MidiDevice) -> Self {
+        self.clear_source();
+        self.synth_name = None;
         // `midi_device()` resolves names against the *input* port list first, so
         // a device that is both an input and an output yields the input-port
         // index — which addresses the wrong port (or no port) on the output
@@ -331,7 +463,7 @@ impl Voice {
         context::with_state(|state| {
             state.midi_outputs.insert(output_id);
         });
-        self.sync_to_state();
+        self.publish_config();
         self
     }
 
@@ -341,8 +473,9 @@ impl Voice {
     /// This method is kept for backward compatibility.
     #[cfg(feature = "midi")]
     pub fn channel(mut self, ch: i64) -> Self {
+        self.refresh_from_state();
         self.midi_channel = ch.clamp(0, 15) as u8;
-        self.sync_to_state();
+        self.publish_config();
         self
     }
 
@@ -357,15 +490,17 @@ impl Voice {
     /// * `cc` - MIDI CC number (0-127)
     #[cfg(feature = "midi")]
     pub fn cc_map(mut self, param: String, cc: i64) -> Self {
+        self.refresh_from_state();
         self.param_cc_map.insert(param, cc.clamp(0, 127) as u8);
-        self.sync_to_state();
+        self.publish_config();
         self
     }
 
     /// Set the polyphony.
     pub fn poly(mut self, count: i64) -> Self {
+        self.refresh_from_state();
         self.polyphony = count.clamp(1, 255) as u8;
-        self.sync_to_state();
+        self.publish_config();
         self
     }
 
@@ -376,22 +511,28 @@ impl Voice {
     /// between overlapping notes. Default `false` (retrigger). No effect
     /// unless the voice is `poly(1)` and routed `.on(midi_device(...))`.
     pub fn mono_legato(mut self, legato: bool) -> Self {
+        self.refresh_from_state();
         self.mono_legato = legato;
-        self.sync_to_state();
+        self.publish_config();
         self
     }
 
-    /// Set the gain.
+    /// Set the gain; on a declared voice this writes the authored `amp` value.
     pub fn gain(mut self, value: f64) -> Self {
+        let shared = self.refresh_from_state();
         self.gain = value as f32;
-        self.sync_to_state();
+        if shared {
+            self.params.insert("amp".to_string(), self.gain);
+        }
+        self.publish_config();
         self
     }
 
     /// Set a parameter.
     pub fn set_param(mut self, param: String, value: f64) -> Self {
+        self.refresh_from_state();
         self.params.insert(param, value as f32);
-        self.sync_to_state();
+        self.publish_config();
         self
     }
 
@@ -406,8 +547,9 @@ impl Voice {
     /// that cycles from 0 to count-1. Useful for drum voices with multiple
     /// sample variations.
     pub fn round_robin(mut self, count: i64) -> Self {
+        self.refresh_from_state();
         self.round_robin_count = count.max(0) as u32;
-        self.sync_to_state();
+        self.publish_config();
         self
     }
 
@@ -417,8 +559,9 @@ impl Voice {
     /// in the same choke group. Commonly used for hi-hat sounds where
     /// an open hi-hat should be stopped when a closed hi-hat is triggered.
     pub fn choke(mut self, group: String) -> Self {
+        self.refresh_from_state();
         self.choke_group = if group.is_empty() { None } else { Some(group) };
-        self.sync_to_state();
+        self.publish_config();
         self
     }
 
@@ -434,8 +577,9 @@ impl Voice {
     /// (e.g. `.to(group("rec"))`) AND param routes, where the heuristic
     /// would not fire because of the explicit user route.
     pub fn modulator_only(mut self) -> Self {
+        self.refresh_from_state();
         self.modulator_only = true;
-        self.sync_to_state();
+        self.publish_config();
         self
     }
 
@@ -452,6 +596,7 @@ impl Voice {
     /// construction here just resolves the target voice's id and snapshots
     /// the synthdef name for the rate-validation step later.
     pub fn param_handle(&mut self, name: &str) -> ParamHandle {
+        self.refresh_from_state();
         use vibelang_core::handlers::ParamRouteTarget;
         self.resolve_name();
         let voice_id = context::get_or_create_voice_id(&self.name);
@@ -493,6 +638,7 @@ impl Voice {
     /// Errors if the synthdef has not declared a port with this name —
     /// the message cites the available port names so users can fix the typo.
     pub fn output_by_name(&mut self, name: &str) -> Result<RouteHandle, Box<EvalAltResult>> {
+        self.refresh_from_state();
         self.resolve_name();
         let ports = self.declared_output_ports();
         if ports.iter().any(|p| p.name == name) {
@@ -509,6 +655,7 @@ impl Voice {
     /// [`OutputPort`] order. Out-of-range indices error with the
     /// available port count and names.
     pub fn output_by_idx(&mut self, idx: i64) -> Result<RouteHandle, Box<EvalAltResult>> {
+        self.refresh_from_state();
         self.resolve_name();
         let ports = self.declared_output_ports();
         let len = ports.len() as i64;
@@ -541,6 +688,7 @@ impl Voice {
         if entries.is_empty() {
             return Err(empty_outputs_error());
         }
+        self.refresh_from_state();
         self.resolve_name();
         let ports = self.declared_output_ports();
         let voice_id = context::get_or_create_voice_id(&self.name);
@@ -579,7 +727,12 @@ impl Voice {
     }
 
     fn declared_output_ports(&self) -> Vec<OutputPort> {
-        let synth = self.synth_name.as_deref().unwrap_or("");
+        let config = self.current_config();
+        let synth = config
+            .as_ref()
+            .map(|config| config.synthdef.as_str())
+            .or(self.synth_name.as_deref())
+            .unwrap_or("");
         if synth.is_empty() {
             return legacy_output_ports();
         }
@@ -588,46 +741,62 @@ impl Voice {
 
     /// Mute the voice (chainable).
     pub fn mute(mut self) -> Self {
+        self.refresh_from_state();
         self.muted = true;
-        self.sync_to_state();
+        self.publish_config();
         self
     }
 
     /// Unmute the voice (chainable).
     pub fn unmute(mut self) -> Self {
+        self.refresh_from_state();
         self.muted = false;
-        self.sync_to_state();
+        self.publish_config();
         self
     }
 
     /// Solo the voice (chainable).
     pub fn solo(mut self) -> Self {
+        self.refresh_from_state();
         self.soloed = true;
-        self.sync_to_state();
+        self.publish_config();
         self
     }
 
     /// Unsolo the voice (chainable).
     pub fn unsolo(mut self) -> Self {
+        self.refresh_from_state();
         self.soloed = false;
-        self.sync_to_state();
+        self.publish_config();
         self
     }
 
     /// Check if the voice is muted.
     pub fn is_muted(&mut self) -> bool {
-        self.muted
+        self.current_config()
+            .map(|config| config.muted)
+            .unwrap_or(self.muted)
     }
 
     /// Check if the voice is soloed.
     pub fn is_soloed(&mut self) -> bool {
-        self.soloed
+        self.current_config()
+            .map(|config| config.soloed)
+            .unwrap_or(self.soloed)
     }
 
-    /// Register this voice with the script state (chainable).
+    /// Register a supplied voice handle only if its name is not yet declared.
     ///
-    /// Skips registration for anonymous voices (empty name) that haven't been resolved yet.
+    /// Existing configurations survive stale handles passed to patterns/melodies.
+    /// Anonymous voices defer registration until their name is resolved.
     pub(crate) fn sync_to_state(&self) {
+        if self.current_config().is_none() {
+            self.publish_config();
+        }
+    }
+
+    /// Publish an explicit declaration or a mutation refreshed from script state.
+    fn publish_config(&self) {
         if self.name.is_empty() {
             return; // Anonymous voice not yet resolved — defer registration
         }
@@ -697,11 +866,22 @@ impl Voice {
     /// For anonymous voices, this resolves the name from the structural identity
     /// (synthdef + group path) before registering.
     pub fn apply(mut self) -> Self {
+        self.refresh_from_state();
         self.resolve_name();
-        self.sync_to_state();
-        self.warn_if_no_sound_source();
+        self.publish_config();
         self.warn_unknown_params();
         self
+    }
+
+    fn apply_checked(self) -> Result<Self, Box<EvalAltResult>> {
+        let voice = self.apply();
+        if !voice
+            .current_config()
+            .is_some_and(|config| config.has_sound_source())
+        {
+            return Err(format!("voice '{}': no sound source; use .synth(name) or .on(source) before .apply() or .run()", voice.name).into());
+        }
+        Ok(voice)
     }
 
     /// Warn (never error) about `.set_param()` names the voice's synthdef
@@ -773,38 +953,6 @@ impl Voice {
         warnings
     }
 
-    /// Warn at terminal-verb time if neither this builder nor any existing
-    /// voice in state has a sound source (synth / sfz / midi). Only `.apply()`
-    /// and `.run()` invoke this — earlier builder calls would false-warn
-    /// before the user has had a chance to chain `.synth(...)`.
-    fn warn_if_no_sound_source(&self) {
-        if self.synth_name.is_some() {
-            return;
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.sfz_instrument.is_some() {
-            return;
-        }
-        #[cfg(feature = "midi")]
-        if self.midi_output_device.is_some() {
-            return;
-        }
-        let voice_id = context::get_or_create_voice_id(&self.name);
-        let existing_has_source = context::with_state(|state| {
-            state
-                .voices
-                .get(&voice_id)
-                .map(|v| v.has_sound_source())
-                .unwrap_or(false)
-        });
-        if !existing_has_source {
-            tracing::warn!(
-                "Voice '{}': no synthdef set — use .synth(\"name\") or .on(\"sample\")",
-                self.name
-            );
-        }
-    }
-
     /// Construct a `Voice` for unit tests without a `NativeCallContext`.
     ///
     /// Mirrors `Voice::new` defaults but skips the auto-sync — callers are
@@ -851,13 +999,19 @@ impl Voice {
         context::mark_voice_for_running(&me.name);
         me
     }
+
+    fn run_checked(self) -> Result<Self, Box<EvalAltResult>> {
+        let me = self.apply_checked()?;
+        context::mark_voice_for_running(&me.name);
+        Ok(me)
+    }
 }
 
 /// Create a new voice builder.
 ///
-/// Registers the name in the ID map and syncs to script state. A bare `voice("x")` with no
-/// `.synth()` / `.on(...)` yet does **not** insert an invalid placeholder if `"x"` is already
-/// fully configured (get-or-create semantics for MIDI routing and similar).
+/// A fresh source declaration replaces the builder configuration. Mutations and
+/// getters on an already declared name use its current script configuration.
+/// Bare forward references do not insert a sourceless placeholder.
 pub fn voice(ctx: NativeCallContext, name: String) -> Voice {
     let v = Voice::new(ctx, name);
     // Auto-sync on creation; incomplete builders do not clobber existing voice configs.
@@ -886,6 +1040,7 @@ pub fn register(engine: &mut Engine) {
     engine.register_fn("synth_name", Voice::get_synth_name);
     engine.register_get("synth_name", Voice::get_synth_name);
     engine.register_fn("get_gain", Voice::get_gain);
+    engine.register_fn("get_param", Voice::get_param);
     engine.register_get("gain", Voice::get_gain);
     engine.register_fn("polyphony", Voice::get_polyphony);
     engine.register_get("polyphony", Voice::get_polyphony);
@@ -894,8 +1049,8 @@ pub fn register(engine: &mut Engine) {
 
     // Builder methods
     engine.register_fn("group", Voice::group);
-    engine.register_fn("synth", Voice::synth);
-    engine.register_fn("on", Voice::on);
+    engine.register_fn("synth", Voice::synth_checked);
+    engine.register_fn("on", Voice::synth_checked);
     engine.register_fn("on", Voice::on_sample);
     #[cfg(not(target_arch = "wasm32"))]
     engine.register_fn("on", Voice::on_sfz);
@@ -928,8 +1083,8 @@ pub fn register(engine: &mut Engine) {
     engine.register_get("soloed", Voice::is_soloed);
 
     // Actions
-    engine.register_fn("apply", Voice::apply);
-    engine.register_fn("run", Voice::run);
+    engine.register_fn("apply", Voice::apply_checked);
+    engine.register_fn("run", Voice::run_checked);
 
     // Multi-output routing entry point — name and 0-based index overloads.
     engine.register_fn("output", Voice::output_by_name);
@@ -1169,6 +1324,49 @@ mod tests {
         });
     }
 
+    #[test]
+    fn named_mutation_refreshes_every_unrelated_authored_field() {
+        with_test_context(|| {
+            let old = Voice::from_name("lead".to_string())
+                .synth("old".to_string())
+                .gain(0.5);
+            Voice::from_name("lead".to_string())
+                .synth("new".to_string())
+                .group("other".to_string())
+                .unwrap()
+                .poly(2)
+                .mute()
+                .solo()
+                .round_robin(4)
+                .choke("new_choke".to_string())
+                .mono_legato(true)
+                .modulator_only()
+                .set_param("cutoff".to_string(), 750.0);
+            let mut current = old.gain(0.125);
+            assert_eq!(current.get_synth_name(), "new");
+            assert_eq!(current.get_group_path(), "other");
+            assert_eq!(current.get_polyphony(), 2);
+            assert_eq!(current.get_param("cutoff".to_string()).unwrap(), 750.0);
+            assert!(current.is_muted() && current.is_soloed());
+            assert_eq!(current.round_robin_count, 4);
+            assert_eq!(current.choke_group.as_deref(), Some("new_choke"));
+            assert!(current.mono_legato && current.modulator_only);
+        });
+    }
+
+    #[test]
+    fn sample_id_without_current_sample_config_is_rejected() {
+        with_test_context(|| {
+            context::get_or_create_sample_id("missing");
+            let handle = SampleHandle::new("missing".to_string(), "missing.wav".into());
+            let error = Voice::from_name("lead".to_string())
+                .on_sample(handle)
+                .unwrap_err();
+            assert!(error.to_string().contains("not declared in this script"));
+            context::with_state(|state| assert!(state.voices.is_empty()));
+        });
+    }
+
     // ==================== Group Resolution Tests ====================
 
     #[test]
@@ -1315,7 +1513,7 @@ mod tests {
         // `.run()` alone (no `.apply()` chained before it) must register
         // the voice in state AND insert its id into running_voices.
         with_test_context(|| {
-            let _ = test_voice("run_only").synth("test_synth".to_string()).run();
+            test_voice("run_only").synth("test_synth".to_string()).run();
 
             let voice_id = context::get_or_create_voice_id("run_only");
             context::with_state(|state| {
