@@ -1,6 +1,9 @@
 //! Melodies endpoint handlers.
 
-use crate::routes::resolve::resolve_melody_id;
+use super::patterns::{
+    apply, checked_beat, checked_params, immediate_timing, invalid, unsupported, ApiError,
+};
+use crate::routes::resolve::{resolve_melody_id, resolve_voice_id};
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -10,7 +13,7 @@ use std::sync::Arc;
 use vibelang_core::{
     traits::{MelodyConfig, NoteEvent},
     types::Beat,
-    MelodyId, MelodyMessage, VoiceId,
+    MelodyId, MelodyMessage,
 };
 
 use crate::{
@@ -71,7 +74,11 @@ fn melody_to_api(
                 frequency: None,             // Could calculate from note if needed
                 duration: Some(n.duration.to_f64()),
                 velocity: Some(n.velocity),
-                params: None,
+                params: if n.params.is_empty() {
+                    None
+                } else {
+                    Some(n.params.clone())
+                },
             })
             .collect(),
         params: None,
@@ -123,94 +130,109 @@ pub async fn get_melody(
     }
 }
 
-/// PATCH /melodies/:id - Update melody by ID or name
-///
-/// Note: Melody updates (`events` and `loop_beats`) are not supported via API
-/// and require script reload. This endpoint currently returns the current state.
+/// PATCH /melodies/:id - Apply immediate event, length and parameter edits.
 pub async fn update_melody(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
     Json(update): Json<MelodyUpdate>,
-) -> Result<Json<Melody>, (StatusCode, Json<ErrorResponse>)> {
-    let _melody_id = resolve_melody_id(&state, &id).await?;
-
-    // Note: events and loop_beats updates require script reload
-    if update.events.is_some() || update.loop_beats.is_some() {
-        tracing::warn!(
-            "Melody {} update requested events or loop_beats change, which requires script reload",
-            id
-        );
+) -> Result<Json<Melody>, ApiError> {
+    let melody_id = resolve_melody_id(&state, &id).await?;
+    let content_fields = usize::from(update.events.is_some())
+        + usize::from(update.melody_string.is_some())
+        + usize::from(update.lanes.is_some());
+    if content_fields > 1 {
+        return Err(invalid("events, melody_string and lanes conflict"));
     }
-
+    if update.melody_string.is_some() || update.lanes.is_some() {
+        return Err(unsupported("melody_string and lanes need script scale/chord context; send resolved MIDI or note-name events for live edits"));
+    }
+    if content_fields == 0 && update.loop_beats.is_none() && update.params.is_empty() {
+        return Err(invalid(
+            "melody edit must contain events, loop_beats or params",
+        ));
+    }
+    checked_params(&update.params)?;
+    apply(
+        &state,
+        MelodyMessage::Edit {
+            id: melody_id,
+            notes: update.events.map(event_notes).transpose()?,
+            length: update
+                .loop_beats
+                .map(|n| checked_beat(n, "loop_beats", true))
+                .transpose()?,
+            params: update.params,
+        }
+        .into(),
+    )
+    .await?;
     get_melody(State(state), Path(id)).await
 }
 
-/// POST /melodies/:id/start - Start a melody by ID or name
+/// POST /melodies/:id/start - Immediate control; positive quantization is rejected.
 pub async fn start_melody(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Json(_req): Json<Option<StartRequest>>,
-) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
+    Json(req): Json<Option<StartRequest>>,
+) -> Result<Json<Melody>, ApiError> {
     let melody_id = resolve_melody_id(&state, &id).await?;
-
-    if let Err(e) = state
-        .send(MelodyMessage::Start { id: melody_id }.into())
-        .await
-    {
-        return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse::internal(&format!(
-                "Failed to start melody: {}",
-                e
-            ))),
-        ));
-    }
-
-    Ok(StatusCode::OK)
+    immediate_timing(req.and_then(|req| req.quantize_beats))?;
+    apply(&state, MelodyMessage::Start { id: melody_id }.into()).await?;
+    get_melody(State(state), Path(id)).await
 }
 
-/// POST /melodies/:id/stop - Stop a melody by ID or name
+/// POST /melodies/:id/stop - Immediate control; positive quantization is rejected.
 pub async fn stop_melody(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Json(_req): Json<Option<StopRequest>>,
-) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
+    Json(req): Json<Option<StopRequest>>,
+) -> Result<Json<Melody>, ApiError> {
     let melody_id = resolve_melody_id(&state, &id).await?;
-
-    if let Err(e) = state
-        .send(MelodyMessage::Stop { id: melody_id }.into())
-        .await
-    {
-        return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse::internal(&format!(
-                "Failed to stop melody: {}",
-                e
-            ))),
-        ));
-    }
-
-    Ok(StatusCode::OK)
+    immediate_timing(req.and_then(|req| req.quantize_beats))?;
+    apply(&state, MelodyMessage::Stop { id: melody_id }.into()).await?;
+    get_melody(State(state), Path(id)).await
 }
 
-/// Parse a note string to MIDI note number.
-/// Supports formats like "C4", "60", "C#4", "Db4".
-///
-/// Delegates to the canonical parser in `vibelang_dsp::notes`, with the
-/// HTTP-specific adjustments this endpoint has always had: numeric strings
-/// pass through as-is, the input is lowercased so all-caps flats ("DB4")
-/// keep working, out-of-range results are clamped to 0..=127, and
-/// unparseable input falls back to middle C (60).
-fn parse_note(note: &str) -> u8 {
-    // Try parsing as number first
-    if let Ok(n) = note.parse::<u8>() {
-        return n;
+fn parse_note(note: &str) -> Result<u8, ApiError> {
+    let normalized = note.trim().to_lowercase();
+    let value = normalized.parse::<i32>().ok().or_else(|| {
+        let mut chars = normalized.chars();
+        if !matches!(chars.next(), Some('a'..='g')) {
+            return None;
+        }
+        let suffix: String = chars
+            .skip_while(|c| matches!(c, '#' | 'b' | '♯' | '♭'))
+            .collect();
+        // The shared parser defaults malformed octave text to 4. HTTP rejects
+        // malformed suffixes rather than silently changing the requested pitch.
+        if !suffix.is_empty() && suffix.parse::<i8>().is_err() {
+            return None;
+        }
+        vibelang_dsp::notes::parse_note_name_raw(&normalized)
+    });
+    match value {
+        Some(n @ 0..=127) => Ok(n as u8),
+        _ => Err(invalid(format!(
+            "invalid MIDI note or note name '{note}'; expected 0..=127"
+        ))),
     }
+}
 
-    match vibelang_dsp::notes::parse_note_name_raw(&note.to_lowercase()) {
-        Some(v) => v.clamp(0, 127) as u8,
-        None => 60, // Default to middle C
-    }
+fn event_notes(events: Vec<MelodyEvent>) -> Result<Vec<NoteEvent>, ApiError> {
+    events.into_iter().map(|event| {
+        if event.frequency.is_some() {
+            return Err(unsupported("frequency on melody events is unsupported; send note as MIDI number or note name"));
+        }
+        let beat = checked_beat(event.beat, "event beat", false)?;
+        let duration = checked_beat(event.duration.unwrap_or(1.0), "duration", true)?;
+        let velocity = event.velocity.unwrap_or(0.8);
+        if !velocity.is_finite() || !(0.0..=1.0).contains(&velocity) {
+            return Err(invalid("velocity must be finite and in 0..=1"));
+        }
+        let params = event.params.unwrap_or_default();
+        checked_params(&params)?;
+        Ok(NoteEvent { beat, note: parse_note(&event.note)?, duration, velocity, params })
+    }).collect()
 }
 
 /// POST /melodies - Create a new melody
@@ -218,34 +240,26 @@ pub async fn create_melody(
     State(state): State<Arc<AppState>>,
     Json(req): Json<MelodyCreate>,
 ) -> Result<(StatusCode, Json<Melody>), (StatusCode, Json<ErrorResponse>)> {
-    // Find voice by name
-    let voice_id = state
-        .with_state(|s| {
-            s.voices
-                .iter()
-                .find(|(_, v)| v.config.name == req.voice_name)
-                .map(|(id, _)| *id)
-        })
-        .await;
-
-    let voice_id = match voice_id {
-        Some(id) => id,
-        None => {
-            // Try parsing as numeric ID
-            match req.voice_name.parse::<u32>() {
-                Ok(n) => VoiceId::new(n),
-                Err(_) => {
-                    return Err((
-                        StatusCode::BAD_REQUEST,
-                        Json(ErrorResponse::bad_request(&format!(
-                            "Voice '{}' not found",
-                            req.voice_name
-                        ))),
-                    ));
-                }
-            }
-        }
-    };
+    if req.name.trim().is_empty() {
+        return Err(invalid("name must be nonempty"));
+    }
+    if req.melody_string.is_some() {
+        return Err(unsupported(
+            "melody_string on create is unsupported; send resolved events",
+        ));
+    }
+    checked_params(&req.params)?;
+    let length = checked_beat(req.loop_beats, "loop_beats", true)?;
+    let voice_id = resolve_voice_id(&state, &req.voice_name).await?;
+    if state
+        .with_state(|s| s.melodies.values().any(|m| m.content.name == req.name))
+        .await
+    {
+        return Err((
+            StatusCode::CONFLICT,
+            Json(ErrorResponse::new("conflict", "melody name already exists")),
+        ));
+    }
 
     // Generate melody ID from name hash
     let melody_id = state
@@ -262,46 +276,35 @@ pub async fn create_melody(
         })
         .await;
 
-    // Convert events to NoteEvents
-    let notes: Vec<NoteEvent> = req
-        .events
-        .iter()
-        .map(|e| {
-            NoteEvent::new(
-                e.beat,
-                parse_note(&e.note),
-                e.velocity.unwrap_or(0.8),
-                e.duration.unwrap_or(1.0),
-            )
-        })
-        .collect();
+    let mut notes = event_notes(req.events)?;
+    if !req.params.is_empty() && notes.is_empty() {
+        return Err(invalid("cannot set event parameters on empty content"));
+    }
+    for note in &mut notes {
+        for (name, value) in &req.params {
+            note.params.entry(name.clone()).or_insert(*value);
+        }
+    }
 
     let config = MelodyConfig {
         name: req.name.clone(),
         voice: Some(voice_id),
         notes,
-        length: Beat::from_f64(req.loop_beats),
+        length,
         swing: 0.0,
     };
 
-    if let Err(e) = state
-        .send(
-            MelodyMessage::Create {
-                id: melody_id,
-                config,
-            }
-            .into(),
-        )
-        .await
-    {
-        return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse::internal(&format!(
-                "Failed to create melody: {}",
-                e
-            ))),
-        ));
-    }
+    use vibelang_core::validation::Validate;
+    config.validate().map_err(|e| invalid(e.to_string()))?;
+    apply(
+        &state,
+        MelodyMessage::Create {
+            id: melody_id,
+            config,
+        }
+        .into(),
+    )
+    .await?;
 
     // Return the created melody
     let melody = state
@@ -330,18 +333,7 @@ pub async fn delete_melody(
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let melody_id = resolve_melody_id(&state, &id).await?;
 
-    if let Err(e) = state
-        .send(MelodyMessage::Delete { id: melody_id }.into())
-        .await
-    {
-        return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse::internal(&format!(
-                "Failed to delete melody: {}",
-                e
-            ))),
-        ));
-    }
+    apply(&state, MelodyMessage::Delete { id: melody_id }.into()).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

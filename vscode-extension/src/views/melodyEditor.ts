@@ -731,23 +731,24 @@ export class MelodyEditor {
 
     /**
      * Update melody via HTTP API for live playback changes (no file save).
-     * Uses lanes for polyphonic support - notes are auto-split into minimal lanes.
+     * Sends resolved note events so live edits preserve polyphony and exact timing.
      */
     private async _updateMelodyViaApi() {
         if (!this._currentMelody) return;
 
-        // Calculate optimal steps per bar based on note positions
-        const stepsPerBar = this._calculateOptimalStepsPerBar(this._currentMelody.grid);
-        // Generate multiple lane strings for polyphonic support
-        const lanes = generateMultiLaneMelodyStrings(this._currentMelody.grid, stepsPerBar);
-
         try {
             await this._store.runtime.updateMelody(this._currentMelody.melodyName, {
-                lanes: lanes,
+                events: this._currentMelody.grid.notes.map(note => ({
+                    beat: note.startBeat,
+                    note: String(note.midiNote),
+                    duration: note.duration,
+                    velocity: note.velocity,
+                })),
                 loop_beats: this._currentMelody.grid.totalBeats,
             });
         } catch (error) {
             console.error('Failed to update melody via API:', error);
+            void vscode.window.showErrorMessage(`Live melody edit failed: ${error instanceof Error ? error.message : String(error)}`);
         }
     }
 

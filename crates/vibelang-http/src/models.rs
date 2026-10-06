@@ -252,6 +252,7 @@ pub struct Pattern {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PatternEvent {
     pub beat: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -259,6 +260,7 @@ pub struct PatternEvent {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PatternUpdate {
     pub events: Option<Vec<PatternEvent>>,
     pub pattern_string: Option<String>,
@@ -268,6 +270,7 @@ pub struct PatternUpdate {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PatternCreate {
     /// Pattern name/ID.
     pub name: String,
@@ -294,12 +297,16 @@ fn default_loop_beats() -> f64 {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StartRequest {
+    /// Beats: absent/zero is immediate; positive timing is explicitly unsupported.
     pub quantize_beats: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StopRequest {
+    /// Beats: absent/zero is immediate; positive timing is explicitly unsupported.
     pub quantize_beats: Option<f64>,
 }
 
@@ -326,6 +333,7 @@ pub struct Melody {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MelodyEvent {
     pub beat: f64,
     pub note: String,
@@ -340,6 +348,7 @@ pub struct MelodyEvent {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MelodyCreate {
     /// Melody name/ID.
     pub name: String,
@@ -359,6 +368,7 @@ pub struct MelodyCreate {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MelodyUpdate {
     pub events: Option<Vec<MelodyEvent>>,
     pub melody_string: Option<String>,

@@ -233,7 +233,9 @@ export class RuntimeManager {
         const url = `${this.baseUrl}${path}`;
 
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), this._connectionTimeout);
+        const isMutation = options.method !== undefined && options.method !== 'GET';
+        const timeout = isMutation ? Math.max(this._connectionTimeout, 6000) : this._connectionTimeout;
+        const timeoutId = setTimeout(() => controller.abort(), timeout);
 
         try {
             const response = await fetch(url, {
@@ -248,10 +250,11 @@ export class RuntimeManager {
             clearTimeout(timeoutId);
 
             if (!response.ok) {
-                if (response.status === 404) {
+                if (response.status === 404 && (!options.method || options.method === 'GET')) {
                     return null;
                 }
-                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                const detail = await response.text();
+                throw new Error(`HTTP ${response.status}: ${detail || response.statusText}`);
             }
 
             if (response.status === 204) {
@@ -286,7 +289,7 @@ export class RuntimeManager {
         } catch (e) {
             clearTimeout(timeoutId);
             if (e instanceof Error && e.name === 'AbortError') {
-                throw new Error('Connection timeout');
+                throw new Error(isMutation ? 'Connection timeout; queued changes may still apply' : 'Connection timeout');
             }
             throw e;
         }
@@ -547,14 +550,16 @@ export class RuntimeManager {
         return this.patch<Melody>(`/melodies/${encodeURIComponent(name)}`, update);
     }
 
-    async startMelody(name: string, quantizeBeats?: number): Promise<void> {
-        await this.post(`/melodies/${encodeURIComponent(name)}/start`, {
+    async startMelody(name: string, quantizeBeats?: number): Promise<Melody | null> {
+        return this.post<Melody>(`/melodies/${encodeURIComponent(name)}/start`, {
             quantize_beats: quantizeBeats,
         });
     }
 
-    async stopMelody(name: string): Promise<void> {
-        await this.post(`/melodies/${encodeURIComponent(name)}/stop`);
+    async stopMelody(name: string, quantizeBeats?: number): Promise<Melody | null> {
+        return this.post<Melody>(`/melodies/${encodeURIComponent(name)}/stop`, {
+            quantize_beats: quantizeBeats,
+        });
     }
 
     // ==========================================================================

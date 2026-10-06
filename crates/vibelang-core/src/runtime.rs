@@ -576,9 +576,23 @@ impl<B: Backend> Runtime<B> {
 
     /// Handle a single message.
     async fn handle_message(&mut self, msg: Message) -> Result<()> {
+        let (msg, notify) = match msg {
+            Message::Pattern(PatternMessage::ApplyAndNotify { message, notify }) => {
+                (Message::Pattern(*message), Some(notify))
+            }
+            Message::Melody(MelodyMessage::ApplyAndNotify { message, notify }) => {
+                (Message::Melody(*message), Some(notify))
+            }
+            msg => (msg, None),
+        };
         let result = self.handle_message_inner(msg).await;
         if let Err(error) = &result {
             self.pending_errors.push(error.clone());
+        }
+        if let Some(notify) = notify {
+            if let Some(sender) = notify.lock().unwrap().take() {
+                let _ = sender.send(result.clone());
+            }
         }
         result
     }
@@ -701,6 +715,20 @@ impl<B: Backend> Runtime<B> {
                 PatternMessage::Replace { id, config } => {
                     self.patterns.replace_content(id, config).await
                 }
+                PatternMessage::Edit {
+                    id,
+                    steps,
+                    pattern_string,
+                    length,
+                    params,
+                } => {
+                    self.patterns
+                        .edit_content(id, steps, pattern_string, length, params)
+                        .await
+                }
+                PatternMessage::ApplyAndNotify { .. } => Err(Error::InvalidConfig(
+                    "nested pattern acknowledgement".into(),
+                )),
                 PatternMessage::SetParam { id, param, value } => {
                     self.patterns.set_param(id, &param, value).await
                 }
@@ -712,6 +740,15 @@ impl<B: Backend> Runtime<B> {
                 MelodyMessage::Delete { id } => self.melodies.delete(id).await,
                 MelodyMessage::Start { id } => self.melodies.start(id).await,
                 MelodyMessage::Stop { id } => self.melodies.stop(id).await,
+                MelodyMessage::Edit {
+                    id,
+                    notes,
+                    length,
+                    params,
+                } => self.melodies.edit_content(id, notes, length, params).await,
+                MelodyMessage::ApplyAndNotify { .. } => {
+                    Err(Error::InvalidConfig("nested melody acknowledgement".into()))
+                }
             },
 
             // Sequences

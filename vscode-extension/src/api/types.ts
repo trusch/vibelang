@@ -167,6 +167,7 @@ export interface PatternCreate {
     group_path?: string;
     loop_beats?: number;
     events?: PatternEvent[];
+    /** Unsupported on create; create with events then PATCH notation. */
     pattern_string?: string;
     params?: Record<string, number>;
 }
@@ -211,18 +212,18 @@ export interface MelodyCreate {
     group_path?: string;
     loop_beats?: number;
     events?: MelodyEvent[];
-    /** Single melody string (backward compatible). */
+    /** Unsupported over HTTP; use resolved events. */
     melody_string?: string;
-    /** Multiple lanes for polyphonic melodies. */
+    /** Unsupported over HTTP; use polyphonic events. */
     lanes?: string[];
     params?: Record<string, number>;
 }
 
 export interface MelodyUpdate {
     events?: MelodyEvent[];
-    /** Single melody string (backward compatible). */
+    /** Unsupported over HTTP; use resolved events. */
     melody_string?: string;
-    /** Multiple lanes for polyphonic melodies. */
+    /** Unsupported over HTTP; use polyphonic events. */
     lanes?: string[];
     loop_beats?: number;
     params?: Record<string, number>;

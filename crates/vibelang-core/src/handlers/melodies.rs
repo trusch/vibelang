@@ -1,11 +1,11 @@
 //! Melodies handler implementation.
 
-use super::patterns::{occurrences_in_window, resolve_window};
+use super::patterns::{occurrences_in_window, resolve_window, validate_edit_params};
 use crate::backend::Backend;
 use crate::compat::{Instant, RwLock};
 use crate::handlers::VoicesHandler;
 use crate::state::{MelodyState, State};
-use crate::traits::{Melodies, MelodyConfig, NoteEvent, Voices};
+use crate::traits::{Melodies, MelodyConfig, MelodyContent, NoteEvent, Voices};
 use crate::types::params::ParamMap;
 use crate::types::{Beat, MelodyId, VoiceId};
 use crate::validation::Validate;
@@ -73,6 +73,53 @@ impl<B: Backend> MelodiesHandler<B> {
             pending_note_offs: Arc::new(RwLock::new(HashMap::new())),
             melody_notes: Arc::new(RwLock::new(HashMap::new())),
         }
+    }
+
+    /// Edit readable content immediately, preserving absolute phase and scheduling watermark.
+    pub async fn edit_content(
+        &self,
+        id: MelodyId,
+        notes: Option<Vec<NoteEvent>>,
+        length: Option<Beat>,
+        params: ParamMap,
+    ) -> Result<()> {
+        validate_edit_params(&params)?;
+        let mut state = self.state.write().await;
+        let current_beat = state.current_beat;
+        let melody = state
+            .melodies
+            .get_mut(&id)
+            .ok_or(Error::MelodyNotFound(id))?;
+        let content = &melody.content;
+        let mut notes = notes.unwrap_or_else(|| content.notes.clone());
+        for note in &mut notes {
+            validate_edit_params(&note.params)?;
+            note.params.extend(params.clone());
+            if !note.velocity.is_finite() {
+                return Err(Error::invalid_param("velocity", "velocity must be finite"));
+            }
+        }
+        if !params.is_empty() && notes.is_empty() {
+            return Err(Error::invalid_param(
+                "params",
+                "cannot set event parameters on empty content",
+            ));
+        }
+        let config = MelodyConfig {
+            name: content.name.clone(),
+            voice: content.voice,
+            notes,
+            length: length.unwrap_or(content.length),
+            swing: content.swing,
+        };
+        config.validate()?;
+        melody.queue_content_swap(
+            MelodyContent::arc_from_config(&config),
+            crate::reload::ChangeQuant::Immediate,
+        );
+        melody.apply_pending_swap();
+        melody.loop_position = current_beat % config.length;
+        Ok(())
     }
 
     /// Process melodies for the current beat.
@@ -446,7 +493,7 @@ impl<B: Backend> MelodiesHandler<B> {
     }
 
     /// Release all active notes for a melody and clear its pending note-offs.
-    async fn release_melody_notes(&self, melody_id: MelodyId) {
+    async fn release_melody_notes(&self, melody_id: MelodyId) -> Result<()> {
         // Get all notes for this melody
         let notes_to_release: Vec<(VoiceId, u8)> = {
             let mut melody_notes = self.melody_notes.write().await;
@@ -458,7 +505,7 @@ impl<B: Backend> MelodiesHandler<B> {
                 "release_melody_notes: no tracked notes for melody {:?}",
                 melody_id
             );
-            return;
+            return Ok(());
         }
 
         tracing::debug!(
@@ -477,8 +524,16 @@ impl<B: Backend> MelodiesHandler<B> {
         }
 
         // Send note-offs through voice handler
+        let mut failures = Vec::new();
         for (voice_id, note) in notes_to_release {
-            let _ = self.voices.note_off(voice_id, note).await;
+            if let Err(error) = self.voices.note_off(voice_id, note).await {
+                failures.push(error);
+            }
+        }
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::OperationsFailed { failures })
         }
     }
 }
@@ -509,8 +564,8 @@ impl<B: Backend> Melodies for MelodiesHandler<B> {
     }
 
     async fn delete(&self, id: MelodyId) -> Result<()> {
-        // Release any active notes for this melody first
-        self.release_melody_notes(id).await;
+        // Keep the entity available for retry if release fails.
+        self.stop(id).await?;
 
         let mut state = self.state.write().await;
 
@@ -551,12 +606,20 @@ impl<B: Backend> Melodies for MelodiesHandler<B> {
 
         // Get voice info before releasing notes (for MIDI all-notes-off failsafe)
         let voice_id = {
-            let state = self.state.read().await;
-            state.melodies.get(&id).and_then(|m| m.content.voice)
+            let mut state = self.state.write().await;
+            let melody = state
+                .melodies
+                .get_mut(&id)
+                .ok_or(Error::MelodyNotFound(id))?;
+            melody.playing = false;
+            melody.content.voice
         };
 
         // Release any active notes for this melody
-        self.release_melody_notes(id).await;
+        let mut failures = Vec::new();
+        if let Err(error) = self.release_melody_notes(id).await {
+            failures.push(error);
+        }
 
         // Additionally, clear ALL pending note-offs for this melody's voice
         // This handles cases where notes were scheduled but not yet in melody_notes
@@ -593,28 +656,20 @@ impl<B: Backend> Melodies for MelodiesHandler<B> {
                         // This is more efficient than 0-127 and covers most use cases
                         drop(state); // Release lock before async calls
                         for note in 21..=108u8 {
-                            let _ = self.voices.note_off(vid, note).await;
+                            if let Err(error) = self.voices.note_off(vid, note).await {
+                                failures.push(error);
+                            }
                         }
                     }
                 }
             }
         }
 
-        let mut state = self.state.write().await;
-
-        let melody = state
-            .melodies
-            .get_mut(&id)
-            .ok_or(Error::MelodyNotFound(id))?;
-
-        tracing::debug!(
-            "Melody {:?}: setting playing=false (was {})",
-            id,
-            melody.playing
-        );
-        melody.playing = false;
-
-        Ok(())
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::OperationsFailed { failures })
+        }
     }
 }
 

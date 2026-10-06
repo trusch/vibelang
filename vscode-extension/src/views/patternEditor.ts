@@ -9,7 +9,7 @@
  * - Drag to adjust velocity
  * - Euclidean rhythm generation
  * - Real-time playhead sync
- * - Live code write-back (saves file for instant feedback)
+ * - Explicit source write-back for saving live edits
  * - Group-based pattern display
  */
 
@@ -697,6 +697,7 @@ export class PatternEditor {
             });
         } catch (error) {
             console.error('Failed to update pattern via API:', error);
+            void vscode.window.showErrorMessage(`Live pattern edit failed: ${error instanceof Error ? error.message : String(error)}`);
         }
     }
 

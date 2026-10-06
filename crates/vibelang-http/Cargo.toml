@@ -45,4 +45,5 @@ midir = { version = "0.9", optional = true }
 
 [dev-dependencies]
 async-trait = "0.1"
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "test-util"] }
+tower = { version = "0.5", features = ["util"] }

@@ -82,6 +82,69 @@ pub(crate) fn occurrences_in_window<T: Clone>(
     out
 }
 
+pub(super) fn validate_edit_params(params: &ParamMap) -> Result<()> {
+    for (name, value) in params {
+        if name.trim().is_empty() || !value.is_finite() {
+            return Err(Error::invalid_param(
+                name,
+                "parameter names must be nonempty and values finite",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// HTTP step notation follows the shipped Rhai token, bar and swing rules.
+fn parse_edit_steps(text: &str, length: Beat, swing: f32) -> Result<Vec<Step>> {
+    let bars: Vec<_> = text
+        .split('|')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if bars.is_empty() {
+        return Err(Error::invalid_param(
+            "pattern_string",
+            "use rest tokens to clear a pattern",
+        ));
+    }
+    let bar_length = length.to_f64() / bars.len() as f64;
+    let mut steps = Vec::new();
+    let mut index = 0;
+    for (bar_index, bar) in bars.iter().enumerate() {
+        let tokens: Vec<_> = bar.chars().filter(|c| !c.is_whitespace()).collect();
+        let step_length = bar_length / tokens.len() as f64;
+        for (position, token) in tokens.into_iter().enumerate() {
+            let velocity = match token {
+                'x' => Some(0.7),
+                'X' => Some(1.0),
+                'o' | 'O' => Some(0.3),
+                '1'..='9' => Some((token as u8 - b'0') as f32 / 9.0),
+                '.' | '_' | '0' | '-' => None,
+                _ => {
+                    return Err(Error::invalid_param(
+                        "pattern_string",
+                        format!("invalid step character '{token}'"),
+                    ))
+                }
+            };
+            if let Some(velocity) = velocity {
+                let beat = bar_index as f64 * bar_length
+                    + position as f64 * step_length
+                    + if index % 2 == 1 {
+                        swing as f64 * step_length * 0.5
+                    } else {
+                        0.0
+                    };
+                let mut step = Step::new(Beat::from_f64(beat));
+                step.params.insert("amp".into(), velocity);
+                steps.push(step);
+            }
+            index += 1;
+        }
+    }
+    Ok(steps)
+}
+
 /// Handler for pattern operations.
 pub struct PatternsHandler<B: Backend> {
     state: Arc<RwLock<State>>,
@@ -165,6 +228,61 @@ impl<B: Backend> PatternsHandler<B> {
         if !pattern.playing {
             pattern.apply_pending_swap(current_beat);
         }
+        Ok(())
+    }
+
+    /// Edit the currently applied content under one lock, preserving playback state.
+    pub async fn edit_content(
+        &self,
+        id: PatternId,
+        steps: Option<Vec<Step>>,
+        pattern_string: Option<String>,
+        length: Option<Beat>,
+        params: ParamMap,
+    ) -> Result<()> {
+        if steps.is_some() && pattern_string.is_some() {
+            return Err(Error::invalid_param(
+                "content",
+                "events and pattern_string conflict",
+            ));
+        }
+        validate_edit_params(&params)?;
+        let mut state = self.state.write().await;
+        let current_beat = state.current_beat;
+        let pattern = state
+            .patterns
+            .get_mut(&id)
+            .ok_or(Error::PatternNotFound(id))?;
+        let content = &pattern.content;
+        let length = length.unwrap_or(content.length);
+        let mut steps = match pattern_string {
+            Some(text) => parse_edit_steps(&text, length, content.swing)?,
+            None => steps.unwrap_or_else(|| content.steps.clone()),
+        };
+        for step in &mut steps {
+            validate_edit_params(&step.params)?;
+            step.params.extend(params.clone());
+        }
+        if !params.is_empty() && steps.is_empty() {
+            return Err(Error::invalid_param(
+                "params",
+                "cannot set event parameters on empty content",
+            ));
+        }
+        let config = PatternConfig {
+            name: content.name.clone(),
+            voice: content.voice,
+            steps,
+            length,
+            swing: content.swing,
+        };
+        config.validate()?;
+        pattern.queue_content_swap(
+            PatternContent::arc_from_config(&config),
+            crate::reload::ChangeQuant::Immediate,
+        );
+        pattern.apply_pending_swap(current_beat);
+        pattern.loop_position = (current_beat - pattern.start_beat) % length;
         Ok(())
     }
 
@@ -604,6 +722,31 @@ impl<B: Backend> Patterns for PatternsHandler<B> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn http_notation_preserves_bar_token_velocity_and_swing_semantics() {
+        let steps = parse_edit_steps("| x X || o9 |", Beat::from_f64(8.0), 0.5).unwrap();
+        assert_eq!(
+            steps.iter().map(|s| s.beat.to_f64()).collect::<Vec<_>>(),
+            vec![0.0, 2.5, 4.0, 6.5]
+        );
+        assert_eq!(
+            steps.iter().map(|s| s.params["amp"]).collect::<Vec<_>>(),
+            vec![0.7, 1.0, 0.3, 1.0]
+        );
+        assert!(parse_edit_steps("._0-", Beat::from_f64(4.0), 0.0)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn http_notation_rejects_empty_input_invalid_tokens_and_nonfinite_params() {
+        for input in ["", " || ", "x.Z."] {
+            assert!(parse_edit_steps(input, Beat::from_f64(4.0), 0.0).is_err());
+        }
+        assert!(validate_edit_params(&ParamMap::from([("amp".into(), f32::NAN)])).is_err());
+        assert!(validate_edit_params(&ParamMap::from([("".into(), 1.0)])).is_err());
+    }
 
     /// Create a step at a given beat position.
     fn step_at(beat: f64) -> Step {

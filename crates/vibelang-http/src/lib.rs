@@ -311,3 +311,6 @@ pub async fn start_server(
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
     axum::serve(listener, app).await.unwrap();
 }
+
+#[cfg(test)]
+mod edit_tests;

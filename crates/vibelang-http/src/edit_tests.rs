@@ -1,0 +1,961 @@
+//! Axum JSON -> real runtime queue/handlers -> own acknowledgement/backend barrier.
+
+use super::{
+    routes::{melodies, patterns},
+    AppState,
+};
+use async_trait::async_trait;
+use axum::{
+    body::{to_bytes, Body},
+    http::{Request, StatusCode},
+    routing::{get, post},
+    Router,
+};
+use futures::FutureExt;
+use serde_json::{json, Value};
+use std::{
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    time::{Duration, Instant},
+};
+use tower::ServiceExt;
+use vibelang_core::{
+    traits::{MelodyConfig, NoteEvent, PatternConfig, Step, VoiceConfig},
+    types::{Beat, BufferId, GroupId, MelodyId, NodeId, ParamMap, PatternId, VoiceId},
+    AddAction, Backend, BufferInfo, GroupMessage, MelodyMessage, PatternMessage, PatternOwner,
+    Runtime, SynthDefMessage, VoiceMessage,
+};
+
+#[derive(Clone, Default)]
+struct EditBackend {
+    fail_sync: Arc<AtomicBool>,
+    fail_gate: Arc<AtomicBool>,
+    triggers: Arc<Mutex<Vec<ParamMap>>>,
+}
+
+#[async_trait]
+impl Backend for EditBackend {
+    type Error = std::io::Error;
+
+    async fn load_synthdef(&self, _name: &str, _data: &[u8]) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    async fn create_synth(
+        &self,
+        def: &str,
+        _node: NodeId,
+        _target: NodeId,
+        _action: AddAction,
+        params: &ParamMap,
+    ) -> Result<(), Self::Error> {
+        if def == "test" {
+            self.triggers.lock().unwrap().push(params.clone());
+        }
+        Ok(())
+    }
+
+    async fn create_group(
+        &self,
+        _node: NodeId,
+        _target: NodeId,
+        _action: AddAction,
+    ) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    async fn free_node(&self, _node: NodeId) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    async fn run_node(&self, _node: NodeId, _running: bool) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    async fn set_param(&self, _node: NodeId, param: &str, _value: f32) -> Result<(), Self::Error> {
+        if param == "gate" && self.fail_gate.load(Ordering::SeqCst) {
+            Err(std::io::Error::other(
+                "injected backend note release failure",
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
+    async fn map_param_to_bus(
+        &self,
+        _node: NodeId,
+        _param: &str,
+        _bus: u32,
+    ) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    async fn load_buffer(&self, _id: BufferId, _path: &Path) -> Result<BufferInfo, Self::Error> {
+        Ok(BufferInfo {
+            frames: 0,
+            channels: 0,
+            sample_rate: 48_000.0,
+        })
+    }
+
+    async fn alloc_buffer(
+        &self,
+        _id: BufferId,
+        frames: u32,
+        channels: u16,
+    ) -> Result<BufferInfo, Self::Error> {
+        Ok(BufferInfo {
+            frames,
+            channels,
+            sample_rate: 48_000.0,
+        })
+    }
+
+    async fn write_buffer(&self, _id: BufferId, _path: &Path) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    async fn free_buffer(&self, _id: BufferId) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    async fn sync(&self) -> Result<(), Self::Error> {
+        if self.fail_sync.load(Ordering::SeqCst) {
+            Err(std::io::Error::other("injected backend barrier failure"))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn current_time(&self) -> Instant {
+        Instant::now()
+    }
+}
+
+fn router(runtime: &Runtime<EditBackend>) -> Router {
+    let (ws_tx, _) = tokio::sync::broadcast::channel(8);
+    let state = Arc::new(AppState {
+        handle: runtime.handle(),
+        state: runtime.state().clone(),
+        ws_tx,
+        eval_tx: None,
+    });
+    Router::new()
+        .route("/patterns", post(patterns::create_pattern))
+        .route(
+            "/patterns/{id}",
+            get(patterns::get_pattern)
+                .patch(patterns::update_pattern)
+                .delete(patterns::delete_pattern),
+        )
+        .route("/patterns/{id}/start", post(patterns::start_pattern))
+        .route("/patterns/{id}/stop", post(patterns::stop_pattern))
+        .route(
+            "/patterns/{id}/params/{param}",
+            axum::routing::put(patterns::set_pattern_param),
+        )
+        .route("/melodies", post(melodies::create_melody))
+        .route(
+            "/melodies/{id}",
+            get(melodies::get_melody)
+                .patch(melodies::update_melody)
+                .delete(melodies::delete_melody),
+        )
+        .route("/melodies/{id}/start", post(melodies::start_melody))
+        .route("/melodies/{id}/stop", post(melodies::stop_melody))
+        .with_state(state)
+}
+
+async fn fixture() -> (Runtime<EditBackend>, Router, EditBackend) {
+    let backend = EditBackend::default();
+    let mut runtime = Runtime::new(backend.clone());
+    runtime
+        .send(
+            SynthDefMessage::Load {
+                name: "test".into(),
+                data: vec![],
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime
+        .send(
+            GroupMessage::Create {
+                id: GroupId::new(1),
+                name: "g".into(),
+                parent: None,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    let mut voice = VoiceConfig::new("v", "test", GroupId::new(1));
+    voice.polyphony = 8;
+    runtime
+        .send(
+            VoiceMessage::Create {
+                id: VoiceId::new(1),
+                config: Box::new(voice),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime
+        .send(
+            PatternMessage::Create {
+                id: PatternId::new(7),
+                owner: PatternOwner::Script,
+                config: PatternConfig::new("p", VoiceId::new(1), Beat::from_f64(4.0))
+                    .with_step(Step::new(Beat::ZERO)),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime
+        .send(
+            MelodyMessage::Create {
+                id: MelodyId::new(8),
+                config: MelodyConfig::new("m", VoiceId::new(1), Beat::from_f64(4.0))
+                    .with_note(NoteEvent::new(0.0, 60, 0.8, 0.5)),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    let app = router(&runtime);
+    (runtime, app, backend)
+}
+
+fn request(method: &str, path: &str, body: Value) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(path)
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+async fn response(response: axum::response::Response) -> (StatusCode, Value) {
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    let value = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes)
+            .unwrap_or_else(|_| Value::String(String::from_utf8(bytes.to_vec()).unwrap()))
+    };
+    (status, value)
+}
+
+async fn call(
+    runtime: &mut Runtime<EditBackend>,
+    app: &Router,
+    method: &str,
+    path: &str,
+    body: Value,
+) -> (StatusCode, Value) {
+    let future = app.clone().oneshot(request(method, path, body));
+    tokio::pin!(future);
+    let result = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            tokio::select! {
+                biased;
+                result = &mut future => break result.unwrap(),
+                _ = tokio::task::yield_now() => runtime.tick().await,
+            }
+        }
+    })
+    .await
+    .expect("request/real runtime barrier completed");
+    response(result).await
+}
+
+#[tokio::test]
+async fn vscode_pattern_string_payload_updates_readable_content_after_apply() {
+    let (mut runtime, app, _) = fixture().await;
+    let (status, body) = call(
+        &mut runtime,
+        &app,
+        "PATCH",
+        "/patterns/p",
+        json!({
+            "pattern_string": "x... | ..X.", "loop_beats": 8,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["loop_beats"], json!(8.0));
+    assert_eq!(body["events"][0]["beat"], json!(0.0));
+    assert_eq!(body["events"][1]["beat"], json!(6.0));
+    assert_eq!(body["events"][1]["params"]["amp"], json!(1.0));
+    let state = runtime.state().read().await;
+    let pattern = &state.patterns[&PatternId::new(7)];
+    assert_eq!(pattern.content.length, Beat::from_f64(8.0));
+    assert_eq!(pattern.content.steps.len(), 2);
+    assert!(pattern.pending_content.is_none());
+    drop(state);
+    let (_, read) = call(&mut runtime, &app, "GET", "/patterns/7", Value::Null).await;
+    assert_eq!(read, body);
+}
+
+#[tokio::test]
+async fn vscode_melody_event_payload_preserves_polyphony_duration_velocity_and_params() {
+    let (mut runtime, app, _) = fixture().await;
+    let (status, body) = call(
+        &mut runtime,
+        &app,
+        "PATCH",
+        "/melodies/m",
+        json!({
+            "events": [
+                {"beat": 0.25, "note": "60", "duration": 1.5, "velocity": 0.75},
+                {"beat": 0.25, "note": "64", "duration": 0.5, "velocity": 0.5},
+            ], "loop_beats": 8,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["loop_beats"], json!(8.0));
+    assert_eq!(body["events"][0]["duration"], json!(1.5));
+    assert_eq!(body["events"][0]["velocity"], json!(0.75));
+    assert_eq!(body["events"][1]["note"], json!("64"));
+    assert!(runtime.state().read().await.melodies[&MelodyId::new(8)]
+        .pending_content
+        .is_none());
+    let (_, read) = call(&mut runtime, &app, "GET", "/melodies/8", Value::Null).await;
+    assert_eq!(read, body);
+    let (status, edited) = call(
+        &mut runtime,
+        &app,
+        "PATCH",
+        "/melodies/m",
+        json!({"params": {"cutoff": 900, "pan": 0.25}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{edited}");
+    assert_eq!(edited["events"][0]["params"]["cutoff"], json!(900.0));
+    assert_eq!(edited["events"][1]["params"]["pan"], json!(0.25));
+}
+
+#[tokio::test]
+async fn explicit_event_and_parameter_edits_and_empty_event_clear_are_effective() {
+    let (mut runtime, app, _) = fixture().await;
+    let (status, body) = call(
+        &mut runtime,
+        &app,
+        "PATCH",
+        "/patterns/p",
+        json!({
+            "events": [{"beat": 1.25, "params": {"amp": 0.5}}], "params": {"cutoff": 1200},
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["events"][0]["beat"], json!(1.25));
+    assert_eq!(body["events"][0]["params"]["cutoff"], json!(1200.0));
+    let (status, _) = call(
+        &mut runtime,
+        &app,
+        "PUT",
+        "/patterns/p/params/cutoff",
+        json!({"value": 700}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        runtime.state().read().await.patterns[&PatternId::new(7)]
+            .content
+            .steps[0]
+            .params["cutoff"],
+        700.0
+    );
+    for path in ["/patterns/p", "/melodies/m"] {
+        let (status, body) = call(&mut runtime, &app, "PATCH", path, json!({"events": []})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["events"], json!([]));
+        let (status, _) = call(
+            &mut runtime,
+            &app,
+            "PATCH",
+            path,
+            json!({"params": {"amp": 0.2}}),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "params on empty content must be rejected"
+        );
+    }
+}
+
+#[tokio::test]
+async fn length_and_event_edits_preserve_playback_and_absolute_watermarks() {
+    let (mut runtime, app, _) = fixture().await;
+    {
+        let mut state = runtime.state().write().await;
+        state.current_beat = Beat::from_f64(6.5);
+        let pattern = state.patterns.get_mut(&PatternId::new(7)).unwrap();
+        pattern.playing = true;
+        pattern.scheduled_until = Some(Beat::from_f64(6.6));
+        let melody = state.melodies.get_mut(&MelodyId::new(8)).unwrap();
+        melody.playing = true;
+        melody.scheduled_until = Some(Beat::from_f64(6.6));
+    }
+    for path in ["/patterns/p", "/melodies/m"] {
+        let (status, body) =
+            call(&mut runtime, &app, "PATCH", path, json!({"loop_beats": 8})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["status"]["state"], "playing");
+    }
+    let state = runtime.state().read().await;
+    assert_eq!(
+        state.patterns[&PatternId::new(7)].scheduled_until,
+        Some(Beat::from_f64(6.6))
+    );
+    assert_eq!(
+        state.melodies[&MelodyId::new(8)].scheduled_until,
+        Some(Beat::from_f64(6.6))
+    );
+    assert_eq!(state.patterns[&PatternId::new(7)].start_beat, Beat::ZERO);
+    assert_eq!(
+        state.patterns[&PatternId::new(7)].content.voice,
+        Some(VoiceId::new(1))
+    );
+    assert_eq!(
+        state.melodies[&MelodyId::new(8)].content.voice,
+        Some(VoiceId::new(1))
+    );
+}
+
+#[tokio::test]
+async fn immediate_control_starts_and_stops_at_current_beat_and_triggers_edited_events() {
+    let (mut runtime, app, backend) = fixture().await;
+    call(
+        &mut runtime,
+        &app,
+        "PATCH",
+        "/patterns/p",
+        json!({"events": [{"beat": 0, "params": {"cutoff": 321}}]}),
+    )
+    .await;
+    runtime.state().write().await.current_beat = Beat::from_f64(3.25);
+    backend.triggers.lock().unwrap().clear();
+    let (status, body) = call(
+        &mut runtime,
+        &app,
+        "POST",
+        "/patterns/p/start",
+        json!({"quantize_beats": 0}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"]["state"], "playing");
+    assert_eq!(
+        runtime.state().read().await.patterns[&PatternId::new(7)].start_beat,
+        Beat::from_f64(3.25)
+    );
+    assert!(backend
+        .triggers
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|p| p.get("cutoff") == Some(&321.0)));
+    let (status, body) = call(&mut runtime, &app, "POST", "/patterns/p/stop", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"]["state"], "stopped");
+    let before = backend.triggers.lock().unwrap().len();
+    runtime.state().write().await.current_beat = Beat::from_f64(7.25);
+    runtime.tick().await;
+    assert_eq!(backend.triggers.lock().unwrap().len(), before);
+    call(&mut runtime, &app, "PATCH", "/melodies/m", json!({"events": [{"beat": 0.25, "note": "67", "duration": 1, "velocity": 0.5, "params": {"cutoff": 456}}]})).await;
+    runtime.state().write().await.current_beat = Beat::from_f64(8.25);
+    let (status, body) = call(&mut runtime, &app, "POST", "/melodies/m/start", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(backend
+        .triggers
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|p| p.get("cutoff") == Some(&456.0)));
+    let (status, body) = call(
+        &mut runtime,
+        &app,
+        "POST",
+        "/melodies/m/stop",
+        json!({"quantize_beats": 0}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"]["state"], "stopped");
+}
+
+#[tokio::test]
+async fn positive_quantization_is_explicitly_unsupported_without_changing_control_state() {
+    let (mut runtime, app, _) = fixture().await;
+    runtime.state().write().await.current_beat = Beat::from_f64(3.25);
+    for entity in ["patterns/p", "melodies/m"] {
+        for verb in ["start", "stop"] {
+            if verb == "stop" {
+                call(
+                    &mut runtime,
+                    &app,
+                    "POST",
+                    &format!("/{entity}/start"),
+                    json!({}),
+                )
+                .await;
+            }
+            let expected = if verb == "start" {
+                "stopped"
+            } else {
+                "playing"
+            };
+            let (status, body) = call(
+                &mut runtime,
+                &app,
+                "POST",
+                &format!("/{entity}/{verb}"),
+                json!({"quantize_beats": 4}),
+            )
+            .await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert_eq!(body["error"], "unsupported");
+            assert!(body["message"].as_str().unwrap().contains("beats"));
+            let (_, read) = call(
+                &mut runtime,
+                &app,
+                "GET",
+                &format!("/{entity}"),
+                Value::Null,
+            )
+            .await;
+            assert_eq!(read["status"]["state"], expected);
+        }
+    }
+}
+
+#[tokio::test]
+async fn conflicts_unknown_fields_invalid_ranges_and_notes_leave_content_unchanged() {
+    let (mut runtime, app, _) = fixture().await;
+    let (_, pattern_before) = call(&mut runtime, &app, "GET", "/patterns/p", Value::Null).await;
+    let (_, melody_before) = call(&mut runtime, &app, "GET", "/melodies/m", Value::Null).await;
+    for payload in [
+        json!({"pattern_string": "x...", "events": []}),
+        json!({"pattern_string": "x.Z."}),
+        json!({"pattern_string": "  || "}),
+        json!({"loop_beats": 0}),
+        json!({"loop_beats": 0.01}),
+        json!({"loop_beats": 65537}),
+        json!({"events": [{"beat": -0.25}]}),
+        json!({"events": [{"beat": 4}]}),
+        json!({"params": {"": 0.5}}),
+        json!({}),
+    ] {
+        let (status, body) = call(&mut runtime, &app, "PATCH", "/patterns/p", payload).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    for payload in [
+        json!({"events": [], "lanes": []}),
+        json!({"events": [], "melody_string": "C4"}),
+        json!({"events": [{"beat": 0, "note": "H4"}]}),
+        json!({"events": [{"beat": 0, "note": "Cjunk"}]}),
+        json!({"events": [{"beat": 0, "note": "C999"}]}),
+        json!({"events": [{"beat": 0, "note": "128"}]}),
+        json!({"events": [{"beat": 0, "note": "C-2"}]}),
+        json!({"events": [{"beat": 0, "note": "C4", "velocity": 1.1}]}),
+        json!({"events": [{"beat": 0, "note": "C4", "duration": 0}]}),
+        json!({"loop_beats": -1}),
+        json!({}),
+    ] {
+        let (status, body) = call(&mut runtime, &app, "PATCH", "/melodies/m", payload).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    for (path, payload) in [
+        ("/patterns/p", json!({"typo": 8})),
+        (
+            "/patterns/p",
+            json!({"events": [{"beat": 1, "unknown": 1}]}),
+        ),
+        ("/melodies/m", json!({"loop_beat": 8})),
+        (
+            "/melodies/m",
+            json!({"events": [{"beat": 1, "note": "C4", "unknown": 1}]}),
+        ),
+    ] {
+        let (status, body) = call(&mut runtime, &app, "PATCH", path, payload).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert!(body.as_str().unwrap().contains("unknown field"));
+    }
+    let (_, pattern_after) = call(&mut runtime, &app, "GET", "/patterns/p", Value::Null).await;
+    let (_, melody_after) = call(&mut runtime, &app, "GET", "/melodies/m", Value::Null).await;
+    assert_eq!(pattern_after, pattern_before);
+    assert_eq!(melody_after, melody_before);
+}
+
+#[tokio::test]
+async fn unrepresentable_melody_notation_and_frequency_receive_unsupported_errors() {
+    let (mut runtime, app, _) = fixture().await;
+    for payload in [
+        json!({"lanes": ["C4 - . .", "E4 - . ."], "loop_beats": 8}),
+        json!({"melody_string": "1:maj7", "loop_beats": 8}),
+        json!({"events": [{"beat": 0, "note": "C4", "frequency": 440}]}),
+    ] {
+        let (status, body) = call(&mut runtime, &app, "PATCH", "/melodies/m", payload).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"], "unsupported");
+    }
+    assert_eq!(
+        runtime.state().read().await.melodies[&MelodyId::new(8)]
+            .content
+            .length,
+        Beat::from_f64(4.0)
+    );
+}
+
+#[tokio::test]
+async fn invalid_control_timing_unknown_fields_and_missing_entities_are_errors() {
+    let (mut runtime, app, _) = fixture().await;
+    for entity in ["patterns/p", "melodies/m"] {
+        for verb in ["start", "stop"] {
+            let path = format!("/{entity}/{verb}");
+            let (status, _) = call(
+                &mut runtime,
+                &app,
+                "POST",
+                &path,
+                json!({"quantize_beats": -1}),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            let (status, _) = call(
+                &mut runtime,
+                &app,
+                "POST",
+                &path,
+                json!({"quantize_beat": 4}),
+            )
+            .await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        }
+    }
+    for entity in ["patterns", "melodies"] {
+        for id in ["missing", "99999"] {
+            for verb in ["start", "stop"] {
+                let (status, _) = call(
+                    &mut runtime,
+                    &app,
+                    "POST",
+                    &format!("/{entity}/{id}/{verb}"),
+                    json!({}),
+                )
+                .await;
+                assert_eq!(status, StatusCode::NOT_FOUND);
+            }
+            let (status, _) = call(
+                &mut runtime,
+                &app,
+                "PATCH",
+                &format!("/{entity}/{id}"),
+                json!({"loop_beats": 8}),
+            )
+            .await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+        }
+    }
+}
+
+#[tokio::test]
+async fn processing_validation_failure_is_returned_without_partially_applying_params() {
+    let (mut runtime, app, _) = fixture().await;
+    call(
+        &mut runtime,
+        &app,
+        "PATCH",
+        "/patterns/p",
+        json!({"events": [{"beat": 3, "params": {"amp": 0.5}}]}),
+    )
+    .await;
+    let (status, body) = call(
+        &mut runtime,
+        &app,
+        "PATCH",
+        "/patterns/p",
+        json!({"loop_beats": 2, "params": {"amp": 0.25}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body["message"]
+        .as_str()
+        .unwrap()
+        .contains("exceeds pattern length"));
+    let state = runtime.state().read().await;
+    let pattern = &state.patterns[&PatternId::new(7)];
+    assert_eq!(pattern.content.length, Beat::from_f64(4.0));
+    assert_eq!(pattern.content.steps[0].params["amp"], 0.5);
+}
+
+#[tokio::test]
+async fn backend_failure_is_returned_with_live_mutation_truth_and_complete_processing_error() {
+    let (mut runtime, app, backend) = fixture().await;
+    backend.fail_sync.store(true, Ordering::SeqCst);
+    let (status, body) = call(
+        &mut runtime,
+        &app,
+        "PATCH",
+        "/patterns/p",
+        json!({"loop_beats": 8}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    assert!(body["message"]
+        .as_str()
+        .unwrap()
+        .contains("injected backend barrier failure"));
+    assert_eq!(
+        runtime.state().read().await.patterns[&PatternId::new(7)]
+            .content
+            .length,
+        Beat::from_f64(8.0)
+    );
+    let (status, body) = call(
+        &mut runtime,
+        &app,
+        "PATCH",
+        "/melodies/m",
+        json!({"loop_beats": 0.01}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    let message = body["message"].as_str().unwrap();
+    assert!(message.contains("melody length must be at least"));
+    assert!(message.contains("injected backend barrier failure"));
+}
+
+#[tokio::test]
+async fn queue_delivery_is_pending_until_real_processing_and_backend_barrier() {
+    let (mut runtime, app, _) = fixture().await;
+    let future = app.oneshot(request("PATCH", "/patterns/p", json!({"loop_beats": 8})));
+    tokio::pin!(future);
+    assert!(future.as_mut().now_or_never().is_none());
+    assert_eq!(
+        runtime.state().read().await.patterns[&PatternId::new(7)]
+            .content
+            .length,
+        Beat::from_f64(4.0)
+    );
+    runtime.tick().await;
+    let (status, body) = response(future.await.unwrap()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["loop_beats"], json!(8.0));
+}
+
+#[tokio::test]
+async fn queued_delete_racing_identifier_resolution_is_an_explicit_processing_error() {
+    let (mut runtime, app, _) = fixture().await;
+    runtime
+        .send(
+            MelodyMessage::Delete {
+                id: MelodyId::new(8),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    let (status, body) = call(
+        &mut runtime,
+        &app,
+        "PATCH",
+        "/melodies/m",
+        json!({"loop_beats": 8}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert!(body["message"]
+        .as_str()
+        .unwrap()
+        .contains("melody not found"));
+}
+
+#[tokio::test]
+async fn runtime_closed_before_or_after_delivery_is_not_reported_as_success() {
+    let (runtime, app, _) = fixture().await;
+    drop(runtime);
+    let (status, _) = response(
+        app.oneshot(request("PATCH", "/patterns/p", json!({"loop_beats": 8})))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    let (runtime, app, _) = fixture().await;
+    let future = app.oneshot(request("PATCH", "/melodies/m", json!({"loop_beats": 8})));
+    tokio::pin!(future);
+    assert!(future.as_mut().now_or_never().is_none());
+    drop(runtime);
+    let (status, body) = response(future.await.unwrap()).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+}
+
+#[tokio::test]
+async fn own_acknowledgement_keeps_failure_after_another_barrier_consumes_shared_errors() {
+    let (mut runtime, _, _) = fixture().await;
+    let handle = runtime.handle();
+    let (notify, received) = vibelang_core::compat::oneshot();
+    handle
+        .send(
+            PatternMessage::ApplyAndNotify {
+                message: Box::new(PatternMessage::Edit {
+                    id: PatternId::new(7),
+                    steps: None,
+                    pattern_string: None,
+                    length: Some(Beat::ZERO),
+                    params: ParamMap::new(),
+                }),
+                notify: Arc::new(Mutex::new(Some(notify))),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    let outsider = handle.sync_and_wait();
+    tokio::pin!(outsider);
+    assert!(outsider.as_mut().now_or_never().is_none());
+    runtime.tick().await;
+    assert!(outsider.await.is_err());
+    let own_barrier = handle.sync_and_wait();
+    tokio::pin!(own_barrier);
+    assert!(own_barrier.as_mut().now_or_never().is_none());
+    runtime.tick().await;
+    assert!(
+        own_barrier.await.is_ok(),
+        "shared processing failures were already consumed"
+    );
+    assert!(
+        received.await.unwrap().is_err(),
+        "own acknowledgement still preserves the failed operation"
+    );
+}
+
+#[tokio::test]
+async fn create_and_delete_events_wait_for_real_handlers_and_validate_voice_ids() {
+    let (mut runtime, app, _) = fixture().await;
+    for entity in ["patterns", "melodies"] {
+        let event = if entity == "patterns" {
+            json!({"beat": 1, "params": {"cutoff": 500}})
+        } else {
+            json!({"beat": 1, "note": "Db4", "params": {"cutoff": 500}})
+        };
+        let payload = json!({"name": "new", "voice_name": "v", "loop_beats": 8, "events": [event]});
+        let (status, body) = call(&mut runtime, &app, "POST", &format!("/{entity}"), payload).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["loop_beats"], json!(8.0));
+        assert_eq!(body["events"][0]["params"]["cutoff"], json!(500.0));
+        let (status, _) = call(
+            &mut runtime,
+            &app,
+            "POST",
+            &format!("/{entity}"),
+            json!({"name": "bad", "voice_name": "99999"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = call(
+            &mut runtime,
+            &app,
+            "DELETE",
+            &format!("/{entity}/new"),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, _) = call(
+            &mut runtime,
+            &app,
+            "GET",
+            &format!("/{entity}/new"),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn acknowledgement_timeout_is_explicit_and_does_not_claim_rollback() {
+    let (mut runtime, app, _) = fixture().await;
+    let future = app.oneshot(request("PATCH", "/patterns/p", json!({"loop_beats": 8})));
+    tokio::pin!(future);
+    assert!(future.as_mut().now_or_never().is_none());
+    tokio::time::advance(Duration::from_secs(6)).await;
+    let (status, body) = response(future.await.unwrap()).await;
+    assert_eq!(status, StatusCode::GATEWAY_TIMEOUT, "{body}");
+    assert!(body["message"]
+        .as_str()
+        .unwrap()
+        .contains("may still apply"));
+    assert_eq!(
+        runtime.state().read().await.patterns[&PatternId::new(7)]
+            .content
+            .length,
+        Beat::from_f64(4.0)
+    );
+    runtime.tick().await;
+    assert_eq!(
+        runtime.state().read().await.patterns[&PatternId::new(7)]
+            .content
+            .length,
+        Beat::from_f64(8.0)
+    );
+}
+
+#[test]
+fn raw_floating_point_inputs_are_rejected_before_fixed_point_conversion() {
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -1.0, 1e300] {
+        assert!(patterns::checked_beat(value, "loop_beats", true).is_err());
+    }
+    assert!(patterns::checked_params(&ParamMap::from([("amp".into(), f32::INFINITY)])).is_err());
+}
+
+#[tokio::test]
+async fn melody_stop_and_delete_preserve_note_release_backend_errors_even_when_sync_succeeds() {
+    for operation in ["stop", "delete"] {
+        let (mut runtime, app, backend) = fixture().await;
+        let (status, body) = call(&mut runtime, &app, "POST", "/melodies/m/start", json!({})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(
+            !backend.triggers.lock().unwrap().is_empty(),
+            "real melody scheduler dispatched a note"
+        );
+        backend.fail_gate.store(true, Ordering::SeqCst);
+        let (method, path) = if operation == "stop" {
+            ("POST", "/melodies/m/stop")
+        } else {
+            ("DELETE", "/melodies/m")
+        };
+        let (status, body) = call(&mut runtime, &app, method, path, json!({})).await;
+        assert_eq!(
+            status,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "{operation}: {body}"
+        );
+        assert!(body["message"]
+            .as_str()
+            .unwrap()
+            .contains("injected backend note release failure"));
+        let state = runtime.state().read().await;
+        assert!(!state.melodies[&MelodyId::new(8)].playing);
+        assert!(
+            state.melodies.contains_key(&MelodyId::new(8)),
+            "failed delete retains the stopped entity"
+        );
+    }
+}

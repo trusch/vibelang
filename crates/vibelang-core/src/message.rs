@@ -14,7 +14,8 @@ use crate::state::PatternOwner;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::traits::RecordingConfig;
 use crate::traits::{
-    FadeConfig, FadeTarget, MelodyConfig, PatternConfig, SampleConfig, SequenceConfig, VoiceConfig,
+    FadeConfig, FadeTarget, MelodyConfig, NoteEvent, PatternConfig, SampleConfig, SequenceConfig,
+    Step, VoiceConfig,
 };
 #[cfg(feature = "midi")]
 use crate::types::MidiDeviceId;
@@ -254,6 +255,14 @@ pub enum VoiceMessage {
 /// Pattern messages for rhythmic sequences.
 #[derive(Clone, Debug)]
 pub enum PatternMessage {
+    /// Acknowledge this operation's processing result independently of shared barriers.
+    ApplyAndNotify {
+        message: Box<PatternMessage>,
+        notify: std::sync::Arc<
+            std::sync::Mutex<Option<crate::compat::OneshotSender<crate::Result<()>>>>,
+        >,
+    },
+
     /// Create a new pattern.
     Create {
         id: PatternId,
@@ -283,6 +292,15 @@ pub enum PatternMessage {
         config: PatternConfig,
     },
 
+    /// Apply an immediate partial content edit; readable content changes before acknowledgement.
+    Edit {
+        id: PatternId,
+        steps: Option<Vec<Step>>,
+        pattern_string: Option<String>,
+        length: Option<Beat>,
+        params: ParamMap,
+    },
+
     /// Set a pattern parameter.
     SetParam {
         id: PatternId,
@@ -298,6 +316,14 @@ pub enum PatternMessage {
 /// Melody messages for pitched sequences.
 #[derive(Clone, Debug)]
 pub enum MelodyMessage {
+    /// Acknowledge this operation's processing result independently of shared barriers.
+    ApplyAndNotify {
+        message: Box<MelodyMessage>,
+        notify: std::sync::Arc<
+            std::sync::Mutex<Option<crate::compat::OneshotSender<crate::Result<()>>>>,
+        >,
+    },
+
     /// Create a new melody.
     Create { id: MelodyId, config: MelodyConfig },
 
@@ -309,6 +335,14 @@ pub enum MelodyMessage {
 
     /// Stop a melody.
     Stop { id: MelodyId },
+
+    /// Apply an immediate partial content edit without restarting playback.
+    Edit {
+        id: MelodyId,
+        notes: Option<Vec<NoteEvent>>,
+        length: Option<Beat>,
+        params: ParamMap,
+    },
 }
 
 // =============================================================================
@@ -734,6 +768,8 @@ impl Message {
                 PatternMessage::StartOnGrid { .. } => "Pattern::StartOnGrid",
                 PatternMessage::Stop { .. } => "Pattern::Stop",
                 PatternMessage::Replace { .. } => "Pattern::Replace",
+                PatternMessage::Edit { .. } => "Pattern::Edit",
+                PatternMessage::ApplyAndNotify { .. } => "Pattern::ApplyAndNotify",
                 PatternMessage::SetParam { .. } => "Pattern::SetParam",
             },
             Message::Melody(msg) => match msg {
@@ -741,6 +777,8 @@ impl Message {
                 MelodyMessage::Delete { .. } => "Melody::Delete",
                 MelodyMessage::Start { .. } => "Melody::Start",
                 MelodyMessage::Stop { .. } => "Melody::Stop",
+                MelodyMessage::Edit { .. } => "Melody::Edit",
+                MelodyMessage::ApplyAndNotify { .. } => "Melody::ApplyAndNotify",
             },
             Message::Sequence(msg) => match msg {
                 SequenceMessage::Create { .. } => "Sequence::Create",
