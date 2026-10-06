@@ -11,8 +11,8 @@ use vibelang_core::{GroupId, ParamMap, VoiceConfig, VoiceId, VoiceMessage};
 
 use crate::{
     models::{
-        ErrorResponse, JsonObject, NoteOffRequest, NoteOnRequest, ParamSet, TriggerRequest, Voice,
-        VoiceCreate, VoiceUpdate,
+        reject_unsupported_fields, ErrorResponse, JsonObject, NoteOffRequest, NoteOnRequest,
+        ParamSet, QueuedOperation, TriggerRequest, Voice, VoiceCreate, VoiceUpdate,
     },
     AppState,
 };
@@ -97,6 +97,13 @@ pub async fn update_voice(
     Json(JsonObject(update)): Json<JsonObject<VoiceUpdate>>,
 ) -> Result<Json<Voice>, (StatusCode, Json<ErrorResponse>)> {
     let voice_id = resolve_voice_id(&state, &id).await?;
+
+    reject_unsupported_fields(&[
+        ("synth_name", update.synth_name.is_some()),
+        ("polyphony", update.polyphony.is_some()),
+        ("gain", update.gain.is_some()),
+    ])
+    .map_err(|error| (StatusCode::UNPROCESSABLE_ENTITY, Json(error)))?;
 
     // Apply param updates
     for (param, value) in update.params {
@@ -330,10 +337,14 @@ pub async fn unmute_voice(
 }
 
 /// POST /voices - Create a new voice
+///
+/// Returns 202 after enqueue, with no own processing/backend acknowledgement.
+/// Late errors remain in the runtime's existing error/barrier path and cannot
+/// be reported by this response. GET can observe later core publication.
 pub async fn create_voice(
     State(state): State<Arc<AppState>>,
     Json(JsonObject(req)): Json<JsonObject<VoiceCreate>>,
-) -> Result<(StatusCode, Json<Voice>), (StatusCode, Json<ErrorResponse>)> {
+) -> Result<(StatusCode, Json<QueuedOperation>), (StatusCode, Json<ErrorResponse>)> {
     // Generate a new voice ID
     let voice_id = state
         .with_state(|s| {
@@ -387,35 +398,22 @@ pub async fn create_voice(
         .await
     {
         return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse::internal(&format!(
-                "Failed to create voice: {}",
-                e
-            ))),
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(ErrorResponse::new(
+                "queue_closed",
+                &format!("Failed to create voice: {}", e),
+            )),
         ));
     }
 
-    // Return the created voice
-    // Wait a moment for state to update, then fetch
-    tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
-
-    let voice = state
-        .with_state(|s| {
-            s.voices
-                .get(&voice_id)
-                .map(|vs| voice_to_api(&voice_id, vs))
-        })
-        .await;
-
-    match voice {
-        Some(v) => Ok((StatusCode::CREATED, Json(v))),
-        None => Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse::internal(
-                "Voice created but not found in state",
-            )),
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(QueuedOperation::new(
+            "create_voice",
+            voice_id.raw().to_string(),
+            Some(voice_name),
         )),
-    }
+    ))
 }
 
 /// DELETE /voices/:id - Delete a voice by ID or name

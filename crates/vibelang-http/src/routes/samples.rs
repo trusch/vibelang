@@ -10,7 +10,7 @@ use std::sync::Arc;
 use vibelang_core::{SampleConfig, SampleId, SampleMessage};
 
 use crate::{
-    models::{ErrorResponse, JsonObject, Sample, SampleLoad},
+    models::{ErrorResponse, JsonObject, QueuedOperation, Sample, SampleLoad},
     AppState,
 };
 
@@ -86,10 +86,14 @@ pub async fn get_sample(
 }
 
 /// POST /samples - Load a new sample
+///
+/// Returns 202 after enqueue, with no own processing/backend acknowledgement.
+/// Late errors remain in the runtime's existing error/barrier path and cannot
+/// be reported by this response. GET can observe later core publication.
 pub async fn load_sample(
     State(state): State<Arc<AppState>>,
     Json(JsonObject(req)): Json<JsonObject<SampleLoad>>,
-) -> Result<(StatusCode, Json<Sample>), (StatusCode, Json<ErrorResponse>)> {
+) -> Result<(StatusCode, Json<QueuedOperation>), (StatusCode, Json<ErrorResponse>)> {
     // Parse or generate sample ID
     let sample_id = if let Some(id_str) = &req.id {
         id_str.parse::<u32>().map(SampleId::new).map_err(|_| {
@@ -140,34 +144,22 @@ pub async fn load_sample(
         .await
     {
         return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse::internal(&format!(
-                "Failed to load sample: {}",
-                e
-            ))),
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(ErrorResponse::new(
+                "queue_closed",
+                &format!("Failed to load sample: {}", e),
+            )),
         ));
     }
 
-    // Wait for state to update, then fetch
-    tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
-
-    let sample = state
-        .with_state(|s| {
-            s.samples
-                .get(&sample_id)
-                .map(|info| sample_to_api(&sample_id, info))
-        })
-        .await;
-
-    match sample {
-        Some(s) => Ok((StatusCode::CREATED, Json(s))),
-        None => Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse::internal(
-                "Sample load sent but not found in state",
-            )),
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(QueuedOperation::new(
+            "load_sample",
+            sample_id.raw().to_string(),
+            None,
         )),
-    }
+    ))
 }
 
 /// DELETE /samples/:id - Delete a sample

@@ -453,3 +453,12 @@ export interface GroupTreeItem {
     effects: Effect[];
     children: GroupTreeItem[];
 }
+
+/** Queue acceptance only; later GET publication does not certify backend success. */
+export interface QueuedOperation {
+    operation: 'create_voice' | 'create_sequence' | 'load_sample';
+    id: string;
+    name?: string;
+    state: 'queued';
+    pending: true;
+}

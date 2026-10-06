@@ -13,12 +13,12 @@ use vibelang_core::{
     Beat, EffectId, EffectMessage, GroupId, Runtime, SequenceId, SequenceMessage, TransportMessage,
 };
 
-type TestRuntime = Runtime<edit_tests::EditBackend>;
+pub(super) type TestRuntime = Runtime<edit_tests::EditBackend>;
 
-struct Reply {
-    status: StatusCode,
-    content_type: String,
-    body: Value,
+pub(super) struct Reply {
+    pub(super) status: StatusCode,
+    pub(super) content_type: String,
+    pub(super) body: Value,
 }
 
 fn app(runtime: &TestRuntime, eval_tx: Option<super::EvalSender>) -> Router {
@@ -31,7 +31,7 @@ fn app(runtime: &TestRuntime, eval_tx: Option<super::EvalSender>) -> Router {
     }))
 }
 
-async fn fixture() -> (TestRuntime, Router) {
+pub(super) async fn fixture() -> (TestRuntime, Router) {
     let (mut runtime, _, _) = edit_tests::fixture().await;
     runtime
         .send(
@@ -82,7 +82,7 @@ async fn decode(response: axum::response::Response) -> Reply {
     }
 }
 
-async fn send_with_type(
+pub(super) async fn send_with_type(
     app: &Router,
     method: &str,
     path: &str,
@@ -104,11 +104,11 @@ async fn send_with_type(
     decode(response).await
 }
 
-async fn send(app: &Router, method: &str, path: &str, body: &str) -> Reply {
+pub(super) async fn send(app: &Router, method: &str, path: &str, body: &str) -> Reply {
     send_with_type(app, method, path, body, Some("application/json")).await
 }
 
-fn fill_free_slots(runtime: &TestRuntime, bpm: f64) -> usize {
+pub(super) fn fill_free_slots(runtime: &TestRuntime, bpm: f64) -> usize {
     let mut count = 0;
     while runtime
         .handle()
@@ -120,7 +120,7 @@ fn fill_free_slots(runtime: &TestRuntime, bpm: f64) -> usize {
     count
 }
 
-async fn queue_capacity(runtime: &mut TestRuntime) -> usize {
+pub(super) async fn queue_capacity(runtime: &mut TestRuntime) -> usize {
     let bpm = runtime.state().read().await.tempo;
     let count = fill_free_slots(runtime, bpm);
     assert!(count > 0);
@@ -128,7 +128,7 @@ async fn queue_capacity(runtime: &mut TestRuntime) -> usize {
     count
 }
 
-async fn assert_empty_queue(runtime: &mut TestRuntime, capacity: usize) {
+pub(super) async fn assert_empty_queue(runtime: &mut TestRuntime, capacity: usize) {
     let bpm = runtime.state().read().await.tempo;
     assert_eq!(
         fill_free_slots(runtime, bpm),
@@ -138,7 +138,7 @@ async fn assert_empty_queue(runtime: &mut TestRuntime, capacity: usize) {
     runtime.tick().await;
 }
 
-async fn snapshot(app: &Router) -> Value {
+pub(super) async fn snapshot(app: &Router) -> Value {
     let mut snapshot = serde_json::Map::new();
     for path in [
         "/transport",
@@ -679,7 +679,11 @@ async fn domain_validation_and_closed_queue_errors_remain_distinct_from_shape_er
         let reply = send(&app, method, path, body).await;
         assert_eq!(
             reply.status,
-            StatusCode::INTERNAL_SERVER_ERROR,
+            if path == "/samples" {
+                StatusCode::SERVICE_UNAVAILABLE
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            },
             "{path}: {}",
             reply.body
         );
@@ -704,8 +708,10 @@ async fn named_creates_keep_aliases_defaults_and_nested_object_lists_at_the_core
         r#"{"name":"new","synthdef":"test","group_id":"1","params":{"cutoff":321}}"#,
     )
     .await;
-    assert_eq!(reply.status, StatusCode::INTERNAL_SERVER_ERROR);
-    assert!(reply.body.to_string().contains("created but not found"));
+    assert_eq!(reply.status, StatusCode::ACCEPTED);
+    assert_eq!(reply.body["operation"], json!("create_voice"));
+    assert_eq!(reply.body["state"], json!("queued"));
+    assert_eq!(reply.body["pending"], json!(true));
     assert_eq!(
         send(&app, "GET", "/voices/new", "").await.status,
         StatusCode::NOT_FOUND
@@ -728,8 +734,10 @@ async fn named_creates_keep_aliases_defaults_and_nested_object_lists_at_the_core
         ),
     ] {
         let reply = send(&app, "POST", "/sequences", body).await;
-        assert_eq!(reply.status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert!(reply.body.to_string().contains("created but not found"));
+        assert_eq!(reply.status, StatusCode::ACCEPTED);
+        assert_eq!(reply.body["operation"], json!("create_sequence"));
+        assert_eq!(reply.body["state"], json!("queued"));
+        assert_eq!(reply.body["pending"], json!(true));
         runtime.tick().await;
         let sequence = send(&app, "GET", &format!("/sequences/{name}"), "").await;
         assert_eq!(sequence.status, StatusCode::OK);

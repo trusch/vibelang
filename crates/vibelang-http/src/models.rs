@@ -58,6 +58,53 @@ where
         .map(|objects| objects.map(|objects| objects.into_iter().map(|object| object.0).collect()))
 }
 
+/// Acceptance of one runtime queue message, without a processing/backend receipt.
+/// Read the resource later to observe publication. Late runtime/backend errors
+/// are not returned by this response; absence does not distinguish failure from
+/// pending work. IDs use the existing allocation policy, without reservation,
+/// operation-status tracking, isolation, or rollback guarantees.
+#[derive(Debug, Serialize)]
+pub struct QueuedOperation {
+    pub operation: &'static str,
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub state: &'static str,
+    pub pending: bool,
+}
+
+impl QueuedOperation {
+    pub(crate) fn new(operation: &'static str, id: String, name: Option<String>) -> Self {
+        Self {
+            operation,
+            id,
+            name,
+            state: "queued",
+            pending: true,
+        }
+    }
+}
+
+/// Null optional fields retain their existing no-change meaning. Typed request
+/// extraction validates the entire object before this unsupported-field check.
+pub(crate) fn reject_unsupported_fields(fields: &[(&str, bool)]) -> Result<(), ErrorResponse> {
+    let supplied: Vec<_> = fields
+        .iter()
+        .filter_map(|(name, supplied)| supplied.then_some(*name))
+        .collect();
+    if supplied.is_empty() {
+        Ok(())
+    } else {
+        Err(ErrorResponse::new(
+            "unsupported",
+            &format!(
+                "Unsupported HTTP edit fields: {}; no edits queued",
+                supplied.join(", ")
+            ),
+        ))
+    }
+}
+
 // =============================================================================
 // Source Location (for navigation to code)
 // =============================================================================

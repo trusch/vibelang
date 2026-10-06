@@ -7,7 +7,8 @@ use vibelang_core::{Beat, TimeSignature as CoreTimeSignature, TransportMessage};
 
 use crate::{
     models::{
-        ErrorResponse, JsonObject, SeekRequest, TimeSignature, TransportState, TransportUpdate,
+        reject_unsupported_fields, ErrorResponse, JsonObject, SeekRequest, TimeSignature,
+        TransportState, TransportUpdate,
     },
     AppState,
 };
@@ -62,6 +63,9 @@ pub async fn update_transport(
     State(state): State<Arc<AppState>>,
     Json(JsonObject(update)): Json<JsonObject<TransportUpdate>>,
 ) -> Result<Json<TransportState>, (StatusCode, Json<ErrorResponse>)> {
+    reject_unsupported_fields(&[("quantization_beats", update.quantization_beats.is_some())])
+        .map_err(|error| (StatusCode::UNPROCESSABLE_ENTITY, Json(error)))?;
+
     // Apply BPM change
     if let Some(bpm) = update.bpm {
         if !(20.0..=999.0).contains(&bpm) {

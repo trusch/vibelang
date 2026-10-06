@@ -95,6 +95,49 @@ async function editRoundtrip(patternName = 'p', melodyName = 'm') {
 
 async function main() {
     switch (process.argv[2]) {
+        case 'queued-creates': {
+            const queued = await runtime.createVoice({ name: 'preview', synth_name: 'test', group_path: '1', params: { cutoff: 321 } });
+            assert.deepEqual(queued, { operation: 'create_voice', id: '2', name: 'preview', state: 'queued', pending: true });
+            assert.equal(queued.synth_name, undefined);
+            const voice = await runtime.waitForVoice(queued.id);
+            assert.equal(voice.name, 'preview');
+            assert.equal(voice.params.cutoff, 321);
+            await runtime.noteOn(voice.name, 60, 100);
+            const loaded = await runtime.loadSample('fixture.wav', '42');
+            assert.deepEqual(loaded, { operation: 'load_sample', id: '42', state: 'queued', pending: true });
+            assert.equal(loaded.buffer_id, undefined);
+            assert.equal(await runtime.getSample(loaded.id), null);
+            assert.equal((await runtime.getSample(loaded.id)).path, 'fixture.wav');
+            const { SampleBrowser } = loadSource('views/sampleBrowser.ts');
+            const browser = Object.create(SampleBrowser.prototype);
+            const feedback = [];
+            browser._store = { runtime, state: { samples: [{ id: '42', synthdef_name: 'test' }] } };
+            browser._panel = { webview: { postMessage: message => feedback.push(message) } };
+            browser._stopSamplePlayback = async () => {};
+            const priorRequests = requests.length;
+            await browser._playSampleFull('42');
+            // Existing group_path:"main" domain400 is retained and must not
+            // turn into a pending or applied preview through caller adaptation.
+            assert.equal(requests.length, priorRequests + 1);
+            assert.deepEqual(feedback, []);
+            break;
+        }
+        case 'unsupported-edits': {
+            const before = await runtime.getVoice('v');
+            await assert.rejects(runtime.updateVoice('v', { params: { cutoff: 321 }, gain: 0.5 }), /HTTP 422:.*gain; no edits queued/);
+            assert.deepEqual(await runtime.getVoice('v'), before);
+            await assert.rejects(runtime.updateTransport({ bpm: 130, quantization_beats: 8 }), /HTTP 422:.*quantization_beats; no edits queued/);
+            await assert.rejects(runtime.updateSequence('s', { loop_beats: 32, clips: [] }), /HTTP 422:.*loop_beats, clips; no edits queued/);
+            assert.equal((await runtime.getSequence('s')).loop_beats, 16);
+            break;
+        }
+        case 'closed-creates':
+            await assert.rejects(runtime.createVoice({ name: 'preview', synth_name: 'test', group_path: '1' }), /HTTP 503:.*closed/);
+            await assert.rejects(runtime.loadSample('fixture.wav'), /HTTP 503:.*closed/);
+            assert.equal(await runtime.getVoice('preview'), null);
+            assert.equal((await runtime.getSamples()).length, 0);
+            assert.equal((await runtime.getVoices()).length, 1);
+            break;
         case 'edits':
             await editRoundtrip();
             break;

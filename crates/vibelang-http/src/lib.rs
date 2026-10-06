@@ -327,3 +327,6 @@ mod ui_contract_tests;
 
 #[cfg(test)]
 mod named_schema_tests;
+
+#[cfg(test)]
+mod truthfulness_tests;

@@ -13,6 +13,7 @@ import {
     GroupUpdate,
     Voice,
     VoiceCreate,
+    QueuedOperation,
     VoiceUpdate,
     Pattern,
     PatternUpdate,
@@ -634,8 +635,8 @@ export class RuntimeManager {
         return this.get<Sample>(`/samples/${encodeURIComponent(id)}`);
     }
 
-    async loadSample(path: string, id?: string): Promise<Sample | null> {
-        return this.post<Sample>('/samples', { id, path });
+    async loadSample(path: string, id?: string): Promise<QueuedOperation | null> {
+        return this.post<QueuedOperation>('/samples', { id, path });
     }
 
     async deleteSample(id: string): Promise<boolean> {
@@ -687,8 +688,20 @@ export class RuntimeManager {
     // Voice Management
     // ==========================================================================
 
-    async createVoice(voice: VoiceCreate): Promise<Voice | null> {
-        return this.post<Voice>('/voices', voice);
+    async createVoice(voice: VoiceCreate): Promise<QueuedOperation | null> {
+        return this.post<QueuedOperation>('/voices', voice);
+    }
+
+    /** Wait for readable core publication before dependent commands, without a backend receipt. */
+    async waitForVoice(id: string, timeoutMs = 6000): Promise<Voice> {
+        const deadline = Date.now() + timeoutMs;
+        do {
+            const voice = await this.getVoice(id);
+            if (voice) return voice;
+            if (Date.now() >= deadline) break;
+            await this.sleep(20);
+        } while (Date.now() < deadline);
+        throw new Error(`Voice ${id} is still unavailable; queued creation may still apply or may have failed`);
     }
 
     async deleteVoice(name: string): Promise<boolean> {

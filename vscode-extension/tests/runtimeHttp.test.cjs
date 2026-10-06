@@ -144,3 +144,77 @@ test('mutation timeout leaves enough time for the five-second apply acknowledgem
     await runtime.getPattern('p');
     assert.deepEqual(delays, [6000, 2000]);
 });
+
+test('create and sample load expose queued receipts with no fabricated resource fields', async (t) => {
+    const receipt = { operation: 'create_voice', id: '2', name: 'preview', state: 'queued', pending: true };
+    const calls = captureFetch(t, 202, receipt);
+    assert.deepEqual(await client().createVoice({ name: 'preview', synth_name: 'test', group_path: '1' }), receipt);
+    assert.equal(calls[0].path, '/voices');
+    receipt.operation = 'load_sample';
+    delete receipt.name;
+    assert.deepEqual(await client().loadSample('a.wav', '2'), receipt);
+    assert.deepEqual(calls[1], { path: '/samples', method: 'POST', body: { id: '2', path: 'a.wav' } });
+});
+
+test('voice publication wait polls the receipt ID and reports uncertainty on expiry', async (t) => {
+    const runtime = client();
+    const reads = [];
+    const voice = { name: 'preview', synth_name: 'test' };
+    runtime.getVoice = async id => { reads.push(id); return reads.length === 3 ? voice : null; };
+    runtime.sleep = async () => {};
+    assert.equal(await runtime.waitForVoice('2'), voice);
+    assert.deepEqual(reads, ['2', '2', '2']);
+    runtime.getVoice = async () => null;
+    await assert.rejects(runtime.waitForVoice('2', 0), /still unavailable; queued creation may still apply or may have failed/);
+});
+
+test('create queues closed and unsupported edits retain the exact HTTP diagnostics', async (t) => {
+    captureFetch(t, 503, { error: 'queue_closed', message: 'Channel closed' });
+    await assert.rejects(client().createVoice({ name: 'preview' }), /HTTP 503:.*Channel closed/);
+    await assert.rejects(client().loadSample('a.wav'), /HTTP 503:.*Channel closed/);
+    global.fetch = async () => new Response(JSON.stringify({ error: 'unsupported', message: 'Unsupported HTTP edit fields: gain; no edits queued' }), { status: 422 });
+    await assert.rejects(client().updateVoice('v', { params: { cutoff: 321 }, gain: 0.5 }), /HTTP 422:.*gain; no edits queued/);
+});
+
+test('sample browser waits for readable voice publication before preview notes and UI state', async (t) => {
+    const { SampleBrowser } = loadSource('views/sampleBrowser.ts');
+    const browser = Object.create(SampleBrowser.prototype);
+    const calls = [];
+    let publish;
+    const publication = new Promise(resolve => { publish = resolve; });
+    const runtime = {
+        createVoice: async payload => { calls.push(['create', payload.name]); return { operation: 'create_voice', id: '2', state: 'queued', pending: true }; },
+        waitForVoice: async id => { calls.push(['wait', id]); return publication; },
+        noteOn: async (...args) => calls.push(['note', ...args]),
+    };
+    browser._store = { runtime, state: { samples: [{ id: '42', synthdef_name: 'test', sample_rate: 48000, num_frames: 48000 }] } };
+    browser._panel = { webview: { postMessage: message => calls.push(['ui', message.type]) } };
+    browser._stopSamplePlayback = async () => {};
+    const preview = browser._playSampleFull('42');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, [['create', '_vibelang_chopping_preview'], ['wait', '2']]);
+    publish({ name: '_vibelang_chopping_preview' });
+    await preview;
+    assert.deepEqual(calls.slice(2), [['note', '_vibelang_chopping_preview', 60, 100], ['ui', 'playbackStarted']]);
+});
+
+test('unpublished voice leaves sample preview without note-on or playback-started feedback', async (t) => {
+    const { SampleBrowser } = loadSource('views/sampleBrowser.ts');
+    const browser = Object.create(SampleBrowser.prototype);
+    const calls = [];
+    browser._store = {
+        runtime: {
+            createVoice: async () => ({ operation: 'create_voice', id: '2', state: 'queued', pending: true }),
+            waitForVoice: async () => { throw new Error('still unavailable; queued creation may still apply or may have failed'); },
+            noteOn: async () => calls.push('note'),
+        },
+        state: { samples: [{ id: '42', synthdef_name: 'test' }] },
+    };
+    browser._stopSamplePlayback = async () => {};
+    browser._panel = { webview: { postMessage: () => calls.push('ui') } };
+    const original = console.error;
+    console.error = () => {};
+    t.after(() => { console.error = original; });
+    await browser._playSampleFull('42');
+    assert.deepEqual(calls, []);
+});

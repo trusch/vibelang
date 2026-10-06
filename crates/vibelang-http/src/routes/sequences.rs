@@ -13,8 +13,8 @@ use vibelang_core::{
 
 use crate::{
     models::{
-        ErrorResponse, JsonObject, Sequence, SequenceClip, SequenceCreate, SequenceStartRequest,
-        SequenceUpdate,
+        reject_unsupported_fields, ErrorResponse, JsonObject, QueuedOperation, Sequence,
+        SequenceClip, SequenceCreate, SequenceStartRequest, SequenceUpdate,
     },
     AppState,
 };
@@ -114,7 +114,7 @@ pub async fn get_sequence(
 /// PATCH /sequences/:id - Update sequence by ID or name
 ///
 /// Note: Sequence updates (`clips` and `loop_beats`) are not supported via API
-/// and require script reload. This endpoint currently returns the current state.
+/// and require script reload. Non-null unsupported fields reject the whole edit.
 pub async fn update_sequence(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
@@ -122,13 +122,11 @@ pub async fn update_sequence(
 ) -> Result<Json<Sequence>, (StatusCode, Json<ErrorResponse>)> {
     let _sequence_id = resolve_sequence_id(&state, &id).await?;
 
-    // Note: clips and loop_beats updates require script reload
-    if update.clips.is_some() || update.loop_beats.is_some() {
-        tracing::warn!(
-            "Sequence {} update requested clips or loop_beats change, which requires script reload",
-            id
-        );
-    }
+    reject_unsupported_fields(&[
+        ("loop_beats", update.loop_beats.is_some()),
+        ("clips", update.clips.is_some()),
+    ])
+    .map_err(|error| (StatusCode::UNPROCESSABLE_ENTITY, Json(error)))?;
 
     get_sequence(State(state), Path(id)).await
 }
@@ -261,10 +259,14 @@ fn api_clip_to_clip(clip: &SequenceClip) -> Option<Clip> {
 }
 
 /// POST /sequences - Create a new sequence
+///
+/// Returns 202 after enqueue, with no own processing/backend acknowledgement.
+/// Late errors remain in the runtime's existing error/barrier path and cannot
+/// be reported by this response. GET can observe later core publication.
 pub async fn create_sequence(
     State(state): State<Arc<AppState>>,
     Json(JsonObject(req)): Json<JsonObject<SequenceCreate>>,
-) -> Result<(StatusCode, Json<Sequence>), (StatusCode, Json<ErrorResponse>)> {
+) -> Result<(StatusCode, Json<QueuedOperation>), (StatusCode, Json<ErrorResponse>)> {
     // Generate sequence ID from name hash
     let sequence_id = state
         .with_state(|s| {
@@ -300,32 +302,22 @@ pub async fn create_sequence(
         .await
     {
         return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse::internal(&format!(
-                "Failed to create sequence: {}",
-                e
-            ))),
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(ErrorResponse::new(
+                "queue_closed",
+                &format!("Failed to create sequence: {}", e),
+            )),
         ));
     }
 
-    // Return the created sequence
-    let sequence = state
-        .with_state(|s| {
-            s.sequences
-                .get(&sequence_id)
-                .map(|ss| sequence_to_api(&sequence_id, ss))
-        })
-        .await;
-
-    match sequence {
-        Some(seq) => Ok((StatusCode::CREATED, Json(seq))),
-        None => Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse::internal(
-                "Sequence created but not found in state",
-            )),
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(QueuedOperation::new(
+            "create_sequence",
+            sequence_id.raw().to_string(),
+            Some(req.name),
         )),
-    }
+    ))
 }
 
 /// DELETE /sequences/:id - Delete a sequence by ID or name

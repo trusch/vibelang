@@ -510,6 +510,7 @@ ${id}_pattern.start();`;
                 return;
             }
 
+            await runtime.waitForVoice(voice.id);
             this._testVoiceActive = true;
             this._activeTestNotes.add(60);
 
@@ -638,6 +639,7 @@ ${paramsCode}
                 return;
             }
 
+            await runtime.waitForVoice(voice.id);
             this._testVoiceActive = true;
             this._activeTestNotes.add(60);
 
@@ -767,6 +769,7 @@ ${paramsCode}
                     this._panel.webview.postMessage({ type: 'testStopped' });
                     return;
                 }
+                await runtime.waitForVoice(voice.id);
                 this._testVoiceActive = true;
                 this._currentTestSynthdef = synthdefName;
             }
@@ -852,6 +855,7 @@ ${paramsCode}
                     vscode.window.showErrorMessage(`Failed to create test voice for sample ${sampleId}`);
                     return;
                 }
+                await runtime.waitForVoice(voice.id);
                 this._testVoiceActive = true;
                 this._currentTestSynthdef = sampleId;
             }
@@ -1033,13 +1037,16 @@ ${paramsCode}
             const voiceName = '_vibelang_chopping_preview';
             this._choppingPlaybackVoice = voiceName;
 
-            await runtime.createVoice({
+            const voice = await runtime.createVoice({
                 name: voiceName,
                 synth_name: sample.synthdef_name,
                 group_path: 'main',
                 polyphony: 1,
                 gain: 0.7,
             });
+
+            if (!voice) throw new Error('No queued voice creation response');
+            await runtime.waitForVoice(voice.id);
 
             // Play the sample
             await runtime.noteOn(voiceName, 60, 100);
