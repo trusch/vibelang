@@ -136,6 +136,8 @@ pub async fn set_effect_param(
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let effect_id = resolve_effect_id(&state, &id).await?;
 
+    req.immediate_duration()?;
+
     if let Err(e) = state
         .send(
             EffectMessage::SetParam {

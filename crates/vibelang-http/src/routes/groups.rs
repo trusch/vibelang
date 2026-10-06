@@ -253,7 +253,7 @@ pub async fn set_group_param(
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let group_id = resolve_group_id(&state, &id).await?;
 
-    // For now, just set the param directly (fades can be added later)
+    req.immediate_duration()?;
     if let Err(e) = state
         .send(
             GroupMessage::SetParam {

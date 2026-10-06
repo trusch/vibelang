@@ -336,3 +336,6 @@ mod group_control_tests;
 
 #[cfg(test)]
 mod ui_extension_tests;
+
+#[cfg(test)]
+mod param_duration_tests;

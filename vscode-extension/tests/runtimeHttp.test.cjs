@@ -253,3 +253,30 @@ test('full sample preview surfaces group errors without a dependent request or p
         assert.ok(errors[0].includes(message));
     }
 });
+
+
+test('all exported param setters reject nonfinite duration before JSON null coercion', async (t) => {
+    const calls = captureFetch(t);
+    const runtime = client();
+    for (const [method, entity] of [['setGroupParam', 'g/main'], ['setVoiceParam', 'lead'], ['setEffectParam', 'insert']]) {
+        for (const duration of [NaN, Infinity, -Infinity]) {
+            await assert.rejects(runtime[method](entity, 'cutoff', 271, duration),
+                /fadeBeats must be finite; no parameter change sent/);
+        }
+    }
+    assert.deepEqual(calls, []);
+});
+
+test('exported param setters preserve literal duration and absent/null/zero serialization', async (t) => {
+    const calls = captureFetch(t);
+    const runtime = client();
+    for (const [method, entity, endpoint] of [['setGroupParam', 'g/main', '/groups/g%2Fmain/params/cutoff'],
+        ['setVoiceParam', 'lead', '/voices/lead/params/cutoff'], ['setEffectParam', 'insert', '/effects/insert/params/cutoff']]) {
+        for (const duration of [undefined, null, 0, 4, -1.5]) {
+            await runtime[method](entity, 'cutoff', 271, duration);
+            assert.deepEqual(calls.at(-1), { path: endpoint, method: 'PUT', body:
+                duration === undefined ? { value: 271 } : { value: 271, fade_beats: duration } });
+        }
+    }
+    assert.equal(calls.length, 15);
+});

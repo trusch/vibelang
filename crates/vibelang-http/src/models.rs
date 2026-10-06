@@ -241,7 +241,37 @@ pub struct GroupUpdate {
 #[derive(Debug, Deserialize)]
 pub struct ParamSet {
     pub value: f32,
+    /// Absent, null, or zero sets immediately. Positive durations require /fades.
     pub fade_beats: Option<f64>,
+}
+
+impl ParamSet {
+    pub(crate) fn immediate_duration(
+        &self,
+    ) -> Result<(), (axum::http::StatusCode, axum::Json<ErrorResponse>)> {
+        use axum::{http::StatusCode, Json};
+
+        if let Some(duration) = self.fade_beats {
+            if !duration.is_finite() || duration < 0.0 {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    Json(ErrorResponse::bad_request(
+                        "fade_beats must be finite and nonnegative; no parameter change queued",
+                    )),
+                ));
+            }
+            if duration > 0.0 {
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Json(ErrorResponse::new(
+                        "unsupported",
+                        "positive fade_beats is unsupported by parameter setters; use /fades for duration in beats, or omit it or use 0 for an immediate set; no parameter change queued",
+                    )),
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 // =============================================================================

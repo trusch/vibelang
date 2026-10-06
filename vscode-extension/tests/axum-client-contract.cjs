@@ -237,7 +237,32 @@ async function extensionScenario(scenario) {
     }
 }
 
+async function durationSettersScenario() {
+    const calls = [
+        timing => runtime.setGroupParam('g/main', 'amp', 0.25, timing),
+        timing => runtime.setVoiceParam('lead', 'cutoff', 263, timing),
+        timing => runtime.setEffectParam('insert', 'cutoff', 487, timing),
+    ];
+    for (const call of calls) {
+        await assert.rejects(call(4), /HTTP 422:.*positive fade_beats.*no parameter change queued/);
+        await assert.rejects(call(-1.5), /HTTP 400:.*fade_beats must be finite and nonnegative/);
+        for (const timing of [NaN, Infinity, -Infinity]) {
+            const before = requests.length;
+            await assert.rejects(call(timing), /fadeBeats must be finite; no parameter change sent/);
+            assert.equal(requests.length, before, 'nonfinite JS must not serialize into null');
+        }
+        for (const timing of [undefined, null, 0]) await call(timing);
+    }
+    assert.equal(requests.length, 15);
+}
+
 async function main() {
+    if (process.argv[2] === 'duration-setters') {
+        await durationSettersScenario();
+        assert.equal(sourceAccesses, 0);
+        process.stdout.write(JSON.stringify({ kind: 'done', requests: requests.length, errors, sourceAccesses }) + '\n');
+        return;
+    }
     if (process.argv[2].startsWith('extension-')) {
         await extensionScenario(process.argv[2]);
         assert.equal(sourceAccesses, 0);

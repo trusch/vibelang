@@ -440,12 +440,16 @@ export class RuntimeManager {
         return this.post<Group>(`/groups/${encodeURIComponent(path)}/unsolo`);
     }
 
+    /** Absent/null/zero duration sets immediately; positive duration receives HTTP 422. Use /fades. */
     async setGroupParam(
         path: string,
         param: string,
         value: number,
-        fadeBeats?: number
+        fadeBeats?: number | null
     ): Promise<void> {
+        if (fadeBeats != null && !Number.isFinite(fadeBeats)) {
+            throw new Error('fadeBeats must be finite; no parameter change sent');
+        }
         await this.put(`/groups/${encodeURIComponent(path)}/params/${param}`, {
             value,
             fade_beats: fadeBeats,
@@ -492,12 +496,16 @@ export class RuntimeManager {
         await this.post(`/voices/${encodeURIComponent(name)}/unmute`);
     }
 
+    /** Absent/null/zero duration sets immediately; positive duration receives HTTP 422. Use /fades. */
     async setVoiceParam(
         name: string,
         param: string,
         value: number,
-        fadeBeats?: number
+        fadeBeats?: number | null
     ): Promise<void> {
+        if (fadeBeats != null && !Number.isFinite(fadeBeats)) {
+            throw new Error('fadeBeats must be finite; no parameter change sent');
+        }
         await this.put(`/voices/${encodeURIComponent(name)}/params/${param}`, {
             value,
             fade_beats: fadeBeats,
@@ -611,12 +619,16 @@ export class RuntimeManager {
         return this.delete(`/effects/${encodeURIComponent(id)}`);
     }
 
+    /** Absent/null/zero duration sets immediately; positive duration receives HTTP 422. Use /fades. */
     async setEffectParam(
         id: string,
         param: string,
         value: number,
-        fadeBeats?: number
+        fadeBeats?: number | null
     ): Promise<void> {
+        if (fadeBeats != null && !Number.isFinite(fadeBeats)) {
+            throw new Error('fadeBeats must be finite; no parameter change sent');
+        }
         await this.put(`/effects/${encodeURIComponent(id)}/params/${param}`, {
             value,
             fade_beats: fadeBeats,

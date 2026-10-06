@@ -256,6 +256,8 @@ pub async fn set_voice_param(
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let voice_id = resolve_voice_id(&state, &id).await?;
 
+    req.immediate_duration()?;
+
     if let Err(e) = state
         .send(
             VoiceMessage::SetParam {

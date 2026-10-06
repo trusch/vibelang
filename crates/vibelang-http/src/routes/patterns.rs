@@ -330,6 +330,7 @@ pub async fn set_pattern_param(
     let pattern_id = resolve_pattern_id(&state, &id).await?;
 
     checked_params(&ParamMap::from([(param.clone(), req.value)]))?;
+    req.immediate_duration()?;
     apply(
         &state,
         PatternMessage::Edit {
