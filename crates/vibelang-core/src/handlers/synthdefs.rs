@@ -107,6 +107,17 @@ impl<B: Backend> SynthDefsHandler<B> {
     }
 
     async fn load_one(&self, name: &str, data: &[u8]) -> Result<()> {
+        let failures = self.load_errors(name, data).await?;
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::OperationsFailed {
+                failures: failures.into_iter().map(Error::backend_msg).collect(),
+            })
+        }
+    }
+
+    pub(crate) async fn load_errors(&self, name: &str, data: &[u8]) -> Result<Vec<String>> {
         tracing::debug!(
             "SynthDefsHandler: loading synthdef '{}' ({} bytes)",
             name,
@@ -167,9 +178,7 @@ impl<B: Backend> SynthDefsHandler<B> {
                 state.input_routes = current_input_routes;
             }
         }
-        self.routes.retire_input_ports().await?;
-
-        Ok(())
+        Ok(self.routes.retire_input_ports_errors().await)
     }
 }
 

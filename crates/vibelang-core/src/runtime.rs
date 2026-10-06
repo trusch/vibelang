@@ -59,9 +59,10 @@ use crate::state::{State, VoiceRole};
 use crate::traits::Midi;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::traits::Recordings;
+#[cfg(test)]
+use crate::traits::SynthDefs;
 use crate::traits::{
-    Effects, Fades, Groups, Melodies, Patterns, Samples, Sequences, Sfz, SynthDefs, Transport,
-    Voices,
+    Effects, Fades, Groups, Melodies, Patterns, Samples, Sequences, Sfz, Transport, Voices,
 };
 use crate::transport_snapshot::TransportSnapshot;
 use crate::types::VoiceId;
@@ -650,6 +651,23 @@ impl<B: Backend> Runtime<B> {
         }
     }
 
+    fn record_input_retirement_errors(&mut self, failures: Vec<String>) {
+        for message in failures {
+            let error = Error::backend_msg(message);
+            let recorded = self.pending_errors.iter().any(|pending| {
+                matches!((pending, &error), (Error::Backend(old), Error::Backend(new)) if old == new)
+            });
+            if !recorded {
+                self.pending_errors.push(error);
+            }
+        }
+    }
+
+    async fn collect_input_retirement_errors(&mut self) {
+        let failures = self.routes.take_input_retirement_errors().await;
+        self.record_input_retirement_errors(failures);
+    }
+
     /// Handle a single message.
     async fn handle_message(&mut self, msg: Message) -> Result<()> {
         let (msg, notify) = match msg {
@@ -706,7 +724,11 @@ impl<B: Backend> Runtime<B> {
 
             // SynthDefs
             Message::SynthDef(synthdef_msg) => match synthdef_msg {
-                SynthDefMessage::Load { name, data } => self.synthdefs.load(&name, &data).await,
+                SynthDefMessage::Load { name, data } => {
+                    let failures = self.synthdefs.load_errors(&name, &data).await?;
+                    self.record_input_retirement_errors(failures);
+                    Ok(())
+                }
             },
 
             // Samples
@@ -908,6 +930,7 @@ impl<B: Backend> Runtime<B> {
                         self.tick_effect_retirements().await;
                         self.tick_voice_retirements().await;
                         self.tick_group_retirements().await;
+                        self.collect_input_retirement_errors().await;
                         let backend = self.backend.clone();
                         #[cfg(feature = "midi")]
                         self.collect_scheduled_midi_errors();
@@ -926,6 +949,7 @@ impl<B: Backend> Runtime<B> {
                         self.tick_effect_retirements().await;
                         self.tick_voice_retirements().await;
                         self.tick_group_retirements().await;
+                        self.collect_input_retirement_errors().await;
                         #[cfg(feature = "midi")]
                         self.collect_scheduled_midi_errors();
                         let failures = std::mem::take(&mut self.pending_errors);
@@ -1698,6 +1722,7 @@ impl<B: Backend> Runtime<B> {
         self.tick_effect_retirements().await;
         self.tick_voice_retirements().await;
         self.tick_group_retirements().await;
+        self.collect_input_retirement_errors().await;
         let notifies = std::mem::take(&mut self.deferred_sync_notifies);
         let backend = self.backend.clone();
         #[cfg(feature = "midi")]

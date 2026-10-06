@@ -1263,6 +1263,7 @@ pub struct State {
     node_input_bus_dependencies: HashMap<NodeId, HashSet<BusId>>,
     node_input_ports: HashMap<NodeId, Vec<InputPort>>,
     pub(crate) retiring_input_ports: Vec<InputPortRetirement>,
+    pub(crate) input_retirement_errors: Vec<String>,
     pub(crate) failed_input_route_creations:
         Vec<((VoiceId, String, crate::handlers::InputRouteSrc), NodeId)>,
     deferred_audio_bus_returns: HashMap<BusId, u8>,
@@ -1653,6 +1654,7 @@ impl Default for State {
             node_input_bus_dependencies: HashMap::new(),
             node_input_ports: HashMap::new(),
             retiring_input_ports: Vec::new(),
+            input_retirement_errors: Vec::new(),
             failed_input_route_creations: Vec::new(),
             deferred_audio_bus_returns: HashMap::new(),
             deferred_control_bus_returns: HashSet::new(),

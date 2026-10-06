@@ -670,9 +670,21 @@ impl<B: Backend> RoutesHandler<B> {
     /// detached bus until their voice owner confirms retirement. Rebinding a
     /// new schema cannot prove that an old allocation stopped reading it.
     pub async fn retire_input_ports(&self) -> Result<()> {
+        let failures = self.retire_input_ports_errors().await;
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::OperationsFailed {
+                failures: failures.into_iter().map(Error::backend_msg).collect(),
+            })
+        }
+    }
+
+    // Transfer only after the final await. Runtime records individual errors
+    // synchronously; public callers receive the same complete Result context.
+    pub(crate) async fn retire_input_ports_errors(&self) -> Vec<String> {
         let mut state = self.state.write().await;
         let pending = state.retiring_input_ports.clone();
-        let mut failures = Vec::new();
         for (index, mut port) in pending.into_iter().enumerate().rev() {
             let mut remaining = Vec::new();
             for (key, node) in port.routers {
@@ -692,10 +704,13 @@ impl<B: Backend> RoutesHandler<B> {
                         state.free_node_id(node);
                     }
                     Err(err) => {
-                        failures.push(Error::Backend(format!(
-                            "input router {:?} for {:?}/{}: {}",
-                            node, key.0, key.1, err
-                        )));
+                        let message =
+                            format!("input router {:?} for {:?}/{}: {}", node, key.0, key.1, err);
+                        // History outlives cancellation and successful removal
+                        // of this allocation, including through another handler.
+                        if !state.input_retirement_errors.contains(&message) {
+                            state.input_retirement_errors.push(message);
+                        }
                         remaining.push((key, node));
                     }
                 }
@@ -715,11 +730,11 @@ impl<B: Backend> RoutesHandler<B> {
                 state.retiring_input_ports[index] = port;
             }
         }
-        if failures.is_empty() {
-            Ok(())
-        } else {
-            Err(Error::OperationsFailed { failures })
-        }
+        std::mem::take(&mut state.input_retirement_errors)
+    }
+
+    pub(crate) async fn take_input_retirement_errors(&self) -> Vec<String> {
+        std::mem::take(&mut self.state.write().await.input_retirement_errors)
     }
 
     async fn retire_output_routes(&self, keys: &[(VoiceId, String, RouteDest)]) -> Result<()> {
