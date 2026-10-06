@@ -207,7 +207,11 @@ Status: `GET /loopers`.
 
 ## Direct MIDI output (`MidiDevice` methods)
 
-All use **channel 1–16** in the script. Values are clamped to valid MIDI ranges. Each call also ensures the device is marked for **output** in `ScriptState`.
+All use **channel 1–16** in the script, independent of the handle's default channel. Original integer ranges are checked before narrowing: channel 1–16, note/controller/program and MIDI 1 velocity/value 0–127. Invalid values return a Rhai error and queue nothing. `MidiDevice.channel(n)` also rejects values outside 1–16; its getter retains the legacy internal 0–15 result.
+
+For compatibility, `voice(...).channel(n)` still accepts **zero-based 0–15**. For example, `voice(...).channel(1)` selects musician channel 2, while `midi_device(...).channel(1)` and `device.program_change(1, 42)` select musician channel 1. Prefer configuring the device channel before `.on(device)`.
+
+Calls queue requests in `ScriptState`; successful script evaluation alone confirms authoring, not delivery. Reload applies direct messages even when no graph configuration changes. Each direct write uses the connected output and propagates failures through the reload result / processing barrier; missing outputs and unsupported messages cannot report a successful apply. Earlier writes or graph mutations are not rolled back after a later failure. Program change uses MIDI 1 status `0xC0 | channel` (or a MIDI 1 UMP channel-voice packet on a native UMP transport).
 
 ### MIDI 1.0
 
@@ -221,12 +225,14 @@ All use **channel 1–16** in the script. Values are clamped to valid MIDI range
 
 ### MIDI 2.0 / high resolution (UMP-style payloads)
 
-Encoded for output according to runtime/backend. MIDI 1 gear may receive downscaled traffic.
+The shipped `midir` output transport is a MIDI 1 byte stream on all platforms; device names, OS versions, and MIDI 2 input support do not make it a native UMP output. High-resolution methods fall back deterministically: 16-bit note velocity shifts right 9 bits (translated MIDI 2 note-on velocity stays at least 1, including zero, so it cannot become a MIDI 1 note-off), 32-bit CC/pressure shifts right 25 bits, and unsigned 32-bit bend shifts right 18 bits into the MIDI 1 14-bit range. Note-off preserves the downscaled release velocity. CC/pressure/release-velocity endpoints map to 0 and 127; note-on endpoints map to 1 and 127. This follows the [UMP protocol translation rules](https://amei-music.github.io/midi2.0-docs/amei-pdf/M2-104-UM_v1-1-2_UMP_and_MIDI_2-0_Protocol_Specification.pdf) (D.2.1). Bend center `0x80000000` maps to MIDI 1 center 8192.
+
+An embedding may install an already-connected native UMP `MidiOutputPort` through `Runtime::install_midi_output`; only a transport that confirms native UMP writes receives full-resolution packets. The shipped device opener does not provide a native UMP output driver. Per-note bend/controller have no MIDI 1 equivalent and return structured `MidiOutputUnsupported` errors during apply preflight. Use channel-wide `pitch_bend`/`cc`, or provide a native UMP output. A failed/unavailable transport write returns `MidiOutputFailed`. All direct messages are checked for representability before the batch starts writing.
 
 | Method | Notes |
 |--------|--------|
 | `note_on_hires`, `note_off_hires` | Velocity **0–65535**. |
-| `cc_hires`, `pitch_bend_hires`, `send_per_note_bend`, `send_per_note_cc`, `poly_pressure_hires` | **32‑bit** values clamped to `0 … 0xFFFFFFFF` where applicable. |
+| `cc_hires`, `pitch_bend_hires`, `send_per_note_bend`, `send_per_note_cc`, `poly_pressure_hires` | **32‑bit** values must be in `0 … 0xFFFFFFFF`; invalid integers are rejected. |
 | | Group is fixed **0** on these output helpers in the current API. |
 
 ---

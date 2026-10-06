@@ -1,6 +1,6 @@
 //! Midi trait implementation for MidiHandler.
 
-use super::output::{detect_midi2_capability, send_midi2_event_to_device};
+use super::output::detect_midi2_capability;
 use super::types::convert_new_to_legacy_message;
 use super::MidiHandler;
 use crate::backend::Backend;
@@ -252,6 +252,9 @@ impl<B: Backend> Midi for MidiHandler<B> {
     }
 
     async fn open_output(&self, id: MidiDeviceId) -> Result<()> {
+        if self.has_direct_output(id)? {
+            return Ok(());
+        }
         if is_pipewire_midi_input_id(id) {
             return Err(Error::MidiError(format!(
                 "PipeWire MIDI2 input {:?} cannot be opened for output",
@@ -341,7 +344,7 @@ impl<B: Backend> Midi for MidiHandler<B> {
     }
 
     async fn close(&self, id: MidiDeviceId) -> Result<()> {
-        let mut removed = false;
+        let mut removed = self.close_direct_output(id)?;
 
         #[cfg(target_os = "linux")]
         let alsa_ump_input = self
@@ -404,51 +407,25 @@ impl<B: Backend> Midi for MidiHandler<B> {
         note: u8,
         velocity: u8,
     ) -> Result<()> {
-        let mut outputs = self
-            .outputs
-            .lock()
-            .map_err(|e| Error::MidiError(format!("MIDI outputs lock poisoned: {}", e)))?;
-        let conn = outputs
-            .get_mut(&device)
-            .ok_or_else(|| Error::MidiError(format!("MIDI output {} not open", device.0)))?;
-
-        let msg = [0x90 | (channel & 0x0F), note & 0x7F, velocity & 0x7F];
-        conn.send(&msg)
-            .map_err(|e| Error::MidiError(format!("Failed to send MIDI: {}", e)))?;
-
-        Ok(())
+        self.send_output_event(
+            device,
+            &QueuedMidiEvent::NoteOn {
+                channel,
+                note,
+                velocity,
+            },
+        )
     }
 
     async fn send_note_off(&self, device: MidiDeviceId, channel: u8, note: u8) -> Result<()> {
-        let mut outputs = self
-            .outputs
-            .lock()
-            .map_err(|e| Error::MidiError(format!("MIDI outputs lock poisoned: {}", e)))?;
-        let conn = outputs
-            .get_mut(&device)
-            .ok_or_else(|| Error::MidiError(format!("MIDI output {} not open", device.0)))?;
-
-        let msg = [0x80 | (channel & 0x0F), note & 0x7F, 0];
-        conn.send(&msg)
-            .map_err(|e| Error::MidiError(format!("Failed to send MIDI: {}", e)))?;
-
-        Ok(())
+        self.send_output_event(device, &QueuedMidiEvent::NoteOff { channel, note })
     }
 
     async fn send_cc(&self, device: MidiDeviceId, channel: u8, cc: u8, value: u8) -> Result<()> {
-        let mut outputs = self
-            .outputs
-            .lock()
-            .map_err(|e| Error::MidiError(format!("MIDI outputs lock poisoned: {}", e)))?;
-        let conn = outputs
-            .get_mut(&device)
-            .ok_or_else(|| Error::MidiError(format!("MIDI output {} not open", device.0)))?;
-
-        let msg = [0xB0 | (channel & 0x0F), cc & 0x7F, value & 0x7F];
-        conn.send(&msg)
-            .map_err(|e| Error::MidiError(format!("Failed to send MIDI: {}", e)))?;
-
-        Ok(())
+        self.send_output_event(
+            device,
+            &QueuedMidiEvent::ControlChange { channel, cc, value },
+        )
     }
 
     async fn route_keyboard(&self, device: MidiDeviceId, voice: VoiceId) -> Result<()> {
@@ -689,23 +666,7 @@ impl<B: Backend> Midi for MidiHandler<B> {
     // =========================================================================
 
     async fn send_pitch_bend(&self, device: MidiDeviceId, channel: u8, value: i16) -> Result<()> {
-        let mut outputs = self
-            .outputs
-            .lock()
-            .map_err(|e| Error::MidiError(format!("MIDI outputs lock poisoned: {}", e)))?;
-        let conn = outputs
-            .get_mut(&device)
-            .ok_or_else(|| Error::MidiError(format!("MIDI output {} not open", device.0)))?;
-
-        let unsigned = (value + 8192) as u16;
-        let lsb = (unsigned & 0x7F) as u8;
-        let msb = ((unsigned >> 7) & 0x7F) as u8;
-
-        let msg = [0xE0 | (channel & 0x0F), lsb, msb];
-        conn.send(&msg)
-            .map_err(|e| Error::MidiError(format!("Failed to send MIDI pitch bend: {}", e)))?;
-
-        Ok(())
+        self.send_output_event(device, &QueuedMidiEvent::PitchBend { channel, value })
     }
 
     // =========================================================================
@@ -740,25 +701,15 @@ impl<B: Backend> Midi for MidiHandler<B> {
         attribute_value: u16,
     ) -> Result<()> {
         let event = QueuedMidiEvent::Midi2NoteOn {
-            group: group & 0x0F,
-            channel: channel & 0x0F,
-            note: note & 0x7F,
+            group,
+            channel,
+            note,
             velocity,
             attribute_type,
             attribute_value,
         };
 
-        let capability = self.midi2_capability(device);
-        let mut outputs = self
-            .outputs
-            .lock()
-            .map_err(|e| Error::MidiError(format!("MIDI outputs lock poisoned: {}", e)))?;
-        let conn = outputs
-            .get_mut(&device)
-            .ok_or_else(|| Error::MidiError(format!("MIDI output {} not open", device.0)))?;
-
-        send_midi2_event_to_device(conn, &event, capability)
-            .map_err(|e| Error::MidiError(format!("Failed to send MIDI 2.0 note on: {}", e)))?;
+        self.send_output_event(device, &event)?;
 
         tracing::trace!(
             "Sent MIDI 2.0 note on: device={}, g={}, ch={}, note={}, vel={}",
@@ -781,25 +732,15 @@ impl<B: Backend> Midi for MidiHandler<B> {
         velocity: u16,
     ) -> Result<()> {
         let event = QueuedMidiEvent::Midi2NoteOff {
-            group: group & 0x0F,
-            channel: channel & 0x0F,
-            note: note & 0x7F,
+            group,
+            channel,
+            note,
             velocity,
             attribute_type: 0,
             attribute_value: 0,
         };
 
-        let capability = self.midi2_capability(device);
-        let mut outputs = self
-            .outputs
-            .lock()
-            .map_err(|e| Error::MidiError(format!("MIDI outputs lock poisoned: {}", e)))?;
-        let conn = outputs
-            .get_mut(&device)
-            .ok_or_else(|| Error::MidiError(format!("MIDI output {} not open", device.0)))?;
-
-        send_midi2_event_to_device(conn, &event, capability)
-            .map_err(|e| Error::MidiError(format!("Failed to send MIDI 2.0 note off: {}", e)))?;
+        self.send_output_event(device, &event)?;
 
         Ok(())
     }
@@ -813,23 +754,13 @@ impl<B: Backend> Midi for MidiHandler<B> {
         value: u32,
     ) -> Result<()> {
         let event = QueuedMidiEvent::Midi2ControlChange {
-            group: group & 0x0F,
-            channel: channel & 0x0F,
-            controller: controller & 0x7F,
+            group,
+            channel,
+            controller,
             value,
         };
 
-        let capability = self.midi2_capability(device);
-        let mut outputs = self
-            .outputs
-            .lock()
-            .map_err(|e| Error::MidiError(format!("MIDI outputs lock poisoned: {}", e)))?;
-        let conn = outputs
-            .get_mut(&device)
-            .ok_or_else(|| Error::MidiError(format!("MIDI output {} not open", device.0)))?;
-
-        send_midi2_event_to_device(conn, &event, capability)
-            .map_err(|e| Error::MidiError(format!("Failed to send MIDI 2.0 CC: {}", e)))?;
+        self.send_output_event(device, &event)?;
 
         tracing::trace!(
             "Sent MIDI 2.0 CC: device={}, g={}, ch={}, cc={}, val={}",
@@ -851,22 +782,12 @@ impl<B: Backend> Midi for MidiHandler<B> {
         value: u32,
     ) -> Result<()> {
         let event = QueuedMidiEvent::Midi2PitchBend {
-            group: group & 0x0F,
-            channel: channel & 0x0F,
+            group,
+            channel,
             value,
         };
 
-        let capability = self.midi2_capability(device);
-        let mut outputs = self
-            .outputs
-            .lock()
-            .map_err(|e| Error::MidiError(format!("MIDI outputs lock poisoned: {}", e)))?;
-        let conn = outputs
-            .get_mut(&device)
-            .ok_or_else(|| Error::MidiError(format!("MIDI output {} not open", device.0)))?;
-
-        send_midi2_event_to_device(conn, &event, capability)
-            .map_err(|e| Error::MidiError(format!("Failed to send MIDI 2.0 pitch bend: {}", e)))?;
+        self.send_output_event(device, &event)?;
 
         Ok(())
     }
@@ -879,33 +800,14 @@ impl<B: Backend> Midi for MidiHandler<B> {
         note: u8,
         value: u32,
     ) -> Result<()> {
-        let capability = self.midi2_capability(device);
-
-        if capability == MidiOutputCapability::Midi1Only {
-            tracing::debug!(
-                "Skipping per-note pitch bend to MIDI 1.0 device {}",
-                device.0
-            );
-            return Ok(());
-        }
-
         let event = QueuedMidiEvent::Midi2PerNotePitchBend {
-            group: group & 0x0F,
-            channel: channel & 0x0F,
-            note: note & 0x7F,
+            group,
+            channel,
+            note,
             value,
         };
 
-        let mut outputs = self
-            .outputs
-            .lock()
-            .map_err(|e| Error::MidiError(format!("MIDI outputs lock poisoned: {}", e)))?;
-        let conn = outputs
-            .get_mut(&device)
-            .ok_or_else(|| Error::MidiError(format!("MIDI output {} not open", device.0)))?;
-
-        send_midi2_event_to_device(conn, &event, capability)
-            .map_err(|e| Error::MidiError(format!("Failed to send per-note pitch bend: {}", e)))?;
+        self.send_output_event(device, &event)?;
 
         tracing::trace!(
             "Sent per-note pitch bend: device={}, note={}, val={}",
@@ -926,34 +828,15 @@ impl<B: Backend> Midi for MidiHandler<B> {
         controller: u8,
         value: u32,
     ) -> Result<()> {
-        let capability = self.midi2_capability(device);
-
-        if capability == MidiOutputCapability::Midi1Only {
-            tracing::debug!(
-                "Skipping per-note controller to MIDI 1.0 device {}",
-                device.0
-            );
-            return Ok(());
-        }
-
         let event = QueuedMidiEvent::Midi2PerNoteController {
-            group: group & 0x0F,
-            channel: channel & 0x0F,
-            note: note & 0x7F,
+            group,
+            channel,
+            note,
             controller,
             value,
         };
 
-        let mut outputs = self
-            .outputs
-            .lock()
-            .map_err(|e| Error::MidiError(format!("MIDI outputs lock poisoned: {}", e)))?;
-        let conn = outputs
-            .get_mut(&device)
-            .ok_or_else(|| Error::MidiError(format!("MIDI output {} not open", device.0)))?;
-
-        send_midi2_event_to_device(conn, &event, capability)
-            .map_err(|e| Error::MidiError(format!("Failed to send per-note controller: {}", e)))?;
+        self.send_output_event(device, &event)?;
 
         Ok(())
     }
@@ -967,24 +850,13 @@ impl<B: Backend> Midi for MidiHandler<B> {
         pressure: u32,
     ) -> Result<()> {
         let event = QueuedMidiEvent::Midi2PolyPressure {
-            group: group & 0x0F,
-            channel: channel & 0x0F,
-            note: note & 0x7F,
+            group,
+            channel,
+            note,
             pressure,
         };
 
-        let capability = self.midi2_capability(device);
-        let mut outputs = self
-            .outputs
-            .lock()
-            .map_err(|e| Error::MidiError(format!("MIDI outputs lock poisoned: {}", e)))?;
-        let conn = outputs
-            .get_mut(&device)
-            .ok_or_else(|| Error::MidiError(format!("MIDI output {} not open", device.0)))?;
-
-        send_midi2_event_to_device(conn, &event, capability).map_err(|e| {
-            Error::MidiError(format!("Failed to send MIDI 2.0 poly pressure: {}", e))
-        })?;
+        self.send_output_event(device, &event)?;
 
         Ok(())
     }
@@ -997,23 +869,12 @@ impl<B: Backend> Midi for MidiHandler<B> {
         pressure: u32,
     ) -> Result<()> {
         let event = QueuedMidiEvent::Midi2ChannelPressure {
-            group: group & 0x0F,
-            channel: channel & 0x0F,
+            group,
+            channel,
             pressure,
         };
 
-        let capability = self.midi2_capability(device);
-        let mut outputs = self
-            .outputs
-            .lock()
-            .map_err(|e| Error::MidiError(format!("MIDI outputs lock poisoned: {}", e)))?;
-        let conn = outputs
-            .get_mut(&device)
-            .ok_or_else(|| Error::MidiError(format!("MIDI output {} not open", device.0)))?;
-
-        send_midi2_event_to_device(conn, &event, capability).map_err(|e| {
-            Error::MidiError(format!("Failed to send MIDI 2.0 channel pressure: {}", e))
-        })?;
+        self.send_output_event(device, &event)?;
 
         Ok(())
     }
@@ -1032,26 +893,15 @@ impl<B: Backend> Midi for MidiHandler<B> {
         };
 
         let event = QueuedMidiEvent::Midi2ProgramChange {
-            group: group & 0x0F,
-            channel: channel & 0x0F,
-            program: program & 0x7F,
+            group,
+            channel,
+            program,
             bank_valid,
             bank_msb,
             bank_lsb,
         };
 
-        let capability = self.midi2_capability(device);
-        let mut outputs = self
-            .outputs
-            .lock()
-            .map_err(|e| Error::MidiError(format!("MIDI outputs lock poisoned: {}", e)))?;
-        let conn = outputs
-            .get_mut(&device)
-            .ok_or_else(|| Error::MidiError(format!("MIDI output {} not open", device.0)))?;
-
-        send_midi2_event_to_device(conn, &event, capability).map_err(|e| {
-            Error::MidiError(format!("Failed to send MIDI 2.0 program change: {}", e))
-        })?;
+        self.send_output_event(device, &event)?;
 
         Ok(())
     }

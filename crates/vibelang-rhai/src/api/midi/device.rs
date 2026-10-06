@@ -49,6 +49,22 @@ pub struct MidiDevice {
 }
 
 impl MidiDevice {
+    fn output_value(
+        action: &str,
+        param: &str,
+        value: i64,
+        min: i64,
+        max: i64,
+    ) -> Result<i64, Box<EvalAltResult>> {
+        if !(min..=max).contains(&value) {
+            return Err(format!(
+                "{action}(): {param}={value} is outside {min}..={max}; no MIDI message was queued"
+            )
+            .into());
+        }
+        Ok(value)
+    }
+
     fn output_endpoint(&self, action: &str) -> Result<MidiOutputEndpoint, Box<EvalAltResult>> {
         resolve_midi_output_endpoint(&self.name).map_err(|error| {
             Box::new(EvalAltResult::ErrorRuntime(
@@ -130,7 +146,7 @@ impl MidiDevice {
     /// This is consistent with `on_note_channel()` which also accepts 1-16.
     ///
     /// # Arguments
-    /// * `ch` - MIDI channel (1-16, will be clamped)
+    /// * `ch` - MIDI channel (1-16; other values return an error)
     ///
     /// # Example
     /// ```rhai
@@ -139,13 +155,12 @@ impl MidiDevice {
     /// voice("bass").on(synth_ch1).apply();
     /// voice("lead").on(synth_ch2).apply();
     /// ```
-    pub fn channel(mut self, ch: i64) -> Self {
-        // User-facing: 1-16, internally: 0-15
-        self.channel = (ch.clamp(1, 16) - 1) as u8;
-        self
+    pub fn channel(mut self, ch: i64) -> Result<Self, Box<EvalAltResult>> {
+        self.channel = (Self::output_value("channel", "channel", ch, 1, 16)? - 1) as u8;
+        Ok(self)
     }
 
-    /// Get the MIDI channel.
+    /// Get the stored zero-based MIDI channel (0-15), for compatibility.
     pub fn get_channel(&mut self) -> i64 {
         self.channel as i64
     }
@@ -303,17 +318,26 @@ impl MidiDevice {
     /// * `channel` - MIDI channel (1-16, internally converted to 0-15)
     /// * `note` - Note number (0-127)
     /// * `velocity` - Velocity (0-127)
-    pub fn note_on(&mut self, channel: i64, note: i64, velocity: i64) {
+    pub fn note_on(
+        &mut self,
+        channel: i64,
+        note: i64,
+        velocity: i64,
+    ) -> Result<(), Box<EvalAltResult>> {
+        let channel = Self::output_value("note_on", "channel", channel, 1, 16)?;
+        let note = Self::output_value("note_on", "note", note, 0, 127)?;
+        let velocity = Self::output_value("note_on", "velocity", velocity, 0, 127)?;
         let msg = MidiOutputMessage::NoteOn {
             device_id: self.id,
-            channel: (channel.clamp(1, 16) - 1) as u8,
-            note: note.clamp(0, 127) as u8,
-            velocity: velocity.clamp(0, 127) as u8,
+            channel: (channel - 1) as u8,
+            note: note as u8,
+            velocity: velocity as u8,
         };
         context::with_state(|state| {
             state.midi_outputs.insert(self.id);
             state.midi_output_messages.push(msg);
         });
+        Ok(())
     }
 
     /// Send a note-off message to this device.
@@ -321,16 +345,19 @@ impl MidiDevice {
     /// # Arguments
     /// * `channel` - MIDI channel (1-16, internally converted to 0-15)
     /// * `note` - Note number (0-127)
-    pub fn note_off(&mut self, channel: i64, note: i64) {
+    pub fn note_off(&mut self, channel: i64, note: i64) -> Result<(), Box<EvalAltResult>> {
+        let channel = Self::output_value("note_off", "channel", channel, 1, 16)?;
+        let note = Self::output_value("note_off", "note", note, 0, 127)?;
         let msg = MidiOutputMessage::NoteOff {
             device_id: self.id,
-            channel: (channel.clamp(1, 16) - 1) as u8,
-            note: note.clamp(0, 127) as u8,
+            channel: (channel - 1) as u8,
+            note: note as u8,
         };
         context::with_state(|state| {
             state.midi_outputs.insert(self.id);
             state.midi_output_messages.push(msg);
         });
+        Ok(())
     }
 
     /// Send a control change message to this device.
@@ -339,17 +366,21 @@ impl MidiDevice {
     /// * `channel` - MIDI channel (1-16, internally converted to 0-15)
     /// * `cc` - Controller number (0-127)
     /// * `value` - Controller value (0-127)
-    pub fn cc(&mut self, channel: i64, cc: i64, value: i64) {
+    pub fn cc(&mut self, channel: i64, cc: i64, value: i64) -> Result<(), Box<EvalAltResult>> {
+        let channel = Self::output_value("cc", "channel", channel, 1, 16)?;
+        let cc = Self::output_value("cc", "cc", cc, 0, 127)?;
+        let value = Self::output_value("cc", "value", value, 0, 127)?;
         let msg = MidiOutputMessage::ControlChange {
             device_id: self.id,
-            channel: (channel.clamp(1, 16) - 1) as u8,
-            cc: cc.clamp(0, 127) as u8,
-            value: value.clamp(0, 127) as u8,
+            channel: (channel - 1) as u8,
+            cc: cc as u8,
+            value: value as u8,
         };
         context::with_state(|state| {
             state.midi_outputs.insert(self.id);
             state.midi_output_messages.push(msg);
         });
+        Ok(())
     }
 
     /// Send a program change message to this device.
@@ -357,16 +388,19 @@ impl MidiDevice {
     /// # Arguments
     /// * `channel` - MIDI channel (1-16, internally converted to 0-15)
     /// * `program` - Program number (0-127)
-    pub fn program_change(&mut self, channel: i64, program: i64) {
+    pub fn program_change(&mut self, channel: i64, program: i64) -> Result<(), Box<EvalAltResult>> {
+        let channel = Self::output_value("program_change", "channel", channel, 1, 16)?;
+        let program = Self::output_value("program_change", "program", program, 0, 127)?;
         let msg = MidiOutputMessage::ProgramChange {
             device_id: self.id,
-            channel: (channel.clamp(1, 16) - 1) as u8,
-            program: program.clamp(0, 127) as u8,
+            channel: (channel - 1) as u8,
+            program: program as u8,
         };
         context::with_state(|state| {
             state.midi_outputs.insert(self.id);
             state.midi_output_messages.push(msg);
         });
+        Ok(())
     }
 
     /// Send a pitch bend message to this device.
@@ -374,16 +408,19 @@ impl MidiDevice {
     /// # Arguments
     /// * `channel` - MIDI channel (1-16, internally converted to 0-15)
     /// * `value` - Pitch bend value (-8192 to +8191, 0 = center)
-    pub fn pitch_bend(&mut self, channel: i64, value: i64) {
+    pub fn pitch_bend(&mut self, channel: i64, value: i64) -> Result<(), Box<EvalAltResult>> {
+        let channel = Self::output_value("pitch_bend", "channel", channel, 1, 16)?;
+        let value = Self::output_value("pitch_bend", "value", value, -8192, 8191)?;
         let msg = MidiOutputMessage::PitchBend {
             device_id: self.id,
-            channel: (channel.clamp(1, 16) - 1) as u8,
-            value: value.clamp(-8192, 8191) as i16,
+            channel: (channel - 1) as u8,
+            value: value as i16,
         };
         context::with_state(|state| {
             state.midi_outputs.insert(self.id);
             state.midi_output_messages.push(msg);
         });
+        Ok(())
     }
 
     // === MIDI 2.0 High-Resolution Output Methods ===
@@ -394,108 +431,168 @@ impl MidiDevice {
     /// * `channel` - MIDI channel (1-16, internally converted to 0-15)
     /// * `note` - Note number (0-127)
     /// * `velocity` - 16-bit velocity (0-65535). For MIDI 1.0 devices, this is automatically downscaled.
-    pub fn note_on_hires(&mut self, channel: i64, note: i64, velocity: i64) {
+    pub fn note_on_hires(
+        &mut self,
+        channel: i64,
+        note: i64,
+        velocity: i64,
+    ) -> Result<(), Box<EvalAltResult>> {
+        let channel = Self::output_value("note_on_hires", "channel", channel, 1, 16)?;
+        let note = Self::output_value("note_on_hires", "note", note, 0, 127)?;
+        let velocity = Self::output_value("note_on_hires", "velocity", velocity, 0, 65535)?;
         let msg = MidiOutputMessage::Midi2NoteOn {
             device_id: self.id,
             group: 0,
-            channel: (channel.clamp(1, 16) - 1) as u8, // User-facing: 1-16
-            note: note.clamp(0, 127) as u8,
-            velocity: velocity.clamp(0, 65535) as u16,
+            channel: (channel - 1) as u8, // User-facing: 1-16
+            note: note as u8,
+            velocity: velocity as u16,
         };
         context::with_state(|state| {
             state.midi_outputs.insert(self.id);
             state.midi_output_messages.push(msg);
         });
+        Ok(())
     }
 
     /// Send a high-resolution note-off message (MIDI 2.0).
-    pub fn note_off_hires(&mut self, channel: i64, note: i64, velocity: i64) {
+    pub fn note_off_hires(
+        &mut self,
+        channel: i64,
+        note: i64,
+        velocity: i64,
+    ) -> Result<(), Box<EvalAltResult>> {
+        let channel = Self::output_value("note_off_hires", "channel", channel, 1, 16)?;
+        let note = Self::output_value("note_off_hires", "note", note, 0, 127)?;
+        let velocity = Self::output_value("note_off_hires", "velocity", velocity, 0, 65535)?;
         let msg = MidiOutputMessage::Midi2NoteOff {
             device_id: self.id,
             group: 0,
-            channel: (channel.clamp(1, 16) - 1) as u8, // User-facing: 1-16
-            note: note.clamp(0, 127) as u8,
-            velocity: velocity.clamp(0, 65535) as u16,
+            channel: (channel - 1) as u8, // User-facing: 1-16
+            note: note as u8,
+            velocity: velocity as u16,
         };
         context::with_state(|state| {
             state.midi_outputs.insert(self.id);
             state.midi_output_messages.push(msg);
         });
+        Ok(())
     }
 
     /// Send a high-resolution control change message (MIDI 2.0).
-    pub fn cc_hires(&mut self, channel: i64, cc: i64, value: i64) {
+    pub fn cc_hires(
+        &mut self,
+        channel: i64,
+        cc: i64,
+        value: i64,
+    ) -> Result<(), Box<EvalAltResult>> {
+        let channel = Self::output_value("cc_hires", "channel", channel, 1, 16)?;
+        let cc = Self::output_value("cc_hires", "cc", cc, 0, 127)?;
+        let value = Self::output_value("cc_hires", "value", value, 0, 4294967295)?;
         let msg = MidiOutputMessage::Midi2ControlChange {
             device_id: self.id,
             group: 0,
-            channel: (channel.clamp(1, 16) - 1) as u8, // User-facing: 1-16
-            controller: cc.clamp(0, 127) as u8,
-            value: value.clamp(0, 0xFFFFFFFF) as u32,
+            channel: (channel - 1) as u8, // User-facing: 1-16
+            controller: cc as u8,
+            value: value as u32,
         };
         context::with_state(|state| {
             state.midi_outputs.insert(self.id);
             state.midi_output_messages.push(msg);
         });
+        Ok(())
     }
 
     /// Send a high-resolution pitch bend message (MIDI 2.0).
-    pub fn pitch_bend_hires(&mut self, channel: i64, value: i64) {
+    pub fn pitch_bend_hires(&mut self, channel: i64, value: i64) -> Result<(), Box<EvalAltResult>> {
+        let channel = Self::output_value("pitch_bend_hires", "channel", channel, 1, 16)?;
+        let value = Self::output_value("pitch_bend_hires", "value", value, 0, 4294967295)?;
         let msg = MidiOutputMessage::Midi2PitchBend {
             device_id: self.id,
             group: 0,
-            channel: (channel.clamp(1, 16) - 1) as u8, // User-facing: 1-16
-            value: value.clamp(0, 0xFFFFFFFF) as u32,
+            channel: (channel - 1) as u8, // User-facing: 1-16
+            value: value as u32,
         };
         context::with_state(|state| {
             state.midi_outputs.insert(self.id);
             state.midi_output_messages.push(msg);
         });
+        Ok(())
     }
 
     /// Send a per-note pitch bend message (MIDI 2.0).
-    pub fn send_per_note_bend(&mut self, channel: i64, note: i64, value: i64) {
+    pub fn send_per_note_bend(
+        &mut self,
+        channel: i64,
+        note: i64,
+        value: i64,
+    ) -> Result<(), Box<EvalAltResult>> {
+        let channel = Self::output_value("send_per_note_bend", "channel", channel, 1, 16)?;
+        let note = Self::output_value("send_per_note_bend", "note", note, 0, 127)?;
+        let value = Self::output_value("send_per_note_bend", "value", value, 0, 4294967295)?;
         let msg = MidiOutputMessage::Midi2PerNotePitchBend {
             device_id: self.id,
             group: 0,
-            channel: (channel.clamp(1, 16) - 1) as u8, // User-facing: 1-16
-            note: note.clamp(0, 127) as u8,
-            value: value.clamp(0, 0xFFFFFFFF) as u32,
+            channel: (channel - 1) as u8, // User-facing: 1-16
+            note: note as u8,
+            value: value as u32,
         };
         context::with_state(|state| {
             state.midi_outputs.insert(self.id);
             state.midi_output_messages.push(msg);
         });
+        Ok(())
     }
 
     /// Send a per-note controller message (MIDI 2.0).
-    pub fn send_per_note_cc(&mut self, channel: i64, note: i64, controller: i64, value: i64) {
+    pub fn send_per_note_cc(
+        &mut self,
+        channel: i64,
+        note: i64,
+        controller: i64,
+        value: i64,
+    ) -> Result<(), Box<EvalAltResult>> {
+        let channel = Self::output_value("send_per_note_cc", "channel", channel, 1, 16)?;
+        let note = Self::output_value("send_per_note_cc", "note", note, 0, 127)?;
+        let controller = Self::output_value("send_per_note_cc", "controller", controller, 0, 127)?;
+        let value = Self::output_value("send_per_note_cc", "value", value, 0, 4294967295)?;
         let msg = MidiOutputMessage::Midi2PerNoteController {
             device_id: self.id,
             group: 0,
-            channel: (channel.clamp(1, 16) - 1) as u8, // User-facing: 1-16
-            note: note.clamp(0, 127) as u8,
-            controller: controller.clamp(0, 127) as u8,
-            value: value.clamp(0, 0xFFFFFFFF) as u32,
+            channel: (channel - 1) as u8, // User-facing: 1-16
+            note: note as u8,
+            controller: controller as u8,
+            value: value as u32,
         };
         context::with_state(|state| {
             state.midi_outputs.insert(self.id);
             state.midi_output_messages.push(msg);
         });
+        Ok(())
     }
 
     /// Send a poly pressure (per-note aftertouch) message (MIDI 2.0).
-    pub fn poly_pressure_hires(&mut self, channel: i64, note: i64, pressure: i64) {
+    pub fn poly_pressure_hires(
+        &mut self,
+        channel: i64,
+        note: i64,
+        pressure: i64,
+    ) -> Result<(), Box<EvalAltResult>> {
+        let channel = Self::output_value("poly_pressure_hires", "channel", channel, 1, 16)?;
+        let note = Self::output_value("poly_pressure_hires", "note", note, 0, 127)?;
+        let pressure =
+            Self::output_value("poly_pressure_hires", "pressure", pressure, 0, 4294967295)?;
         let msg = MidiOutputMessage::Midi2PolyPressure {
             device_id: self.id,
             group: 0,
-            channel: (channel.clamp(1, 16) - 1) as u8, // User-facing: 1-16
-            note: note.clamp(0, 127) as u8,
-            pressure: pressure.clamp(0, 0xFFFFFFFF) as u32,
+            channel: (channel - 1) as u8, // User-facing: 1-16
+            note: note as u8,
+            pressure: pressure as u32,
         };
         context::with_state(|state| {
             state.midi_outputs.insert(self.id);
             state.midi_output_messages.push(msg);
         });
+        Ok(())
     }
 
     // === Advanced Routing Builders ===

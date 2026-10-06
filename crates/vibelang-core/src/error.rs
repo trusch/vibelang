@@ -180,6 +180,24 @@ pub enum Error {
     MidiDeviceNotFound(crate::types::ids::MidiDeviceId),
 
     #[cfg(feature = "midi")]
+    /// The connected output cannot represent the requested message.
+    #[error("MIDI output {device} cannot send {operation}: {reason}")]
+    MidiOutputUnsupported {
+        device: crate::types::ids::MidiDeviceId,
+        operation: String,
+        reason: String,
+    },
+
+    #[cfg(feature = "midi")]
+    /// A direct output transport did not confirm the write.
+    #[error("MIDI output {device} failed during {operation}: {reason}")]
+    MidiOutputFailed {
+        device: crate::types::ids::MidiDeviceId,
+        operation: String,
+        reason: String,
+    },
+
+    #[cfg(feature = "midi")]
     /// MIDI operation failed.
     #[error("MIDI error: {0}")]
     MidiError(String),

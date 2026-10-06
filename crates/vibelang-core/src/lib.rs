@@ -216,4 +216,4 @@ pub use midi::{
 };
 
 #[cfg(all(feature = "midi", not(target_arch = "wasm32")))]
-pub use handlers::{MidiEventNotification, MidiHandler, MidiMessage};
+pub use handlers::{MidiEventNotification, MidiHandler, MidiMessage, MidiOutputPort};

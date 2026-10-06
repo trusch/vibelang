@@ -45,6 +45,8 @@ pub struct OutputThreadState {
 
 /// Manager for MIDI output channels and threads.
 pub struct MidiOutputManager {
+    direct_ports: Mutex<HashMap<MidiDeviceId, Box<dyn MidiOutputPort>>>,
+
     /// Output channel senders (for realtime service integration).
     /// Maps device ID to the sender channel.
     pub output_channels: Arc<Mutex<HashMap<MidiDeviceId, Sender<ScheduledMidiEvent>>>>,
@@ -69,6 +71,7 @@ impl MidiOutputManager {
     /// Create a new output manager.
     pub fn new() -> Self {
         Self {
+            direct_ports: Mutex::new(HashMap::new()),
             output_channels: Arc::new(Mutex::new(HashMap::new())),
             clock_channels: Arc::new(Mutex::new(HashMap::new())),
             output_threads: Arc::new(Mutex::new(HashMap::new())),
@@ -497,6 +500,78 @@ fn encode_event_for_capability(
 mod tests {
     use super::*;
 
+    struct RejectingPort;
+    impl MidiOutputPort for RejectingPort {
+        fn send_midi1(&mut self, _: &[u8]) -> std::result::Result<(), String> {
+            panic!("invalid or unsupported messages must never reach the transport")
+        }
+    }
+
+    #[test]
+    fn midir_output_never_guesses_native_ump_from_a_name() {
+        for name in [
+            "MIDI 2.0",
+            "Roland Fantom",
+            "Roli Seaboard",
+            "USB MIDI",
+            "UMP native",
+        ] {
+            assert_eq!(
+                detect_midi2_capability(name),
+                MidiOutputCapability::Midi1Only
+            );
+        }
+    }
+
+    #[test]
+    fn direct_output_rejects_invalid_original_bits_before_transport() {
+        let error = send_output_event(
+            &mut RejectingPort,
+            MidiDeviceId::new(42),
+            &QueuedMidiEvent::NoteOn {
+                channel: 16,
+                note: 60,
+                velocity: 127,
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(error, Error::InvalidParam { param, .. } if param == "channel"));
+    }
+
+    #[test]
+    fn midi1_output_rejects_note_attributes_and_invalid_banks_before_transport() {
+        let error = send_output_event(
+            &mut RejectingPort,
+            MidiDeviceId::new(42),
+            &QueuedMidiEvent::Midi2NoteOn {
+                group: 0,
+                channel: 0,
+                note: 60,
+                velocity: 65535,
+                attribute_type: 3,
+                attribute_value: 123,
+            },
+        )
+        .unwrap_err();
+        assert!(
+            matches!(error, Error::MidiOutputUnsupported { reason, .. } if reason.contains("note attribute"))
+        );
+        let error = send_output_event(
+            &mut RejectingPort,
+            MidiDeviceId::new(42),
+            &QueuedMidiEvent::Midi2ProgramChange {
+                group: 0,
+                channel: 0,
+                program: 42,
+                bank_valid: true,
+                bank_msb: 128,
+                bank_lsb: 0,
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(error, Error::InvalidParam { param, .. } if param == "bank MSB"));
+    }
+
     #[test]
     fn clock_channel_coalesces_pending_clock_events() {
         let (events, dropped) = coalesce_clock_events(vec![
@@ -753,218 +828,373 @@ mod tests {
     }
 }
 
-/// Detect MIDI 2.0 output capability of a device.
-///
-/// **Philosophy: MIDI 2.0 by default, fallback to MIDI 1.0 only when necessary.**
-///
-/// Modern systems (Linux 6.5+, macOS 11+) have native MIDI 2.0 support via
-/// ALSA UMP or CoreMIDI. Even when midir sends MIDI 1.0 bytes, the OS can
-/// translate to MIDI 2.0 UMP format for devices that support it.
-///
-/// We only fall back to explicit MIDI 1.0 mode for:
-/// - Known legacy-only devices
-/// - Systems without MIDI 2.0 infrastructure
-pub fn detect_midi2_capability(device_name: &str) -> MidiOutputCapability {
-    let name_lower = device_name.to_lowercase();
-
-    // Known MIDI 2.0 native devices (high-resolution controllers)
-    let midi2_native_keywords = [
-        "seaboard",
-        "linnstrument",
-        "continuum",
-        "sensel",
-        "roli",
-        "osmose",
-        "lumatone",
-        "k-board",
-        "erae touch",
-        "lightpad",
-        "blocks",
-    ];
-
-    // Known legacy MIDI 1.0 only devices (older hardware)
-    let midi1_only_keywords = [
-        "usb midi",       // Generic USB-MIDI adapters
-        "midi 1",         // Explicitly marked MIDI 1
-        "um-one",         // Roland UM-ONE adapters
-        "midisport",      // M-Audio MIDISPORT adapters
-        "midi interface", // Generic interfaces
-    ];
-
-    // Check for known MIDI 1.0 only devices first
-    if midi1_only_keywords.iter().any(|k| name_lower.contains(k)) {
-        tracing::debug!(
-            "Device '{}' detected as MIDI 1.0 only (legacy device)",
-            device_name
-        );
-        return MidiOutputCapability::Midi1Only;
-    }
-
-    // Check for known MIDI 2.0 native devices
-    let is_midi2_native = midi2_native_keywords.iter().any(|k| name_lower.contains(k));
-
-    // Check OS-level MIDI 2.0 support
-    #[cfg(target_os = "linux")]
-    {
-        // Check kernel version for UMP support (6.5+)
-        let has_modern_kernel = std::process::Command::new("uname")
-            .arg("-r")
-            .output()
-            .ok()
-            .and_then(|o| {
-                let version = String::from_utf8_lossy(&o.stdout);
-                let parts: Vec<_> = version.split('.').take(2).collect();
-                if parts.len() >= 2 {
-                    let major = parts[0].parse::<u32>().ok()?;
-                    let minor = parts[1]
-                        .chars()
-                        .take_while(|c| c.is_ascii_digit())
-                        .collect::<String>()
-                        .parse::<u32>()
-                        .ok()?;
-                    Some(major > 6 || (major == 6 && minor >= 5))
-                } else {
-                    None
-                }
-            })
-            .unwrap_or(false);
-
-        // Check if PipeWire is running (provides MIDI 2.0 translation layer)
-        let has_pipewire = std::process::Command::new("pgrep")
-            .arg("-x")
-            .arg("pipewire")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false);
-
-        if is_midi2_native {
-            if has_modern_kernel {
-                tracing::debug!(
-                    "Device '{}' detected as MIDI 2.0 native (Linux 6.5+ kernel)",
-                    device_name
-                );
-                return MidiOutputCapability::Midi2Native;
-            }
-            tracing::debug!(
-                "Device '{}' detected as MIDI 2.0 via translation",
-                device_name
-            );
-            return MidiOutputCapability::Midi2ViaTranslation;
-        }
-
-        // Default: Modern Linux systems support MIDI 2.0 via translation
-        if has_modern_kernel || has_pipewire {
-            tracing::debug!(
-                "Device '{}' defaulting to MIDI 2.0 via translation (modern Linux)",
-                device_name
-            );
-            return MidiOutputCapability::Midi2ViaTranslation;
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        // macOS 11+ (Big Sur) has CoreMIDI 2.0 support
-        // All modern macOS systems support MIDI 2.0 translation
-        if is_midi2_native {
-            tracing::debug!(
-                "Device '{}' detected as MIDI 2.0 native (macOS CoreMIDI)",
-                device_name
-            );
-            return MidiOutputCapability::Midi2Native;
-        }
-
-        // Default: macOS supports MIDI 2.0 via CoreMIDI translation
-        tracing::debug!(
-            "Device '{}' defaulting to MIDI 2.0 via translation (macOS CoreMIDI)",
-            device_name
-        );
-        return MidiOutputCapability::Midi2ViaTranslation;
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        // Windows MIDI 2.0 support varies - be conservative
-        if is_midi2_native {
-            tracing::debug!(
-                "Device '{}' detected as MIDI 2.0 via translation (Windows)",
-                device_name
-            );
-            return MidiOutputCapability::Midi2ViaTranslation;
-        }
-    }
-
-    // Default for unknown systems: assume MIDI 2.0 translation support
-    // Modern MIDI infrastructure handles translation automatically
-    tracing::debug!(
-        "Device '{}' defaulting to MIDI 2.0 via translation",
-        device_name
-    );
-    MidiOutputCapability::Midi2ViaTranslation
+/// Capability of the byte-stream output opened by midir.
+pub fn detect_midi2_capability(_device_name: &str) -> MidiOutputCapability {
+    // midir opens a MIDI 1 byte stream; a name or OS version cannot negotiate UMP.
+    MidiOutputCapability::Midi1Only
 }
 
-/// Send a MIDI 2.0 event to a device, handling capability differences.
-///
-/// **Behavior by capability:**
-/// - `Midi2Native`: Send with full resolution (OS/device handles UMP natively)
-/// - `Midi2ViaTranslation`: Send with full resolution (OS translates to device)
-/// - `Midi1Only`: Downscale to 7-bit MIDI 1.0 (lossy)
-///
-/// Note: midir currently only supports byte-level output, so we send MIDI 1.0 bytes
-/// in all cases. However, for MIDI 2.0 capable systems, the OS translation layer
-/// (PipeWire, CoreMIDI) can upscale these back to MIDI 2.0 for the device.
-/// The key difference is semantic: we preserve high-resolution intent internally.
-pub fn send_midi2_event_to_device(
-    conn: &mut MidiOutputConnection,
+/// A connected output transport. Native UMP support must come from the transport,
+/// never from device-name heuristics. Each send confirms the transport write.
+pub trait MidiOutputPort: Send {
+    fn capability(&self) -> MidiOutputCapability {
+        MidiOutputCapability::Midi1Only
+    }
+    fn send_midi1(&mut self, bytes: &[u8]) -> std::result::Result<(), String>;
+    fn send_ump(&mut self, _bytes: &[u8]) -> std::result::Result<(), String> {
+        Err("native UMP writes are unavailable on this output; use a MIDI 1 compatible message or install a native UMP transport".into())
+    }
+}
+
+impl MidiOutputPort for MidiOutputConnection {
+    fn send_midi1(&mut self, bytes: &[u8]) -> std::result::Result<(), String> {
+        self.send(bytes).map_err(|error| error.to_string())
+    }
+}
+
+fn preflight_output_event(
+    device: MidiDeviceId,
     event: &QueuedMidiEvent,
     capability: MidiOutputCapability,
-) -> std::result::Result<(), midir::SendError> {
-    match capability {
-        MidiOutputCapability::Midi2Native | MidiOutputCapability::Midi2ViaTranslation => {
-            // MIDI 2.0 capable device/system
-            // The OS translation layer will handle conversion if needed
-            // We preserve the high-resolution data in our internal representation
-            let bytes = event.to_bytes();
-            tracing::trace!(
-                "MIDI 2.0 output: {:?} -> {} bytes (OS translation available)",
-                event,
-                bytes.len()
-            );
-            conn.send(&bytes)
-        }
-        MidiOutputCapability::Midi1Only => {
-            // Legacy MIDI 1.0 device - explicit downscaling with warning for high-res events
-            let bytes = event.to_bytes();
+) -> crate::Result<()> {
+    event.validate()?;
+    if capability == MidiOutputCapability::Midi2Native {
+        return Ok(());
+    }
+    let unsupported = match event {
+        QueuedMidiEvent::Midi2PerNotePitchBend { .. } => Some(("send_per_note_bend", "no MIDI 1 equivalent; use a native UMP output transport or channel-wide pitch_bend")),
+        QueuedMidiEvent::Midi2PerNoteController { .. } => Some(("send_per_note_cc", "no MIDI 1 equivalent; use a native UMP output transport or channel-wide cc")),
+        QueuedMidiEvent::Midi2NoteOn { group, attribute_type, .. }
+        | QueuedMidiEvent::Midi2NoteOff { group, attribute_type, .. } if *group != 0 || *attribute_type != 0 => Some(("MIDI 2 note output", "MIDI 1 output requires group 0 and no note attribute; use a native UMP output transport")),
+        QueuedMidiEvent::Midi2ControlChange { group, .. }
+        | QueuedMidiEvent::Midi2PitchBend { group, .. }
+        | QueuedMidiEvent::Midi2PolyPressure { group, .. }
+        | QueuedMidiEvent::Midi2ChannelPressure { group, .. }
+        | QueuedMidiEvent::Midi2ProgramChange { group, .. } if *group != 0 => Some(("MIDI 2 group output", "MIDI 1 output requires group 0; use a native UMP output transport")),
+        _ => None,
+    };
+    if let Some((operation, reason)) = unsupported {
+        return Err(Error::MidiOutputUnsupported {
+            device,
+            operation: operation.into(),
+            reason: reason.into(),
+        });
+    }
+    Ok(())
+}
 
-            // Log when we're losing precision
-            match event {
-                QueuedMidiEvent::Midi2NoteOn { velocity, .. } if *velocity > 127 => {
-                    tracing::debug!(
-                        "Downscaling MIDI 2.0 velocity {} to 7-bit for MIDI 1.0 device",
-                        velocity
-                    );
-                }
-                QueuedMidiEvent::Midi2ControlChange { value, .. } if *value > 127 => {
-                    tracing::debug!(
-                        "Downscaling MIDI 2.0 CC value {} to 7-bit for MIDI 1.0 device",
-                        value
-                    );
-                }
-                QueuedMidiEvent::Midi2PitchBend { value, .. } => {
-                    tracing::debug!(
-                        "Downscaling MIDI 2.0 pitch bend {} to 14-bit for MIDI 1.0 device",
-                        value
-                    );
-                }
-                QueuedMidiEvent::Midi2PerNotePitchBend { .. }
-                | QueuedMidiEvent::Midi2PerNoteController { .. } => {
-                    tracing::debug!("Dropping MIDI 2.0 per-note message (no MIDI 1.0 equivalent)");
-                    return Ok(()); // Skip - no equivalent in MIDI 1.0
-                }
-                _ => {}
-            }
+/// Dispatch through the actual connection, with explicit unsupported rejection.
+pub fn send_output_event(
+    port: &mut dyn MidiOutputPort,
+    device: MidiDeviceId,
+    event: &QueuedMidiEvent,
+) -> crate::Result<()> {
+    preflight_output_event(device, event, port.capability())?;
+    let operation = match event {
+        QueuedMidiEvent::Midi2PerNotePitchBend { .. } => "send_per_note_bend",
+        QueuedMidiEvent::Midi2PerNoteController { .. } => "send_per_note_cc",
+        _ => "direct output",
+    };
+    let result = if port.capability() == MidiOutputCapability::Midi2Native {
+        port.send_ump(&event.to_ump_bytes())
+    } else {
+        port.send_midi1(&event.to_bytes())
+    };
+    result.map_err(|reason| Error::MidiOutputFailed {
+        device,
+        operation: operation.into(),
+        reason,
+    })
+}
 
-            conn.send(&bytes)
+/// Convert authored messages once for preflight and transport dispatch.
+pub fn direct_output_event(
+    message: &crate::reload::MidiOutputMessage,
+) -> crate::Result<Option<(MidiDeviceId, QueuedMidiEvent)>> {
+    use crate::reload::MidiOutputMessage as M;
+    let (device, event) = match *message {
+        M::NoteOn {
+            device_id,
+            channel,
+            note,
+            velocity,
+        } => (
+            device_id,
+            QueuedMidiEvent::NoteOn {
+                channel,
+                note,
+                velocity,
+            },
+        ),
+        M::NoteOff {
+            device_id,
+            channel,
+            note,
+        } => (device_id, QueuedMidiEvent::NoteOff { channel, note }),
+        M::ControlChange {
+            device_id,
+            channel,
+            cc,
+            value,
+        } => (
+            device_id,
+            QueuedMidiEvent::ControlChange { channel, cc, value },
+        ),
+        M::ProgramChange {
+            device_id,
+            channel,
+            program,
+        } => (
+            device_id,
+            QueuedMidiEvent::ProgramChange { channel, program },
+        ),
+        M::PitchBend {
+            device_id,
+            channel,
+            value,
+        } => (device_id, QueuedMidiEvent::PitchBend { channel, value }),
+        M::Midi2NoteOn {
+            device_id,
+            group,
+            channel,
+            note,
+            velocity,
+        } => (
+            device_id,
+            QueuedMidiEvent::Midi2NoteOn {
+                group,
+                channel,
+                note,
+                velocity,
+                attribute_type: 0,
+                attribute_value: 0,
+            },
+        ),
+        M::Midi2NoteOff {
+            device_id,
+            group,
+            channel,
+            note,
+            velocity,
+        } => (
+            device_id,
+            QueuedMidiEvent::Midi2NoteOff {
+                group,
+                channel,
+                note,
+                velocity,
+                attribute_type: 0,
+                attribute_value: 0,
+            },
+        ),
+        M::Midi2ControlChange {
+            device_id,
+            group,
+            channel,
+            controller,
+            value,
+        } => (
+            device_id,
+            QueuedMidiEvent::Midi2ControlChange {
+                group,
+                channel,
+                controller,
+                value,
+            },
+        ),
+        M::Midi2PitchBend {
+            device_id,
+            group,
+            channel,
+            value,
+        } => (
+            device_id,
+            QueuedMidiEvent::Midi2PitchBend {
+                group,
+                channel,
+                value,
+            },
+        ),
+        M::Midi2PerNotePitchBend {
+            device_id,
+            group,
+            channel,
+            note,
+            value,
+        } => (
+            device_id,
+            QueuedMidiEvent::Midi2PerNotePitchBend {
+                group,
+                channel,
+                note,
+                value,
+            },
+        ),
+        M::Midi2PerNoteController {
+            device_id,
+            group,
+            channel,
+            note,
+            controller,
+            value,
+        } => (
+            device_id,
+            QueuedMidiEvent::Midi2PerNoteController {
+                group,
+                channel,
+                note,
+                controller,
+                value,
+            },
+        ),
+        M::Midi2PolyPressure {
+            device_id,
+            group,
+            channel,
+            note,
+            pressure,
+        } => (
+            device_id,
+            QueuedMidiEvent::Midi2PolyPressure {
+                group,
+                channel,
+                note,
+                pressure,
+            },
+        ),
+        M::Start { .. } | M::Stop { .. } | M::Continue { .. } => return Ok(None),
+    };
+    event.validate()?;
+    Ok(Some((device, event)))
+}
+
+impl<B: crate::Backend> super::MidiHandler<B> {
+    /// Install an already-connected direct output, including a native UMP transport.
+    /// Scheduled voice output continues to use its existing output channel.
+    pub fn install_direct_output(
+        &self,
+        device: MidiDeviceId,
+        port: Box<dyn MidiOutputPort>,
+    ) -> crate::Result<()> {
+        let mut ports = self
+            .output_manager
+            .direct_ports
+            .lock()
+            .map_err(|e| Error::MidiError(e.to_string()))?;
+        if ports.contains_key(&device) {
+            return Err(Error::MidiOutputFailed {
+                device,
+                operation: "install output".into(),
+                reason: "a direct output is already installed; close it before replacement".into(),
+            });
         }
+        ports.insert(device, port);
+        Ok(())
+    }
+
+    pub(super) fn installed_direct_capability(
+        &self,
+        device: MidiDeviceId,
+    ) -> Option<MidiOutputCapability> {
+        self.output_manager
+            .direct_ports
+            .lock()
+            .ok()?
+            .get(&device)
+            .map(|port| port.capability())
+    }
+
+    pub(super) fn has_direct_output(&self, device: MidiDeviceId) -> crate::Result<bool> {
+        Ok(self
+            .output_manager
+            .direct_ports
+            .lock()
+            .map_err(|e| Error::MidiError(e.to_string()))?
+            .contains_key(&device))
+    }
+
+    pub(super) fn close_direct_output(&self, device: MidiDeviceId) -> crate::Result<bool> {
+        Ok(self
+            .output_manager
+            .direct_ports
+            .lock()
+            .map_err(|e| Error::MidiError(e.to_string()))?
+            .remove(&device)
+            .is_some())
+    }
+
+    /// Preflight representability before any direct messages in the batch are sent.
+    pub fn preflight_direct_output(
+        &self,
+        message: &crate::reload::MidiOutputMessage,
+    ) -> crate::Result<()> {
+        let Some((device, event)) = direct_output_event(message)? else {
+            return Ok(());
+        };
+        let ports = self
+            .output_manager
+            .direct_ports
+            .lock()
+            .map_err(|e| Error::MidiError(e.to_string()))?;
+        let capability = if let Some(port) = ports.get(&device) {
+            port.capability()
+        } else {
+            let outputs = self
+                .outputs
+                .lock()
+                .map_err(|e| Error::MidiError(e.to_string()))?;
+            let port = outputs
+                .get(&device)
+                .ok_or_else(|| Error::MidiOutputFailed {
+                    device,
+                    operation: "preflight".into(),
+                    reason: "output is not open; select an available output device".into(),
+                })?;
+            port.capability()
+        };
+        preflight_output_event(device, &event, capability)
+    }
+
+    /// Send the authored event through a connected transport and propagate its result.
+    pub fn send_direct_output(
+        &self,
+        message: &crate::reload::MidiOutputMessage,
+    ) -> crate::Result<()> {
+        let Some((device, event)) = direct_output_event(message)? else {
+            return Err(Error::MidiError(
+                "realtime transport messages must use the clock/transport dispatcher".into(),
+            ));
+        };
+        self.send_output_event(device, &event)
+    }
+
+    /// Validate and confirm a direct write for both authored and typed MIDI APIs.
+    pub fn send_output_event(
+        &self,
+        device: MidiDeviceId,
+        event: &QueuedMidiEvent,
+    ) -> crate::Result<()> {
+        event.validate()?;
+        let mut ports = self
+            .output_manager
+            .direct_ports
+            .lock()
+            .map_err(|e| Error::MidiError(e.to_string()))?;
+        if let Some(port) = ports.get_mut(&device) {
+            return send_output_event(port.as_mut(), device, event);
+        }
+        drop(ports);
+        let mut outputs = self
+            .outputs
+            .lock()
+            .map_err(|e| Error::MidiError(e.to_string()))?;
+        let port = outputs
+            .get_mut(&device)
+            .ok_or_else(|| Error::MidiOutputFailed {
+                device,
+                operation: "direct output".into(),
+                reason: "output is not open; select an available output device".into(),
+            })?;
+        send_output_event(port, device, event)
     }
 }

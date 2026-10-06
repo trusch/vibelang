@@ -351,6 +351,16 @@ impl<B: Backend> Runtime<B> {
         }
     }
 
+    /// Install an already-connected direct MIDI output without device enumeration.
+    #[cfg(feature = "midi")]
+    pub fn install_midi_output(
+        &self,
+        device: crate::types::MidiDeviceId,
+        port: Box<dyn crate::handlers::MidiOutputPort>,
+    ) -> Result<()> {
+        self.midi.install_direct_output(device, port)
+    }
+
     /// Send a message directly (convenience method).
     ///
     /// Equivalent to `runtime.handle().send(msg).await`.
@@ -1928,8 +1938,14 @@ impl<B: Backend> Runtime<B> {
             .await
             .map_err(|error| Self::reload_failure("port reconciliation", true, error))?;
 
+        #[cfg(feature = "midi")]
+        let direct_midi_pending = !new_state.midi_output_messages.is_empty();
+        #[cfg(not(feature = "midi"))]
+        let direct_midi_pending = false;
+
         // If no changes, return early - patterns continue playing seamlessly.
         if !diff.has_changes()
+            && !direct_midi_pending
             && !self.param_routes_need_retry
             && !self.group_links_need_retry
             && self.failed_running_voices.is_empty()
@@ -2572,6 +2588,12 @@ impl<B: Backend> Runtime<B> {
         let _ = new_state;
         #[cfg(feature = "midi")]
         {
+            let mut direct_ids = std::collections::HashSet::new();
+            for message in &new_state.midi_output_messages {
+                if let Some((device, _)) = crate::handlers::direct_output_event(message)? {
+                    direct_ids.insert(device);
+                }
+            }
             self.midi
                 .set_input_intents(&new_state.midi_input_intents)
                 .await;
@@ -2604,13 +2626,30 @@ impl<B: Backend> Runtime<B> {
 
             // Open numeric MIDI outputs used by voices and direct note/CC
             // methods (sorted, see Story 4 note above).
-            let mut midi_output_ids: Vec<_> = new_state.midi_outputs.iter().copied().collect();
+            let mut midi_output_ids: Vec<_> = new_state
+                .midi_outputs
+                .iter()
+                .copied()
+                .chain(direct_ids.iter().copied())
+                .collect();
             midi_output_ids.sort_by_key(|id| id.raw());
+            midi_output_ids.dedup();
             for device_id in &midi_output_ids {
                 tracing::debug!("Reload: opening MIDI output {:?}", device_id);
                 if let Err(e) = self.midi.open_output(*device_id).await {
+                    if direct_ids.contains(device_id) {
+                        return Err(Error::MidiOutputFailed {
+                            device: *device_id,
+                            operation: "open direct output".into(),
+                            reason: format!("{e}; select an available output device"),
+                        });
+                    }
                     tracing::error!("Reload: failed to open MIDI output {:?}: {}", device_id, e);
                 }
+            }
+
+            for message in &new_state.midi_output_messages {
+                self.midi.preflight_direct_output(message)?;
             }
 
             // Clock and realtime transport retain exact output names. Resolve
@@ -2742,105 +2781,15 @@ impl<B: Backend> Runtime<B> {
                     }
                 }
 
-                // Second pass: handle note/CC messages via output channels
-                let output_channels = self.midi.output_channels();
-                let Ok(channels) = output_channels.lock() else {
-                    tracing::warn!("MIDI output channels mutex poisoned, skipping output");
-                    return Err(Error::MidiError(
-                        "MIDI output channels mutex poisoned".into(),
-                    ));
-                };
-
-                for msg in &new_state.midi_output_messages {
-                    // Skip Start/Stop/Continue (handled above)
-                    if matches!(
-                        msg,
+                // Second pass: confirm direct transport writes and propagate failures
+                for message in &new_state.midi_output_messages {
+                    if !matches!(
+                        message,
                         MidiOutputMessage::Start { .. }
                             | MidiOutputMessage::Stop { .. }
                             | MidiOutputMessage::Continue { .. }
                     ) {
-                        continue;
-                    }
-
-                    let (device_id, event) = match msg {
-                        MidiOutputMessage::Start { .. }
-                        | MidiOutputMessage::Stop { .. }
-                        | MidiOutputMessage::Continue { .. } => continue, // Already handled
-                        MidiOutputMessage::NoteOn {
-                            device_id,
-                            channel,
-                            note,
-                            velocity,
-                        } => (
-                            *device_id,
-                            QueuedMidiEvent::NoteOn {
-                                channel: *channel,
-                                note: *note,
-                                velocity: *velocity,
-                            },
-                        ),
-                        MidiOutputMessage::NoteOff {
-                            device_id,
-                            channel,
-                            note,
-                        } => (
-                            *device_id,
-                            QueuedMidiEvent::NoteOff {
-                                channel: *channel,
-                                note: *note,
-                            },
-                        ),
-                        MidiOutputMessage::ControlChange {
-                            device_id,
-                            channel,
-                            cc,
-                            value,
-                        } => (
-                            *device_id,
-                            QueuedMidiEvent::ControlChange {
-                                channel: *channel,
-                                cc: *cc,
-                                value: *value,
-                            },
-                        ),
-                        MidiOutputMessage::PitchBend {
-                            device_id,
-                            channel,
-                            value,
-                        } => (
-                            *device_id,
-                            QueuedMidiEvent::PitchBend {
-                                channel: *channel,
-                                value: *value,
-                            },
-                        ),
-                        // Skip MIDI 2.0 messages for now (need separate handling)
-                        MidiOutputMessage::ProgramChange { .. }
-                        | MidiOutputMessage::Midi2NoteOn { .. }
-                        | MidiOutputMessage::Midi2NoteOff { .. }
-                        | MidiOutputMessage::Midi2ControlChange { .. }
-                        | MidiOutputMessage::Midi2PitchBend { .. }
-                        | MidiOutputMessage::Midi2PerNotePitchBend { .. }
-                        | MidiOutputMessage::Midi2PerNoteController { .. }
-                        | MidiOutputMessage::Midi2PolyPressure { .. } => {
-                            tracing::debug!(
-                                "Reload: skipping MIDI 2.0 message (not yet implemented)"
-                            );
-                            continue;
-                        }
-                    };
-
-                    if let Some(sender) = channels.get(&device_id) {
-                        let scheduled = ScheduledMidiEvent::immediate(event);
-                        if let Err(e) = sender.try_send(scheduled) {
-                            tracing::warn!(
-                                "Reload: failed to send MIDI message to {:?}: {}",
-                                device_id,
-                                e
-                            );
-                        }
-                    } else {
-                        tracing::warn!("Reload: no output channel for MIDI device {:?}", device_id);
+                        self.midi.send_direct_output(message)?;
                     }
                 }
             }

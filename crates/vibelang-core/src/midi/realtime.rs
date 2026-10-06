@@ -91,6 +91,10 @@ pub enum QueuedMidiEvent {
         channel: u8,
         value: i16,
     },
+    ProgramChange {
+        channel: u8,
+        program: u8,
+    },
     Clock,
     Start,
     Stop,
@@ -253,6 +257,118 @@ impl Ord for ScheduledMidiEvent {
 }
 
 impl QueuedMidiEvent {
+    /// Validate the original event before an encoder masks channel/data bits.
+    pub fn validate(&self) -> crate::Result<()> {
+        let range = |name: &str, value: i64, min: i64, max: i64| {
+            if (min..=max).contains(&value) {
+                Ok(())
+            } else {
+                Err(crate::Error::invalid_param(
+                    name,
+                    format!("{value} is outside {min}..={max}"),
+                ))
+            }
+        };
+        match self {
+            Self::Clock | Self::Start | Self::Stop | Self::Continue => return Ok(()),
+            Self::NoteOn {
+                channel,
+                note,
+                velocity,
+            } => {
+                range("channel", *channel as i64, 0, 15)?;
+                range("note", *note as i64, 0, 127)?;
+                return range("velocity", *velocity as i64, 0, 127);
+            }
+            Self::NoteOff { channel, note } => {
+                range("channel", *channel as i64, 0, 15)?;
+                return range("note", *note as i64, 0, 127);
+            }
+            Self::ControlChange { channel, cc, value } => {
+                range("channel", *channel as i64, 0, 15)?;
+                range("controller", *cc as i64, 0, 127)?;
+                return range("value", *value as i64, 0, 127);
+            }
+            Self::PitchBend { channel, value } => {
+                range("channel", *channel as i64, 0, 15)?;
+                return range("pitch bend", *value as i64, -8192, 8191);
+            }
+            Self::ProgramChange { channel, program } => {
+                range("channel", *channel as i64, 0, 15)?;
+                return range("program", *program as i64, 0, 127);
+            }
+            Self::Midi2NoteOn {
+                group,
+                channel,
+                note,
+                ..
+            }
+            | Self::Midi2NoteOff {
+                group,
+                channel,
+                note,
+                ..
+            }
+            | Self::Midi2PerNotePitchBend {
+                group,
+                channel,
+                note,
+                ..
+            }
+            | Self::Midi2PolyPressure {
+                group,
+                channel,
+                note,
+                ..
+            } => {
+                range("group", *group as i64, 0, 15)?;
+                range("channel", *channel as i64, 0, 15)?;
+                range("note", *note as i64, 0, 127)?;
+            }
+            Self::Midi2ControlChange {
+                group,
+                channel,
+                controller,
+                ..
+            }
+            | Self::Midi2PerNoteController {
+                group,
+                channel,
+                controller,
+                ..
+            } => {
+                range("group", *group as i64, 0, 15)?;
+                range("channel", *channel as i64, 0, 15)?;
+                range("controller", *controller as i64, 0, 127)?;
+                if let Self::Midi2PerNoteController { note, .. } = self {
+                    range("note", *note as i64, 0, 127)?;
+                }
+            }
+            Self::Midi2PitchBend { group, channel, .. }
+            | Self::Midi2ChannelPressure { group, channel, .. } => {
+                range("group", *group as i64, 0, 15)?;
+                range("channel", *channel as i64, 0, 15)?;
+            }
+            Self::Midi2ProgramChange {
+                group,
+                channel,
+                program,
+                bank_valid,
+                bank_msb,
+                bank_lsb,
+            } => {
+                range("group", *group as i64, 0, 15)?;
+                range("channel", *channel as i64, 0, 15)?;
+                range("program", *program as i64, 0, 127)?;
+                if *bank_valid {
+                    range("bank MSB", *bank_msb as i64, 0, 127)?;
+                    range("bank LSB", *bank_lsb as i64, 0, 127)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Convert to UMP (Universal MIDI Packet) bytes for MIDI 2.0 native devices.
     ///
     /// Returns 32-bit or 64-bit UMP packets encoded as bytes (big-endian).
@@ -295,6 +411,9 @@ impl QueuedMidiEvent {
                     | ((*cc & 0x7F) as u32) << 8
                     | (*value & 0x7F) as u32;
                 word.to_be_bytes().to_vec()
+            }
+            QueuedMidiEvent::ProgramChange { channel, program } => {
+                vec![0x20, 0xC0 | channel, *program, 0]
             }
             QueuedMidiEvent::PitchBend { channel, value } => {
                 let pb = (*value + 8192) as u16;
@@ -498,6 +617,9 @@ impl QueuedMidiEvent {
             QueuedMidiEvent::ControlChange { channel, cc, value } => {
                 vec![0xB0 | (channel & 0x0F), cc & 0x7F, value & 0x7F]
             }
+            QueuedMidiEvent::ProgramChange { channel, program } => {
+                vec![0xC0 | channel, *program]
+            }
             QueuedMidiEvent::PitchBend { channel, value } => {
                 // Convert from -8192..+8191 to 0..16383
                 let pb = (*value + 8192) as u16;
@@ -521,8 +643,13 @@ impl QueuedMidiEvent {
                 let vel7 = (velocity >> 9) as u8;
                 vec![0x90 | (channel & 0x0F), note & 0x7F, vel7.max(1)]
             }
-            QueuedMidiEvent::Midi2NoteOff { channel, note, .. } => {
-                vec![0x80 | (channel & 0x0F), note & 0x7F, 0]
+            QueuedMidiEvent::Midi2NoteOff {
+                channel,
+                note,
+                velocity,
+                ..
+            } => {
+                vec![0x80 | (channel & 0x0F), note & 0x7F, (velocity >> 9) as u8]
             }
             QueuedMidiEvent::Midi2ControlChange {
                 channel,

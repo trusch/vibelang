@@ -46,7 +46,7 @@ pub use callbacks::MidiCallbackManager;
 pub use clock::MidiClockManager;
 #[cfg(not(target_arch = "wasm32"))]
 pub use clock_thread::MidiClockThread;
-pub use output::MidiOutputManager;
+pub use output::{direct_output_event, MidiOutputManager, MidiOutputPort};
 pub use recording::MidiRecordingManager;
 pub use routing::MidiRoutingManager;
 pub use types::{CcRoute, KeyboardRoute, MidiEventNotification, MidiMessage, MidiRouting};
@@ -756,6 +756,9 @@ impl<B: Backend> MidiHandler<B> {
 
     /// Get cached capability for a device, detecting if not cached.
     pub fn get_device_capability(&self, device: MidiDeviceId) -> MidiOutputCapability {
+        if let Some(capability) = self.installed_direct_capability(device) {
+            return capability;
+        }
         // Check cache first
         {
             let cache = self.capability_cache.read();
