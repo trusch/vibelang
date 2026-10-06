@@ -12,7 +12,7 @@ native = ["rosc"]
 # MIDI I/O via midir (ALSA on Linux, CoreMIDI on macOS, WinMM on Windows).
 midi = ["dep:midir"]
 # PipeWire-native MIDI 2.0 inputs. Additive on top of `midi`; separate because
-# libspa/pipewire are native deps that are unavailable on embedded targets
+# libspa/pipewire are Linux-only native deps that are unavailable on embedded targets
 # (and impossible to cross-compile without a target pkg-config sysroot).
 pipewire-midi2 = ["midi", "dep:libspa", "dep:pipewire"]
 # Ableton Link time source via rusty_link (bundles the Link SDK, GPL-2.0-or-later).
@@ -45,7 +45,7 @@ rusty_link = { version = "0.4", optional = true }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-[target.'cfg(all(unix, not(target_arch = "wasm32")))'.dependencies]
+[target.'cfg(all(target_os = "linux", not(target_arch = "wasm32")))'.dependencies]
 libspa = { version = "0.9", optional = true }
 pipewire = { version = "0.9", optional = true }
 

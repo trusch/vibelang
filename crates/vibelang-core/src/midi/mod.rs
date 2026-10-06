@@ -138,7 +138,9 @@ pub use devices::{
 };
 
 // Event queue for lock-free MIDI processing
-pub use queue::{AsyncMidiEventReceiver, MidiEventQueue, MidiEventSender, QueueStats};
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+pub use queue::AsyncMidiEventReceiver;
+pub use queue::{MidiEventQueue, MidiEventSender, QueueStats};
 
 // Clock synchronization
 pub use clock::{MidiClock, MidiClockSync};

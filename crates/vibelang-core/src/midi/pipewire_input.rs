@@ -61,7 +61,14 @@ fn cached_target(id: MidiDeviceId) -> Option<String> {
 /// in modern PipeWire, e.g. the udp-midi-bridge fake devices — surface as
 /// `Midi/Source`. Accept a `Midi/Source` unless it *explicitly* advertises a
 /// legacy non-UMP raw-midi format (which, when present, we honour).
-#[cfg(all(feature = "pipewire-midi2", unix, not(target_arch = "wasm32")))]
+#[cfg(any(
+    all(
+        feature = "pipewire-midi2",
+        target_os = "linux",
+        not(target_arch = "wasm32")
+    ),
+    test
+))]
 fn is_ump_midi_source(media_type: &str, media_class: &str, format_dsp: &str) -> bool {
     if media_type != "Midi" || media_class != "Midi/Source" {
         return false;
@@ -69,7 +76,11 @@ fn is_ump_midi_source(media_type: &str, media_class: &str, format_dsp: &str) -> 
     !format_dsp.eq_ignore_ascii_case("8 bit raw midi")
 }
 
-#[cfg(all(feature = "pipewire-midi2", unix, not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "pipewire-midi2",
+    target_os = "linux",
+    not(target_arch = "wasm32")
+))]
 fn info_from_props(id: u32, props: &libspa::utils::dict::DictRef) -> Option<PipeWireMidiInputInfo> {
     let media_type = props.get("media.type")?;
     let media_class = props.get("media.class")?;
@@ -100,7 +111,11 @@ fn info_from_props(id: u32, props: &libspa::utils::dict::DictRef) -> Option<Pipe
     })
 }
 
-#[cfg(all(feature = "pipewire-midi2", unix, not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "pipewire-midi2",
+    target_os = "linux",
+    not(target_arch = "wasm32")
+))]
 pub fn list_pipewire_midi2_inputs() -> Vec<PipeWireMidiInputInfo> {
     use pipewire as pw;
     use std::cell::Cell;
@@ -184,7 +199,11 @@ pub fn list_pipewire_midi2_inputs() -> Vec<PipeWireMidiInputInfo> {
     result
 }
 
-#[cfg(not(all(feature = "pipewire-midi2", unix, not(target_arch = "wasm32"))))]
+#[cfg(not(all(
+    feature = "pipewire-midi2",
+    target_os = "linux",
+    not(target_arch = "wasm32")
+)))]
 pub fn list_pipewire_midi2_inputs() -> Vec<PipeWireMidiInputInfo> {
     Vec::new()
 }
@@ -201,13 +220,25 @@ pub fn pipewire_midi2_input_ids() -> std::collections::HashSet<MidiDeviceId> {
 }
 
 pub struct PipeWireMidiInputConnection {
-    #[cfg(all(feature = "pipewire-midi2", unix, not(target_arch = "wasm32")))]
+    #[cfg(all(
+        feature = "pipewire-midi2",
+        target_os = "linux",
+        not(target_arch = "wasm32")
+    ))]
     running: Arc<std::sync::atomic::AtomicBool>,
-    #[cfg(all(feature = "pipewire-midi2", unix, not(target_arch = "wasm32")))]
+    #[cfg(all(
+        feature = "pipewire-midi2",
+        target_os = "linux",
+        not(target_arch = "wasm32")
+    ))]
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
-#[cfg(all(feature = "pipewire-midi2", unix, not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "pipewire-midi2",
+    target_os = "linux",
+    not(target_arch = "wasm32")
+))]
 impl PipeWireMidiInputConnection {
     fn new(
         running: Arc<std::sync::atomic::AtomicBool>,
@@ -220,7 +251,11 @@ impl PipeWireMidiInputConnection {
     }
 }
 
-#[cfg(all(feature = "pipewire-midi2", unix, not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "pipewire-midi2",
+    target_os = "linux",
+    not(target_arch = "wasm32")
+))]
 impl Drop for PipeWireMidiInputConnection {
     fn drop(&mut self) {
         self.running
@@ -231,7 +266,11 @@ impl Drop for PipeWireMidiInputConnection {
     }
 }
 
-#[cfg(all(feature = "pipewire-midi2", unix, not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "pipewire-midi2",
+    target_os = "linux",
+    not(target_arch = "wasm32")
+))]
 pub fn open_pipewire_midi2_input(
     id: MidiDeviceId,
     event_sender: MidiEventSender,
@@ -287,7 +326,11 @@ pub fn open_pipewire_midi2_input(
     }
 }
 
-#[cfg(not(all(feature = "pipewire-midi2", unix, not(target_arch = "wasm32"))))]
+#[cfg(not(all(
+    feature = "pipewire-midi2",
+    target_os = "linux",
+    not(target_arch = "wasm32")
+)))]
 pub fn open_pipewire_midi2_input(
     _id: MidiDeviceId,
     _event_sender: MidiEventSender,
@@ -296,7 +339,11 @@ pub fn open_pipewire_midi2_input(
     Err("PipeWire MIDI2 input is not available on this platform".to_string())
 }
 
-#[cfg(all(feature = "pipewire-midi2", unix, not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "pipewire-midi2",
+    target_os = "linux",
+    not(target_arch = "wasm32")
+))]
 fn run_pipewire_input_loop(
     device_id: MidiDeviceId,
     target_object: String,

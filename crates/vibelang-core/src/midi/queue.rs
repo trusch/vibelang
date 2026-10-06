@@ -281,13 +281,13 @@ impl<'a> Iterator for DrainIter<'a> {
 /// Async wrapper for receiving MIDI events.
 ///
 /// This uses tokio's blocking task pool to avoid blocking the async runtime.
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub struct AsyncMidiEventReceiver {
     rx: Receiver<TimestampedMidiEvent>,
     stats: Arc<QueueStats>,
 }
 
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 impl AsyncMidiEventReceiver {
     /// Create from an event queue.
     pub fn new(queue: &MidiEventQueue) -> Self {

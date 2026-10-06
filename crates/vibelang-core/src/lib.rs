@@ -160,10 +160,10 @@ pub use state::{
 pub use link::{LinkSnapshot, LinkSync};
 pub use transport_snapshot::TransportSnapshot;
 
+#[cfg(all(feature = "native", feature = "midi", not(target_arch = "wasm32")))]
+pub use backends::setup_looper_activity;
 // Re-export the scsynth backend when available (native only)
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-#[cfg(all(feature = "midi", not(target_arch = "wasm32")))]
-pub use backends::setup_looper_activity;
 pub use backends::{
     setup_metering, setup_node_tracking, MissingSynthDef, ProcessError, ScsynthBackend,
     ScsynthConfig, ScsynthProcess,

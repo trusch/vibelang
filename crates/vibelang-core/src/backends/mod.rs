@@ -39,7 +39,7 @@ pub mod scsynth;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub mod scsynth_process;
 
-#[cfg(all(feature = "midi", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "native", feature = "midi", not(target_arch = "wasm32")))]
 pub use scsynth::setup_looper_activity;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub use scsynth::{

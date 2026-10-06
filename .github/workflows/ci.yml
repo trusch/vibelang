@@ -34,8 +34,8 @@ jobs:
       - name: Install system dependencies
         # - libasound2-dev: ALSA headers for midir (alsa-sys)
         # - libpipewire-0.3-dev + clang: pipewire-sys/libspa-sys bindgen;
-        #   the pipewire-midi2 feature is part of vibelang-core's default
-        #   "midi" feature, so it is built by default
+        #   pipewire-midi2 is a default CLI feature on Linux, separate from
+        #   core's MIDI feature
         # - libjack-jackd2-dev: jack crate used by vibelang-keys
         # - libx11/xi/xtst + libxcb*: the x11 crate (via rdev) pulled in by the
         #   standalone vibe-keys terminal-MIDI-keyboard binary (vibelang-keys),
@@ -82,6 +82,12 @@ jobs:
           # Core with no native dependencies at all.
           - id: core-minimal
             args: -p vibelang-core --no-default-features
+          # Native exports must not depend on the optional MIDI feature.
+          - id: core-native-only
+            args: -p vibelang-core --no-default-features --features native
+          # MIDI types/queues must not import a disabled scsynth backend.
+          - id: core-midi-only
+            args: -p vibelang-core --no-default-features --features midi
           # The full embedded CLI, as cross-built for aarch64 boards.
           - id: cli-embedded
             args: -p vibelang-cli --no-default-features --features midi,api,lsp,extensions
@@ -101,6 +107,28 @@ jobs:
           key: features-${{ matrix.id }}
       - name: cargo check ${{ matrix.args }}
         run: cargo check ${{ matrix.args }}
+      - name: Test isolated core feature profile
+        if: startsWith(matrix.id, 'core-')
+        run: cargo test ${{ matrix.args }} --test feature_profiles
+
+  platform-features:
+    # Enabling the CLI's default PipeWire feature off Linux must retain MIDI
+    # without requiring libspa/pipewire or selecting their implementation.
+    name: PipeWire feature fallback (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: platform-features-${{ matrix.os }}
+      - name: Test native MIDI with the PipeWire feature enabled
+        run: cargo test -p vibelang-core --features pipewire-midi2 --test feature_profiles
+      - name: Test portable PipeWire MIDI parsing
+        run: cargo test -p vibelang-core --features pipewire-midi2 --lib midi::pipewire_input::tests
 
   test:
     name: test
@@ -120,6 +148,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test transparent MIDI CC runtime
         run: cargo test -p vibelang-rhai --test transparent_midi_cc_runtime
+      - name: Test PipeWire MIDI without the native scsynth backend
+        run: cargo test -p vibelang-core --no-default-features --features pipewire-midi2 --test feature_profiles
       - name: Run unit tests
         # Unit tests only. The workspace test suites use mock backends and do
         # not require a running scsynth or JACK/PipeWire server, so nothing
