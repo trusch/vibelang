@@ -1,15 +1,33 @@
 //! Pattern API for Rhai scripts.
 //!
 //! Patterns are rhythmic sequences that trigger voices.
+//!
+//! Patterns are value builders: setters change the returned builder, and
+//! `.apply()`, `.start()`, or `.launch()` emits its configuration. Named lookup
+//! returns a clone of the last successfully emitted builder, not a live reference.
+//! `.playing` reads script playback intent; `.length` / `.get_length()` reads the
+//! effective builder length; `.get_param(name)` reads an explicitly set builder
+//! parameter and errors if it is absent. These getters do not query the runtime.
+//!
+//! Without `.len()`, each nonempty `|`-separated bar occupies four beats.
+//! Explicit `.len()` overrides that inference and scales the whole pattern,
+//! regardless of setter order. `.set_param()` overrides generated event values,
+//! including token velocity (`amp`); repeated setters use the last value. Runtime
+//! playback multiplies event `amp` by voice `amp`. Beat positions and lengths use
+//! the runtime's fixed-point precision.
 
 use rhai::{CustomType, Dynamic, Engine, EvalAltResult, NativeCallContext, Position, TypeBuilder};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use vibelang_core::traits::{PatternConfig, Step};
 use vibelang_core::types::Beat;
+use vibelang_core::validation::limits;
 
 use super::voice::Voice;
 use crate::context;
+
+/// Maximum authored Euclidean step count; checked before casting or allocating.
+pub const MAX_EUCLIDEAN_STEPS: i64 = 4096;
 
 // Global registry for patterns - allows looking up patterns by name
 thread_local! {
@@ -42,8 +60,8 @@ pub struct Pattern {
     voice_name: Option<String>,
     /// Step pattern string (e.g., "x..x..x.").
     steps: Option<String>,
-    /// Loop length in beats.
-    length: f64,
+    /// Explicit loop length in beats (otherwise inferred from the step bars).
+    length: Option<f64>,
     /// Swing amount (0.0 to 1.0).
     swing: f32,
     /// Group path.
@@ -59,7 +77,7 @@ impl Pattern {
             name,
             voice_name: None,
             steps: None,
-            length: 4.0,
+            length: None,
             swing: 0.0,
             group_path: context::current_group_path(),
             params: HashMap::new(),
@@ -72,7 +90,7 @@ impl Pattern {
             name: String::new(),
             voice_name: None,
             steps: None,
-            length: 4.0,
+            length: None,
             swing: 0.0,
             group_path: context::current_group_path(),
             params: HashMap::new(),
@@ -117,23 +135,65 @@ impl Pattern {
     }
 
     /// Generate a Euclidean rhythm.
-    pub fn euclid(mut self, hits: i64, total_steps: i64) -> Self {
-        let pattern = generate_euclidean(hits as usize, total_steps as usize, 0);
+    ///
+    /// Supports 1..=4096 steps and 0..=steps hits. Zero hits produces rests;
+    /// zero steps, negative values, excess hits, and excess steps are errors.
+    pub fn euclid(mut self, hits: i64, total_steps: i64) -> Result<Self, Box<EvalAltResult>> {
+        let pattern = generate_euclidean(hits, total_steps, 0)?;
         self.steps = Some(pattern);
-        self
+        Ok(self)
     }
 
     /// Generate a Euclidean rhythm with rotation.
-    pub fn euclid_rotated(mut self, hits: i64, total_steps: i64, rotation: i64) -> Self {
-        let pattern = generate_euclidean(hits as usize, total_steps as usize, rotation);
+    ///
+    /// Uses the same bounds as [`Self::euclid`]. Any signed rotation is supported:
+    /// positive shifts right, negative shifts left, normalized modulo the steps.
+    pub fn euclid_rotated(
+        mut self,
+        hits: i64,
+        total_steps: i64,
+        rotation: i64,
+    ) -> Result<Self, Box<EvalAltResult>> {
+        let pattern = generate_euclidean(hits, total_steps, rotation)?;
         self.steps = Some(pattern);
-        self
+        Ok(self)
     }
 
     /// Set the loop length in beats.
-    pub fn len(mut self, beats: f64) -> Self {
-        self.length = beats;
-        self
+    ///
+    /// Overrides bar inference and scales all event positions, including swing.
+    /// Must be finite and within the runtime's 0.0625..=65536 beat limits.
+    pub fn len(mut self, beats: f64) -> Result<Self, Box<EvalAltResult>> {
+        if !beats.is_finite()
+            || !(limits::MIN_LENGTH_BEATS..=limits::MAX_LENGTH_BEATS).contains(&beats)
+        {
+            return Err(Box::new(EvalAltResult::ErrorRuntime(
+                format!(
+                    "pattern.len(): length must be finite and between {} and {} beats, got {}",
+                    limits::MIN_LENGTH_BEATS,
+                    limits::MAX_LENGTH_BEATS,
+                    beats
+                )
+                .into(),
+                Position::NONE,
+            )));
+        }
+        self.length = Some(beats);
+        Ok(self)
+    }
+
+    /// Read the effective builder length: explicit length, else four beats per bar.
+    pub fn get_length(&mut self) -> f64 {
+        self.effective_length()
+    }
+
+    fn effective_length(&self) -> f64 {
+        self.length.unwrap_or_else(|| {
+            self.steps
+                .as_deref()
+                .map(calculate_loop_length_from_pattern)
+                .unwrap_or(4.0)
+        })
     }
 
     /// Set the swing amount.
@@ -143,9 +203,29 @@ impl Pattern {
     }
 
     /// Set a parameter.
+    ///
+    /// Overrides the generated value on every hit, including token `amp`.
+    /// Rest steps stay silent. Repeated calls for the same parameter use the last value.
     pub fn set_param(mut self, param: String, value: f64) -> Self {
         self.params.insert(param, value as f32);
         self
+    }
+
+    /// Read an explicitly set builder parameter; generated per-step values vary.
+    pub fn get_param(&mut self, param: String) -> Result<f64, Box<EvalAltResult>> {
+        self.params
+            .get(&param)
+            .map(|value| *value as f64)
+            .ok_or_else(|| {
+                Box::new(EvalAltResult::ErrorRuntime(
+                    format!(
+                        "pattern.get_param(): parameter '{}' is not set on this builder",
+                        param
+                    )
+                    .into(),
+                    Position::NONE,
+                ))
+            })
     }
 
     /// Sync pattern to script state.
@@ -175,19 +255,17 @@ impl Pattern {
             }
         }
 
-        // Calculate loop length from pattern if available
-        let loop_length = if let Some(ref steps) = self.steps {
-            calculate_loop_length_from_pattern(steps)
-        } else {
-            self.length
-        };
+        let loop_length = self.effective_length();
 
         // Parse steps into Step events
-        let steps = if let Some(ref step_str) = self.steps {
+        let mut steps = if let Some(ref step_str) = self.steps {
             parse_pattern_steps(step_str, loop_length, self.swing)?
         } else {
             Vec::new()
         };
+        for step in &mut steps {
+            step.params.extend(self.params.clone());
+        }
 
         let config = PatternConfig {
             name: self.name.clone(),
@@ -206,7 +284,8 @@ impl Pattern {
 
     /// Register and apply the pattern (chainable).
     ///
-    /// For anonymous patterns, resolves the name from the voice target before registering.
+    /// Stores the successfully emitted builder for named lookup. For anonymous
+    /// patterns, resolves the name from the voice target before registering.
     pub fn apply(mut self) -> Result<Self, Box<EvalAltResult>> {
         self.resolve_name();
         self.sync_to_state()?;
@@ -217,10 +296,12 @@ impl Pattern {
 
     /// Start the pattern playing (chainable).
     ///
+    /// Stores the successfully emitted builder for named lookup, just like apply.
     /// For anonymous patterns, resolves the name from the voice target before registering.
     pub fn start(mut self) -> Result<Self, Box<EvalAltResult>> {
         self.resolve_name();
         self.sync_to_state()?;
+        store_pattern(&self);
 
         // Register that this pattern should start
         let pattern_id = context::get_or_create_pattern_id(&self.name);
@@ -279,12 +360,12 @@ fn calculate_loop_length_from_pattern(pattern: &str) -> f64 {
 /// Parse pattern steps into Step events.
 fn parse_pattern_steps(
     steps: &str,
-    _length: f64,
+    length: f64,
     swing: f32,
 ) -> Result<Vec<Step>, Box<EvalAltResult>> {
     let mut result = Vec::new();
     let bars = split_into_bars(steps);
-    let beats_per_bar = 4.0;
+    let beats_per_bar = length / bars.len().max(1) as f64;
 
     let mut current_beat = 0.0;
     let mut step_index = 0;
@@ -358,15 +439,34 @@ fn parse_pattern_steps(
 
 /// Generate a Euclidean rhythm pattern with optional rotation.
 /// Uses a Bresenham-style algorithm for even distribution.
-fn generate_euclidean(hits: usize, steps: usize, rotation: i64) -> String {
-    if steps == 0 {
-        return String::new();
+fn generate_euclidean(hits: i64, steps: i64, rotation: i64) -> Result<String, Box<EvalAltResult>> {
+    if !(1..=MAX_EUCLIDEAN_STEPS).contains(&steps) {
+        return Err(Box::new(EvalAltResult::ErrorRuntime(
+            format!(
+                "pattern.euclid(): steps must be between 1 and {}, got {}",
+                MAX_EUCLIDEAN_STEPS, steps
+            )
+            .into(),
+            Position::NONE,
+        )));
     }
-    if hits >= steps {
-        return "x".repeat(steps);
+    if !(0..=steps).contains(&hits) {
+        return Err(Box::new(EvalAltResult::ErrorRuntime(
+            format!(
+                "pattern.euclid(): hits must be between 0 and steps ({}), got {}",
+                steps, hits
+            )
+            .into(),
+            Position::NONE,
+        )));
+    }
+    let hits = hits as usize;
+    let steps = steps as usize;
+    if hits == steps {
+        return Ok("x".repeat(steps));
     }
     if hits == 0 {
-        return ".".repeat(steps);
+        return Ok(".".repeat(steps));
     }
 
     // Bresenham-style algorithm: evenly distribute hits across steps
@@ -384,13 +484,15 @@ fn generate_euclidean(hits: usize, steps: usize, rotation: i64) -> String {
         pattern.rotate_right(rot);
     }
 
-    pattern.into_iter().collect()
+    Ok(pattern.into_iter().collect())
 }
 
 /// Create a new pattern builder or return an existing one.
 ///
 /// If a pattern with this name already exists in the registry,
-/// returns a clone of it. Otherwise creates a new empty pattern.
+/// returns a clone of the last successfully applied/started/launched builder.
+/// Otherwise creates a new empty pattern. Setters remain local until a terminal
+/// method emits them; each script execution starts with an empty registry.
 pub fn pattern(ctx: NativeCallContext, name: String) -> Pattern {
     // Check if pattern already exists in registry
     if let Some(existing) = get_pattern(&name) {
@@ -421,8 +523,10 @@ pub fn register(engine: &mut Engine) {
     engine.register_fn("euclid", Pattern::euclid);
     engine.register_fn("euclid", Pattern::euclid_rotated);
     engine.register_fn("len", Pattern::len);
+    engine.register_fn("get_length", Pattern::get_length);
     engine.register_fn("swing", Pattern::swing);
     engine.register_fn("set_param", Pattern::set_param);
+    engine.register_fn("get_param", Pattern::get_param);
 
     // Actions
     engine.register_fn("apply", Pattern::apply);
@@ -432,6 +536,7 @@ pub fn register(engine: &mut Engine) {
     engine.register_fn("is_playing", Pattern::is_playing);
     engine.register_get("playing", Pattern::is_playing);
     engine.register_get("name", |p: &mut Pattern| p.name.clone());
+    engine.register_get("length", Pattern::get_length);
 }
 
 #[cfg(test)]
@@ -443,57 +548,57 @@ mod tests {
     #[test]
     fn test_generate_euclidean() {
         // E(3,8) - 3 hits in 8 steps, evenly distributed
-        let pattern = generate_euclidean(3, 8, 0);
+        let pattern = generate_euclidean(3, 8, 0).unwrap();
         assert_eq!(pattern.chars().filter(|&c| c == 'x').count(), 3);
         assert_eq!(pattern.len(), 8);
 
         // E(4,8) - 4 hits in 8 steps
-        let pattern = generate_euclidean(4, 8, 0);
+        let pattern = generate_euclidean(4, 8, 0).unwrap();
         assert_eq!(pattern.chars().filter(|&c| c == 'x').count(), 4);
         assert_eq!(pattern.len(), 8);
 
         // Edge cases
-        assert_eq!(generate_euclidean(0, 8, 0), "........");
-        assert_eq!(generate_euclidean(8, 8, 0), "xxxxxxxx");
-        assert_eq!(generate_euclidean(3, 0, 0), "");
+        assert_eq!(generate_euclidean(0, 8, 0).unwrap(), "........");
+        assert_eq!(generate_euclidean(8, 8, 0).unwrap(), "xxxxxxxx");
+        assert!(generate_euclidean(3, 0, 0).is_err());
     }
 
     #[test]
     fn test_generate_euclidean_common_rhythms() {
         // E(5,8) - common pattern (Cuban tresillo variant)
-        let pattern = generate_euclidean(5, 8, 0);
+        let pattern = generate_euclidean(5, 8, 0).unwrap();
         assert_eq!(pattern.chars().filter(|&c| c == 'x').count(), 5);
         assert_eq!(pattern.len(), 8);
 
         // E(3,4) - basic on-beat pattern
-        let pattern = generate_euclidean(3, 4, 0);
+        let pattern = generate_euclidean(3, 4, 0).unwrap();
         assert_eq!(pattern.chars().filter(|&c| c == 'x').count(), 3);
         assert_eq!(pattern.len(), 4);
 
         // E(7,12) - more complex
-        let pattern = generate_euclidean(7, 12, 0);
+        let pattern = generate_euclidean(7, 12, 0).unwrap();
         assert_eq!(pattern.chars().filter(|&c| c == 'x').count(), 7);
         assert_eq!(pattern.len(), 12);
     }
 
     #[test]
     fn test_generate_euclidean_all_hits() {
-        // When hits >= steps, all should be 'x'
-        assert_eq!(generate_euclidean(4, 4, 0), "xxxx");
-        assert_eq!(generate_euclidean(5, 4, 0), "xxxx"); // Clamped
-        assert_eq!(generate_euclidean(16, 16, 0), "xxxxxxxxxxxxxxxx");
+        // When hits == steps, all should be 'x'
+        assert_eq!(generate_euclidean(4, 4, 0).unwrap(), "xxxx");
+        assert!(generate_euclidean(5, 4, 0).is_err());
+        assert_eq!(generate_euclidean(16, 16, 0).unwrap(), "xxxxxxxxxxxxxxxx");
     }
 
     #[test]
     fn test_generate_euclidean_no_hits() {
-        assert_eq!(generate_euclidean(0, 4, 0), "....");
-        assert_eq!(generate_euclidean(0, 8, 0), "........");
-        assert_eq!(generate_euclidean(0, 16, 0), "................");
+        assert_eq!(generate_euclidean(0, 4, 0).unwrap(), "....");
+        assert_eq!(generate_euclidean(0, 8, 0).unwrap(), "........");
+        assert_eq!(generate_euclidean(0, 16, 0).unwrap(), "................");
     }
 
     #[test]
     fn test_generate_euclidean_single_hit() {
-        let pattern = generate_euclidean(1, 8, 0);
+        let pattern = generate_euclidean(1, 8, 0).unwrap();
         assert_eq!(pattern.chars().filter(|&c| c == 'x').count(), 1);
         assert_eq!(pattern.len(), 8);
     }
@@ -501,21 +606,69 @@ mod tests {
     #[test]
     fn test_generate_euclidean_rotation() {
         // Base pattern: x..x..x. (3 hits in 8 steps)
-        let base = generate_euclidean(3, 8, 0);
+        let base = generate_euclidean(3, 8, 0).unwrap();
 
         // Rotate by 1: should shift pattern right by 1
-        let rotated1 = generate_euclidean(3, 8, 1);
+        let rotated1 = generate_euclidean(3, 8, 1).unwrap();
         assert_eq!(rotated1.chars().filter(|&c| c == 'x').count(), 3);
         assert_eq!(rotated1.len(), 8);
         assert_ne!(base, rotated1);
 
         // Rotate by steps should give same pattern
-        let rotated_full = generate_euclidean(3, 8, 8);
+        let rotated_full = generate_euclidean(3, 8, 8).unwrap();
         assert_eq!(base, rotated_full);
 
         // Negative rotation should work
-        let rotated_neg = generate_euclidean(3, 8, -1);
+        let rotated_neg = generate_euclidean(3, 8, -1).unwrap();
         assert_eq!(rotated_neg.chars().filter(|&c| c == 'x').count(), 3);
+    }
+
+    #[test]
+    fn test_generate_euclidean_rejects_invalid_signed_inputs() {
+        for (hits, steps) in [
+            (1, -1),
+            (1, i64::MIN),
+            (1, i64::MAX),
+            (1, MAX_EUCLIDEAN_STEPS + 1),
+            (0, 0),
+            (1, 0),
+            (-1, 8),
+            (i64::MIN, 8),
+            (i64::MAX, 8),
+            (9, 8),
+        ] {
+            for rotation in [0, i64::MIN, i64::MAX] {
+                assert!(generate_euclidean(hits, steps, rotation).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn test_generate_euclidean_supported_bounds_and_extreme_rotation() {
+        for (hits, steps) in [
+            (0, 1),
+            (1, 1),
+            (0, MAX_EUCLIDEAN_STEPS),
+            (1, MAX_EUCLIDEAN_STEPS),
+            (MAX_EUCLIDEAN_STEPS - 1, MAX_EUCLIDEAN_STEPS),
+            (MAX_EUCLIDEAN_STEPS, MAX_EUCLIDEAN_STEPS),
+        ] {
+            for rotation in [0, -1, i64::MIN, i64::MAX] {
+                let pattern = generate_euclidean(hits, steps, rotation).unwrap();
+                assert_eq!(pattern.len(), steps as usize);
+                assert_eq!(
+                    pattern.bytes().filter(|&c| c == b'x').count(),
+                    hits as usize
+                );
+            }
+        }
+
+        for rotation in [i64::MIN, i64::MAX] {
+            assert_eq!(
+                generate_euclidean(3, 8, rotation).unwrap(),
+                generate_euclidean(3, 8, rotation.rem_euclid(8)).unwrap()
+            );
+        }
     }
 
     // ==================== Bar Splitting Tests ====================
@@ -686,7 +839,7 @@ mod tests {
             name: "test".to_string(),
             voice_name: None,
             steps: None,
-            length: 4.0,
+            length: None,
             swing: 0.0,
             group_path: "main".to_string(),
             params: HashMap::new(),
@@ -695,7 +848,7 @@ mod tests {
         assert_eq!(pattern.name, "test");
         assert!(pattern.voice_name.is_none());
         assert!(pattern.steps.is_none());
-        assert!((pattern.length - 4.0).abs() < 0.001);
+        assert!(pattern.length.is_none());
         assert!((pattern.swing - 0.0).abs() < 0.001);
     }
 
@@ -705,7 +858,7 @@ mod tests {
             name: "test".to_string(),
             voice_name: None,
             steps: None,
-            length: 4.0,
+            length: None,
             swing: 0.0,
             group_path: "main".to_string(),
             params: HashMap::new(),
@@ -721,7 +874,7 @@ mod tests {
             name: "test".to_string(),
             voice_name: None,
             steps: None,
-            length: 4.0,
+            length: None,
             swing: 0.0,
             group_path: "main".to_string(),
             params: HashMap::new(),
@@ -737,13 +890,13 @@ mod tests {
             name: "test".to_string(),
             voice_name: None,
             steps: None,
-            length: 4.0,
+            length: None,
             swing: 0.0,
             group_path: "main".to_string(),
             params: HashMap::new(),
         };
 
-        let pattern = pattern.euclid(3, 8);
+        let pattern = pattern.euclid(3, 8).unwrap();
         assert!(pattern.steps.is_some());
         let steps = pattern.steps.unwrap();
         assert_eq!(steps.chars().filter(|&c| c == 'x').count(), 3);
@@ -756,14 +909,43 @@ mod tests {
             name: "test".to_string(),
             voice_name: None,
             steps: None,
-            length: 4.0,
+            length: None,
             swing: 0.0,
             group_path: "main".to_string(),
             params: HashMap::new(),
         };
 
-        let pattern = pattern.len(8.0);
-        assert!((pattern.length - 8.0).abs() < 0.001);
+        let pattern = pattern.len(8.0).unwrap();
+        assert!((pattern.length.unwrap() - 8.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn test_pattern_len_rejects_values_outside_runtime_limits() {
+        let pattern = Pattern {
+            name: "test".to_string(),
+            voice_name: None,
+            steps: None,
+            length: None,
+            swing: 0.0,
+            group_path: "main".to_string(),
+            params: HashMap::new(),
+        };
+        for length in [
+            -1.0,
+            0.0,
+            limits::MIN_LENGTH_BEATS / 2.0,
+            limits::MAX_LENGTH_BEATS + 1.0,
+            f64::MIN_POSITIVE,
+            f64::MAX,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ] {
+            assert!(pattern.clone().len(length).is_err());
+        }
+        for length in [limits::MIN_LENGTH_BEATS, limits::MAX_LENGTH_BEATS] {
+            assert_eq!(pattern.clone().len(length).unwrap().get_length(), length);
+        }
     }
 
     #[test]
@@ -772,7 +954,7 @@ mod tests {
             name: "test".to_string(),
             voice_name: None,
             steps: None,
-            length: 4.0,
+            length: None,
             swing: 0.0,
             group_path: "main".to_string(),
             params: HashMap::new(),
@@ -788,7 +970,7 @@ mod tests {
             name: "test".to_string(),
             voice_name: None,
             steps: None,
-            length: 4.0,
+            length: None,
             swing: 0.0,
             group_path: "main".to_string(),
             params: HashMap::new(),
@@ -802,7 +984,7 @@ mod tests {
             name: "test".to_string(),
             voice_name: None,
             steps: None,
-            length: 4.0,
+            length: None,
             swing: 0.0,
             group_path: "main".to_string(),
             params: HashMap::new(),
@@ -818,7 +1000,7 @@ mod tests {
             name: "test".to_string(),
             voice_name: None,
             steps: None,
-            length: 4.0,
+            length: None,
             swing: 0.0,
             group_path: "main".to_string(),
             params: HashMap::new(),
@@ -834,7 +1016,7 @@ mod tests {
             name: "kick".to_string(),
             voice_name: None,
             steps: None,
-            length: 4.0,
+            length: None,
             swing: 0.0,
             group_path: "main".to_string(),
             params: HashMap::new(),
@@ -842,12 +1024,13 @@ mod tests {
         .on("kick_voice".to_string())
         .step("x..x..x.".to_string())
         .len(8.0)
+        .unwrap()
         .swing(0.3)
         .set_param("decay".to_string(), 0.1);
 
         assert_eq!(pattern.voice_name, Some("kick_voice".to_string()));
         assert_eq!(pattern.steps, Some("x..x..x.".to_string()));
-        assert!((pattern.length - 8.0).abs() < 0.001);
+        assert!((pattern.length.unwrap() - 8.0).abs() < 0.001);
         assert!((pattern.swing - 0.3).abs() < 0.001);
         assert_eq!(pattern.params.get("decay"), Some(&0.1_f32));
     }
