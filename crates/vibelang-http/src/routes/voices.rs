@@ -94,7 +94,7 @@ pub async fn get_voice(
 pub async fn update_voice(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Json(update): Json<VoiceUpdate>,
+    Json(JsonObject(update)): Json<JsonObject<VoiceUpdate>>,
 ) -> Result<Json<Voice>, (StatusCode, Json<ErrorResponse>)> {
     let voice_id = resolve_voice_id(&state, &id).await?;
 
@@ -128,15 +128,13 @@ pub async fn update_voice(
 pub async fn trigger_voice(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Json(req): Json<Option<TriggerRequest>>,
+    Json(JsonObject(req)): Json<JsonObject<TriggerRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let voice_id = resolve_voice_id(&state, &id).await?;
 
     let mut params = ParamMap::new();
-    if let Some(r) = req {
-        for (k, v) in r.params {
-            params.insert(k, v);
-        }
+    for (k, v) in req.params {
+        params.insert(k, v);
     }
 
     if let Err(e) = state
@@ -185,7 +183,7 @@ pub async fn stop_voice(
 pub async fn note_on(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Json(req): Json<NoteOnRequest>,
+    Json(JsonObject(req)): Json<JsonObject<NoteOnRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let voice_id = resolve_voice_id(&state, &id).await?;
 
@@ -216,7 +214,7 @@ pub async fn note_on(
 pub async fn note_off(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Json(req): Json<NoteOffRequest>,
+    Json(JsonObject(req)): Json<JsonObject<NoteOffRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let voice_id = resolve_voice_id(&state, &id).await?;
 
@@ -334,7 +332,7 @@ pub async fn unmute_voice(
 /// POST /voices - Create a new voice
 pub async fn create_voice(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<VoiceCreate>,
+    Json(JsonObject(req)): Json<JsonObject<VoiceCreate>>,
 ) -> Result<(StatusCode, Json<Voice>), (StatusCode, Json<ErrorResponse>)> {
     // Generate a new voice ID
     let voice_id = state

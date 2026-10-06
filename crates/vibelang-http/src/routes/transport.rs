@@ -6,7 +6,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use vibelang_core::{Beat, TimeSignature as CoreTimeSignature, TransportMessage};
 
 use crate::{
-    models::{ErrorResponse, SeekRequest, TimeSignature, TransportState, TransportUpdate},
+    models::{
+        ErrorResponse, JsonObject, SeekRequest, TimeSignature, TransportState, TransportUpdate,
+    },
     AppState,
 };
 
@@ -58,7 +60,7 @@ pub async fn get_transport(State(state): State<Arc<AppState>>) -> Json<Transport
 /// PATCH /transport - Update transport settings
 pub async fn update_transport(
     State(state): State<Arc<AppState>>,
-    Json(update): Json<TransportUpdate>,
+    Json(JsonObject(update)): Json<JsonObject<TransportUpdate>>,
 ) -> Result<Json<TransportState>, (StatusCode, Json<ErrorResponse>)> {
     // Apply BPM change
     if let Some(bpm) = update.bpm {
@@ -177,7 +179,7 @@ pub async fn stop_transport(
 /// POST /transport/seek - Seek to a beat position
 pub async fn seek_transport(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<SeekRequest>,
+    Json(JsonObject(req)): Json<JsonObject<SeekRequest>>,
 ) -> Result<Json<TransportState>, (StatusCode, Json<ErrorResponse>)> {
     if req.beat < 0.0 {
         return Err((

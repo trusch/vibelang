@@ -12,7 +12,7 @@ use std::sync::Arc;
 use vibelang_core::midi::MidiReadiness;
 use vibelang_core::types::MidiDeviceId;
 
-use crate::AppState;
+use crate::{models::JsonObject, AppState};
 
 // ============================================================================
 // DTOs
@@ -183,7 +183,7 @@ pub async fn get_readiness(State(state): State<Arc<AppState>>) -> Json<MidiReadi
 /// POST /midi/input/open
 pub async fn open_input(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<OpenDeviceRequest>,
+    Json(JsonObject(req)): Json<JsonObject<OpenDeviceRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     use vibelang_core::message::MidiMessage;
     use vibelang_core::Message;
@@ -210,7 +210,7 @@ pub async fn open_input(
 /// POST /midi/output/open
 pub async fn open_output(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<OpenDeviceRequest>,
+    Json(JsonObject(req)): Json<JsonObject<OpenDeviceRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     use vibelang_core::message::MidiMessage;
     use vibelang_core::Message;
@@ -237,7 +237,7 @@ pub async fn open_output(
 /// POST /midi/close
 pub async fn close_device(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<OpenDeviceRequest>,
+    Json(JsonObject(req)): Json<JsonObject<OpenDeviceRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     use vibelang_core::message::MidiMessage;
     use vibelang_core::Message;
@@ -270,7 +270,7 @@ pub async fn close_device(
 /// POST /midi/note/on
 pub async fn send_note_on(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<SendNoteRequest>,
+    Json(JsonObject(req)): Json<JsonObject<SendNoteRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     use vibelang_core::message::MidiMessage;
     use vibelang_core::Message;
@@ -302,7 +302,7 @@ pub async fn send_note_on(
 /// POST /midi/note/off
 pub async fn send_note_off(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<SendNoteRequest>,
+    Json(JsonObject(req)): Json<JsonObject<SendNoteRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     use vibelang_core::message::MidiMessage;
     use vibelang_core::Message;
@@ -333,7 +333,7 @@ pub async fn send_note_off(
 /// POST /midi/cc
 pub async fn send_cc(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<SendCcRequest>,
+    Json(JsonObject(req)): Json<JsonObject<SendCcRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     use vibelang_core::message::MidiMessage;
     use vibelang_core::Message;
@@ -369,7 +369,7 @@ pub async fn send_cc(
 /// POST /midi/record/start
 pub async fn start_recording(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<StartRecordingRequest>,
+    Json(JsonObject(req)): Json<JsonObject<StartRecordingRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     use vibelang_core::message::MidiMessage;
     use vibelang_core::Message;
@@ -405,7 +405,7 @@ pub async fn start_recording(
 /// The recording is stored and can be retrieved via other means (e.g., WebSocket events).
 pub async fn stop_recording(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<StopRecordingRequest>,
+    Json(JsonObject(req)): Json<JsonObject<StopRecordingRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     use vibelang_core::message::MidiMessage;
     use vibelang_core::Message;
@@ -439,7 +439,7 @@ pub async fn stop_recording(
 /// POST /midi/clock/enable
 pub async fn enable_clock_output(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<OpenDeviceRequest>,
+    Json(JsonObject(req)): Json<JsonObject<OpenDeviceRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     use vibelang_core::message::MidiMessage;
     use vibelang_core::Message;
@@ -468,7 +468,7 @@ pub async fn enable_clock_output(
 /// POST /midi/clock/disable
 pub async fn disable_clock_output(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<OpenDeviceRequest>,
+    Json(JsonObject(req)): Json<JsonObject<OpenDeviceRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     use vibelang_core::message::MidiMessage;
     use vibelang_core::Message;
@@ -497,7 +497,7 @@ pub async fn disable_clock_output(
 /// POST /midi/transport/start
 pub async fn send_midi_start(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<OpenDeviceRequest>,
+    Json(JsonObject(req)): Json<JsonObject<OpenDeviceRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     use vibelang_core::message::MidiMessage;
     use vibelang_core::Message;
@@ -524,7 +524,7 @@ pub async fn send_midi_start(
 /// POST /midi/transport/stop
 pub async fn send_midi_stop(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<OpenDeviceRequest>,
+    Json(JsonObject(req)): Json<JsonObject<OpenDeviceRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     use vibelang_core::message::MidiMessage;
     use vibelang_core::Message;
@@ -551,7 +551,7 @@ pub async fn send_midi_stop(
 /// POST /midi/transport/continue
 pub async fn send_midi_continue(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<OpenDeviceRequest>,
+    Json(JsonObject(req)): Json<JsonObject<OpenDeviceRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     use vibelang_core::message::MidiMessage;
     use vibelang_core::Message;
@@ -623,7 +623,7 @@ pub async fn list_routes(State(_state): State<Arc<AppState>>) -> Json<RouteInfoD
 /// POST /midi/route/keyboard
 pub async fn add_keyboard_route(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<AddKeyboardRouteRequest>,
+    Json(JsonObject(req)): Json<JsonObject<AddKeyboardRouteRequest>>,
 ) -> Result<Json<AddKeyboardRouteResponse>, (StatusCode, Json<ErrorResponse>)> {
     use vibelang_core::message::MidiMessage;
     use vibelang_core::types::VoiceId;

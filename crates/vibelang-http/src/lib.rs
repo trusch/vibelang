@@ -324,3 +324,6 @@ mod edit_tests;
 
 #[cfg(test)]
 mod ui_contract_tests;
+
+#[cfg(test)]
+mod named_schema_tests;

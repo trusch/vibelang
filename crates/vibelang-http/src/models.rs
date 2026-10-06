@@ -32,6 +32,14 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for JsonObject<T> {
     }
 }
 
+fn deserialize_optional_object<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<JsonObject<T>>::deserialize(deserializer).map(|object| object.map(|object| object.0))
+}
+
 fn deserialize_object_vec<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -115,6 +123,7 @@ pub struct TimeSignature {
 #[derive(Debug, Deserialize)]
 pub struct TransportUpdate {
     pub bpm: Option<f64>,
+    #[serde(default, deserialize_with = "deserialize_optional_object")]
     pub time_signature: Option<TimeSignature>,
     pub quantization_beats: Option<f64>,
     /// Enable or disable Ableton Link.
@@ -464,7 +473,7 @@ pub struct SequenceCreate {
     #[serde(default = "default_sequence_length")]
     pub loop_beats: f64,
     /// Clips in the sequence (patterns, melodies, fades, nested sequences).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_object_vec")]
     pub clips: Vec<SequenceClip>,
 }
 
@@ -475,6 +484,7 @@ fn default_sequence_length() -> f64 {
 #[derive(Debug, Deserialize)]
 pub struct SequenceUpdate {
     pub loop_beats: Option<f64>,
+    #[serde(default, deserialize_with = "deserialize_optional_object_vec")]
     pub clips: Option<Vec<SequenceClip>>,
 }
 

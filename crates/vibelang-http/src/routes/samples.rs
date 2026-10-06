@@ -10,7 +10,7 @@ use std::sync::Arc;
 use vibelang_core::{SampleConfig, SampleId, SampleMessage};
 
 use crate::{
-    models::{ErrorResponse, Sample, SampleLoad},
+    models::{ErrorResponse, JsonObject, Sample, SampleLoad},
     AppState,
 };
 
@@ -88,7 +88,7 @@ pub async fn get_sample(
 /// POST /samples - Load a new sample
 pub async fn load_sample(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<SampleLoad>,
+    Json(JsonObject(req)): Json<JsonObject<SampleLoad>>,
 ) -> Result<(StatusCode, Json<Sample>), (StatusCode, Json<ErrorResponse>)> {
     // Parse or generate sample ID
     let sample_id = if let Some(id_str) = &req.id {

@@ -17,7 +17,7 @@ use vibelang_core::{
 };
 
 use crate::{
-    models::{ErrorResponse, FadeCreate, FadeTargetType},
+    models::{ErrorResponse, FadeCreate, FadeTargetType, JsonObject},
     AppState,
 };
 
@@ -45,6 +45,31 @@ pub enum CurveSpec {
     Spline { spline: Vec<[f64; 2]> },
 }
 
+fn deserialize_curve_spec<'de, D>(deserializer: D) -> Result<CurveSpec, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct CurveVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for CurveVisitor {
+        type Value = CurveSpec;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("a curve name or JSON object with named fields")
+        }
+
+        fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
+            Ok(CurveSpec::Name(value.to_owned()))
+        }
+
+        fn visit_map<M: serde::de::MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
+            CurveSpec::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+        }
+    }
+
+    deserializer.deserialize_any(CurveVisitor)
+}
+
 impl Default for CurveSpec {
     fn default() -> Self {
         CurveSpec::Name("linear".to_string())
@@ -64,7 +89,7 @@ pub struct VoiceFadeRequest {
     #[serde(default)]
     pub from: Option<f32>,
     /// Interpolation curve specification.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_curve_spec")]
     pub curve: CurveSpec,
 }
 
@@ -81,7 +106,7 @@ pub struct GroupFadeRequest {
     #[serde(default)]
     pub from: Option<f32>,
     /// Interpolation curve specification.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_curve_spec")]
     pub curve: CurveSpec,
 }
 
@@ -98,7 +123,7 @@ pub struct EffectFadeRequest {
     #[serde(default)]
     pub from: Option<f32>,
     /// Interpolation curve specification.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_curve_spec")]
     pub curve: CurveSpec,
 }
 
@@ -151,7 +176,7 @@ fn parse_curve_spec(spec: &CurveSpec) -> FadeCurve {
 pub async fn fade_voice(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
-    Json(req): Json<VoiceFadeRequest>,
+    Json(JsonObject(req)): Json<JsonObject<VoiceFadeRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let voice_id = resolve_voice_id(&state, &name).await?;
 
@@ -181,7 +206,7 @@ pub async fn fade_voice(
 pub async fn fade_group(
     State(state): State<Arc<AppState>>,
     Path(path): Path<String>,
-    Json(req): Json<GroupFadeRequest>,
+    Json(JsonObject(req)): Json<JsonObject<GroupFadeRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let group_id = resolve_group_id(&state, &path).await?;
 
@@ -211,7 +236,7 @@ pub async fn fade_group(
 pub async fn fade_effect(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Json(req): Json<EffectFadeRequest>,
+    Json(JsonObject(req)): Json<JsonObject<EffectFadeRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let effect_id = resolve_effect_id(&state, &id).await?;
 
@@ -250,7 +275,7 @@ pub struct PatternFadeRequest {
     #[serde(default)]
     pub from: Option<f32>,
     /// Interpolation curve specification.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_curve_spec")]
     pub curve: CurveSpec,
 }
 
@@ -267,7 +292,7 @@ pub struct MelodyFadeRequest {
     #[serde(default)]
     pub from: Option<f32>,
     /// Interpolation curve specification.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_curve_spec")]
     pub curve: CurveSpec,
 }
 
@@ -275,7 +300,7 @@ pub struct MelodyFadeRequest {
 pub async fn fade_pattern(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
-    Json(req): Json<PatternFadeRequest>,
+    Json(JsonObject(req)): Json<JsonObject<PatternFadeRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let pattern_id = resolve_pattern_id(&state, &name).await?;
 
@@ -305,7 +330,7 @@ pub async fn fade_pattern(
 pub async fn fade_melody(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
-    Json(req): Json<MelodyFadeRequest>,
+    Json(JsonObject(req)): Json<JsonObject<MelodyFadeRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let melody_id = resolve_melody_id(&state, &name).await?;
 
@@ -345,7 +370,7 @@ pub struct CancelFadeRequest {
 /// DELETE /fades - Cancel a fade.
 pub async fn cancel_fade(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<CancelFadeRequest>,
+    Json(JsonObject(req)): Json<JsonObject<CancelFadeRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let target = match req.target_type {
         FadeTargetType::Group => {
@@ -381,7 +406,7 @@ pub async fn cancel_fade(
 /// POST /fades - Start a fade (generic endpoint).
 pub async fn start_fade(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<FadeCreate>,
+    Json(JsonObject(req)): Json<JsonObject<FadeCreate>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let target = match req.target_type {
         FadeTargetType::Group => {

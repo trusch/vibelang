@@ -13,7 +13,8 @@ use vibelang_core::{
 
 use crate::{
     models::{
-        ErrorResponse, Sequence, SequenceClip, SequenceCreate, SequenceStartRequest, SequenceUpdate,
+        ErrorResponse, JsonObject, Sequence, SequenceClip, SequenceCreate, SequenceStartRequest,
+        SequenceUpdate,
     },
     AppState,
 };
@@ -117,7 +118,7 @@ pub async fn get_sequence(
 pub async fn update_sequence(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Json(update): Json<SequenceUpdate>,
+    Json(JsonObject(update)): Json<JsonObject<SequenceUpdate>>,
 ) -> Result<Json<Sequence>, (StatusCode, Json<ErrorResponse>)> {
     let _sequence_id = resolve_sequence_id(&state, &id).await?;
 
@@ -136,11 +137,11 @@ pub async fn update_sequence(
 pub async fn start_sequence(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Json(req): Json<Option<SequenceStartRequest>>,
+    Json(JsonObject(req)): Json<JsonObject<SequenceStartRequest>>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let sequence_id = resolve_sequence_id(&state, &id).await?;
 
-    let looping = !req.map(|r| r.play_once).unwrap_or(false);
+    let looping = !req.play_once;
 
     if let Err(e) = state
         .send(
@@ -262,7 +263,7 @@ fn api_clip_to_clip(clip: &SequenceClip) -> Option<Clip> {
 /// POST /sequences - Create a new sequence
 pub async fn create_sequence(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<SequenceCreate>,
+    Json(JsonObject(req)): Json<JsonObject<SequenceCreate>>,
 ) -> Result<(StatusCode, Json<Sequence>), (StatusCode, Json<ErrorResponse>)> {
     // Generate sequence ID from name hash
     let sequence_id = state

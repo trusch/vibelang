@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::sync::oneshot;
 
-use crate::AppState;
+use crate::{models::JsonObject, AppState};
 
 /// Request body for code evaluation
 #[derive(Debug, Deserialize)]
@@ -41,7 +41,7 @@ pub struct EvalResult {
 /// POST /eval - Evaluate Rhai code
 pub async fn eval_code(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<EvalRequest>,
+    Json(JsonObject(req)): Json<JsonObject<EvalRequest>>,
 ) -> (StatusCode, Json<EvalResponse>) {
     // Check if eval channel is available
     let eval_tx = match &state.eval_tx {

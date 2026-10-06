@@ -75,7 +75,7 @@ pub async fn get_effect(
 pub async fn update_effect(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Json(update): Json<EffectUpdate>,
+    Json(JsonObject(update)): Json<JsonObject<EffectUpdate>>,
 ) -> Result<Json<Effect>, (StatusCode, Json<ErrorResponse>)> {
     let effect_id = resolve_effect_id(&state, &id).await?;
 

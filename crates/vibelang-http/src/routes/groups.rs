@@ -98,7 +98,7 @@ pub async fn get_group(
 pub async fn update_group(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Json(update): Json<GroupUpdate>,
+    Json(JsonObject(update)): Json<JsonObject<GroupUpdate>>,
 ) -> Result<Json<Group>, (StatusCode, Json<ErrorResponse>)> {
     let group_id = resolve_group_id(&state, &id).await?;
 
