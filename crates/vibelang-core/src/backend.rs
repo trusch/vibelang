@@ -411,7 +411,9 @@ pub trait Backend: Send + Sync + 'static {
     ///
     /// This is particularly important when creating synths that target groups,
     /// as the groups need to exist before synths can be placed in them.
-    /// Default implementation is a no-op.
+    /// Return an error on timeout, rejection, or a failed synchronization.
+    /// Success confirms processing of prior commands; it does not provide rollback.
+    /// The default is a no-op for backends that execute commands synchronously.
     async fn sync(&self) -> Result<(), Self::Error> {
         Ok(())
     }
@@ -597,7 +599,8 @@ pub trait Backend: 'static {
         64
     }
 
-    /// Synchronize with the backend, ensuring all previous commands are processed.
+    /// Synchronize with the backend, returning errors on timeout or failed processing.
+    /// Success is a processing barrier and does not imply rollback support.
     async fn sync(&self) -> Result<(), Self::Error> {
         Ok(())
     }

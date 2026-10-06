@@ -579,10 +579,11 @@ pub enum SyncMessage {
     ///
     /// This ensures all prior messages have been processed and the backend
     /// is synced (scsynth has processed all pending commands).
-    /// The oneshot sender is used to signal completion.
+    /// Returns failures observed while processing prior messages or syncing the
+    /// backend. This is a processing barrier, not a rollback guarantee.
     SyncAndNotify {
         /// Sender to notify when sync is complete.
-        notify: crate::compat::OneshotSender<()>,
+        notify: crate::compat::OneshotSender<crate::Result<()>>,
     },
 }
 

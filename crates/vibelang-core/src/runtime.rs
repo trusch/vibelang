@@ -65,6 +65,7 @@ use crate::traits::{
 };
 use crate::transport_snapshot::TransportSnapshot;
 use crate::types::VoiceId;
+use crate::validation::Validate;
 use crate::{Error, Result};
 use std::sync::Arc;
 use vibelang_dsp::OutputPort;
@@ -148,7 +149,18 @@ pub struct Runtime<B: Backend> {
     /// `RuntimeHandle::sync_and_wait` keeps its "everything sent before me
     /// has been fully processed" barrier semantics.
     #[cfg(not(target_arch = "wasm32"))]
-    deferred_sync_notifies: Vec<crate::compat::OneshotSender<()>>,
+    deferred_sync_notifies: Vec<crate::compat::OneshotSender<Result<()>>>,
+
+    /// Processing failures since the last barrier, including staged applies.
+    pending_errors: Vec<Error>,
+
+    /// Parameter planning may mutate registries before the backend rejects a map.
+    /// Reapply their routes on the next reload instead of accepting a clean diff.
+    param_routes_need_retry: bool,
+
+    /// A failed spawn may have left a tentative active node in the voice handler.
+    /// Clear it through the handler before retrying a script's continuous voice.
+    failed_running_voices: std::collections::HashSet<VoiceId>,
 
     // =========================================================================
     // Feature Handlers
@@ -194,7 +206,6 @@ struct PendingVoicePortReconcile {
 /// The buffer loads a reload needs before it can apply, in deterministic
 /// (raw-ID-sorted) order. Computed on the runtime task from cheap state
 /// reads; executed off-task by [`Runtime::spawn_reload_staging`].
-#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Default)]
 struct ReloadStagingPlan {
     /// New or content-changed samples to load (created entries, plus
@@ -319,6 +330,9 @@ impl<B: Backend> Runtime<B> {
             pending_reloads: std::collections::VecDeque::new(),
             #[cfg(not(target_arch = "wasm32"))]
             deferred_sync_notifies: Vec::new(),
+            pending_errors: Vec::new(),
+            param_routes_need_retry: false,
+            failed_running_voices: std::collections::HashSet::new(),
         }
     }
 
@@ -562,6 +576,14 @@ impl<B: Backend> Runtime<B> {
 
     /// Handle a single message.
     async fn handle_message(&mut self, msg: Message) -> Result<()> {
+        let result = self.handle_message_inner(msg).await;
+        if let Err(error) = &result {
+            self.pending_errors.push(error.clone());
+        }
+        result
+    }
+
+    async fn handle_message_inner(&mut self, msg: Message) -> Result<()> {
         tracing::trace!("Handling message: {}", msg.type_name());
 
         match msg {
@@ -743,9 +765,12 @@ impl<B: Backend> Runtime<B> {
                     #[cfg(not(target_arch = "wasm32"))]
                     {
                         self.reload_staging_in_flight = false;
-                        let result = self.apply_reload_with_assets(state, assets).await;
+                        if let Err(error) = self.apply_reload_with_assets(state, assets).await {
+                            tracing::error!("Reload apply failed: {}", error);
+                            self.pending_errors.push(error);
+                        }
                         self.advance_reload_queue().await;
-                        result
+                        Ok(())
                     }
                     #[cfg(target_arch = "wasm32")]
                     {
@@ -767,29 +792,26 @@ impl<B: Backend> Runtime<B> {
                             self.deferred_sync_notifies.push(notify);
                             return Ok(());
                         }
-                        // The backend /sync round-trip can block for up to
-                        // its internal timeout (~5s against a wedged
-                        // scsynth). Wait on a side task so ticks keep
-                        // running; the caller is notified when it completes.
-                        tracing::info!("Processing sync request, syncing with backend...");
                         let backend = self.backend.clone();
+                        let failures = std::mem::take(&mut self.pending_errors);
                         tokio::spawn(async move {
-                            if let Err(e) = backend.sync().await {
-                                tracing::warn!("Backend sync failed: {:?}", e);
-                            }
-                            tracing::info!("Backend sync complete, notifying caller");
-                            let _ = notify.send(());
+                            let result = Self::barrier_result(
+                                backend.sync().await.map_err(Error::backend),
+                                failures,
+                            );
+                            let _ = notify.send(result);
                         });
                         Ok(())
                     }
                     #[cfg(target_arch = "wasm32")]
                     {
-                        tracing::info!("Processing sync request, syncing with backend...");
-                        let result = self.backend.sync().await;
-                        tracing::info!("Backend sync complete, notifying caller");
-                        // Send notification regardless of sync result
-                        let _ = notify.send(());
-                        result.map_err(Error::backend)
+                        let failures = std::mem::take(&mut self.pending_errors);
+                        let result = Self::barrier_result(
+                            self.backend.sync().await.map_err(Error::backend),
+                            failures,
+                        );
+                        let _ = notify.send(result);
+                        Ok(())
                     }
                 }
             },
@@ -980,52 +1002,68 @@ impl<B: Backend> Runtime<B> {
 
         // Sync with backend to ensure all synthdefs are loaded before continuing
         tracing::debug!("Syncing with backend after loading builtins");
-        let _ = self.backend.sync().await;
+        self.backend.sync().await.map_err(Error::backend)?;
 
         Ok(())
     }
 
-    /// Sync with the backend (non-blocking, minimal timeout).
-    ///
-    /// This method wraps backend.sync() with a very short timeout to avoid
-    /// blocking the main tick loop. MIDI clock runs at 24 PPQN so we can't
-    /// afford to block for more than a few milliseconds.
-    ///
-    /// Returns true if sync succeeded, false if it timed out or failed.
-    /// On failure, the system will eventually converge - this is not fatal.
-    #[cfg(not(target_arch = "wasm32"))]
-    async fn sync_with_retry(&self, context: &str) -> bool {
-        // Use minimal timeout (10ms) - MIDI clock must not be delayed
-        // If scsynth doesn't respond in 10ms, continue anyway
-        match timeout(Duration::from_millis(10), self.backend.sync()).await {
-            Ok(Ok(())) => {
-                tracing::trace!("Reload: {} sync succeeded", context);
-                true
-            }
-            Ok(Err(e)) => {
-                tracing::trace!("Reload: {} sync failed: {:?}, continuing", context, e);
-                false
-            }
-            Err(_) => {
-                // Timeout - don't retry, just continue
-                tracing::trace!("Reload: {} sync timed out, continuing", context);
-                false
-            }
+    /// Wait for a required reload barrier. A timeout or backend error aborts apply.
+    async fn sync_backend(&self, context: &str) -> Result<()> {
+        self.backend
+            .sync()
+            .await
+            .map_err(|error| Error::Backend(format!("{context}: {error}")))
+    }
+
+    fn barrier_result(sync: Result<()>, mut failures: Vec<Error>) -> Result<()> {
+        if let Err(error) = sync {
+            failures.push(error);
+        }
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::OperationsFailed { failures })
         }
     }
 
-    /// Sync with the backend (WASM version - no timeout).
-    #[cfg(target_arch = "wasm32")]
-    async fn sync_with_retry(&self, context: &str) -> bool {
-        match self.backend.sync().await {
-            Ok(()) => {
-                tracing::debug!("Reload: {} sync succeeded", context);
-                true
-            }
-            Err(e) => {
-                tracing::warn!("Reload: {} sync failed: {:?}", context, e);
-                false
-            }
+    fn reload_failure(phase: &'static str, changed: bool, source: Error) -> Error {
+        // Keep this sequence aligned with apply_reload_inner. Within the failing
+        // phase, live State remains the record of any individual mutations.
+        const PHASES: &[&str] = &[
+            "port reconciliation",
+            "create_groups",
+            "apply_transport_changes",
+            "quiesce_and_drain_schedulers",
+            "stop_deleted_entities",
+            "reparent_groups",
+            "recreate_structural_voices",
+            "remove_structural_effects",
+            "delete_entities",
+            "open_midi_devices",
+            "create_entities",
+            "update_entities",
+            "finalize_output_routes",
+            "finalize_input_routes",
+            "apply_effects",
+            "finalize_groups",
+            "apply_fades",
+            "start_running_patterns",
+            "trigger_running_voices",
+            "finalize_param_routes",
+            "apply_midi_routes",
+            "staged asset cleanup",
+            "backend sync",
+        ];
+        let completed_phases = if changed {
+            PHASES[..PHASES.iter().position(|name| *name == phase).unwrap_or(0)].to_vec()
+        } else {
+            Vec::new()
+        };
+        Error::ReloadFailed {
+            phase,
+            live_graph_may_have_changed: changed,
+            completed_phases,
+            source: Box::new(source),
         }
     }
 
@@ -1319,9 +1357,9 @@ impl<B: Backend> Runtime<B> {
         &mut self,
         pending: &[PendingVoicePortReconcile],
         effective_routes: &mut RouteMap,
-    ) -> bool {
+    ) -> Result<bool> {
         if pending.is_empty() {
-            return false;
+            return Ok(false);
         }
 
         let mut state = self.state.write().await;
@@ -1337,14 +1375,13 @@ impl<B: Backend> Runtime<B> {
             ) {
                 Ok(outcome) => outcome,
                 Err(e) => {
-                    // Bus allocation failed (ID space exhausted) — skip this
-                    // voice's port reconcile rather than aborting the reload.
+                    // Earlier port reconciliations may already have changed live state.
                     tracing::error!(
                         "Reload: port reconcile failed for voice {:?}: {}",
                         reconcile.voice_id,
                         e
                     );
-                    continue;
+                    return Err(e);
                 }
             };
             if !outcome.diff.is_unchanged() {
@@ -1367,7 +1404,7 @@ impl<B: Backend> Runtime<B> {
             }
         }
 
-        changed
+        Ok(changed)
     }
 
     async fn apply_voice_roles(&self, roles: &std::collections::HashMap<VoiceId, VoiceRole>) {
@@ -1398,12 +1435,19 @@ impl<B: Backend> Runtime<B> {
             let Some(next) = self.pending_reloads.pop_front() else {
                 break;
             };
+            if let Err(error) = self.validate_reload(&next).await {
+                tracing::error!("Reload validation failed: {}", error);
+                self.pending_errors
+                    .push(Self::reload_failure("validation", false, error));
+                continue;
+            }
             let plan = self.reload_staging_plan(&next).await;
             if plan.is_empty() {
                 // Nothing expensive to load — apply directly (the path every
                 // sample-free reload takes, preserving single-tick applies).
                 if let Err(e) = self.apply_reload(next).await {
-                    tracing::warn!("Reload apply failed: {}", e);
+                    tracing::error!("Reload apply failed: {}", e);
+                    self.pending_errors.push(e);
                 }
             } else {
                 self.spawn_reload_staging(next, plan);
@@ -1424,7 +1468,6 @@ impl<B: Backend> Runtime<B> {
     /// Entries are sorted by raw ID so staged buffer allocation stays
     /// deterministic — cold boot must produce identical buffer IDs on
     /// every run.
-    #[cfg(not(target_arch = "wasm32"))]
     async fn reload_staging_plan(&self, new_state: &reload::ScriptState) -> ReloadStagingPlan {
         let state = self.state.read().await;
         let mut samples: Vec<_> = new_state
@@ -1481,16 +1524,21 @@ impl<B: Backend> Runtime<B> {
                 let handler = &samples_handler;
                 async move {
                     match handler.stage_load(id, config).await {
-                        Ok(info) => Some((id, info)),
+                        Ok(info) => Ok((id, info)),
                         Err(e) => {
                             tracing::error!("Reload: staging sample {:?} failed: {}", id, e);
-                            None
+                            Err(e)
                         }
                     }
                 }
             });
-            for (id, info) in futures::future::join_all(loads).await.into_iter().flatten() {
-                assets.samples.insert(id, info);
+            for result in futures::future::join_all(loads).await {
+                match result {
+                    Ok((id, info)) => {
+                        assets.samples.insert(id, info);
+                    }
+                    Err(error) => assets.failures.push(error),
+                }
             }
 
             // SFZ instruments load sequentially: each allocates many buffer
@@ -1503,6 +1551,7 @@ impl<B: Backend> Runtime<B> {
                     }
                     Err(e) => {
                         tracing::error!("Reload: staging SFZ instrument {:?} failed: {}", id, e);
+                        assets.failures.push(e);
                     }
                 }
             }
@@ -1525,12 +1574,12 @@ impl<B: Backend> Runtime<B> {
         }
         let notifies = std::mem::take(&mut self.deferred_sync_notifies);
         let backend = self.backend.clone();
+        let failures = std::mem::take(&mut self.pending_errors);
         tokio::spawn(async move {
-            if let Err(e) = backend.sync().await {
-                tracing::warn!("Backend sync failed: {:?}", e);
-            }
+            let result =
+                Self::barrier_result(backend.sync().await.map_err(Error::backend), failures);
             for notify in notifies {
-                let _ = notify.send(());
+                let _ = notify.send(result.clone());
             }
         });
     }
@@ -1548,16 +1597,242 @@ impl<B: Backend> Runtime<B> {
         new_state: reload::ScriptState,
         mut staged: reload::StagedReloadAssets,
     ) -> Result<()> {
-        let result = self.apply_reload_inner(new_state, &mut staged).await;
-        self.discard_staged_leftovers(staged).await;
-        result
+        let result = async {
+            self.validate_reload(&new_state)
+                .await
+                .map_err(|error| Self::reload_failure("validation", false, error))?;
+            self.prepare_reload_assets(&new_state, &mut staged)
+                .await
+                .map_err(|error| Self::reload_failure("asset staging", false, error))?;
+            self.apply_reload_inner(new_state, &mut staged).await
+        }
+        .await;
+        let cleanup = self.discard_staged_leftovers(staged).await;
+        match (result, cleanup) {
+            (Ok(()), Ok(())) => Ok(()),
+            (Err(error), Ok(())) => Err(error),
+            (Ok(()), Err(error)) => Err(error),
+            (Err(apply), Err(cleanup)) => Err(Error::OperationsFailed {
+                failures: vec![apply, cleanup],
+            }),
+        }
+    }
+
+    /// Reject invalid declarations before diff construction can reconcile live ports.
+    async fn validate_reload(&self, script: &reload::ScriptState) -> Result<()> {
+        if !script.tempo.is_finite() {
+            return Err(Error::invalid_param("bpm", "must be finite"));
+        }
+        crate::validation::validate_bpm(script.tempo)?;
+        if script.time_sig.numerator == 0 || script.time_sig.denominator == 0 {
+            return Err(Error::invalid_param("time_signature", "must be positive"));
+        }
+        if script
+            .link_quantum
+            .is_some_and(|q| !q.is_finite() || q <= 0.0)
+        {
+            return Err(Error::invalid_param(
+                "link_quantum",
+                "must be finite and positive",
+            ));
+        }
+        #[cfg(not(all(feature = "link", not(target_arch = "wasm32"))))]
+        if script.link_enabled == Some(true) {
+            return Err(Error::InvalidConfig(
+                "Ableton Link is unavailable in this build".into(),
+            ));
+        }
+        for (id, group) in &script.groups {
+            let mut seen = std::collections::HashSet::from([*id]);
+            let mut parent = group.parent;
+            while let Some(parent_id) = parent {
+                if !seen.insert(parent_id) {
+                    return Err(Error::InvalidConfig(format!(
+                        "group {id} has a parent cycle"
+                    )));
+                }
+                parent = script
+                    .groups
+                    .get(&parent_id)
+                    .ok_or(Error::GroupNotFound(parent_id))?
+                    .parent;
+            }
+        }
+        let state = self.state.read().await;
+        for config in script.voices.values() {
+            config.validate()?;
+            if !script.groups.contains_key(&config.group) {
+                return Err(Error::GroupNotFound(config.group));
+            }
+            if config.sfz_instrument.is_none()
+                && !config.synthdef.is_empty()
+                && !state.synthdefs.contains(&config.synthdef)
+            {
+                return Err(Error::SynthDefNotFound(config.synthdef.clone()));
+            }
+            if let Some(id) = config.sample_id {
+                if !script.samples.contains_key(&id) {
+                    return Err(Error::SampleNotFound(id));
+                }
+            }
+            if let Some(id) = config.sfz_instrument {
+                if !script.sfz_instruments.contains_key(&id) {
+                    return Err(Error::SfzNotFound(id));
+                }
+            }
+        }
+        for ((voice_id, port_name), destinations) in &script.routes {
+            let voice = script
+                .voices
+                .get(voice_id)
+                .ok_or(Error::VoiceNotFound(*voice_id))?;
+            let ports = vibelang_dsp::get_synthdef_outputs(&voice.synthdef)
+                .unwrap_or_else(|| state.synthdef_outputs(&voice.synthdef));
+            for destination in destinations {
+                if let crate::handlers::RouteDest::Group(id) = destination {
+                    if !script.groups.contains_key(id) {
+                        return Err(Error::GroupNotFound(*id));
+                    }
+                    if ports.iter().any(|port| {
+                        port.name == *port_name && port.rate == vibelang_dsp::PortRate::Kr
+                    }) {
+                        return Err(Error::InvalidConfig(format!(
+                            "voice '{}' port '{}' is kr-rate and cannot route to an audio group",
+                            voice.name, port_name
+                        )));
+                    }
+                }
+            }
+        }
+        for config in script.patterns.values() {
+            config.validate()?;
+            if let Some(id) = config.voice {
+                if !script.voices.contains_key(&id) {
+                    return Err(Error::VoiceNotFound(id));
+                }
+            }
+        }
+        for config in script.melodies.values() {
+            config.validate()?;
+            if let Some(id) = config.voice {
+                if !script.voices.contains_key(&id) {
+                    return Err(Error::VoiceNotFound(id));
+                }
+            }
+        }
+        for config in script.sequences.values() {
+            config.validate()?;
+        }
+        for config in script.samples.values() {
+            config.validate()?;
+        }
+        for config in script
+            .fades
+            .values()
+            .chain(script.pending_fades.iter())
+            .chain(script.pending_fades_quantized.iter())
+        {
+            config.validate()?;
+        }
+        for id in &script.running_voices {
+            if !script.voices.contains_key(id) {
+                return Err(Error::VoiceNotFound(*id));
+            }
+        }
+        for id in &script.playing_patterns {
+            if !script.patterns.contains_key(id) {
+                return Err(Error::PatternNotFound(*id));
+            }
+        }
+        for id in &script.playing_melodies {
+            if !script.melodies.contains_key(id) {
+                return Err(Error::MelodyNotFound(*id));
+            }
+        }
+        for id in &script.playing_sequences {
+            if !script.sequences.contains_key(id) {
+                return Err(Error::SequenceNotFound(*id));
+            }
+        }
+        for config in script.effects.values() {
+            if !script.groups.contains_key(&config.group) {
+                return Err(Error::GroupNotFound(config.group));
+            }
+            if !state.synthdefs.contains(&config.synthdef) {
+                return Err(Error::SynthDefNotFound(config.synthdef.clone()));
+            }
+        }
+        for config in script.buffers.values() {
+            if config.frames == 0 || config.channels == 0 {
+                return Err(Error::InvalidConfig(format!(
+                    "buffer '{}' must have frames and channels",
+                    config.name
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Inline/direct applies obey the same stage-before-mutation rule as queued reloads.
+    async fn prepare_reload_assets(
+        &self,
+        script: &reload::ScriptState,
+        staged: &mut reload::StagedReloadAssets,
+    ) -> Result<()> {
+        if !staged.failures.is_empty() {
+            return Err(Error::OperationsFailed {
+                failures: std::mem::take(&mut staged.failures),
+            });
+        }
+        let plan = self.reload_staging_plan(script).await;
+        for (id, config) in plan.samples {
+            if staged
+                .samples
+                .get(&id)
+                .is_some_and(|info| info.path == config.path && info.source_mtime == config.mtime)
+            {
+                continue;
+            }
+            if staged.samples.contains_key(&id) {
+                return Err(Error::InvalidConfig(format!(
+                    "staged sample {id} no longer matches the reload"
+                )));
+            }
+            match self.samples.stage_load(id, config).await {
+                Ok(info) => {
+                    staged.samples.insert(id, info);
+                }
+                Err(error) => staged.failures.push(error),
+            }
+        }
+        for (id, path) in plan.sfz {
+            if staged
+                .sfz
+                .get(&id)
+                .is_some_and(|instrument| instrument.path == path)
+            {
+                continue;
+            }
+            if staged.sfz.contains_key(&id) {
+                return Err(Error::InvalidConfig(format!(
+                    "staged SFZ {id} no longer matches the reload"
+                )));
+            }
+            match self.sfz.stage_load(id, &path).await {
+                Ok(instrument) => {
+                    staged.sfz.insert(id, instrument);
+                }
+                Err(error) => staged.failures.push(error),
+            }
+        }
+        Self::barrier_result(Ok(()), std::mem::take(&mut staged.failures))
     }
 
     /// Frees buffers held by staged assets that were not consumed by the
     /// apply phases.
-    async fn discard_staged_leftovers(&mut self, staged: reload::StagedReloadAssets) {
+    async fn discard_staged_leftovers(&mut self, staged: reload::StagedReloadAssets) -> Result<()> {
         if staged.is_empty() {
-            return;
+            return Ok(());
         }
         let mut buffer_ids: Vec<crate::types::BufferId> =
             staged.samples.values().map(|info| info.buffer_id).collect();
@@ -1570,17 +1845,16 @@ impl<B: Backend> Runtime<B> {
             "Reload: freeing {} staged buffer(s) the apply did not consume",
             buffer_ids.len()
         );
-        {
-            let mut state = self.state.write().await;
-            for id in &buffer_ids {
-                state.free_buffer_id(*id);
-            }
-        }
+        let mut failures = Vec::new();
         for id in buffer_ids {
-            if let Err(e) = self.backend.free_buffer(id).await {
-                tracing::warn!("Reload: free_buffer({:?}) failed: {}", id, e);
+            match self.backend.free_buffer(id).await {
+                Ok(()) => self.state.write().await.free_buffer_id(id),
+                Err(error) => failures.push(Error::Backend(format!(
+                    "staged buffer {id} cleanup: {error}"
+                ))),
             }
         }
+        Self::barrier_result(Ok(()), failures)
     }
 
     async fn apply_reload_inner(
@@ -1588,15 +1862,27 @@ impl<B: Backend> Runtime<B> {
         new_state: reload::ScriptState,
         staged: &mut reload::StagedReloadAssets,
     ) -> Result<()> {
-        let (diff, input_routes) = self.build_reload_diff(&new_state).await;
+        let (diff, input_routes) = self
+            .build_reload_diff(&new_state)
+            .await
+            .map_err(|error| Self::reload_failure("port reconciliation", true, error))?;
 
         // If no changes, return early - patterns continue playing seamlessly.
-        if !diff.has_changes() {
+        if !diff.has_changes()
+            && !self.param_routes_need_retry
+            && self.failed_running_voices.is_empty()
+        {
             // Still refresh the script-config snapshots: a clean diff means
             // the live state already matches the script (possibly via the
             // live-map fallback for entities that predate snapshot tracking),
             // so recording the script maps here is a semantic no-op that
             // seeds removal tracking for subsequent reloads.
+            self.discard_staged_leftovers(std::mem::take(staged))
+                .await
+                .map_err(|error| Self::reload_failure("staged asset cleanup", false, error))?;
+            self.sync_backend("unchanged reload")
+                .await
+                .map_err(|error| Self::reload_failure("backend sync", false, error))?;
             self.snapshot_script_config(new_state).await;
             tracing::debug!("Reload: no changes detected, playback continues");
             return Ok(());
@@ -1618,39 +1904,80 @@ impl<B: Backend> Runtime<B> {
             )
             .await;
 
-        self.phase_apply_transport_changes(&diff).await?;
-        self.phase_quiesce_and_drain_schedulers(&diff, &structurally_recreated_voices)
-            .await;
-        self.phase_stop_deleted_entities(&diff).await;
         // Replacement parents must exist before same-ID voices move out of
         // groups that this reload is about to destroy.
-        self.phase_create_groups(&diff).await;
+        self.phase_create_groups(&diff)
+            .await
+            .map_err(|error| Self::reload_failure("create_groups", true, error))?;
+        self.phase_apply_transport_changes(&diff)
+            .await
+            .map_err(|error| Self::reload_failure("apply_transport_changes", true, error))?;
+        self.phase_quiesce_and_drain_schedulers(&diff, &structurally_recreated_voices)
+            .await
+            .map_err(|error| Self::reload_failure("quiesce_and_drain_schedulers", true, error))?;
+        self.phase_stop_deleted_entities(&diff)
+            .await
+            .map_err(|error| Self::reload_failure("stop_deleted_entities", true, error))?;
         // Before anything is deleted: a group that moved to a new parent has
         // to leave the old parent's subtree while that subtree still exists.
         // `phase_delete_entities` frees the old parent's group node, and
         // scsynth frees a group's children with it.
-        self.phase_reparent_groups(&diff).await;
+        self.phase_reparent_groups(&diff)
+            .await
+            .map_err(|error| Self::reload_failure("reparent_groups", true, error))?;
         self.phase_recreate_structural_voices(&diff, &structurally_recreated_voices)
-            .await;
+            .await
+            .map_err(|error| Self::reload_failure("recreate_structural_voices", true, error))?;
         self.phase_remove_structural_effects(&structurally_recreated_effects)
-            .await;
+            .await
+            .map_err(|error| Self::reload_failure("remove_structural_effects", true, error))?;
         self.phase_delete_entities(&diff, group_teardown_grace)
-            .await;
-        if !self.phase_open_midi_devices(&new_state).await? {
-            return Ok(());
-        }
-        self.phase_create_entities(&diff, &new_state, staged).await;
+            .await
+            .map_err(|error| Self::reload_failure("delete_entities", true, error))?;
+        self.phase_open_midi_devices(&new_state)
+            .await
+            .map_err(|error| Self::reload_failure("open_midi_devices", true, error))?;
+        self.phase_create_entities(&diff, &new_state, staged)
+            .await
+            .map_err(|error| Self::reload_failure("create_entities", true, error))?;
         self.phase_update_entities(&diff, &new_state, &structurally_recreated_voices)
-            .await;
-        self.phase_finalize_output_routes(&diff).await?;
-        self.phase_finalize_input_routes(&input_routes).await?;
-        self.phase_apply_effects(&diff, &new_state).await;
-        self.phase_finalize_groups(&diff).await;
-        self.phase_apply_fades(&diff, &new_state).await;
-        self.phase_start_running_patterns(&diff, &new_state).await;
-        self.phase_trigger_running_voices(&new_state).await;
-        self.phase_finalize_param_routes(&diff, &new_state).await?;
-        self.phase_apply_midi_routes(&new_state).await;
+            .await
+            .map_err(|error| Self::reload_failure("update_entities", true, error))?;
+        self.phase_finalize_output_routes(&diff)
+            .await
+            .map_err(|error| Self::reload_failure("finalize_output_routes", true, error))?;
+        self.phase_finalize_input_routes(&input_routes)
+            .await
+            .map_err(|error| Self::reload_failure("finalize_input_routes", true, error))?;
+        self.phase_apply_effects(&diff, &new_state)
+            .await
+            .map_err(|error| Self::reload_failure("apply_effects", true, error))?;
+        self.phase_finalize_groups(&diff)
+            .await
+            .map_err(|error| Self::reload_failure("finalize_groups", true, error))?;
+        self.phase_apply_fades(&diff, &new_state)
+            .await
+            .map_err(|error| Self::reload_failure("apply_fades", true, error))?;
+        self.phase_start_running_patterns(&diff, &new_state)
+            .await
+            .map_err(|error| Self::reload_failure("start_running_patterns", true, error))?;
+        self.phase_trigger_running_voices(&new_state)
+            .await
+            .map_err(|error| Self::reload_failure("trigger_running_voices", true, error))?;
+        self.phase_finalize_param_routes(&diff, &new_state)
+            .await
+            .map_err(|error| Self::reload_failure("finalize_param_routes", true, error))?;
+        self.phase_apply_midi_routes(&new_state)
+            .await
+            .map_err(|error| Self::reload_failure("apply_midi_routes", true, error))?;
+
+        self.discard_staged_leftovers(std::mem::take(staged))
+            .await
+            .map_err(|error| Self::reload_failure("staged asset cleanup", true, error))?;
+        if let Err(error) = self.sync_backend("after reload apply").await {
+            self.param_routes_need_retry |= diff.param_routes_have_changes();
+            return Err(Self::reload_failure("backend sync", true, error));
+        }
 
         // Snapshot the script-declared config for the next reload's diff.
         // Written only after every phase succeeded: an aborted reload (route
@@ -1713,7 +2040,7 @@ impl<B: Backend> Runtime<B> {
     async fn build_reload_diff(
         &mut self,
         new_state: &reload::ScriptState,
-    ) -> (reload::ReloadDiff, InputRouteMap) {
+    ) -> Result<(reload::ReloadDiff, InputRouteMap)> {
         let pending_port_reconciles = self.pending_voice_port_reconciles(&new_state).await;
         // Calculate diff
         let mut diff = {
@@ -1792,6 +2119,52 @@ impl<B: Backend> Runtime<B> {
                     *voice_id,
                 );
             }
+            if self.param_routes_need_retry {
+                for (old, new, diff) in [
+                    (
+                        &state.param_routes_set,
+                        &new_state.param_routes_set,
+                        &mut param_set_diff,
+                    ),
+                    (
+                        &state.param_routes_bend,
+                        &new_state.param_routes_bend,
+                        &mut param_bend_diff,
+                    ),
+                    (
+                        &state.param_routes_trigger,
+                        &new_state.param_routes_trigger,
+                        &mut param_trigger_diff,
+                    ),
+                ] {
+                    for ((source_voice, source_port), targets) in old {
+                        for (target, target_param) in targets {
+                            Self::push_param_route_once(
+                                &mut diff.removals,
+                                ParamRoute {
+                                    source_voice: *source_voice,
+                                    source_port: source_port.clone(),
+                                    target: *target,
+                                    target_param: target_param.clone(),
+                                },
+                            );
+                        }
+                    }
+                    for ((source_voice, source_port), targets) in new {
+                        for (target, target_param) in targets {
+                            Self::push_param_route_once(
+                                &mut diff.additions,
+                                ParamRoute {
+                                    source_voice: *source_voice,
+                                    source_port: source_port.clone(),
+                                    target: *target,
+                                    target_param: target_param.clone(),
+                                },
+                            );
+                        }
+                    }
+                }
+            }
         }
         diff.param_routes_set = param_set_diff;
         diff.param_routes_bend = param_bend_diff;
@@ -1808,7 +2181,7 @@ impl<B: Backend> Runtime<B> {
             &pending_port_reconciles,
             &mut diff.effective_output_routes,
         )
-        .await;
+        .await?;
         diff.output_routes = reload::diff_routes(&route_base, &diff.effective_output_routes);
         diff.input_routes = {
             let state = self.state.read().await;
@@ -1818,7 +2191,7 @@ impl<B: Backend> Runtime<B> {
         {
             diff.midi_routes_changed = self.midi.script_routes_changed(new_state);
         }
-        (diff, input_routes)
+        Ok((diff, input_routes))
     }
 
     /// Applies tempo and time signature changes before entity reconciliation.
@@ -1847,10 +2220,7 @@ impl<B: Backend> Runtime<B> {
                 enabled,
                 quantum
             );
-            if let Err(e) = self.set_link(enabled, quantum).await {
-                // Feature off (or wasm): keep the rest of the reload alive.
-                tracing::warn!("Reload: Ableton Link request ignored: {}", e);
-            }
+            self.set_link(enabled, quantum).await?;
         }
         Ok(())
     }
@@ -1862,7 +2232,7 @@ impl<B: Backend> Runtime<B> {
         &mut self,
         diff: &reload::ReloadDiff,
         structurally_recreated_voices: &[VoiceId],
-    ) {
+    ) -> Result<()> {
         let should_drain = {
             let mut state = self.state.write().await;
             let mut affected_voices: std::collections::HashSet<VoiceId> = diff
@@ -1915,9 +2285,9 @@ impl<B: Backend> Runtime<B> {
                 drain
             );
             crate::compat::sleep(drain).await;
-            self.sync_with_retry("after scheduler lookahead drain")
-                .await;
+            self.sync_backend("after scheduler lookahead drain").await?;
         }
+        Ok(())
     }
 
     /// Longest child-removal deadline that a deleted group must outlive.
@@ -1960,7 +2330,7 @@ impl<B: Backend> Runtime<B> {
         &mut self,
         diff: &reload::ReloadDiff,
         ids: &[VoiceId],
-    ) {
+    ) -> Result<()> {
         for id in ids {
             let Some(config) = diff.voices.updated.get(id) else {
                 continue;
@@ -1971,11 +2341,16 @@ impl<B: Backend> Runtime<B> {
             );
             if let Err(e) = self.voices.recreate(*id, config.clone()).await {
                 tracing::error!("Reload: failed to recreate voice {:?}: {}", id, e);
+                return Err(e);
             }
         }
+        Ok(())
     }
 
-    async fn phase_remove_structural_effects(&mut self, ids: &[crate::types::EffectId]) {
+    async fn phase_remove_structural_effects(
+        &mut self,
+        ids: &[crate::types::EffectId],
+    ) -> Result<()> {
         for id in ids {
             tracing::debug!(
                 "Reload: detaching effect {:?} before old-parent teardown",
@@ -1983,12 +2358,14 @@ impl<B: Backend> Runtime<B> {
             );
             if let Err(e) = self.effects.remove(*id).await {
                 tracing::warn!("Reload: failed to detach effect {:?}: {}", id, e);
+                return Err(e);
             }
         }
+        Ok(())
     }
 
     /// Stops or cancels runtime activity for entities that are about to be removed or restarted.
-    async fn phase_stop_deleted_entities(&mut self, diff: &reload::ReloadDiff) {
+    async fn phase_stop_deleted_entities(&mut self, diff: &reload::ReloadDiff) -> Result<()> {
         // NOTE: We NO LONGER stop patterns/melodies that are being updated.
         // Instead, we queue content swaps during entity updates for seamless hot reload.
 
@@ -2000,7 +2377,7 @@ impl<B: Backend> Runtime<B> {
             };
             if let Some(config) = config_opt {
                 tracing::debug!("Reload: cancelling deleted fade {:?}", id);
-                let _ = self.fades.cancel(&config.target, &config.param).await;
+                self.fades.cancel(&config.target, &config.param).await?;
             }
         }
 
@@ -2012,28 +2389,29 @@ impl<B: Backend> Runtime<B> {
             };
             if let Some(config) = config_opt {
                 tracing::debug!("Reload: cancelling updated fade {:?}", id);
-                let _ = self.fades.cancel(&config.target, &config.param).await;
+                self.fades.cancel(&config.target, &config.param).await?;
             }
         }
 
         // Stop patterns that will be deleted (NOT updated - those continue playing)
         for id in &diff.patterns.deleted {
-            let _ = self.patterns.stop(*id).await;
+            self.patterns.stop(*id).await?;
         }
 
         // Stop melodies that will be deleted (NOT updated - those continue playing)
         for id in &diff.melodies.deleted {
-            let _ = self.melodies.stop(*id).await;
+            self.melodies.stop(*id).await?;
         }
 
         // Stop sequences that will be deleted or updated
         // (Sequences still use delete/create cycle for now)
         for id in &diff.sequences.deleted {
-            let _ = self.sequences.stop(*id).await;
+            self.sequences.stop(*id).await?;
         }
         for id in diff.sequences.updated.keys() {
-            let _ = self.sequences.stop(*id).await;
+            self.sequences.stop(*id).await?;
         }
+        Ok(())
     }
 
     /// Removes deleted runtime entities and frees script-owned resources.
@@ -2041,11 +2419,11 @@ impl<B: Backend> Runtime<B> {
         &mut self,
         diff: &reload::ReloadDiff,
         group_teardown_grace: crate::compat::Duration,
-    ) {
+    ) -> Result<()> {
         // Delete effects (they depend on groups)
         for id in &diff.effects.deleted {
             tracing::debug!("Reload: deleting effect {:?}", id);
-            let _ = self.effects.remove(*id).await;
+            self.effects.remove(*id).await?;
         }
 
         // Delete fades from tracking state
@@ -2060,19 +2438,19 @@ impl<B: Backend> Runtime<B> {
         // Delete patterns
         for id in &diff.patterns.deleted {
             tracing::debug!("Reload: deleting pattern {:?}", id);
-            let _ = self.patterns.delete(*id).await;
+            self.patterns.delete(*id).await?;
         }
 
         // Delete melodies
         for id in &diff.melodies.deleted {
             tracing::debug!("Reload: deleting melody {:?}", id);
-            let _ = self.melodies.delete(*id).await;
+            self.melodies.delete(*id).await?;
         }
 
         // Delete sequences
         for id in &diff.sequences.deleted {
             tracing::debug!("Reload: deleting sequence {:?}", id);
-            let _ = self.sequences.delete(*id).await;
+            self.sequences.delete(*id).await?;
         }
 
         // Delete voices (before groups they belong to). Graceful: sounding
@@ -2080,7 +2458,7 @@ impl<B: Backend> Runtime<B> {
         // node IDs, route mixers, and buses are reclaimed after the grace.
         for id in &diff.voices.deleted {
             tracing::debug!("Reload: deleting voice {:?}", id);
-            let _ = self.voices.graceful_delete(*id).await;
+            self.voices.graceful_delete(*id).await?;
         }
 
         // Delete groups in correct order (children first). The backend free
@@ -2092,16 +2470,15 @@ impl<B: Backend> Runtime<B> {
         };
         for id in ordered_group_deletions {
             tracing::debug!("Reload: deleting group {:?}", id);
-            let _ = self
-                .groups
+            self.groups
                 .delete_with_grace(id, group_teardown_grace)
-                .await;
+                .await?;
         }
 
         // Delete samples
         for id in &diff.samples.deleted {
             tracing::debug!("Reload: deleting sample {:?}", id);
-            let _ = self.samples.unload(*id).await;
+            self.samples.unload(*id).await?;
         }
 
         // Free script-allocated buffers that disappeared from the script.
@@ -2111,6 +2488,7 @@ impl<B: Backend> Runtime<B> {
             tracing::debug!("Reload: freeing script buffer {:?}", id);
             if let Err(e) = self.backend.free_buffer(*id).await {
                 tracing::warn!("Reload: free_buffer({:?}) failed: {}", id, e);
+                return Err(Error::backend(e));
             }
             self.state.write().await.buffers.remove(id);
         }
@@ -2118,6 +2496,7 @@ impl<B: Backend> Runtime<B> {
             tracing::debug!("Reload: freeing script buffer {:?} for resize", id);
             if let Err(e) = self.backend.free_buffer(*id).await {
                 tracing::warn!("Reload: free_buffer({:?}) failed: {}", id, e);
+                return Err(Error::backend(e));
             }
             self.state.write().await.buffers.remove(id);
         }
@@ -2125,20 +2504,15 @@ impl<B: Backend> Runtime<B> {
         // Delete SFZ instruments
         for id in &diff.sfz.deleted {
             tracing::debug!("Reload: deleting SFZ instrument {:?}", id);
-            let _ = self.sfz.unload(*id).await;
+            self.sfz.unload(*id).await?;
             self.state.write().await.sfz_instruments.remove(id);
         }
 
-        // Delete updated SFZ instruments (will be recreated when entities are created)
-        for (id, _) in &diff.sfz.updated {
-            tracing::debug!("Reload: deleting SFZ instrument {:?} for update", id);
-            let _ = self.sfz.unload(*id).await;
-            self.state.write().await.sfz_instruments.remove(id);
-        }
+        Ok(())
     }
 
     /// Opens MIDI devices and dispatches immediate MIDI output messages before voices are created.
-    async fn phase_open_midi_devices(&mut self, new_state: &reload::ScriptState) -> Result<bool> {
+    async fn phase_open_midi_devices(&mut self, new_state: &reload::ScriptState) -> Result<()> {
         #[cfg(not(feature = "midi"))]
         let _ = new_state;
         #[cfg(feature = "midi")]
@@ -2317,7 +2691,9 @@ impl<B: Backend> Runtime<B> {
                 let output_channels = self.midi.output_channels();
                 let Ok(channels) = output_channels.lock() else {
                     tracing::warn!("MIDI output channels mutex poisoned, skipping output");
-                    return Ok(false);
+                    return Err(Error::MidiError(
+                        "MIDI output channels mutex poisoned".into(),
+                    ));
                 };
 
                 for msg in &new_state.midi_output_messages {
@@ -2414,12 +2790,12 @@ impl<B: Backend> Runtime<B> {
                 }
             }
         }
-        Ok(true)
+        Ok(())
     }
 
     /// Creates replacement parent groups before any same-ID voice is moved
     /// out of an old group that this reload will destroy.
-    async fn phase_create_groups(&mut self, diff: &reload::ReloadDiff) {
+    async fn phase_create_groups(&mut self, diff: &reload::ReloadDiff) -> Result<()> {
         let ordered_group_creations = reload::order_group_creations(&diff.groups.created);
         for id in ordered_group_creations {
             if let Some(config) = diff.groups.created.get(&id) {
@@ -2431,7 +2807,7 @@ impl<B: Backend> Runtime<B> {
                         config.name,
                         e
                     );
-                    continue;
+                    return Err(e);
                 }
                 for (param, value) in &config.params {
                     if let Err(e) = self.groups.set_param(id, param, *value).await {
@@ -2443,6 +2819,7 @@ impl<B: Backend> Runtime<B> {
                             config.name,
                             e
                         );
+                        return Err(e);
                     }
                 }
                 if config.muted {
@@ -2453,6 +2830,7 @@ impl<B: Backend> Runtime<B> {
                             config.name,
                             e
                         );
+                        return Err(e);
                     }
                 }
                 if config.soloed {
@@ -2463,6 +2841,7 @@ impl<B: Backend> Runtime<B> {
                             config.name,
                             e
                         );
+                        return Err(e);
                     }
                 }
                 if config.output_bus.is_some() {
@@ -2476,8 +2855,9 @@ impl<B: Backend> Runtime<B> {
         }
 
         if !diff.groups.created.is_empty() {
-            self.sync_with_retry("after group creation").await;
+            self.sync_backend("after group creation").await?;
         }
+        Ok(())
     }
 
     /// Moves updated groups whose parent changed into their new parent.
@@ -2486,7 +2866,7 @@ impl<B: Backend> Runtime<B> {
     /// been created by this reload — and before `phase_delete_entities`,
     /// because the old parent may be one of the groups this reload deletes and
     /// freeing a group node frees everything inside it.
-    async fn phase_reparent_groups(&mut self, diff: &reload::ReloadDiff) {
+    async fn phase_reparent_groups(&mut self, diff: &reload::ReloadDiff) -> Result<()> {
         // Parents before children, so a group moving under a sibling that is
         // itself moving lands relative to the sibling's final position.
         let mut moved: Vec<_> = diff.groups.updated.iter().collect();
@@ -2511,8 +2891,10 @@ impl<B: Backend> Runtime<B> {
                     config.name,
                     e
                 );
+                return Err(e);
             }
         }
+        Ok(())
     }
 
     /// Creates new samples, buffers, voices, patterns, melodies, sequences, and SFZ instruments.
@@ -2521,7 +2903,7 @@ impl<B: Backend> Runtime<B> {
         diff: &reload::ReloadDiff,
         new_state: &reload::ScriptState,
         staged: &mut reload::StagedReloadAssets,
-    ) {
+    ) -> Result<()> {
         // Publish new samples first (other entities may depend on them),
         // and swap UPDATED samples (path or source mtime changed) to their
         // freshly loaded buffers. On native these were already loaded
@@ -2575,7 +2957,9 @@ impl<B: Backend> Runtime<B> {
                     tracing::debug!("Reload: loading sample {:?}", id);
                     self.samples.load(id, config)
                 });
-                let _ = futures::future::join_all(loads).await;
+                for result in futures::future::join_all(loads).await {
+                    result?;
+                }
             }
         }
 
@@ -2612,6 +2996,7 @@ impl<B: Backend> Runtime<B> {
                         config.channels,
                         e
                     );
+                    return Err(Error::backend(e));
                 }
             }
         }
@@ -2643,6 +3028,7 @@ impl<B: Backend> Runtime<B> {
                     );
                     if let Err(e) = self.sfz.load(*id, &config.path).await {
                         tracing::error!("Reload: failed to load SFZ instrument {:?}: {}", id, e);
+                        return Err(e);
                     }
                 }
             }
@@ -2669,6 +3055,7 @@ impl<B: Backend> Runtime<B> {
             tracing::debug!("Reload: creating voice {:?}", id);
             if let Err(e) = self.voices.create(id, config.clone()).await {
                 tracing::error!("Reload: failed to create voice {:?}: {}", id, e);
+                return Err(e);
             }
         }
 
@@ -2677,6 +3064,7 @@ impl<B: Backend> Runtime<B> {
             tracing::debug!("Reload: creating pattern {:?}", id);
             if let Err(e) = self.patterns.create(*id, config.clone()).await {
                 tracing::error!("Reload: failed to create pattern {:?}: {}", id, e);
+                return Err(e);
             }
         }
 
@@ -2685,6 +3073,7 @@ impl<B: Backend> Runtime<B> {
             tracing::debug!("Reload: creating melody {:?}", id);
             if let Err(e) = self.melodies.create(*id, config.clone()).await {
                 tracing::error!("Reload: failed to create melody {:?}: {}", id, e);
+                return Err(e);
             }
         }
 
@@ -2693,12 +3082,14 @@ impl<B: Backend> Runtime<B> {
             tracing::debug!("Reload: creating sequence {:?}", id);
             if let Err(e) = self.sequences.create(*id, config.clone()).await {
                 tracing::error!("Reload: failed to create sequence {:?}: {}", id, e);
+                return Err(e);
             }
         }
 
         // NOTE: Effect creation is deferred until after routes finalize
         // so that effect synths sit in SC tree order *after* the route mixers
         // that sum voice ports onto the group's audio bus.
+        Ok(())
     }
 
     /// Applies in-place updates and structural recreations for existing groups, voices, patterns, melodies, and sequences.
@@ -2707,7 +3098,7 @@ impl<B: Backend> Runtime<B> {
         diff: &reload::ReloadDiff,
         new_state: &reload::ScriptState,
         structurally_recreated_voices: &[VoiceId],
-    ) {
+    ) -> Result<()> {
         // Update groups (params and mute/solo, parent changes not supported during reload).
         //
         // Story 4: sort by `GroupId::raw()` for deterministic apply order. The
@@ -2772,6 +3163,7 @@ impl<B: Backend> Runtime<B> {
                         new_config.name,
                         e
                     );
+                    return Err(e);
                 }
             }
             if track_removals {
@@ -2799,6 +3191,7 @@ impl<B: Backend> Runtime<B> {
                                     new_config.name,
                                     e
                                 );
+                                return Err(e);
                             }
                         }
                         None => {
@@ -2832,6 +3225,7 @@ impl<B: Backend> Runtime<B> {
                         new_config.name,
                         e
                     );
+                    return Err(e);
                 }
             }
             if cur_soloed != new_config.soloed {
@@ -2848,6 +3242,7 @@ impl<B: Backend> Runtime<B> {
                         new_config.name,
                         e
                     );
+                    return Err(e);
                 }
             }
 
@@ -2890,7 +3285,7 @@ impl<B: Backend> Runtime<B> {
                 }
             };
             if let Some(node) = teardown_link_node {
-                let _ = self.backend.free_node(node).await;
+                self.backend.free_node(node).await.map_err(Error::backend)?;
                 self.state.write().await.free_node_id(node);
             }
         }
@@ -2962,7 +3357,7 @@ impl<B: Backend> Runtime<B> {
                 // Spawn-before-release: the new voice is materialized first,
                 // then the old sounding nodes are gate-released so their
                 // tail overlaps the new sound instead of leaving a gap.
-                let _ = self.voices.recreate(*id, new_config.clone()).await;
+                self.voices.recreate(*id, new_config.clone()).await?;
             } else {
                 // Only params/config changed - update them without recreating the synth
                 tracing::debug!(
@@ -2984,7 +3379,7 @@ impl<B: Backend> Runtime<B> {
                 };
                 let param_diff = reload::ParamDiff::diff(&old_params, &new_config.params);
                 for (param, value) in param_diff.added.iter().chain(param_diff.changed.iter()) {
-                    let _ = self.voices.set_param(*id, param, *value).await;
+                    self.voices.set_param(*id, param, *value).await?;
                 }
                 if track_removals && !param_diff.removed.is_empty() {
                     // Reset removed script params to the synthdef's declared
@@ -3006,7 +3401,7 @@ impl<B: Backend> Runtime<B> {
                                     param,
                                     default
                                 );
-                                let _ = self.voices.set_param(*id, param, *default).await;
+                                self.voices.set_param(*id, param, *default).await?;
                             }
                             None => {
                                 tracing::warn!(
@@ -3061,10 +3456,9 @@ impl<B: Backend> Runtime<B> {
                 // voice-allocation pool (NoteOff for notes that no longer fit).
                 #[cfg(feature = "midi")]
                 if polyphony_changed {
-                    let _ = self
-                        .voices
+                    self.voices
                         .resize_midi_pool(*id, new_config.polyphony as usize)
-                        .await;
+                        .await?;
                 }
             }
         }
@@ -3143,8 +3537,8 @@ impl<B: Backend> Runtime<B> {
                     .unwrap_or((false, false))
             };
             // Recreate with new config
-            let _ = self.sequences.delete(*id).await;
-            let _ = self.sequences.create(*id, config.clone()).await;
+            self.sequences.delete(*id).await?;
+            self.sequences.create(*id, config.clone()).await?;
             // Restore playback state - sync position to current beat to avoid re-triggering clips
             if was_playing {
                 let mut state = self.state.write().await;
@@ -3173,6 +3567,7 @@ impl<B: Backend> Runtime<B> {
         // NOTE: Effect updates are deferred until after routes finalize,
         // alongside effect creation, so freshly-(re)spawned effect synths sit
         // *after* the route mixers in SC tree order.
+        Ok(())
     }
 
     /// Materializes output route mixers and advances the current route snapshot.
@@ -3232,7 +3627,7 @@ impl<B: Backend> Runtime<B> {
         &mut self,
         diff: &reload::ReloadDiff,
         new_state: &reload::ScriptState,
-    ) {
+    ) -> Result<()> {
         // Effects must be inserted into the SC tree *after* the route mixers
         // emitted by output route finalization so that an effect's `In.ar(group_audio_bus)`
         // sees the post-sum signal that routes have just deposited there.
@@ -3274,6 +3669,7 @@ impl<B: Backend> Runtime<B> {
                 .await
             {
                 tracing::error!("Reload: failed to create effect {:?}: {}", id, e);
+                return Err(e);
             }
         }
 
@@ -3323,7 +3719,7 @@ impl<B: Backend> Runtime<B> {
                     new_config.synthdef,
                     new_config.params.len()
                 );
-                let _ = self.effects.remove(id).await;
+                self.effects.remove(id).await?;
                 if let Err(e) = self
                     .effects
                     .add(
@@ -3336,6 +3732,7 @@ impl<B: Backend> Runtime<B> {
                     .await
                 {
                     tracing::error!("Reload: failed to recreate effect {:?}: {}", id, e);
+                    return Err(e);
                 }
             } else {
                 // Only params changed - update them without recreating the synth
@@ -3359,7 +3756,7 @@ impl<B: Backend> Runtime<B> {
                 };
                 let param_diff = reload::ParamDiff::diff(&old_params, &new_config.params);
                 for (param, value) in param_diff.added.iter().chain(param_diff.changed.iter()) {
-                    let _ = self.effects.set_param(id, param, *value).await;
+                    self.effects.set_param(id, param, *value).await?;
                 }
                 if track_removals && !param_diff.removed.is_empty() {
                     // Reset removed script params to the effect's declared
@@ -3382,7 +3779,7 @@ impl<B: Backend> Runtime<B> {
                                     param,
                                     default
                                 );
-                                let _ = self.effects.set_param(id, param, *default).await;
+                                self.effects.set_param(id, param, *default).await?;
                             }
                             None => {
                                 tracing::warn!(
@@ -3413,7 +3810,8 @@ impl<B: Backend> Runtime<B> {
         // (reverb tails, delay lines) survives. This also repairs the
         // recreate path above, which re-attaches an updated effect at the
         // chain tail.
-        self.reconcile_effect_chain_order(new_state).await;
+        self.reconcile_effect_chain_order(new_state).await?;
+        Ok(())
     }
 
     /// Moves live effect nodes into script-declared chain order via
@@ -3424,11 +3822,15 @@ impl<B: Backend> Runtime<B> {
     /// already sits between the mixers and the link synth, and each
     /// `/n_before` targets another effect node in the same window, so the
     /// moves cannot cross either boundary.
-    async fn reconcile_effect_chain_order(&mut self, new_state: &reload::ScriptState) {
+    async fn reconcile_effect_chain_order(
+        &mut self,
+        new_state: &reload::ScriptState,
+    ) -> Result<()> {
         // Compute moves under the state lock; dispatch after release.
         let mut moves: Vec<(crate::types::NodeId, crate::types::NodeId)> = Vec::new();
+        let mut chains = Vec::new();
         {
-            let mut state = self.state.write().await;
+            let state = self.state.read().await;
             // Story 4: hash-stable group order so dispatch is deterministic.
             let mut group_ids: Vec<_> = new_state.groups.keys().copied().collect();
             group_ids.sort_by_key(|id| id.raw());
@@ -3479,7 +3881,7 @@ impl<B: Backend> Runtime<B> {
                         new_chain.push(id);
                     }
                 }
-                state.group_effect_chain.insert(group_id, new_chain);
+                chains.push((group_id, new_chain));
             }
         }
         for (node, before) in moves {
@@ -3490,22 +3892,29 @@ impl<B: Backend> Runtime<B> {
                     before,
                     e
                 );
+                return Err(Error::backend(e));
             }
         }
+        let mut state = self.state.write().await;
+        for (group_id, chain) in chains {
+            state.group_effect_chain.insert(group_id, chain);
+        }
+        Ok(())
     }
 
     /// Finalizes changed groups so link synths exist with the current routing configuration.
-    async fn phase_finalize_groups(&mut self, diff: &reload::ReloadDiff) {
+    async fn phase_finalize_groups(&mut self, diff: &reload::ReloadDiff) -> Result<()> {
         // Finalize groups if any were created or updated — ensures link synths exist
         // and are properly configured. This handles group renames where the old group
         // is deleted and a new one is created.
         if !diff.groups.created.is_empty() || !diff.groups.updated.is_empty() {
             tracing::debug!("Reload: finalizing groups");
-            let _ = self.groups.finalize().await;
+            self.groups.finalize().await?;
 
-            // Brief sync to let link synths be created (non-blocking, quick timeout)
-            self.sync_with_retry("after finalize").await;
+            // Confirm link synth creation before starting dependent entities.
+            self.sync_backend("after finalize").await?;
         }
+        Ok(())
     }
 
     /// Starts created and updated stateful fades and processes legacy pending fades.
@@ -3513,7 +3922,7 @@ impl<B: Backend> Runtime<B> {
         &mut self,
         diff: &reload::ReloadDiff,
         new_state: &reload::ScriptState,
-    ) {
+    ) -> Result<()> {
         // Stateful fades participate in the diff system: unchanged fades are
         // not re-fired. Only new or updated fades are started.
         // =========================================================================
@@ -3532,6 +3941,7 @@ impl<B: Backend> Runtime<B> {
                 );
                 if let Err(e) = self.fades.fade(config.clone()).await {
                     tracing::error!("Reload: failed to start fade {:?}: {}", id, e);
+                    return Err(e);
                 }
                 // Track in runtime state for future diffing
                 let mut state = self.state.write().await;
@@ -3553,6 +3963,7 @@ impl<B: Backend> Runtime<B> {
                 );
                 if let Err(e) = self.fades.fade(config.clone()).await {
                     tracing::error!("Reload: failed to restart fade {:?}: {}", id, e);
+                    return Err(e);
                 }
                 // Update tracking state
                 let mut state = self.state.write().await;
@@ -3581,9 +3992,11 @@ impl<B: Backend> Runtime<B> {
                 );
                 if let Err(e) = self.fades.fade(fade_config.clone()).await {
                     tracing::error!("Reload: failed to start legacy fade: {}", e);
+                    return Err(e);
                 }
             }
         }
+        Ok(())
     }
 
     /// Starts or stops pattern, melody, and sequence playback requested by the script state.
@@ -3591,7 +4004,7 @@ impl<B: Backend> Runtime<B> {
         &mut self,
         diff: &reload::ReloadDiff,
         new_state: &reload::ScriptState,
-    ) {
+    ) -> Result<()> {
         // First, stop patterns/melodies/sequences that were playing but are no longer
         // in the playing_* sets. This handles the case where user changes start() to stop().
         //
@@ -3623,7 +4036,7 @@ impl<B: Backend> Runtime<B> {
                 "Reload: stopping pattern {:?} (no longer in playing_patterns and was changed)",
                 id
             );
-            let _ = self.patterns.stop(id).await;
+            self.patterns.stop(id).await?;
         }
 
         let melodies_to_stop: Vec<crate::types::MelodyId> = {
@@ -3661,7 +4074,7 @@ impl<B: Backend> Runtime<B> {
                 "Reload: stopping melody {:?} (no longer in playing_melodies and was changed)",
                 id
             );
-            let _ = self.melodies.stop(id).await;
+            self.melodies.stop(id).await?;
         }
 
         let sequences_to_stop: Vec<crate::types::SequenceId> = {
@@ -3683,7 +4096,7 @@ impl<B: Backend> Runtime<B> {
                 "Reload: stopping sequence {:?} (no longer in playing_sequences and was changed)",
                 id
             );
-            let _ = self.sequences.stop(id).await;
+            self.sequences.stop(id).await?;
         }
 
         // Start patterns that should be playing (only if not already playing).
@@ -3700,7 +4113,7 @@ impl<B: Backend> Runtime<B> {
             };
             if should_start {
                 tracing::debug!("Reload: starting pattern {:?} on the song grid", id);
-                let _ = self.patterns.start_on_grid(*id).await;
+                self.patterns.start_on_grid(*id).await?;
             }
         }
 
@@ -3745,7 +4158,7 @@ impl<B: Backend> Runtime<B> {
                 // `current_beat % length` with the scheduling watermark at
                 // `current_beat` — identical phase to a cold boot, no burst,
                 // no epsilon hacks.
-                let _ = self.melodies.start(*id).await;
+                self.melodies.start(*id).await?;
             }
         }
 
@@ -3765,7 +4178,7 @@ impl<B: Backend> Runtime<B> {
             if should_start {
                 tracing::debug!("Reload: starting sequence {:?}", id);
                 // Default to looping for sequences started via script
-                let _ = self.sequences.start(*id, true).await;
+                self.sequences.start(*id, true).await?;
                 // Sync position to current beat + epsilon to avoid re-triggering past clips
                 // BUT: don't add epsilon when starting at beat 0, as this causes wrap-around bugs
                 let mut state = self.state.write().await;
@@ -3787,10 +4200,14 @@ impl<B: Backend> Runtime<B> {
                 }
             }
         }
+        Ok(())
     }
 
     /// Stops removed running voices and triggers newly requested continuous voices.
-    async fn phase_trigger_running_voices(&mut self, new_state: &reload::ScriptState) {
+    async fn phase_trigger_running_voices(
+        &mut self,
+        new_state: &reload::ScriptState,
+    ) -> Result<()> {
         // First, stop voices that were running but are no longer in running_voices
         // This handles the case where .run() is removed from a voice
         let voices_to_stop: Vec<crate::types::VoiceId> = {
@@ -3811,11 +4228,16 @@ impl<B: Backend> Runtime<B> {
                 "Reload: stopping voice {:?} (no longer in running_voices)",
                 voice_id
             );
-            let _ = self.voices.stop(voice_id).await;
+            self.voices.stop(voice_id).await?;
+            self.failed_running_voices.remove(&voice_id);
         }
 
         // Then, trigger voices that should be running
         for voice_id in &new_state.running_voices {
+            if self.failed_running_voices.contains(voice_id) {
+                self.voices.stop(*voice_id).await?;
+                self.failed_running_voices.remove(voice_id);
+            }
             // Check if voice exists and doesn't already have active synths
             let should_trigger = {
                 let state = self.state.read().await;
@@ -3834,9 +4256,14 @@ impl<B: Backend> Runtime<B> {
                         voice_id,
                         e
                     );
+                    self.failed_running_voices.insert(*voice_id);
+                    return Err(e);
                 }
             }
         }
+        self.failed_running_voices
+            .retain(|id| new_state.running_voices.contains(id));
+        Ok(())
     }
 
     /// Materializes parameter routes after their source and target nodes exist.
@@ -3852,7 +4279,37 @@ impl<B: Backend> Runtime<B> {
         // have node ids. The handler creates its dedicated summer group at the
         // root head, so summer/link synths still execute before target
         // voices/effects read their mapped params.
-        if diff.param_routes_have_changes() {
+        if diff.param_routes_have_changes() || self.param_routes_need_retry {
+            if self.param_routes_need_retry {
+                // An adapter registry entry does not prove its backend create
+                // succeeded. Confirm teardown before returning IDs/buses, then
+                // let the handler rebuild adapters and rebind every affected target.
+                let mut adapters: Vec<_> = self
+                    .state
+                    .read()
+                    .await
+                    .ar_to_kr_adapters
+                    .iter()
+                    .map(|(key, value)| (key.clone(), *value))
+                    .collect();
+                adapters.sort_by_key(|(key, _)| (key.0.raw(), key.1.clone()));
+                for (_, (node, _)) in &adapters {
+                    self.backend
+                        .free_node(*node)
+                        .await
+                        .map_err(Error::backend)?;
+                }
+                if !adapters.is_empty() {
+                    self.sync_backend("after failed parameter-route adapter teardown")
+                        .await?;
+                    let mut state = self.state.write().await;
+                    for (key, (node, bus)) in adapters {
+                        state.ar_to_kr_adapters.remove(&key);
+                        state.free_node_id(node);
+                        state.free_control_bus(bus);
+                    }
+                }
+            }
             tracing::debug!(
                 "Reload: finalizing param routes (set +{} -{}, bend +{} -{}, trigger +{} -{})",
                 diff.param_routes_set.additions.len(),
@@ -3877,14 +4334,16 @@ impl<B: Backend> Runtime<B> {
                     "Reload: routes.finalize_params failed; aborting reload: {}",
                     e
                 );
+                self.param_routes_need_retry = true;
                 return Err(e);
             }
+            self.param_routes_need_retry = false;
         }
         Ok(())
     }
 
     /// Applies MIDI routing and clock-output requests from the script state.
-    async fn phase_apply_midi_routes(&mut self, new_state: &reload::ScriptState) {
+    async fn phase_apply_midi_routes(&mut self, new_state: &reload::ScriptState) -> Result<()> {
         #[cfg(not(feature = "midi"))]
         let _ = new_state;
         #[cfg(feature = "midi")]
@@ -3947,6 +4406,7 @@ impl<B: Backend> Runtime<B> {
                             clock_req.endpoint,
                             e
                         );
+                        return Err(e);
                     }
                 } else if let Err(e) = self.midi.disable_clock_output(device_id).await {
                     tracing::error!(
@@ -3954,11 +4414,13 @@ impl<B: Backend> Runtime<B> {
                         clock_req.endpoint,
                         e
                     );
+                    return Err(e);
                 }
             }
 
             self.midi.mark_script_routes_applied(new_state).await;
         }
+        Ok(())
     }
 }
 
@@ -4019,12 +4481,15 @@ impl RuntimeHandle {
     /// 1. All previously sent messages have been processed by the runtime
     /// 2. The backend has synced with scsynth (all d_recv, s_new, etc. completed)
     ///
+    /// Returns all processing failures since the previous barrier and any backend sync
+    /// failure. Deferred barriers in the same staging batch receive the same outcome.
+    /// A failed apply may have changed the live graph; no rollback is implied.
     /// Use this after queueing synthdefs to ensure they're loaded before creating synths.
     pub async fn sync_and_wait(&self) -> Result<()> {
         let (tx, rx) = crate::compat::oneshot();
         self.send(Message::Sync(SyncMessage::SyncAndNotify { notify: tx }))
             .await?;
-        rx.await.map_err(|_| Error::ChannelClosed)
+        rx.await.map_err(|_| Error::ChannelClosed)?
     }
 }
 
@@ -4404,8 +4869,37 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn reload_voice_create_exhaustion_returns_partial_failure_and_keeps_snapshot() {
+        let mut runtime = Runtime::new(MockBackend);
+        let group = GroupId(7);
+        let mut base = reload::ScriptState::new();
+        base.add_group(group, reload::GroupConfig::default());
+        runtime.apply_reload(base.clone()).await.unwrap();
+        {
+            let mut state = runtime.state.write().await;
+            state.synthdefs.insert("reload_exhaustion_voice".into());
+            state.audio_buses = crate::state::AudioBusAllocator::new(u32::MAX);
+        }
+        let mut next = base;
+        next.add_voice(
+            VoiceId(77),
+            crate::traits::VoiceConfig::new("new", "reload_exhaustion_voice", group),
+        );
+        let error = runtime.apply_reload(next).await.unwrap_err();
+        assert!(matches!(&error, Error::ReloadFailed {
+            phase: "create_entities", live_graph_may_have_changed: true,
+            source, completed_phases,
+        } if matches!(source.as_ref(), Error::IdsExhausted(_))
+            && completed_phases.contains(&"create_groups")));
+        let state = runtime.state.read().await;
+        assert!(state.groups.contains_key(&group));
+        assert!(!state.voices.contains_key(&VoiceId(77)));
+        assert!(state.script_voice_params.is_empty());
+    }
+
     #[tokio::test(flavor = "current_thread")]
-    async fn apply_reload_route_finalize_error_aborts_without_clean_complete_log() {
+    async fn invalid_route_reload_aborts_before_mutation_without_clean_complete_log() {
         let (captured, _guard) = install_tracing_capture();
         let mut runtime = Runtime::new(MockBackend);
         let voice_id = VoiceId::new(1);
@@ -4445,12 +4939,16 @@ mod tests {
             "failed route reload must not advance current_routes"
         );
         let lines = captured.lines();
-        assert!(
-            lines
-                .iter()
-                .any(|line| line.contains("routes.finalize failed") && line.contains("aborting")),
-            "expected abort log, got {lines:?}"
-        );
+        assert!(matches!(
+            err,
+            Error::ReloadFailed {
+                phase: "validation",
+                live_graph_may_have_changed: false,
+                ..
+            }
+        ));
+        let state = runtime.state.read().await;
+        assert!(state.groups.is_empty() && state.voices.is_empty());
         assert!(
             !lines.iter().any(|line| line.contains("Reload: complete")),
             "failed route reload must not log clean completion: {lines:?}"

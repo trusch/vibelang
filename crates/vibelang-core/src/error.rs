@@ -18,7 +18,7 @@ pub struct SynthDefRejection {
 }
 
 /// Unified error type for vibelang-core operations.
-#[derive(Error, Debug)]
+#[derive(Error, Debug, Clone)]
 pub enum Error {
     // =========================================================================
     // Backend Errors
@@ -147,6 +147,24 @@ pub enum Error {
     IdsExhausted(&'static str),
 
     // =========================================================================
+    // Reload and Barrier Errors
+    // =========================================================================
+    /// A reload failed at a named phase. Earlier live mutations are not rolled back.
+    #[error("reload failed during {phase} (live graph may have changed: {live_graph_may_have_changed}): {source}; completed phases: {completed_phases:?}")]
+    ReloadFailed {
+        phase: &'static str,
+        live_graph_may_have_changed: bool,
+        /// Phases that returned successfully; the failing phase may itself be partial.
+        completed_phases: Vec<&'static str>,
+        #[source]
+        source: Box<Error>,
+    },
+
+    /// All observed failures in a staging batch or processing barrier.
+    #[error("{}", format_operation_failures(failures))]
+    OperationsFailed { failures: Vec<Error> },
+
+    // =========================================================================
     // Channel Errors
     // =========================================================================
     /// Message channel closed.
@@ -225,6 +243,14 @@ impl Error {
             _ => None,
         }
     }
+}
+
+fn format_operation_failures(failures: &[Error]) -> String {
+    let mut out = format!("{} operation(s) failed", failures.len());
+    for failure in failures {
+        let _ = write!(out, "\n  - {failure}");
+    }
+    out
 }
 
 fn format_synthdef_preflight_failed(rejected: &[SynthDefRejection]) -> String {

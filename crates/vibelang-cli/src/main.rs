@@ -715,9 +715,10 @@ async fn run_simple_mode(
     // This ensures MIDI devices are registered before transport starts,
     // so they receive the Start message
     handle.sync_and_wait().await?;
-    if graph_is_whole(&integrity_backend, "Initial load").await {
-        info!("State applied");
+    if !graph_is_whole(&integrity_backend, "Initial load").await {
+        anyhow::bail!("Initial load graph could not be confirmed");
     }
+    info!("State applied");
 
     // Start transport
     handle
@@ -876,17 +877,22 @@ async fn graph_is_whole(backend: &Arc<vibelang_core::ScsynthBackend>, what: &str
         return false;
     }
 
-    // An unreadable tree is not evidence of a broken one — say so and let the
-    // reload stand, rather than failing it on a diagnostic that did not run.
-    let breaks = match backend.audio_path_breaks().await {
+    // A failed query cannot confirm graph integrity.
+    checked_audio_paths(backend.audio_path_breaks().await, what)
+}
+
+fn checked_audio_paths<T: std::fmt::Display, E: std::fmt::Display>(
+    result: std::result::Result<Vec<T>, E>,
+    what: &str,
+) -> bool {
+    let breaks = match result {
         Ok(breaks) => breaks,
         Err(e) => {
-            warn!(
-                "{}: could not read the server's node tree ({}), so the audio \
-                 path was not checked this time",
+            error!(
+                "{} could not be confirmed: could not read the server's node tree ({})",
                 what, e
             );
-            return true;
+            return false;
         }
     };
     if breaks.is_empty() {
@@ -1148,5 +1154,30 @@ fn list_midi_devices() {
                 println!("  {}: {}", i, name);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod reload_reporting_tests {
+    use super::checked_audio_paths;
+
+    #[test]
+    fn failed_graph_query_cannot_confirm_reload() {
+        assert!(!checked_audio_paths(
+            Err::<Vec<&str>, _>("node tree timeout"),
+            "Reload"
+        ));
+    }
+
+    #[test]
+    fn confirmed_graph_requires_no_audio_path_breaks() {
+        assert!(checked_audio_paths(
+            Ok::<_, &str>(Vec::<&str>::new()),
+            "Reload"
+        ));
+        assert!(!checked_audio_paths(
+            Ok::<_, &str>(vec!["disconnected voice"]),
+            "Reload"
+        ));
     }
 }

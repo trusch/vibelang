@@ -114,6 +114,8 @@ use crate::types::{
 /// drifted between staging and apply) is discarded and its buffers freed.
 #[derive(Clone, Debug, Default)]
 pub struct StagedReloadAssets {
+    /// Load failures: the apply must reject the batch before changing the live graph.
+    pub failures: Vec<crate::Error>,
     /// Pre-loaded samples, ready to insert into `State::samples`.
     pub samples: HashMap<SampleId, crate::traits::SampleInfo>,
     /// Pre-loaded SFZ instruments (all region buffers loaded), ready to
