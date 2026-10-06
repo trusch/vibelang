@@ -595,6 +595,16 @@ fn extract_synthdef_from_chain(content: &str, line: usize) -> Option<String> {
 
 /// Detect the object type from the prefix for method completion.
 fn detect_object_type(prefix: &str) -> Option<String> {
+    if prefix.contains("define_synthdef(") {
+        return Some("SynthdefBuilder".to_string());
+    }
+    if prefix.contains("define_fx(") {
+        return Some("FxBuilder".to_string());
+    }
+    if prefix.contains("looper(") || prefix.contains("looper (") {
+        return Some("Looper".to_string());
+    }
+
     if prefix.contains("voice(") || prefix.contains("voice (") {
         return Some("Voice".to_string());
     }
@@ -621,12 +631,6 @@ fn detect_object_type(prefix: &str) -> Option<String> {
     }
     if prefix.contains("record(") || prefix.contains("record (") {
         return Some("Record".to_string());
-    }
-    if prefix.contains("define_synthdef(") {
-        return Some("SynthdefBuilder".to_string());
-    }
-    if prefix.contains("define_fx(") {
-        return Some("FxBuilder".to_string());
     }
     if prefix.contains("envelope(") {
         return Some("Envelope".to_string());

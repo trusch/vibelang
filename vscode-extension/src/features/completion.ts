@@ -15,6 +15,8 @@ export class VibelangCompletionItemProvider implements vscode.CompletionItemProv
         context: vscode.CompletionContext
     ): Promise<vscode.CompletionItem[]> {
         const items: vscode.CompletionItem[] = [];
+        const beforeCursor = document.lineAt(position.line).text.slice(0, position.character);
+        const methodContext = /\.\w*$/.test(beforeCursor);
 
         // 0. Rhai Language Keywords & Loop Completions
         items.push(...this.getRhaiKeywordCompletions());
@@ -47,11 +49,12 @@ export class VibelangCompletionItemProvider implements vscode.CompletionItemProv
         // 2. Rhai API Completions
         const rhaiApi = DataLoader.loadRhaiApi(this.extensionPath);
         for (const func of rhaiApi) {
+            if (func.signature.startsWith('.') !== methodContext) continue;
             const item = new vscode.CompletionItem(func.name, vscode.CompletionItemKind.Function);
             item.detail = "Vibelang API";
             item.documentation = new vscode.MarkdownString(`**${func.signature}**\n\n${func.description}\n\n*Example:*\n\`\`\`vibe\n${func.example}\n\`\`\``);
             // Simple snippet generation based on signature
-            const snippet = this.generateSnippetFromSignature(func.signature);
+            const snippet = func.insertText || this.generateSnippetFromSignature(func.signature);
             if (snippet) {
                 item.insertText = new vscode.SnippetString(snippet);
             }
@@ -86,7 +89,7 @@ export class VibelangCompletionItemProvider implements vscode.CompletionItemProv
     }
 
     private formatStdlibDocs(item: StdlibItem): string {
-        let docs = `**${item.name}**\n\n${item.description}\n\n`;
+        let docs = `**${item.name}**\n\n${item.description}\n\n${item.availability === 'native' ? 'Native runtime only.\n\n' : ''}`;
         if (item.parameters && item.parameters.length > 0) {
             docs += `*Parameters:*\n`;
             for (const param of item.parameters) {
@@ -101,7 +104,8 @@ export class VibelangCompletionItemProvider implements vscode.CompletionItemProv
     }
 
     private formatUGenDocs(ugen: UGenDefinition): string {
-        let docs = `**${ugen.description}**\n\n`;
+        let docs = `**${ugen.description}**\n\nDSP registration metadata; backend/plugin availability depends on the target.\n\n`;
+        docs += `**Outputs:** ${ugen.outputs}\n\n`;
         docs += `*Inputs:*\n`;
         for (const input of ugen.inputs) {
             docs += `- \`${input.name}\` (${input.type}): ${input.description} (default: ${input.default})\n`;
@@ -110,7 +114,7 @@ export class VibelangCompletionItemProvider implements vscode.CompletionItemProv
     }
 
     private formatBuilderDocs(ugen: UGenDefinition): string {
-        let docs = `**${ugen.description}**\n\n`;
+        let docs = `**${ugen.description}**\n\nDSP registration metadata; backend/plugin availability depends on the target.\n\n`;
         if (ugen.inputs && ugen.inputs.length > 0) {
             docs += `*Methods:*\n`;
             for (const input of ugen.inputs) {
@@ -150,7 +154,10 @@ export class VibelangCompletionItemProvider implements vscode.CompletionItemProv
             const args = match[2].split(',').map(a => a.trim()).filter(a => a.length > 0);
             if (args.length === 0) return `${name}()`;
 
-            const argSnippet = args.map((a, i) => `\${${i+1}:${a.split(':')[0].trim()}}`).join(', ');
+            const argSnippet = args.map((a, i) => {
+                const placeholder = `\${${i+1}:${a.split(':')[0].trim().replace('?', '')}}`;
+                return a.split(':')[1]?.trim() === 'string' ? `"${placeholder}"` : placeholder;
+            }).join(', ');
             return `${name}(${argSnippet})`;
         }
         return null;

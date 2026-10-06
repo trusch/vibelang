@@ -458,49 +458,83 @@
         },
         "vibelang.lsp.trace.server": {
           "type": "string",
-          "enum": ["off", "messages", "verbose"],
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
           "default": "off",
           "markdownDescription": "Traces communication between VS Code and the language server. Useful for debugging LSP issues. Output appears in `Output > VibeLang Language Server`.",
           "order": 8
         },
         "vibelang.linting.unknownSynthdef": {
           "type": "string",
-          "enum": ["error", "warning", "hint", "off"],
+          "enum": [
+            "error",
+            "warning",
+            "hint",
+            "off"
+          ],
           "default": "warning",
           "description": "Severity level for unknown synthdef references",
           "order": 10
         },
         "vibelang.linting.unknownEffect": {
           "type": "string",
-          "enum": ["error", "warning", "hint", "off"],
+          "enum": [
+            "error",
+            "warning",
+            "hint",
+            "off"
+          ],
           "default": "warning",
           "description": "Severity level for unknown effect references",
           "order": 11
         },
         "vibelang.linting.unresolvedImport": {
           "type": "string",
-          "enum": ["error", "warning", "hint", "off"],
+          "enum": [
+            "error",
+            "warning",
+            "hint",
+            "off"
+          ],
           "default": "error",
           "description": "Severity level for unresolved imports",
           "order": 12
         },
         "vibelang.linting.patternSyntax": {
           "type": "string",
-          "enum": ["error", "warning", "hint", "off"],
+          "enum": [
+            "error",
+            "warning",
+            "hint",
+            "off"
+          ],
           "default": "error",
           "description": "Severity level for invalid pattern syntax (step sequences)",
           "order": 13
         },
         "vibelang.linting.melodySyntax": {
           "type": "string",
-          "enum": ["error", "warning", "hint", "off"],
+          "enum": [
+            "error",
+            "warning",
+            "hint",
+            "off"
+          ],
           "default": "error",
           "description": "Severity level for invalid melody syntax (note sequences)",
           "order": 14
         },
         "vibelang.linting.unusedVariable": {
           "type": "string",
-          "enum": ["error", "warning", "hint", "off"],
+          "enum": [
+            "error",
+            "warning",
+            "hint",
+            "off"
+          ],
           "default": "hint",
           "description": "Severity level for unused variable warnings",
           "order": 15
@@ -582,7 +616,7 @@
         "vibelang.format.patternSpacing": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Automatically add spaces to pattern strings for readability (groups of 4 steps). Example: `\"x...x...x...x...\"` → `\"x... x... x... x...\"`",
+          "markdownDescription": "Automatically add spaces to pattern strings for readability (groups of 4 steps). Example: `\"x...x...x...x...\"` \u2192 `\"x... x... x... x...\"`",
           "order": 34
         },
         "vibelang.format.patternGroupSize": {
@@ -728,7 +762,9 @@
     "generate-stdlib": "node scripts/generate-stdlib-metadata.js",
     "generate-ugen-functions": "node scripts/add-snake-case-names.js",
     "compile": "npm run generate-stdlib && tsc -p ./",
-    "watch": "tsc -watch -p ./"
+    "watch": "tsc -watch -p ./",
+    "check-catalogues": "node scripts/generate-stdlib-metadata.js --check && node scripts/add-snake-case-names.js --check && node scripts/validate-editor-catalogues.js",
+    "test:catalogues": "node --test tests/editorCatalogues.test.cjs"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"

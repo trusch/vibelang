@@ -286,46 +286,6 @@
     ]
   },
   {
-    "name": "PMOsc",
-    "description": "Phase modulation oscillator. Implements phase modulation synthesis with a carrier and modulator.",
-    "rates": [
-      "ar",
-      "kr"
-    ],
-    "inputs": [
-      {
-        "name": "carfreq",
-        "type": "float",
-        "default": 440,
-        "description": "Carrier frequency in Hertz"
-      },
-      {
-        "name": "modfreq",
-        "type": "float",
-        "default": 440,
-        "description": "Modulator frequency in Hertz"
-      },
-      {
-        "name": "pmindex",
-        "type": "float",
-        "default": 0,
-        "description": "Phase modulation index"
-      },
-      {
-        "name": "modphase",
-        "type": "float",
-        "default": 0,
-        "description": "Modulator phase offset in radians"
-      }
-    ],
-    "outputs": 1,
-    "category": "Oscillators",
-    "functions": [
-      "pm_osc_ar",
-      "pm_osc_kr"
-    ]
-  },
-  {
     "name": "FSinOsc",
     "description": "Fast sine wave oscillator. Very fast but less accurate than SinOsc.",
     "rates": [
@@ -351,34 +311,6 @@
     "functions": [
       "f_sin_osc_ar",
       "f_sin_osc_kr"
-    ]
-  },
-  {
-    "name": "Triangle",
-    "description": "Band-limited triangle wave oscillator.",
-    "rates": [
-      "ar",
-      "kr"
-    ],
-    "inputs": [
-      {
-        "name": "freq",
-        "type": "float",
-        "default": 440,
-        "description": "Frequency in Hertz"
-      },
-      {
-        "name": "phase",
-        "type": "float",
-        "default": 0,
-        "description": "Phase offset from 0 to 1"
-      }
-    ],
-    "outputs": 1,
-    "category": "Oscillators",
-    "functions": [
-      "triangle_ar",
-      "triangle_kr"
     ]
   },
   {

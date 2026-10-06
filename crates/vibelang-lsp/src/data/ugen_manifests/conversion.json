@@ -106,27 +106,5 @@
     "functions": [
       "t2_k_kr"
     ]
-  },
-  {
-    "name": "Silence",
-    "description": "Silent audio bus. Outputs silence on a specified number of channels.",
-    "rates": [
-      "ar",
-      "kr"
-    ],
-    "inputs": [
-      {
-        "name": "numChannels",
-        "type": "float",
-        "default": 1,
-        "description": "Number of channels of silence to generate"
-      }
-    ],
-    "outputs": 1,
-    "category": "Conversion",
-    "functions": [
-      "silence_ar",
-      "silence_kr"
-    ]
   }
 ]

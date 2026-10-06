@@ -456,7 +456,8 @@
     "category": "Triggers",
     "functions": [
       "in_range_ar",
-      "in_range_kr"
+      "in_range_kr",
+      "in_range_ir"
     ]
   },
   {
@@ -491,35 +492,8 @@
     "category": "Triggers",
     "functions": [
       "in_rect_ar",
-      "in_rect_kr"
-    ]
-  },
-  {
-    "name": "Changed",
-    "description": "Trigger when input changes. Outputs a trigger when the input value changes.",
-    "rates": [
-      "ar",
-      "kr"
-    ],
-    "inputs": [
-      {
-        "name": "in",
-        "type": "signal",
-        "default": 0,
-        "description": "Input signal to monitor"
-      },
-      {
-        "name": "threshold",
-        "type": "float",
-        "default": 0,
-        "description": "Minimum change to trigger (0 = any change)"
-      }
-    ],
-    "outputs": 1,
-    "category": "Triggers",
-    "functions": [
-      "changed_ar",
-      "changed_kr"
+      "in_rect_kr",
+      "in_rect_ir"
     ]
   },
   {

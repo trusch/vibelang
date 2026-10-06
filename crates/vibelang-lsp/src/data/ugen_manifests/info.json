@@ -8,7 +8,9 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": []
+    "functions": [
+      "sample_rate_ir"
+    ]
   },
   {
     "name": "SampleDur",
@@ -19,7 +21,9 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": []
+    "functions": [
+      "sample_dur_ir"
+    ]
   },
   {
     "name": "ControlRate",
@@ -30,7 +34,9 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": []
+    "functions": [
+      "control_rate_ir"
+    ]
   },
   {
     "name": "ControlDur",
@@ -41,7 +47,9 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": []
+    "functions": [
+      "control_dur_ir"
+    ]
   },
   {
     "name": "RadiansPerSample",
@@ -52,7 +60,9 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": []
+    "functions": [
+      "radians_per_sample_ir"
+    ]
   },
   {
     "name": "NumOutputBuses",
@@ -63,7 +73,9 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": []
+    "functions": [
+      "num_output_buses_ir"
+    ]
   },
   {
     "name": "NumInputBuses",
@@ -74,7 +86,9 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": []
+    "functions": [
+      "num_input_buses_ir"
+    ]
   },
   {
     "name": "NumAudioBuses",
@@ -85,7 +99,9 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": []
+    "functions": [
+      "num_audio_buses_ir"
+    ]
   },
   {
     "name": "NumControlBuses",
@@ -96,7 +112,9 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": []
+    "functions": [
+      "num_control_buses_ir"
+    ]
   },
   {
     "name": "NumBuffers",
@@ -107,7 +125,9 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": []
+    "functions": [
+      "num_buffers_ir"
+    ]
   },
   {
     "name": "NumRunningSynths",

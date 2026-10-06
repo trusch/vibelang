@@ -12,6 +12,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { parseDefinitions } = require('../../vscode-extension/scripts/generate-stdlib-metadata');
 
 const UGEN_MANIFESTS_DIR = path.join(__dirname, '../../crates/vibelang-dsp/ugen_manifests');
 const STDLIB_DIR = path.join(__dirname, '../../crates/vibelang-std/stdlib');
@@ -177,27 +178,16 @@ function parseVibeFile(filepath) {
   }
 
   // Find all synthdef and fx definitions in the file
-  // Match the entire definition block from define_synthdef/define_fx to the closing });
-  const definitionRegex = /(define_synthdef|define_fx)\s*\(\s*"([^"]+)"\s*,\s*\|builder\|\s*\{([\s\S]*?)\}\s*\)\s*;/g;
+  // Share the editor parser for builder and chained body/body_map declarations.
+  const definitions = parseDefinitions(content);
 
-  let match;
-  while ((match = definitionRegex.exec(content)) !== null) {
-    const type = match[1] === 'define_synthdef' ? 'synthdef' : 'fx';
-    const name = match[2];
-    const body = match[3];
-
-    // Extract parameters only from this definition's body
-    const params = [];
-    const paramMatches = body.matchAll(/\.param\s*\(\s*"([^"]+)"\s*,\s*([^)]+)\)/g);
-    for (const paramMatch of paramMatches) {
-      params.push({
-        name: paramMatch[1],
-        default: parseFloat(paramMatch[2]) || paramMatch[2].trim()
-      });
-    }
+  for (const definition of definitions) {
+    const type = definition.kind === 'define_synthdef' ? 'synthdef' : 'fx';
+    const name = definition.name;
+    const params = definition.params;
 
     // Look for inline comment above this definition for description
-    const defStart = match.index;
+    const defStart = definition.start;
     const beforeDef = content.substring(0, defStart);
     const lastLines = beforeDef.split('\n').slice(-3);
     let description = fileDescription;
@@ -220,7 +210,8 @@ function parseVibeFile(filepath) {
       character: fileCharacter,
       params,
       type,
-      source: match[0] // Just the definition, not the whole file
+      availability: filepath.replace(/\\/g, '/').includes('/processors/loopers/') ? 'native' : undefined,
+      source: definition.source
     });
   }
 

@@ -113,7 +113,7 @@
   },
   {
     "name": "Slope",
-    "description": "Measures the rate of change (slope/derivative) of a signal per sample.",
+    "description": "Rate of change of a signal in units per second: (in[i] - in[i-1]) * sample_rate.",
     "rates": [
       "ar",
       "kr"
@@ -123,11 +123,11 @@
         "name": "in",
         "type": "signal",
         "default": 0,
-        "description": "Input signal"
+        "description": "Input signal whose slope will be measured"
       }
     ],
     "outputs": 1,
-    "category": "Analysis",
+    "category": "Control",
     "functions": [
       "slope_ar",
       "slope_kr"

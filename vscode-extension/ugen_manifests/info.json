@@ -2,89 +2,144 @@
   {
     "name": "SampleRate",
     "description": "Server sample rate. Returns the current sample rate of the server.",
-    "rates": ["ir"],
+    "rates": [
+      "ir"
+    ],
     "inputs": [],
     "outputs": 1,
-    "category": "Info"
+    "category": "Info",
+    "functions": [
+      "sample_rate_ir"
+    ]
   },
   {
     "name": "SampleDur",
     "description": "Sample duration. Returns 1 / SampleRate (duration of one sample in seconds).",
-    "rates": ["ir"],
+    "rates": [
+      "ir"
+    ],
     "inputs": [],
     "outputs": 1,
-    "category": "Info"
+    "category": "Info",
+    "functions": [
+      "sample_dur_ir"
+    ]
   },
   {
     "name": "ControlRate",
     "description": "Server control rate. Returns the current control rate of the server.",
-    "rates": ["ir"],
+    "rates": [
+      "ir"
+    ],
     "inputs": [],
     "outputs": 1,
-    "category": "Info"
+    "category": "Info",
+    "functions": [
+      "control_rate_ir"
+    ]
   },
   {
     "name": "ControlDur",
     "description": "Control period duration. Returns 1 / ControlRate (duration of one control block).",
-    "rates": ["ir"],
+    "rates": [
+      "ir"
+    ],
     "inputs": [],
     "outputs": 1,
-    "category": "Info"
+    "category": "Info",
+    "functions": [
+      "control_dur_ir"
+    ]
   },
   {
     "name": "RadiansPerSample",
     "description": "Radians per sample. Returns 2π / SampleRate, useful for oscillator calculations.",
-    "rates": ["ir"],
+    "rates": [
+      "ir"
+    ],
     "inputs": [],
     "outputs": 1,
-    "category": "Info"
+    "category": "Info",
+    "functions": [
+      "radians_per_sample_ir"
+    ]
   },
   {
     "name": "NumOutputBuses",
     "description": "Number of output buses. Returns the number of audio output buses on the server.",
-    "rates": ["ir"],
+    "rates": [
+      "ir"
+    ],
     "inputs": [],
     "outputs": 1,
-    "category": "Info"
+    "category": "Info",
+    "functions": [
+      "num_output_buses_ir"
+    ]
   },
   {
     "name": "NumInputBuses",
     "description": "Number of input buses. Returns the number of audio input buses on the server.",
-    "rates": ["ir"],
+    "rates": [
+      "ir"
+    ],
     "inputs": [],
     "outputs": 1,
-    "category": "Info"
+    "category": "Info",
+    "functions": [
+      "num_input_buses_ir"
+    ]
   },
   {
     "name": "NumAudioBuses",
     "description": "Total number of audio buses. Returns the number of audio buses allocated on the server.",
-    "rates": ["ir"],
+    "rates": [
+      "ir"
+    ],
     "inputs": [],
     "outputs": 1,
-    "category": "Info"
+    "category": "Info",
+    "functions": [
+      "num_audio_buses_ir"
+    ]
   },
   {
     "name": "NumControlBuses",
     "description": "Number of control buses. Returns the number of control buses allocated on the server.",
-    "rates": ["ir"],
+    "rates": [
+      "ir"
+    ],
     "inputs": [],
     "outputs": 1,
-    "category": "Info"
+    "category": "Info",
+    "functions": [
+      "num_control_buses_ir"
+    ]
   },
   {
     "name": "NumBuffers",
     "description": "Number of buffers. Returns the number of buffers allocated on the server.",
-    "rates": ["ir"],
+    "rates": [
+      "ir"
+    ],
     "inputs": [],
     "outputs": 1,
-    "category": "Info"
+    "category": "Info",
+    "functions": [
+      "num_buffers_ir"
+    ]
   },
   {
     "name": "NumRunningSynths",
     "description": "Number of running synths. Returns the current number of synths running on the server.",
-    "rates": ["kr"],
+    "rates": [
+      "kr"
+    ],
     "inputs": [],
     "outputs": 1,
-    "category": "Info"
+    "category": "Info",
+    "functions": [
+      "num_running_synths_kr"
+    ]
   }
 ]

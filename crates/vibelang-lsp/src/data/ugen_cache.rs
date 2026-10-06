@@ -194,6 +194,7 @@ pub fn get_ugen_completions() -> Vec<CompletionItem> {
 
         // Build documentation
         let mut doc = format!("**{}** - {}\n\n", ugen.name, ugen.description);
+        doc.push_str("DSP registration metadata; backend availability depends on the target.\n\n");
         doc.push_str(&format!(
             "**Category:** {} | **Rate:** {}\n\n",
             ugen.category, rate
@@ -308,6 +309,8 @@ pub fn format_ugen_hover(name: &str) -> Option<String> {
     // Description
     content.push_str(&ugen.description);
     content.push_str("\n\n");
+
+    content.push_str("DSP registration metadata; backend availability depends on the target.\n\n");
 
     // Category
     content.push_str(&format!("**Category:** {}\n\n", ugen.category));

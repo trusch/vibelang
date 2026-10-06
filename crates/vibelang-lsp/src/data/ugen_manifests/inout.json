@@ -122,6 +122,12 @@
         "type": "float",
         "default": 1,
         "description": "Number of channels"
+      },
+      {
+        "name": "default",
+        "type": "signal",
+        "default": 0,
+        "description": "Initial local bus value, repeated or wrapped to numChannels"
       }
     ],
     "outputs": 1,
@@ -211,28 +217,6 @@
     "functions": [
       "x_out_ar",
       "x_out_kr"
-    ]
-  },
-  {
-    "name": "SoundIn",
-    "description": "Read from hardware audio input. Convenient wrapper that expands to In.ar(NumOutputBuses.ir + channel, 1) — adapts to scsynth's -o setting automatically. Hand-written in vibelang-dsp helpers (see sound_in_channel) because SoundIn is sclang-only and not a server-side UGen.",
-    "rates": [
-      "builder"
-    ],
-    "inputs": [
-      {
-        "name": "channel",
-        "type": "float",
-        "default": 0,
-        "description": "Hardware input channel number (0 = first input)"
-      }
-    ],
-    "outputs": 1,
-    "category": "InOut",
-    "functions": [
-      "sound_in_ar",
-      "sound_in_channel",
-      "sound_in"
     ]
   }
 ]

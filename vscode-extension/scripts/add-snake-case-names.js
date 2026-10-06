@@ -40,99 +40,44 @@ function toSnakeCase(str) {
     return result;
 }
 
-/**
- * Generate the function names for a UGen based on its rates
- */
-function generateFunctionNames(name, rates) {
-    const snake = toSnakeCase(name);
-    const functions = [];
+// Keep the existing editor coverage: a DSP manifest is inventory, not a host-support claim.
+const EDITOR_PATHS = [
+    path.resolve(__dirname, '../ugen_manifests'),
+    path.resolve(__dirname, '../../crates/vibelang-lsp/src/data/ugen_manifests')
+];
 
-    if (!rates || rates.length === 0) {
-        // Default to ar/kr if no rates specified
-        functions.push(snake + '_ar', snake + '_kr');
-    } else if (rates.includes('builder')) {
-        // Builder types use the bare name
-        functions.push(snake);
-    } else {
-        // Standard UGens with rate suffixes
-        for (const rate of rates) {
-            if (rate === 'ar' || rate === 'kr') {
-                functions.push(snake + '_' + rate);
-            }
+function refreshCatalogue(editorPath, file, check) {
+    const target = path.join(editorPath, file);
+    const existing = JSON.parse(fs.readFileSync(target, 'utf8'));
+    const source = fs.readdirSync(MANIFESTS_PATH).filter(file => file.endsWith('.json')).sort()
+        .flatMap(file => JSON.parse(fs.readFileSync(path.join(MANIFESTS_PATH, file), 'utf8')));
+    const definitions = new Map(source.map(ugen => [ugen.name, ugen]));
+    const output = existing.flatMap(entry => {
+        const definition = definitions.get(entry.name);
+        if (!definition) {
+            if (check) throw new Error(`No DSP definition for ${entry.name} in ${file}`);
+            return [];
         }
-    }
-
-    return functions;
+        if (definition.pseudo || definition.unavailable_reason || definition.requires_plugin) return [];
+        const rates = (definition.rates || []).filter(rate => ['ar', 'kr', 'ir'].includes(rate));
+        if (!rates.length) return [];
+        return [{ ...definition, rates, functions: rates.map(rate => `${toSnakeCase(definition.name)}_${rate}`) }];
+    });
+    const serialized = JSON.stringify(output, null, 2) + '\n';
+    if (check) {
+        if (fs.readFileSync(target, 'utf8') !== serialized) throw new Error(`Stale editor manifest: ${target}`);
+    } else fs.writeFileSync(target, serialized);
 }
 
-/**
- * Process a single manifest file
- */
-function processManifestFile(filePath) {
-    const content = fs.readFileSync(filePath, 'utf-8');
-    let ugens;
-
-    try {
-        ugens = JSON.parse(content);
-    } catch (e) {
-        console.error(`Error parsing ${filePath}: ${e.message}`);
-        return false;
-    }
-
-    let modified = false;
-
-    for (const ugen of ugens) {
-        const functions = generateFunctionNames(ugen.name, ugen.rates);
-
-        // Only update if functions array is different or missing
-        if (!ugen.functions || JSON.stringify(ugen.functions) !== JSON.stringify(functions)) {
-            ugen.functions = functions;
-            modified = true;
-        }
-    }
-
-    if (modified) {
-        // Write back with pretty formatting
-        fs.writeFileSync(filePath, JSON.stringify(ugens, null, 2) + '\n');
-        console.log(`Updated: ${path.basename(filePath)}`);
-    } else {
-        console.log(`No changes: ${path.basename(filePath)}`);
-    }
-
-    return modified;
-}
-
-/**
- * Main function
- */
 function main() {
-    console.log('Adding snake_case function names to UGen manifests...\n');
-
-    if (!fs.existsSync(MANIFESTS_PATH)) {
-        console.error(`Manifests directory not found: ${MANIFESTS_PATH}`);
-        process.exit(1);
-    }
-
-    const files = fs.readdirSync(MANIFESTS_PATH)
-        .filter(f => f.endsWith('.json'))
-        .map(f => path.join(MANIFESTS_PATH, f));
-
-    let updatedCount = 0;
-
-    for (const file of files) {
-        if (processManifestFile(file)) {
-            updatedCount++;
+    const check = process.argv.includes('--check');
+    for (const editorPath of EDITOR_PATHS) {
+        for (const file of fs.readdirSync(editorPath).filter(file => file.endsWith('.json')).sort()) {
+            refreshCatalogue(editorPath, file, check);
         }
     }
-
-    console.log(`\nDone! Updated ${updatedCount} of ${files.length} files.`);
-
-    // Print a few examples for verification
-    console.log('\nExamples:');
-    const examples = ['HPF', 'LFSaw', 'SinOsc', 'RLPF', 'BPeakEQ', 'MoogFF'];
-    for (const name of examples) {
-        console.log(`  ${name} -> ${toSnakeCase(name)}`);
-    }
+    console.log(check ? 'Editor UGen catalogues match DSP source' : 'Refreshed editor UGen catalogues from DSP source');
 }
 
-main();
+module.exports = { toSnakeCase, refreshCatalogue };
+if (require.main === module) main();

@@ -31,7 +31,8 @@
     "category": "Math",
     "functions": [
       "clip_ar",
-      "clip_kr"
+      "clip_kr",
+      "clip_ir"
     ]
   },
   {
@@ -66,7 +67,8 @@
     "category": "Math",
     "functions": [
       "fold_ar",
-      "fold_kr"
+      "fold_kr",
+      "fold_ir"
     ]
   },
   {
@@ -101,7 +103,8 @@
     "category": "Math",
     "functions": [
       "wrap_ar",
-      "wrap_kr"
+      "wrap_kr",
+      "wrap_ir"
     ]
   },
   {
@@ -136,7 +139,8 @@
     "category": "Math",
     "functions": [
       "mul_add_ar",
-      "mul_add_kr"
+      "mul_add_kr",
+      "mul_add_ir"
     ]
   },
   {
@@ -183,148 +187,8 @@
     "category": "Math",
     "functions": [
       "lin_exp_ar",
-      "lin_exp_kr"
-    ]
-  },
-  {
-    "name": "ExpLin",
-    "description": "Map exponential range to linear range. Inverse of LinExp.",
-    "rates": [
-      "ar",
-      "kr",
-      "ir"
-    ],
-    "inputs": [
-      {
-        "name": "in",
-        "type": "signal",
-        "default": 1,
-        "description": "Input signal"
-      },
-      {
-        "name": "srclo",
-        "type": "float",
-        "default": 0.01,
-        "description": "Lower bound of input range (must be positive)"
-      },
-      {
-        "name": "srchi",
-        "type": "float",
-        "default": 1,
-        "description": "Upper bound of input range (must be positive)"
-      },
-      {
-        "name": "dstlo",
-        "type": "float",
-        "default": 0,
-        "description": "Lower bound of output range"
-      },
-      {
-        "name": "dsthi",
-        "type": "float",
-        "default": 1,
-        "description": "Upper bound of output range"
-      }
-    ],
-    "outputs": 1,
-    "category": "Math",
-    "functions": [
-      "exp_lin_ar",
-      "exp_lin_kr"
-    ]
-  },
-  {
-    "name": "LinLin",
-    "description": "Map linear range to linear range. Simple linear scaling and offset.",
-    "rates": [
-      "ar",
-      "kr",
-      "ir"
-    ],
-    "inputs": [
-      {
-        "name": "in",
-        "type": "signal",
-        "default": 0,
-        "description": "Input signal"
-      },
-      {
-        "name": "srclo",
-        "type": "float",
-        "default": 0,
-        "description": "Lower bound of input range"
-      },
-      {
-        "name": "srchi",
-        "type": "float",
-        "default": 1,
-        "description": "Upper bound of input range"
-      },
-      {
-        "name": "dstlo",
-        "type": "float",
-        "default": 1,
-        "description": "Lower bound of output range"
-      },
-      {
-        "name": "dsthi",
-        "type": "float",
-        "default": 2,
-        "description": "Upper bound of output range"
-      }
-    ],
-    "outputs": 1,
-    "category": "Math",
-    "functions": [
-      "lin_lin_ar",
-      "lin_lin_kr"
-    ]
-  },
-  {
-    "name": "ExpExp",
-    "description": "Map exponential range to exponential range. Double exponential mapping.",
-    "rates": [
-      "ar",
-      "kr",
-      "ir"
-    ],
-    "inputs": [
-      {
-        "name": "in",
-        "type": "signal",
-        "default": 1,
-        "description": "Input signal"
-      },
-      {
-        "name": "srclo",
-        "type": "float",
-        "default": 0.01,
-        "description": "Lower bound of input range (must be positive)"
-      },
-      {
-        "name": "srchi",
-        "type": "float",
-        "default": 1,
-        "description": "Upper bound of input range (must be positive)"
-      },
-      {
-        "name": "dstlo",
-        "type": "float",
-        "default": 0.01,
-        "description": "Lower bound of output range (must be positive)"
-      },
-      {
-        "name": "dsthi",
-        "type": "float",
-        "default": 1,
-        "description": "Upper bound of output range (must be positive)"
-      }
-    ],
-    "outputs": 1,
-    "category": "Math",
-    "functions": [
-      "exp_exp_ar",
-      "exp_exp_kr"
+      "lin_exp_kr",
+      "lin_exp_ir"
     ]
   }
 ]

@@ -16,6 +16,9 @@ export interface UGenDefinition {
     inputs: UGenInput[];
     outputs: number;
     category: string;
+    pseudo?: boolean;
+    unavailable_reason?: string;
+    requires_plugin?: string;
     functions?: string[];  // Snake-case function names (e.g., ["hpf_ar", "hpf_kr"])
 }
 
@@ -24,6 +27,7 @@ export interface RhaiFunction {
     description: string;
     signature: string;
     example: string;
+    insertText?: string;
 }
 
 export interface StdlibItem {
@@ -34,6 +38,7 @@ export interface StdlibItem {
     type: 'instrument' | 'effect' | 'utility';
     importPath: string;
     sourcePath?: string;
+    availability?: 'native';
     parameters?: { name: string; type: string; default: string; description: string }[];
     params?: { name: string; default?: number | string }[];
     example?: string;
@@ -92,7 +97,12 @@ export class DataLoader {
                 if (file.endsWith('.json')) {
                     const content = fs.readFileSync(path.join(manifestPath, file), 'utf-8');
                     const ugens = JSON.parse(content) as UGenDefinition[];
-                    this._ugens.push(...ugens);
+                    this._ugens.push(...ugens
+                        .filter(ugen => !ugen.pseudo && !ugen.unavailable_reason && !ugen.requires_plugin)
+                        .map(ugen => ({
+                            ...ugen,
+                            functions: (ugen.functions || []).filter(name => /_(ar|kr|ir)$/.test(name))
+                        })));
                 }
             }
         } catch (e) {

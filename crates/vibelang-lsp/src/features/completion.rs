@@ -92,16 +92,17 @@ fn get_snippet_for_function(name: &str) -> String {
                 .to_string()
         }
         "set_tempo" => "set_tempo($1)$0".to_string(),
-        "set_quantization" => "set_quantization(\"$1\")$0".to_string(),
+        "set_quantization" => "set_quantization(${1:4})$0".to_string(),
         "set_time_signature" => "set_time_signature($1, $2)$0".to_string(),
         "link" => "link(${1:true})$0".to_string(),
         "link_quantum" => "link_quantum(${1:4})$0".to_string(),
         "db" => "db($1)$0".to_string(),
         "bars" => "bars($1)$0".to_string(),
-        "note" => "note($1, $2)$0".to_string(),
+        "note" => "note(\"${1:C4}\")$0".to_string(),
+        "looper" => "looper(\"${1:keys}\")$0".to_string(),
         "record" => "record(\"$1\")$0".to_string(),
-        "chord" => "chord(\"$1\", \"$2\")$0".to_string(),
-        "scale" => "scale(\"$1\", \"$2\", $3)$0".to_string(),
+        "chord" => "chord(\"${1:Cmaj7}\", ${2:4})$0".to_string(),
+        "scale" => "scale(\"${1:C}\", \"${2:minor}\", ${3:4})$0".to_string(),
         "envelope" => "envelope()$0".to_string(),
         // Filesystem extension (ext-fs)
         "read_file" => "read_file(\"$1\")$0".to_string(),
@@ -388,7 +389,8 @@ fn get_method_completions(object_type: Option<&str>) -> Vec<CompletionItem> {
         Some("Melody") => get_melody_methods(),
         Some("Sequence") => get_sequence_methods(),
         Some("Fx") => get_fx_methods(),
-        Some("Group") => get_group_methods(),
+        Some("Looper") => get_looper_methods(),
+        Some("Group") | Some("GroupHandle") => get_group_methods(),
         Some("Fade") => get_fade_methods(),
         Some("Sample") => get_sample_methods(),
         Some("Record") => get_record_methods(),
@@ -406,7 +408,16 @@ fn get_method_completions(object_type: Option<&str>) -> Vec<CompletionItem> {
 }
 
 fn method_item(name: &str, signature: &str, description: &str) -> CompletionItem {
-    method_item_with_snippet(name, signature, description, format!("{}($1)$0", name))
+    method_item_with_snippet(
+        name,
+        signature,
+        description,
+        if signature == "()" {
+            format!("{}()$0", name)
+        } else {
+            format!("{}($1)$0", name)
+        },
+    )
 }
 
 fn method_item_with_snippet(
@@ -429,6 +440,34 @@ fn method_item_with_snippet(
     }
 }
 
+fn get_looper_methods() -> Vec<CompletionItem> {
+    vec![
+        method_item(
+            "source",
+            "(voice | MidiDevice)",
+            "Set audio or MIDI capture source",
+        ),
+        method_item(
+            "to",
+            "(GroupHandle | Voice)",
+            "Set audio group or MIDI voice target",
+        ),
+        method_item_with_snippet(
+            "quantize",
+            "(beats: float)",
+            "MIDI capture grid in numeric beats",
+            "quantize(${1:0.125})$0".to_string(),
+        ),
+        method_item("bars", "(bars: float | int)", "Fixed loop length in bars"),
+        method_item_with_snippet(
+            "apply",
+            "()",
+            "Register the native looper",
+            "apply()$0".to_string(),
+        ),
+    ]
+}
+
 fn get_voice_methods() -> Vec<CompletionItem> {
     vec![
         method_item("synth", "(name: string)", "Set the synthdef to use"),
@@ -437,14 +476,19 @@ fn get_voice_methods() -> Vec<CompletionItem> {
             "(source)",
             "Set the sound source (synthdef, sample, or SFZ)",
         ),
+        method_item("set_param", "(name: string, value: float)", "Set an authored synth parameter"),
+        method_item_with_snippet("get_param", "(name: string) -> float", "Read current-script authored value; absent values fail. Backend-live/default values are not read.", "get_param(\"${1:cutoff}\")$0".to_string()),
         method_item("poly", "(count: int)", "Set polyphony count"),
-        method_item("gain", "(level: float)", "Set gain level in dB"),
+        method_item(
+            "gain",
+            "(level: float)",
+            "Set linear gain (use db() to convert dB)",
+        ),
         method_item(
             "param",
             "(name: string, value: float)",
             "Set a synth parameter",
         ),
-        method_item("pan", "(value: float)", "Set pan position (-1 to 1)"),
         method_item("group", "(path: string)", "Assign to a group"),
         method_item("channel", "(n: int)", "Set MIDI channel (0-15)"),
         method_item("mute", "()", "Mute the voice"),
@@ -458,11 +502,6 @@ fn get_voice_methods() -> Vec<CompletionItem> {
 fn get_pattern_methods() -> Vec<CompletionItem> {
     vec![
         method_item("on", "(voice)", "Set the voice to trigger"),
-        method_item(
-            "on_voice",
-            "(voice)",
-            "Set the voice to trigger (by object)",
-        ),
         method_item("step", "(pattern: string)", "Set step pattern (x/./-)"),
         method_item(
             "euclid",
@@ -486,7 +525,6 @@ fn get_pattern_methods() -> Vec<CompletionItem> {
 fn get_melody_methods() -> Vec<CompletionItem> {
     vec![
         method_item("on", "(voice)", "Set the voice to play"),
-        method_item("on_voice", "(voice)", "Set the voice to play (by object)"),
         method_item("notes", "(notes: string)", "Set note sequence"),
         method_item("scale", "(name: string)", "Set scale for degree notation"),
         method_item("root", "(note: string)", "Set root note for scale"),
@@ -508,12 +546,6 @@ fn get_sequence_methods() -> Vec<CompletionItem> {
         method_item("loop_bars", "(bars: int)", "Set loop length in bars"),
         method_item("loop_beats", "(beats: int)", "Set loop length in beats"),
         method_item("clip", "(range, source)", "Add a clip to the sequence"),
-        method_item("clip_once", "(range, source)", "Add a one-shot clip"),
-        method_item(
-            "clip_loops",
-            "(range, source, count)",
-            "Add clip with loop count",
-        ),
         method_item("apply", "()", "Register sequence without starting"),
         method_item("start", "()", "Start sequence playback"),
         method_item("stop", "()", "Stop sequence playback"),
@@ -528,7 +560,6 @@ fn get_fx_methods() -> Vec<CompletionItem> {
             "(name: string, value: float)",
             "Set an effect parameter",
         ),
-        method_item("bypass", "(bypassed: bool)", "Bypass the effect"),
         method_item("apply", "()", "Apply the effect to the group"),
     ]
 }
@@ -545,14 +576,11 @@ fn get_group_methods() -> Vec<CompletionItem> {
             "(name: string)",
             "Register an alternate group name",
         ),
-        method_item("gain", "(level: float)", "Set group gain in dB"),
-        method_item("pan", "(value: float)", "Set group pan"),
+        method_item("gain", "(level: float)", "Set linear group gain (use db() to convert dB)"),
         method_item("mute", "()", "Mute the group"),
         method_item("unmute", "()", "Unmute the group"),
         method_item("solo", "(bool)", "Solo the group"),
-        method_item("unsolo", "()", "Unsolo the group"),
         method_item("set_param", "(key: string, value)", "Set group parameter"),
-        method_item("now", "()", "Execute immediately"),
     ]
 }
 
@@ -570,7 +598,6 @@ fn get_fade_methods() -> Vec<CompletionItem> {
             "Duration string (e.g., '4bar')",
         ),
         method_item("over_bars", "(bars: float)", "Duration in bars"),
-        method_item("over_beats", "(beats: float)", "Duration in beats"),
         method_item("curve", "(type: string)", "Fade curve type"),
         method_item("apply", "()", "Register fade without starting"),
         method_item("start", "()", "Start the fade"),

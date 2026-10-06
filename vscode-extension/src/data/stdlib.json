@@ -1,5 +1,5 @@
 {
-  "version": "2026-05-18T08:25:58.185Z",
+  "version": "source-v1",
   "synthdefs": [
     {
       "name": "acid_303_classic",
@@ -240,6 +240,178 @@
       ]
     },
     {
+      "name": "bass_fingered",
+      "type": "instrument",
+      "description": "Genre: Rock, Pop, R&B | Character: Fingerstyle electric bass",
+      "category": "bass",
+      "subcategory": "acoustic",
+      "importPath": "stdlib/bass/acoustic/bass_fingered.vibe",
+      "sourcePath": "bass/acoustic/bass_fingered.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 80
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_fretless",
+      "type": "instrument",
+      "description": "Genre: Jazz, Fusion, R&B | Character: Fretless electric bass with smooth slides",
+      "category": "bass",
+      "subcategory": "acoustic",
+      "importPath": "stdlib/bass/acoustic/bass_fretless.vibe",
+      "sourcePath": "bass/acoustic/bass_fretless.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 80
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_muted",
+      "type": "instrument",
+      "description": "Genre: Funk, R&B, Pop | Character: Palm-muted bass with short, controlled notes",
+      "category": "bass",
+      "subcategory": "acoustic",
+      "importPath": "stdlib/bass/acoustic/bass_muted.vibe",
+      "sourcePath": "bass/acoustic/bass_muted.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 80
+        },
+        {
+          "name": "amp",
+          "default": 0.75
+        }
+      ]
+    },
+    {
+      "name": "bass_picked",
+      "type": "instrument",
+      "description": "Genre: Rock, Punk, Metal | Character: Picked electric bass with bright attack",
+      "category": "bass",
+      "subcategory": "acoustic",
+      "importPath": "stdlib/bass/acoustic/bass_picked.vibe",
+      "sourcePath": "bass/acoustic/bass_picked.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 80
+        },
+        {
+          "name": "amp",
+          "default": 0.85
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_slap",
+      "type": "instrument",
+      "description": "Genre: Funk, Disco, R&B | Character: Slap bass with percussive attack",
+      "category": "bass",
+      "subcategory": "acoustic",
+      "importPath": "stdlib/bass/acoustic/bass_slap.vibe",
+      "sourcePath": "bass/acoustic/bass_slap.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 80
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        }
+      ]
+    },
+    {
+      "name": "bass_upright",
+      "type": "instrument",
+      "description": "Genre: Jazz, Classical, Acoustic | Character: Double bass/upright bass plucked",
+      "category": "bass",
+      "subcategory": "acoustic",
+      "importPath": "stdlib/bass/acoustic/bass_upright.vibe",
+      "sourcePath": "bass/acoustic/bass_upright.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 80
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_upright_arco",
+      "type": "instrument",
+      "description": "Genre: Classical, Orchestral | Character: Bowed upright bass",
+      "category": "bass",
+      "subcategory": "acoustic",
+      "importPath": "stdlib/bass/acoustic/bass_upright_arco.vibe",
+      "sourcePath": "bass/acoustic/bass_upright_arco.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 80
+        },
+        {
+          "name": "amp",
+          "default": 0.7
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_upright_pizz",
+      "type": "instrument",
+      "description": "Genre: Jazz, Classical | Character: Pizzicato upright bass",
+      "category": "bass",
+      "subcategory": "acoustic",
+      "importPath": "stdlib/bass/acoustic/bass_upright_pizz.vibe",
+      "sourcePath": "bass/acoustic/bass_upright_pizz.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 80
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        }
+      ]
+    },
+    {
       "name": "fm_bass_aggressive",
       "type": "instrument",
       "description": "Genre: Neurofunk, Techno | Character: Aggressive FM bass with high modulation",
@@ -367,6 +539,294 @@
         {
           "name": "amp",
           "default": 0.65
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_afrobeat",
+      "type": "instrument",
+      "description": "Genre: Afrobeat, Afrobeats | Character: Groovy afrobeat bass - warm and rhythmic",
+      "category": "bass",
+      "subcategory": "genre",
+      "importPath": "stdlib/bass/genre/bass_afrobeat.vibe",
+      "sourcePath": "bass/genre/bass_afrobeat.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 65
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_disco",
+      "type": "instrument",
+      "description": "Genre: Disco, Nu-Disco | Character: Octave-jumping disco bass",
+      "category": "bass",
+      "subcategory": "genre",
+      "importPath": "stdlib/bass/genre/bass_disco.vibe",
+      "sourcePath": "bass/genre/bass_disco.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 70
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_drill",
+      "type": "instrument",
+      "description": "Genre: Drill, UK Drill | Character: Sliding drill bass with pitch glide",
+      "category": "bass",
+      "subcategory": "genre",
+      "importPath": "stdlib/bass/genre/bass_drill.vibe",
+      "sourcePath": "bass/genre/bass_drill.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 45
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "slide",
+          "default": 0.3
+        }
+      ]
+    },
+    {
+      "name": "bass_formant",
+      "type": "instrument",
+      "description": "Genre: Experimental, EDM | Character: Vowel/formant bass with vocal quality",
+      "category": "bass",
+      "subcategory": "genre",
+      "importPath": "stdlib/bass/genre/bass_formant.vibe",
+      "sourcePath": "bass/genre/bass_formant.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 55
+        },
+        {
+          "name": "amp",
+          "default": 0.75
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "vowel",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "bass_funk",
+      "type": "instrument",
+      "description": "Genre: Funk, Disco | Character: Funky bass with bright attack and groove",
+      "category": "bass",
+      "subcategory": "genre",
+      "importPath": "stdlib/bass/genre/bass_funk.vibe",
+      "sourcePath": "bass/genre/bass_funk.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 70
+        },
+        {
+          "name": "amp",
+          "default": 0.85
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_garage",
+      "type": "instrument",
+      "description": "Genre: UK Garage, 2-Step | Character: UK garage bass - bouncy and warm",
+      "category": "bass",
+      "subcategory": "genre",
+      "importPath": "stdlib/bass/genre/bass_garage.vibe",
+      "sourcePath": "bass/genre/bass_garage.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 55
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_house",
+      "type": "instrument",
+      "description": "Genre: House, Deep House | Character: Deep house bass - warm and rolling",
+      "category": "bass",
+      "subcategory": "genre",
+      "importPath": "stdlib/bass/genre/bass_house.vibe",
+      "sourcePath": "bass/genre/bass_house.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 55
+        },
+        {
+          "name": "amp",
+          "default": 0.85
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_karplus",
+      "type": "instrument",
+      "description": "Genre: Experimental, IDM | Character: Karplus-Strong plucked bass",
+      "category": "bass",
+      "subcategory": "genre",
+      "importPath": "stdlib/bass/genre/bass_karplus.vibe",
+      "sourcePath": "bass/genre/bass_karplus.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 80
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "decay",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "bass_phonk",
+      "type": "instrument",
+      "description": "Genre: Phonk, Memphis Rap | Character: Distorted phonk bass - gritty and heavy",
+      "category": "bass",
+      "subcategory": "genre",
+      "importPath": "stdlib/bass/genre/bass_phonk.vibe",
+      "sourcePath": "bass/genre/bass_phonk.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 45
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_reggae",
+      "type": "instrument",
+      "description": "Genre: Reggae, Dub | Character: Deep reggae bass with round tone",
+      "category": "bass",
+      "subcategory": "genre",
+      "importPath": "stdlib/bass/genre/bass_reggae.vibe",
+      "sourcePath": "bass/genre/bass_reggae.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 55
+        },
+        {
+          "name": "amp",
+          "default": 0.85
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_talking",
+      "type": "instrument",
+      "description": "Genre: Funk, Experimental | Character: Talk box-style bass with vocal modulation",
+      "category": "bass",
+      "subcategory": "genre",
+      "importPath": "stdlib/bass/genre/bass_talking.vibe",
+      "sourcePath": "bass/genre/bass_talking.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 60
+        },
+        {
+          "name": "amp",
+          "default": 0.75
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "talk",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "bass_techno",
+      "type": "instrument",
+      "description": "Genre: Techno, Industrial | Character: Driving techno bass - punchy and relentless",
+      "category": "bass",
+      "subcategory": "genre",
+      "importPath": "stdlib/bass/genre/bass_techno.vibe",
+      "sourcePath": "bass/genre/bass_techno.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 50
+        },
+        {
+          "name": "amp",
+          "default": 0.9
         },
         {
           "name": "gate",
@@ -743,6 +1203,29 @@
       ]
     },
     {
+      "name": "sub_deep",
+      "type": "instrument",
+      "description": "Genre: Dubstep, Bass Music | Character: Very deep, chest-hitting sub",
+      "category": "bass",
+      "subcategory": "sub",
+      "importPath": "stdlib/bass/sub/sub_deep.vibe",
+      "sourcePath": "bass/sub/sub_deep.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 45
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
       "name": "sub_filtered",
       "type": "instrument",
       "description": "Genre: House, Techno | Character: Filtered sine with slight movement",
@@ -950,6 +1433,214 @@
         {
           "name": "gate",
           "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_101",
+      "type": "instrument",
+      "description": "Genre: Acid, Techno, Electronic | Character: Roland SH-101 bass - classic mono synth",
+      "category": "bass",
+      "subcategory": "synth",
+      "importPath": "stdlib/bass/synth/bass_101.vibe",
+      "sourcePath": "bass/synth/bass_101.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 60
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "cutoff",
+          "default": 1000
+        }
+      ]
+    },
+    {
+      "name": "bass_dx7",
+      "type": "instrument",
+      "description": "Genre: 80s Pop, R&B, Electronic | Character: DX7 FM bass - punchy and clear",
+      "category": "bass",
+      "subcategory": "synth",
+      "importPath": "stdlib/bass/synth/bass_dx7.vibe",
+      "sourcePath": "bass/synth/bass_dx7.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 60
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_granular",
+      "type": "instrument",
+      "description": "Genre: Experimental, Ambient, IDM | Character: Granular bass texture",
+      "category": "bass",
+      "subcategory": "synth",
+      "importPath": "stdlib/bass/synth/bass_granular.vibe",
+      "sourcePath": "bass/synth/bass_granular.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 60
+        },
+        {
+          "name": "amp",
+          "default": 0.7
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "grain_rate",
+          "default": 20
+        }
+      ]
+    },
+    {
+      "name": "bass_juno",
+      "type": "instrument",
+      "description": "Genre: House, Disco, Synthwave | Character: Roland Juno-style bass - warm and punchy",
+      "category": "bass",
+      "subcategory": "synth",
+      "importPath": "stdlib/bass/synth/bass_juno.vibe",
+      "sourcePath": "bass/synth/bass_juno.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 60
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_moog",
+      "type": "instrument",
+      "description": "Genre: Funk, Electronic, Classic | Character: Classic Minimoog bass - fat and warm",
+      "category": "bass",
+      "subcategory": "synth",
+      "importPath": "stdlib/bass/synth/bass_moog.vibe",
+      "sourcePath": "bass/synth/bass_moog.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 60
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "cutoff",
+          "default": 800
+        },
+        {
+          "name": "res",
+          "default": 0.3
+        }
+      ]
+    },
+    {
+      "name": "bass_ms20",
+      "type": "instrument",
+      "description": "Genre: Industrial, Techno, Experimental | Character: Korg MS-20 bass - aggressive and nasty",
+      "category": "bass",
+      "subcategory": "synth",
+      "importPath": "stdlib/bass/synth/bass_ms20.vibe",
+      "sourcePath": "bass/synth/bass_ms20.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 60
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "drive",
+          "default": 2
+        }
+      ]
+    },
+    {
+      "name": "bass_prophet",
+      "type": "instrument",
+      "description": "Genre: Synth-pop, Electronic | Character: Prophet-5 style bass - punchy and rich",
+      "category": "bass",
+      "subcategory": "synth",
+      "importPath": "stdlib/bass/synth/bass_prophet.vibe",
+      "sourcePath": "bass/synth/bass_prophet.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 60
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_wavetable",
+      "type": "instrument",
+      "description": "Genre: Modern Electronic, EDM | Character: Wavetable-style bass with morphing character",
+      "category": "bass",
+      "subcategory": "synth",
+      "importPath": "stdlib/bass/synth/bass_wavetable.vibe",
+      "sourcePath": "bass/synth/bass_wavetable.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 60
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "morph",
+          "default": 0.5
         }
       ]
     },
@@ -1705,6 +2396,205 @@
       ]
     },
     {
+      "name": "braam",
+      "type": "instrument",
+      "description": "Genre: Trailer, Epic | Character: Inception-style BRAAM",
+      "category": "cinematic",
+      "subcategory": null,
+      "importPath": "stdlib/cinematic/braam.vibe",
+      "sourcePath": "cinematic/braam.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 55
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        }
+      ]
+    },
+    {
+      "name": "drone_tension",
+      "type": "instrument",
+      "description": "Genre: Horror, Thriller | Character: Tension drone",
+      "category": "cinematic",
+      "subcategory": null,
+      "importPath": "stdlib/cinematic/drone_tension.vibe",
+      "sourcePath": "cinematic/drone_tension.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 55
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "impact_cinematic",
+      "type": "instrument",
+      "description": "Genre: Trailer, Film | Character: Massive cinematic impact hit",
+      "category": "cinematic",
+      "subcategory": null,
+      "importPath": "stdlib/cinematic/impact_cinematic.vibe",
+      "sourcePath": "cinematic/impact_cinematic.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 40
+        },
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "whoosh_tonal",
+      "type": "instrument",
+      "description": "Genre: Sound Design, Trailer | Character: Tonal whoosh/flyby",
+      "category": "cinematic",
+      "subcategory": null,
+      "importPath": "stdlib/cinematic/whoosh_tonal.vibe",
+      "sourcePath": "cinematic/whoosh_tonal.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 200
+        },
+        {
+          "name": "amp",
+          "default": 0.7
+        },
+        {
+          "name": "length",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "cv_test_swept_dc",
+      "type": "instrument",
+      "description": "kind=cv | category=calibration | flavor=swept_dc | range=-10..+10 V | params=period,gate",
+      "category": "cv",
+      "subcategory": "calibration",
+      "importPath": "stdlib/cv/calibration/cv_test_swept_dc.vibe",
+      "sourcePath": "cv/calibration/cv_test_swept_dc.vibe",
+      "params": [
+        {
+          "name": "period",
+          "default": 10
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_v5_steady",
+      "type": "instrument",
+      "description": "kind=cv | category=calibration | flavor=v5_steady | range=0..+5 V | params=gate",
+      "category": "cv",
+      "subcategory": "calibration",
+      "importPath": "stdlib/cv/calibration/cv_v5_steady.vibe",
+      "sourcePath": "cv/calibration/cv_v5_steady.vibe",
+      "params": [
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_voct_calib",
+      "type": "instrument",
+      "description": "kind=cv | category=calibration | flavor=voct_calib | range=0..+3 V | params=step_secs,gate",
+      "category": "cv",
+      "subcategory": "calibration",
+      "importPath": "stdlib/cv/calibration/cv_voct_calib.vibe",
+      "sourcePath": "cv/calibration/cv_voct_calib.vibe",
+      "params": [
+        {
+          "name": "step_secs",
+          "default": 3
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_env_ad",
+      "type": "instrument",
+      "description": "kind=cv | category=envelope | flavor=ad | range=0..+10V | params=gate,attack_ms,decay_ms,peak_v",
+      "category": "cv",
+      "subcategory": "envelopes",
+      "importPath": "stdlib/cv/envelopes/cv_env_ad.vibe",
+      "sourcePath": "cv/envelopes/cv_env_ad.vibe",
+      "params": [
+        {
+          "name": "gate",
+          "default": 0
+        },
+        {
+          "name": "attack_ms",
+          "default": 5
+        },
+        {
+          "name": "decay_ms",
+          "default": 200
+        },
+        {
+          "name": "peak_v",
+          "default": 8
+        }
+      ]
+    },
+    {
+      "name": "cv_env_adsr",
+      "type": "instrument",
+      "description": "kind=cv | category=envelope | flavor=adsr | range=0..+10V | params=gate,attack_ms,decay_ms,sustain_v,release_ms,peak_v",
+      "category": "cv",
+      "subcategory": "envelopes",
+      "importPath": "stdlib/cv/envelopes/cv_env_adsr.vibe",
+      "sourcePath": "cv/envelopes/cv_env_adsr.vibe",
+      "params": [
+        {
+          "name": "gate",
+          "default": 0
+        },
+        {
+          "name": "attack_ms",
+          "default": 5
+        },
+        {
+          "name": "decay_ms",
+          "default": 100
+        },
+        {
+          "name": "sustain_v",
+          "default": 6
+        },
+        {
+          "name": "release_ms",
+          "default": 200
+        },
+        {
+          "name": "peak_v",
+          "default": 8
+        }
+      ]
+    },
+    {
       "name": "cv_env_complex",
       "type": "instrument",
       "description": "kind=cv | category=envelope | flavor=complex_breakpoint | range=0..+10V | params=gate,time_scale,level_scale",
@@ -1724,6 +2614,29 @@
         {
           "name": "level_scale",
           "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_slew",
+      "type": "instrument",
+      "description": "kind=cv | category=envelope | flavor=slew | range=-10..+10V | params=cv_in,rise_ms,fall_ms",
+      "category": "cv",
+      "subcategory": "envelopes",
+      "importPath": "stdlib/cv/envelopes/cv_slew.vibe",
+      "sourcePath": "cv/envelopes/cv_slew.vibe",
+      "params": [
+        {
+          "name": "cv_in",
+          "default": 0
+        },
+        {
+          "name": "rise_ms",
+          "default": 50
+        },
+        {
+          "name": "fall_ms",
+          "default": 50
         }
       ]
     },
@@ -1782,6 +2695,461 @@
         {
           "name": "input_bus",
           "default": 0
+        }
+      ]
+    },
+    {
+      "name": "cv_marbles",
+      "type": "instrument",
+      "description": "kind=cv | category=random | flavor=marbles | range=±10V | params=clock_in,bias,spread,density,length",
+      "category": "cv",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/cv/eurorack/cv_marbles.vibe",
+      "sourcePath": "cv/eurorack/cv_marbles.vibe",
+      "params": [
+        {
+          "name": "clock_in",
+          "default": 0
+        },
+        {
+          "name": "bias",
+          "default": 0
+        },
+        {
+          "name": "spread",
+          "default": 0.5
+        },
+        {
+          "name": "density",
+          "default": 1
+        },
+        {
+          "name": "length",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "cv_maths",
+      "type": "instrument",
+      "description": "kind=cv | category=envelope | flavor=maths | range=-10..+10V | params=rate,gate,rise_ms,fall_ms,peak_v,bipolar",
+      "category": "cv",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/cv/eurorack/cv_maths.vibe",
+      "sourcePath": "cv/eurorack/cv_maths.vibe",
+      "params": [
+        {
+          "name": "rate",
+          "default": 0
+        },
+        {
+          "name": "gate",
+          "default": 0
+        },
+        {
+          "name": "rise_ms",
+          "default": 50
+        },
+        {
+          "name": "fall_ms",
+          "default": 250
+        },
+        {
+          "name": "peak_v",
+          "default": 8
+        },
+        {
+          "name": "bipolar",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "cv_stages",
+      "type": "instrument",
+      "description": "kind=cv | category=sequencer | flavor=stages | range=-10..+10V | params=clock_in,length,level_scale,level0..level5",
+      "category": "cv",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/cv/eurorack/cv_stages.vibe",
+      "sourcePath": "cv/eurorack/cv_stages.vibe",
+      "params": [
+        {
+          "name": "clock_in",
+          "default": 0
+        },
+        {
+          "name": "length",
+          "default": 6
+        },
+        {
+          "name": "level_scale",
+          "default": 1
+        },
+        {
+          "name": "level0",
+          "default": 0
+        },
+        {
+          "name": "level1",
+          "default": 0.5
+        },
+        {
+          "name": "level2",
+          "default": 0.2
+        },
+        {
+          "name": "level3",
+          "default": 0.6
+        },
+        {
+          "name": "level4",
+          "default": 0.3
+        },
+        {
+          "name": "level5",
+          "default": 0.7
+        }
+      ]
+    },
+    {
+      "name": "cv_tides",
+      "type": "instrument",
+      "description": "kind=cv | category=lfo | flavor=tides | range=-10..+10V | params=rate,shape,slope,depth_v,bipolar",
+      "category": "cv",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/cv/eurorack/cv_tides.vibe",
+      "sourcePath": "cv/eurorack/cv_tides.vibe",
+      "params": [
+        {
+          "name": "rate",
+          "default": 1
+        },
+        {
+          "name": "shape",
+          "default": 0.5
+        },
+        {
+          "name": "slope",
+          "default": 0.5
+        },
+        {
+          "name": "depth_v",
+          "default": 5
+        },
+        {
+          "name": "bipolar",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_wogglebug",
+      "type": "instrument",
+      "description": "kind=cv | category=random | flavor=wogglebug | range=-10..+10V | params=rate,mode,depth_v,bipolar",
+      "category": "cv",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/cv/eurorack/cv_wogglebug.vibe",
+      "sourcePath": "cv/eurorack/cv_wogglebug.vibe",
+      "params": [
+        {
+          "name": "rate",
+          "default": 4
+        },
+        {
+          "name": "mode",
+          "default": 1
+        },
+        {
+          "name": "depth_v",
+          "default": 5
+        },
+        {
+          "name": "bipolar",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_lfo_chaos",
+      "type": "instrument",
+      "description": "kind=cv | category=lfo | flavor=chaos | range=-10..+10 V | params=rate,depth_v,bipolar",
+      "category": "cv",
+      "subcategory": "lfo",
+      "importPath": "stdlib/cv/lfo/cv_lfo_chaos.vibe",
+      "sourcePath": "cv/lfo/cv_lfo_chaos.vibe",
+      "params": [
+        {
+          "name": "rate",
+          "default": 4
+        },
+        {
+          "name": "depth_v",
+          "default": 5
+        },
+        {
+          "name": "bipolar",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_lfo_chaos_kr",
+      "type": "instrument",
+      "description": "kind=cv | category=lfo | flavor=chaos | rate=kr | range=-10..+10 V | params=rate,depth_v,bipolar",
+      "category": "cv",
+      "subcategory": "lfo",
+      "importPath": "stdlib/cv/lfo/cv_lfo_chaos_kr.vibe",
+      "sourcePath": "cv/lfo/cv_lfo_chaos_kr.vibe",
+      "params": [
+        {
+          "name": "rate",
+          "default": 4
+        },
+        {
+          "name": "depth_v",
+          "default": 5
+        },
+        {
+          "name": "bipolar",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_lfo_random",
+      "type": "instrument",
+      "description": "kind=cv | category=lfo | flavor=random | range=-10..+10 V | params=rate,depth_v,bipolar",
+      "category": "cv",
+      "subcategory": "lfo",
+      "importPath": "stdlib/cv/lfo/cv_lfo_random.vibe",
+      "sourcePath": "cv/lfo/cv_lfo_random.vibe",
+      "params": [
+        {
+          "name": "rate",
+          "default": 1
+        },
+        {
+          "name": "depth_v",
+          "default": 5
+        },
+        {
+          "name": "bipolar",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_lfo_random_kr",
+      "type": "instrument",
+      "description": "kind=cv | category=lfo | flavor=random | rate=kr | range=-10..+10 V | params=rate,depth_v,bipolar",
+      "category": "cv",
+      "subcategory": "lfo",
+      "importPath": "stdlib/cv/lfo/cv_lfo_random_kr.vibe",
+      "sourcePath": "cv/lfo/cv_lfo_random_kr.vibe",
+      "params": [
+        {
+          "name": "rate",
+          "default": 1
+        },
+        {
+          "name": "depth_v",
+          "default": 5
+        },
+        {
+          "name": "bipolar",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_lfo_sine",
+      "type": "instrument",
+      "description": "kind=cv | category=lfo | flavor=sine | range=-10..+10 V | params=rate,depth_v,bipolar",
+      "category": "cv",
+      "subcategory": "lfo",
+      "importPath": "stdlib/cv/lfo/cv_lfo_sine.vibe",
+      "sourcePath": "cv/lfo/cv_lfo_sine.vibe",
+      "params": [
+        {
+          "name": "rate",
+          "default": 1
+        },
+        {
+          "name": "depth_v",
+          "default": 5
+        },
+        {
+          "name": "bipolar",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_lfo_sine_kr",
+      "type": "instrument",
+      "description": "kind=cv | category=lfo | flavor=sine | rate=kr | range=-10..+10 V | params=rate,depth_v,bipolar",
+      "category": "cv",
+      "subcategory": "lfo",
+      "importPath": "stdlib/cv/lfo/cv_lfo_sine_kr.vibe",
+      "sourcePath": "cv/lfo/cv_lfo_sine_kr.vibe",
+      "params": [
+        {
+          "name": "rate",
+          "default": 1
+        },
+        {
+          "name": "depth_v",
+          "default": 5
+        },
+        {
+          "name": "bipolar",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_lfo_smooth_random",
+      "type": "instrument",
+      "description": "kind=cv | category=lfo | flavor=smooth_random | range=-10..+10 V | params=rate,depth_v,bipolar",
+      "category": "cv",
+      "subcategory": "lfo",
+      "importPath": "stdlib/cv/lfo/cv_lfo_smooth_random.vibe",
+      "sourcePath": "cv/lfo/cv_lfo_smooth_random.vibe",
+      "params": [
+        {
+          "name": "rate",
+          "default": 1
+        },
+        {
+          "name": "depth_v",
+          "default": 5
+        },
+        {
+          "name": "bipolar",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_lfo_smooth_random_kr",
+      "type": "instrument",
+      "description": "kind=cv | category=lfo | flavor=smooth_random | rate=kr | range=-10..+10 V | params=rate,depth_v,bipolar",
+      "category": "cv",
+      "subcategory": "lfo",
+      "importPath": "stdlib/cv/lfo/cv_lfo_smooth_random_kr.vibe",
+      "sourcePath": "cv/lfo/cv_lfo_smooth_random_kr.vibe",
+      "params": [
+        {
+          "name": "rate",
+          "default": 1
+        },
+        {
+          "name": "depth_v",
+          "default": 5
+        },
+        {
+          "name": "bipolar",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_lfo_square",
+      "type": "instrument",
+      "description": "kind=cv | category=lfo | flavor=square | range=-10..+10 V | params=rate,depth_v,pulse_width,bipolar",
+      "category": "cv",
+      "subcategory": "lfo",
+      "importPath": "stdlib/cv/lfo/cv_lfo_square.vibe",
+      "sourcePath": "cv/lfo/cv_lfo_square.vibe",
+      "params": [
+        {
+          "name": "rate",
+          "default": 1
+        },
+        {
+          "name": "depth_v",
+          "default": 5
+        },
+        {
+          "name": "pulse_width",
+          "default": 0.5
+        },
+        {
+          "name": "bipolar",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_lfo_square_kr",
+      "type": "instrument",
+      "description": "kind=cv | category=lfo | flavor=square | rate=kr | range=-10..+10 V | params=rate,depth_v,pulse_width,bipolar",
+      "category": "cv",
+      "subcategory": "lfo",
+      "importPath": "stdlib/cv/lfo/cv_lfo_square_kr.vibe",
+      "sourcePath": "cv/lfo/cv_lfo_square_kr.vibe",
+      "params": [
+        {
+          "name": "rate",
+          "default": 1
+        },
+        {
+          "name": "depth_v",
+          "default": 5
+        },
+        {
+          "name": "pulse_width",
+          "default": 0.5
+        },
+        {
+          "name": "bipolar",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_lfo_tri",
+      "type": "instrument",
+      "description": "kind=cv | category=lfo | flavor=tri | range=-10..+10 V | params=rate,depth_v,bipolar",
+      "category": "cv",
+      "subcategory": "lfo",
+      "importPath": "stdlib/cv/lfo/cv_lfo_tri.vibe",
+      "sourcePath": "cv/lfo/cv_lfo_tri.vibe",
+      "params": [
+        {
+          "name": "rate",
+          "default": 1
+        },
+        {
+          "name": "depth_v",
+          "default": 5
+        },
+        {
+          "name": "bipolar",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_lfo_tri_kr",
+      "type": "instrument",
+      "description": "kind=cv | category=lfo | flavor=tri | rate=kr | range=-10..+10 V | params=rate,depth_v,bipolar",
+      "category": "cv",
+      "subcategory": "lfo",
+      "importPath": "stdlib/cv/lfo/cv_lfo_tri_kr.vibe",
+      "sourcePath": "cv/lfo/cv_lfo_tri_kr.vibe",
+      "params": [
+        {
+          "name": "rate",
+          "default": 1
+        },
+        {
+          "name": "depth_v",
+          "default": 5
+        },
+        {
+          "name": "bipolar",
+          "default": 1
         }
       ]
     },
@@ -1994,6 +3362,25 @@
       ]
     },
     {
+      "name": "cv_drift",
+      "type": "instrument",
+      "description": "kind=cv | category=pitch | flavor=v_oct_drift | range=±10V | params=rate,depth_cents",
+      "category": "cv",
+      "subcategory": "pitch",
+      "importPath": "stdlib/cv/pitch/cv_drift.vibe",
+      "sourcePath": "cv/pitch/cv_drift.vibe",
+      "params": [
+        {
+          "name": "rate",
+          "default": 4
+        },
+        {
+          "name": "depth_cents",
+          "default": 5
+        }
+      ]
+    },
+    {
       "name": "cv_quantizer",
       "type": "instrument",
       "description": "kind=cv | category=pitch | flavor=v_oct_quantizer | range=±10V | params=cv_in,scale,root",
@@ -2013,6 +3400,21 @@
         {
           "name": "root",
           "default": 0
+        }
+      ]
+    },
+    {
+      "name": "cv_voct_from_midi",
+      "type": "instrument",
+      "description": "kind=cv | category=pitch | flavor=v_oct_static | range=±10V | params=midi_note",
+      "category": "cv",
+      "subcategory": "pitch",
+      "importPath": "stdlib/cv/pitch/cv_voct_from_midi.vibe",
+      "sourcePath": "cv/pitch/cv_voct_from_midi.vibe",
+      "params": [
+        {
+          "name": "midi_note",
+          "default": 60
         }
       ]
     },
@@ -2064,6 +3466,475 @@
         {
           "name": "note7",
           "default": 67
+        }
+      ]
+    },
+    {
+      "name": "cv_arpeggio",
+      "type": "instrument",
+      "description": "kind=cv | category=sequencer | flavor=arpeggio | range=±10V | params=clock_in,pattern,note0..note3",
+      "category": "cv",
+      "subcategory": "seq",
+      "importPath": "stdlib/cv/seq/cv_arpeggio.vibe",
+      "sourcePath": "cv/seq/cv_arpeggio.vibe",
+      "params": [
+        {
+          "name": "clock_in",
+          "default": 0
+        },
+        {
+          "name": "pattern",
+          "default": 0
+        },
+        {
+          "name": "note0",
+          "default": 60
+        },
+        {
+          "name": "note1",
+          "default": 64
+        },
+        {
+          "name": "note2",
+          "default": 67
+        },
+        {
+          "name": "note3",
+          "default": 72
+        }
+      ]
+    },
+    {
+      "name": "cv_seq_markov",
+      "type": "instrument",
+      "description": "kind=cv | category=sequencer | flavor=markov | range=±10V | params=clock_in,bias,density,range_semis",
+      "category": "cv",
+      "subcategory": "seq",
+      "importPath": "stdlib/cv/seq/cv_seq_markov.vibe",
+      "sourcePath": "cv/seq/cv_seq_markov.vibe",
+      "params": [
+        {
+          "name": "clock_in",
+          "default": 0
+        },
+        {
+          "name": "bias",
+          "default": 0
+        },
+        {
+          "name": "density",
+          "default": 1
+        },
+        {
+          "name": "range_semis",
+          "default": 12
+        }
+      ]
+    },
+    {
+      "name": "cv_seq_random",
+      "type": "instrument",
+      "description": "kind=cv | category=sequencer | flavor=random_walk | range=±10V | params=clock_in,scale,step_range,root",
+      "category": "cv",
+      "subcategory": "seq",
+      "importPath": "stdlib/cv/seq/cv_seq_random.vibe",
+      "sourcePath": "cv/seq/cv_seq_random.vibe",
+      "params": [
+        {
+          "name": "clock_in",
+          "default": 0
+        },
+        {
+          "name": "scale",
+          "default": 0
+        },
+        {
+          "name": "step_range",
+          "default": 12
+        },
+        {
+          "name": "root",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "cv_seq_step",
+      "type": "instrument",
+      "description": "kind=cv | category=sequencer | flavor=step | range=±10V | params=clock_in,length,mode,note0..note7",
+      "category": "cv",
+      "subcategory": "seq",
+      "importPath": "stdlib/cv/seq/cv_seq_step.vibe",
+      "sourcePath": "cv/seq/cv_seq_step.vibe",
+      "params": [
+        {
+          "name": "clock_in",
+          "default": 0
+        },
+        {
+          "name": "length",
+          "default": 8
+        },
+        {
+          "name": "mode",
+          "default": 0
+        },
+        {
+          "name": "note0",
+          "default": 60
+        },
+        {
+          "name": "note1",
+          "default": 62
+        },
+        {
+          "name": "note2",
+          "default": 64
+        },
+        {
+          "name": "note3",
+          "default": 67
+        },
+        {
+          "name": "note4",
+          "default": 60
+        },
+        {
+          "name": "note5",
+          "default": 62
+        },
+        {
+          "name": "note6",
+          "default": 64
+        },
+        {
+          "name": "note7",
+          "default": 67
+        }
+      ]
+    },
+    {
+      "name": "cv_burst",
+      "type": "instrument",
+      "description": "kind=cv | category=trigger | flavor=burst | range=0..+5V | params=gate,count,rate_hz",
+      "category": "cv",
+      "subcategory": "triggers",
+      "importPath": "stdlib/cv/triggers/cv_burst.vibe",
+      "sourcePath": "cv/triggers/cv_burst.vibe",
+      "params": [
+        {
+          "name": "gate",
+          "default": 0
+        },
+        {
+          "name": "count",
+          "default": 3
+        },
+        {
+          "name": "rate_hz",
+          "default": 10
+        }
+      ]
+    },
+    {
+      "name": "cv_clock",
+      "type": "instrument",
+      "description": "kind=cv | category=clock | flavor=pulse-train | range=0..+5V | params=bpm,division",
+      "category": "cv",
+      "subcategory": "triggers",
+      "importPath": "stdlib/cv/triggers/cv_clock.vibe",
+      "sourcePath": "cv/triggers/cv_clock.vibe",
+      "params": [
+        {
+          "name": "bpm",
+          "default": 120
+        },
+        {
+          "name": "division",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_euclidean",
+      "type": "instrument",
+      "description": "kind=cv | category=trigger | flavor=euclidean | range=0..+5V | params=clock,hits,total,rotation",
+      "category": "cv",
+      "subcategory": "triggers",
+      "importPath": "stdlib/cv/triggers/cv_euclidean.vibe",
+      "sourcePath": "cv/triggers/cv_euclidean.vibe",
+      "params": [
+        {
+          "name": "clock",
+          "default": 0
+        },
+        {
+          "name": "hits",
+          "default": 3
+        },
+        {
+          "name": "total",
+          "default": 8
+        },
+        {
+          "name": "rotation",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "cv_gate",
+      "type": "instrument",
+      "description": "kind=cv | category=gate | flavor=sustained | range=0..+5V | params=gate",
+      "category": "cv",
+      "subcategory": "triggers",
+      "importPath": "stdlib/cv/triggers/cv_gate.vibe",
+      "sourcePath": "cv/triggers/cv_gate.vibe",
+      "params": [
+        {
+          "name": "gate",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "cv_trigger",
+      "type": "instrument",
+      "description": "kind=cv | category=trigger | flavor=edge | range=0..+5V | params=gate,width_ms",
+      "category": "cv",
+      "subcategory": "triggers",
+      "importPath": "stdlib/cv/triggers/cv_trigger.vibe",
+      "sourcePath": "cv/triggers/cv_trigger.vibe",
+      "params": [
+        {
+          "name": "gate",
+          "default": 0
+        },
+        {
+          "name": "width_ms",
+          "default": 5
+        }
+      ]
+    },
+    {
+      "name": "cv_diff",
+      "type": "instrument",
+      "description": "kind=cv | category=utility | flavor=diff | range=-10..+10 V | params=a,b",
+      "category": "cv",
+      "subcategory": "util",
+      "importPath": "stdlib/cv/util/cv_diff.vibe",
+      "sourcePath": "cv/util/cv_diff.vibe",
+      "params": [
+        {
+          "name": "a",
+          "default": 0
+        },
+        {
+          "name": "b",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "cv_inv",
+      "type": "instrument",
+      "description": "kind=cv | category=utility | flavor=inv | range=-10..+10 V | params=a",
+      "category": "cv",
+      "subcategory": "util",
+      "importPath": "stdlib/cv/util/cv_inv.vibe",
+      "sourcePath": "cv/util/cv_inv.vibe",
+      "params": [
+        {
+          "name": "a",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "cv_max",
+      "type": "instrument",
+      "description": "kind=cv | category=utility | flavor=max | range=-10..+10 V | params=a,b",
+      "category": "cv",
+      "subcategory": "util",
+      "importPath": "stdlib/cv/util/cv_max.vibe",
+      "sourcePath": "cv/util/cv_max.vibe",
+      "params": [
+        {
+          "name": "a",
+          "default": 0
+        },
+        {
+          "name": "b",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "cv_min",
+      "type": "instrument",
+      "description": "kind=cv | category=utility | flavor=min | range=-10..+10 V | params=a,b",
+      "category": "cv",
+      "subcategory": "util",
+      "importPath": "stdlib/cv/util/cv_min.vibe",
+      "sourcePath": "cv/util/cv_min.vibe",
+      "params": [
+        {
+          "name": "a",
+          "default": 0
+        },
+        {
+          "name": "b",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "cv_mixer4",
+      "type": "instrument",
+      "description": "kind=cv | category=utility | flavor=mixer4 | range=-10..+10 V | params=in1,in2,in3,in4,gain1,gain2,gain3,gain4",
+      "category": "cv",
+      "subcategory": "util",
+      "importPath": "stdlib/cv/util/cv_mixer4.vibe",
+      "sourcePath": "cv/util/cv_mixer4.vibe",
+      "params": [
+        {
+          "name": "in1",
+          "default": 0
+        },
+        {
+          "name": "in2",
+          "default": 0
+        },
+        {
+          "name": "in3",
+          "default": 0
+        },
+        {
+          "name": "in4",
+          "default": 0
+        },
+        {
+          "name": "gain1",
+          "default": 1
+        },
+        {
+          "name": "gain2",
+          "default": 1
+        },
+        {
+          "name": "gain3",
+          "default": 1
+        },
+        {
+          "name": "gain4",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cv_rectify",
+      "type": "instrument",
+      "description": "kind=cv | category=utility | flavor=rectify | range=0..+10 V | params=cv_in,mode",
+      "category": "cv",
+      "subcategory": "util",
+      "importPath": "stdlib/cv/util/cv_rectify.vibe",
+      "sourcePath": "cv/util/cv_rectify.vibe",
+      "params": [
+        {
+          "name": "cv_in",
+          "default": 0
+        },
+        {
+          "name": "mode",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "cv_sample_hold",
+      "type": "instrument",
+      "description": "kind=cv | category=utility | flavor=sample_hold | range=-10..+10 V | params=cv_in,gate",
+      "category": "cv",
+      "subcategory": "util",
+      "importPath": "stdlib/cv/util/cv_sample_hold.vibe",
+      "sourcePath": "cv/util/cv_sample_hold.vibe",
+      "params": [
+        {
+          "name": "cv_in",
+          "default": 0
+        },
+        {
+          "name": "gate",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "cv_scale_offset",
+      "type": "instrument",
+      "description": "kind=cv | category=utility | flavor=scale_offset | range=-10..+10 V | params=cv_in,scale,offset",
+      "category": "cv",
+      "subcategory": "util",
+      "importPath": "stdlib/cv/util/cv_scale_offset.vibe",
+      "sourcePath": "cv/util/cv_scale_offset.vibe",
+      "params": [
+        {
+          "name": "cv_in",
+          "default": 0
+        },
+        {
+          "name": "scale",
+          "default": 1
+        },
+        {
+          "name": "offset",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "break_amen",
+      "type": "instrument",
+      "description": "Genre: Jungle, Drum & Bass | Character: Amen break-style kit (combined hit)",
+      "category": "drums",
+      "subcategory": "breakbeats",
+      "importPath": "stdlib/drums/breakbeats/break_amen.vibe",
+      "sourcePath": "drums/breakbeats/break_amen.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 200
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        },
+        {
+          "name": "type",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "break_funky",
+      "type": "instrument",
+      "description": "Genre: Funk, Hip-hop | Character: Funky Drummer-style kit sound",
+      "category": "drums",
+      "subcategory": "breakbeats",
+      "importPath": "stdlib/drums/breakbeats/break_funky.vibe",
+      "sourcePath": "drums/breakbeats/break_funky.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 190
+        },
+        {
+          "name": "amp",
+          "default": 0.85
+        },
+        {
+          "name": "type",
+          "default": 0
         }
       ]
     },
@@ -2346,6 +4217,131 @@
       ]
     },
     {
+      "name": "foley_book_drop",
+      "type": "instrument",
+      "description": "Genre: Experimental, Lo-fi | Character: Book drop thump",
+      "category": "drums",
+      "subcategory": "foley",
+      "importPath": "stdlib/drums/foley/foley_book_drop.vibe",
+      "sourcePath": "drums/foley/foley_book_drop.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 100
+        },
+        {
+          "name": "amp",
+          "default": 0.7
+        }
+      ]
+    },
+    {
+      "name": "foley_bucket",
+      "type": "instrument",
+      "description": "Genre: Street, Experimental | Character: Plastic bucket drum",
+      "category": "drums",
+      "subcategory": "foley",
+      "importPath": "stdlib/drums/foley/foley_bucket.vibe",
+      "sourcePath": "drums/foley/foley_bucket.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 180
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        }
+      ]
+    },
+    {
+      "name": "foley_cardboard",
+      "type": "instrument",
+      "description": "Genre: Experimental, Lo-fi | Character: Cardboard box as drum",
+      "category": "drums",
+      "subcategory": "foley",
+      "importPath": "stdlib/drums/foley/foley_cardboard.vibe",
+      "sourcePath": "drums/foley/foley_cardboard.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 120
+        },
+        {
+          "name": "amp",
+          "default": 0.7
+        }
+      ]
+    },
+    {
+      "name": "foley_door_slam",
+      "type": "instrument",
+      "description": "Genre: Experimental, Sound Design | Character: Door slam impact",
+      "category": "drums",
+      "subcategory": "foley",
+      "importPath": "stdlib/drums/foley/foley_door_slam.vibe",
+      "sourcePath": "drums/foley/foley_door_slam.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 80
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        }
+      ]
+    },
+    {
+      "name": "foley_pot_lid",
+      "type": "instrument",
+      "description": "Genre: Experimental, Industrial | Character: Metal pot lid cymbal",
+      "category": "drums",
+      "subcategory": "foley",
+      "importPath": "stdlib/drums/foley/foley_pot_lid.vibe",
+      "sourcePath": "drums/foley/foley_pot_lid.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 800
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        }
+      ]
+    },
+    {
+      "name": "hihat_808_closed",
+      "type": "instrument",
+      "description": "Genre: Hip-hop, Trap | Character: Classic 808 closed hihat, short and tight",
+      "category": "drums",
+      "subcategory": "hihats",
+      "importPath": "stdlib/drums/hihats/hihat_808_closed.vibe",
+      "sourcePath": "drums/hihats/hihat_808_closed.vibe",
+      "params": [
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "hihat_808_open",
+      "type": "instrument",
+      "description": "Genre: Hip-hop, Trap | Character: Classic 808 open hihat, longer decay",
+      "category": "drums",
+      "subcategory": "hihats",
+      "importPath": "stdlib/drums/hihats/hihat_808_open.vibe",
+      "sourcePath": "drums/hihats/hihat_808_open.vibe",
+      "params": [
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
       "name": "hihat_909_closed",
       "type": "instrument",
       "description": "Genre: House, Techno | Character: Classic 909 closed hihat, bright and crisp",
@@ -2470,6 +4466,25 @@
       ]
     },
     {
+      "name": "kick_808",
+      "type": "instrument",
+      "description": "Genre: Hip-hop, Trap | Character: Classic 808, deep sub bass with pitch decay",
+      "category": "drums",
+      "subcategory": "kicks",
+      "importPath": "stdlib/drums/kicks/kick_808.vibe",
+      "sourcePath": "drums/kicks/kick_808.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 60
+        },
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
       "name": "kick_909",
       "type": "instrument",
       "description": "Genre: House, Techno | Character: Classic 909, tight and punchy",
@@ -2500,6 +4515,44 @@
         {
           "name": "freq",
           "default": 80
+        },
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "kick_boomy",
+      "type": "instrument",
+      "description": "Genre: Rock, Acoustic, Live | Character: Room-y acoustic kick with natural boom",
+      "category": "drums",
+      "subcategory": "kicks",
+      "importPath": "stdlib/drums/kicks/kick_boomy.vibe",
+      "sourcePath": "drums/kicks/kick_boomy.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 60
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        }
+      ]
+    },
+    {
+      "name": "kick_click",
+      "type": "instrument",
+      "description": "Genre: Tech House, Minimal | Character: Punchy click kick for driving rhythms",
+      "category": "drums",
+      "subcategory": "kicks",
+      "importPath": "stdlib/drums/kicks/kick_click.vibe",
+      "sourcePath": "drums/kicks/kick_click.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 55
         },
         {
           "name": "amp",
@@ -2573,6 +4626,94 @@
       ]
     },
     {
+      "name": "kick_gabber",
+      "type": "instrument",
+      "description": "Genre: Hardcore, Gabber | Character: Distorted, aggressive gabber kick",
+      "category": "drums",
+      "subcategory": "kicks",
+      "importPath": "stdlib/drums/kicks/kick_gabber.vibe",
+      "sourcePath": "drums/kicks/kick_gabber.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 50
+        },
+        {
+          "name": "amp",
+          "default": 1
+        },
+        {
+          "name": "drive",
+          "default": 4
+        }
+      ]
+    },
+    {
+      "name": "kick_jungle",
+      "type": "instrument",
+      "description": "Genre: Jungle, Drum & Bass | Character: Pitched, punchy jungle kick",
+      "category": "drums",
+      "subcategory": "kicks",
+      "importPath": "stdlib/drums/kicks/kick_jungle.vibe",
+      "sourcePath": "drums/kicks/kick_jungle.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 70
+        },
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "kick_layered",
+      "type": "instrument",
+      "description": "Genre: Modern Production | Character: Pre-layered kick stack with sub, mid, and click",
+      "category": "drums",
+      "subcategory": "kicks",
+      "importPath": "stdlib/drums/kicks/kick_layered.vibe",
+      "sourcePath": "drums/kicks/kick_layered.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 50
+        },
+        {
+          "name": "amp",
+          "default": 1
+        },
+        {
+          "name": "sub_level",
+          "default": 0.6
+        },
+        {
+          "name": "click_level",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "kick_lofi",
+      "type": "instrument",
+      "description": "Genre: Lo-fi Hip-hop, Chillhop | Character: Warm, dusty lo-fi kick",
+      "category": "drums",
+      "subcategory": "kicks",
+      "importPath": "stdlib/drums/kicks/kick_lofi.vibe",
+      "sourcePath": "drums/kicks/kick_lofi.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 55
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        }
+      ]
+    },
+    {
       "name": "kick_pitched",
       "type": "instrument",
       "description": "Genre: House, Melodic Techno | Character: Tonal kick with clear pitch",
@@ -2584,6 +4725,44 @@
         {
           "name": "freq",
           "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "kick_punchy",
+      "type": "instrument",
+      "description": "Genre: Pop, Modern | Character: Modern pop kick with controlled punch",
+      "category": "drums",
+      "subcategory": "kicks",
+      "importPath": "stdlib/drums/kicks/kick_punchy.vibe",
+      "sourcePath": "drums/kicks/kick_punchy.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 52
+        },
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "kick_reggaeton",
+      "type": "instrument",
+      "description": "Genre: Reggaeton, Dembow | Character: Tight, punchy dembow-style kick",
+      "category": "drums",
+      "subcategory": "kicks",
+      "importPath": "stdlib/drums/kicks/kick_reggaeton.vibe",
+      "sourcePath": "drums/kicks/kick_reggaeton.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 58
         },
         {
           "name": "amp",
@@ -2687,6 +4866,726 @@
       ]
     },
     {
+      "name": "agogo_high",
+      "type": "instrument",
+      "description": "Genre: Brazilian, Samba, Latin | Character: High-pitched agogo bell",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/agogo_high.vibe",
+      "sourcePath": "drums/latin/agogo_high.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 900
+        },
+        {
+          "name": "amp",
+          "default": 0.7
+        }
+      ]
+    },
+    {
+      "name": "agogo_low",
+      "type": "instrument",
+      "description": "Genre: Brazilian, Samba, Latin | Character: Low-pitched agogo bell",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/agogo_low.vibe",
+      "sourcePath": "drums/latin/agogo_low.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 600
+        },
+        {
+          "name": "amp",
+          "default": 0.7
+        }
+      ]
+    },
+    {
+      "name": "berimbau",
+      "type": "instrument",
+      "description": "Genre: Brazilian, Capoeira | Character: Musical bow with gourd resonator",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/berimbau.vibe",
+      "sourcePath": "drums/latin/berimbau.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 120
+        },
+        {
+          "name": "amp",
+          "default": 0.7
+        },
+        {
+          "name": "open",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bongo_high",
+      "type": "instrument",
+      "description": "Genre: Latin, Cuban, World | Character: Bright, crisp bongo with sharp attack",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/bongo_high.vibe",
+      "sourcePath": "drums/latin/bongo_high.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 500
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        }
+      ]
+    },
+    {
+      "name": "bongo_low",
+      "type": "instrument",
+      "description": "Genre: Latin, Cuban, World | Character: Deeper bongo with warm tone",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/bongo_low.vibe",
+      "sourcePath": "drums/latin/bongo_low.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 350
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        }
+      ]
+    },
+    {
+      "name": "cabasa",
+      "type": "instrument",
+      "description": "Genre: Latin, Brazilian, Samba | Character: Metal beads against shell texture",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/cabasa.vibe",
+      "sourcePath": "drums/latin/cabasa.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 7000
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "cajon",
+      "type": "instrument",
+      "description": "Genre: Flamenco, Latin, Acoustic | Character: Wooden box drum bass tone",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/cajon.vibe",
+      "sourcePath": "drums/latin/cajon.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 80
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        }
+      ]
+    },
+    {
+      "name": "cajon_slap",
+      "type": "instrument",
+      "description": "Genre: Flamenco, Latin, Acoustic | Character: Cajon slap/edge hit with snare wires",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/cajon_slap.vibe",
+      "sourcePath": "drums/latin/cajon_slap.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 200
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        }
+      ]
+    },
+    {
+      "name": "conga_high",
+      "type": "instrument",
+      "description": "Genre: Latin, Salsa, Afro-Cuban | Character: High-pitched conga slap with bright attack",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/conga_high.vibe",
+      "sourcePath": "drums/latin/conga_high.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 350
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        }
+      ]
+    },
+    {
+      "name": "conga_low",
+      "type": "instrument",
+      "description": "Genre: Latin, Salsa, Afro-Cuban | Character: Deep conga tone with warm resonance",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/conga_low.vibe",
+      "sourcePath": "drums/latin/conga_low.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 180
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        }
+      ]
+    },
+    {
+      "name": "conga_muted",
+      "type": "instrument",
+      "description": "Genre: Latin, Salsa, Afro-Cuban | Character: Muted conga with short, dry attack",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/conga_muted.vibe",
+      "sourcePath": "drums/latin/conga_muted.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 260
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        }
+      ]
+    },
+    {
+      "name": "cuica",
+      "type": "instrument",
+      "description": "Genre: Brazilian, Samba | Character: Friction drum with squeaky voice-like quality",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/cuica.vibe",
+      "sourcePath": "drums/latin/cuica.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 400
+        },
+        {
+          "name": "amp",
+          "default": 0.7
+        },
+        {
+          "name": "bend",
+          "default": 200
+        }
+      ]
+    },
+    {
+      "name": "guiro",
+      "type": "instrument",
+      "description": "Genre: Latin, Caribbean, World | Character: Scraped guiro with ridged texture",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/guiro.vibe",
+      "sourcePath": "drums/latin/guiro.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 3000
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "length",
+          "default": 0.3
+        }
+      ]
+    },
+    {
+      "name": "guiro_short",
+      "type": "instrument",
+      "description": "Genre: Latin, Caribbean, World | Character: Short guiro accent",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/guiro_short.vibe",
+      "sourcePath": "drums/latin/guiro_short.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 3500
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        }
+      ]
+    },
+    {
+      "name": "maracas",
+      "type": "instrument",
+      "description": "Genre: Latin, Caribbean, World | Character: Shaking maracas with seed rattle",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/maracas.vibe",
+      "sourcePath": "drums/latin/maracas.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 8000
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "pandeiro",
+      "type": "instrument",
+      "description": "Genre: Brazilian, Samba, Choro | Character: Brazilian tambourine with jingles",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/pandeiro.vibe",
+      "sourcePath": "drums/latin/pandeiro.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 300
+        },
+        {
+          "name": "amp",
+          "default": 0.7
+        }
+      ]
+    },
+    {
+      "name": "surdo",
+      "type": "instrument",
+      "description": "Genre: Brazilian, Samba | Character: Deep bass drum with mallet attack",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/surdo.vibe",
+      "sourcePath": "drums/latin/surdo.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 60
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        }
+      ]
+    },
+    {
+      "name": "timbale_high",
+      "type": "instrument",
+      "description": "Genre: Latin, Salsa, Mambo | Character: Bright, ringing timbale with metallic overtones",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/timbale_high.vibe",
+      "sourcePath": "drums/latin/timbale_high.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 450
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        }
+      ]
+    },
+    {
+      "name": "timbale_low",
+      "type": "instrument",
+      "description": "Genre: Latin, Salsa, Mambo | Character: Deeper timbale with warm metallic ring",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/timbale_low.vibe",
+      "sourcePath": "drums/latin/timbale_low.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 280
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        }
+      ]
+    },
+    {
+      "name": "timbale_rim",
+      "type": "instrument",
+      "description": "Genre: Latin, Salsa, Mambo | Character: Cascara/rim pattern stick hit",
+      "category": "drums",
+      "subcategory": "latin",
+      "importPath": "stdlib/drums/latin/timbale_rim.vibe",
+      "sourcePath": "drums/latin/timbale_rim.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 800
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        }
+      ]
+    },
+    {
+      "name": "cr78_kick",
+      "type": "instrument",
+      "description": "Genre: Vintage, New Wave, Synthpop | Character: Roland CR-78 kick - warm, muted analog",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/cr78_kick.vibe",
+      "sourcePath": "drums/machines/cr78_kick.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 50
+        },
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "cr78_snare",
+      "type": "instrument",
+      "description": "Genre: Vintage, New Wave, Synthpop | Character: Roland CR-78 snare - lo-fi, filtered",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/cr78_snare.vibe",
+      "sourcePath": "drums/machines/cr78_snare.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 180
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        }
+      ]
+    },
+    {
+      "name": "dmx_kick",
+      "type": "instrument",
+      "description": "Genre: 80s Hip-hop, Electro | Character: Oberheim DMX kick - tight, punchy",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/dmx_kick.vibe",
+      "sourcePath": "drums/machines/dmx_kick.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 52
+        },
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "dmx_snare",
+      "type": "instrument",
+      "description": "Genre: 80s Hip-hop, Electro | Character: Oberheim DMX snare - sharp, cutting",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/dmx_snare.vibe",
+      "sourcePath": "drums/machines/dmx_snare.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        }
+      ]
+    },
+    {
+      "name": "linn_kick",
+      "type": "instrument",
+      "description": "Genre: 80s Pop, R&B, Hip-hop | Character: LinnDrum kick - punchy, bright attack",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/linn_kick.vibe",
+      "sourcePath": "drums/machines/linn_kick.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 55
+        },
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "linn_snare",
+      "type": "instrument",
+      "description": "Genre: 80s Pop, R&B, Hip-hop | Character: LinnDrum snare - bright, crisp, sampled feel",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/linn_snare.vibe",
+      "sourcePath": "drums/machines/linn_snare.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 200
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        }
+      ]
+    },
+    {
+      "name": "machinedrum_kick",
+      "type": "instrument",
+      "description": "Genre: IDM, Techno, Experimental | Character: Elektron Machinedrum-style kick - digital, versatile",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/machinedrum_kick.vibe",
+      "sourcePath": "drums/machines/machinedrum_kick.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 50
+        },
+        {
+          "name": "amp",
+          "default": 1
+        },
+        {
+          "name": "shape",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "machinedrum_snare",
+      "type": "instrument",
+      "description": "Genre: IDM, Techno, Experimental | Character: Elektron Machinedrum-style snare - digital, morphable",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/machinedrum_snare.vibe",
+      "sourcePath": "drums/machines/machinedrum_snare.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 200
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        },
+        {
+          "name": "metallic",
+          "default": 0.4
+        }
+      ]
+    },
+    {
+      "name": "mpc_kick",
+      "type": "instrument",
+      "description": "Genre: Hip-hop, R&B, Production | Character: MPC-style kick - clean, punchy",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/mpc_kick.vibe",
+      "sourcePath": "drums/machines/mpc_kick.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 50
+        },
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "mpc_snare",
+      "type": "instrument",
+      "description": "Genre: Hip-hop, R&B, Production | Character: MPC-style snare - versatile, balanced",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/mpc_snare.vibe",
+      "sourcePath": "drums/machines/mpc_snare.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 200
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        }
+      ]
+    },
+    {
+      "name": "sp1200_kick",
+      "type": "instrument",
+      "description": "Genre: 90s Hip-hop, Boom Bap | Character: E-mu SP-1200 kick - crunchy, 12-bit warmth",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/sp1200_kick.vibe",
+      "sourcePath": "drums/machines/sp1200_kick.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 48
+        },
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "sp1200_snare",
+      "type": "instrument",
+      "description": "Genre: 90s Hip-hop, Boom Bap | Character: E-mu SP-1200 snare - gritty, lo-fi",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/sp1200_snare.vibe",
+      "sourcePath": "drums/machines/sp1200_snare.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 190
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        }
+      ]
+    },
+    {
+      "name": "tempest_kick",
+      "type": "instrument",
+      "description": "Genre: Electronic, Techno | Character: DSI Tempest-style kick - modern analog, deep",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/tempest_kick.vibe",
+      "sourcePath": "drums/machines/tempest_kick.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 48
+        },
+        {
+          "name": "amp",
+          "default": 1
+        },
+        {
+          "name": "punch",
+          "default": 0.7
+        }
+      ]
+    },
+    {
+      "name": "tempest_snare",
+      "type": "instrument",
+      "description": "Genre: Electronic, Techno | Character: DSI Tempest-style snare - analog synthesis",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/tempest_snare.vibe",
+      "sourcePath": "drums/machines/tempest_snare.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 210
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        },
+        {
+          "name": "tone",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "volca_kick",
+      "type": "instrument",
+      "description": "Genre: Electronic, Lo-fi | Character: Korg Volca Beats style kick - analog, characterful",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/volca_kick.vibe",
+      "sourcePath": "drums/machines/volca_kick.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 55
+        },
+        {
+          "name": "amp",
+          "default": 1
+        },
+        {
+          "name": "click",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "volca_snare",
+      "type": "instrument",
+      "description": "Genre: Electronic, Lo-fi | Character: Korg Volca Beats style snare - analog, snappy",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/volca_snare.vibe",
+      "sourcePath": "drums/machines/volca_snare.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 180
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "snappy",
+          "default": 0.6
+        }
+      ]
+    },
+    {
       "name": "clave",
       "type": "instrument",
       "description": "Genre: Latin, House | Character: Wooden clave, sharp and cutting",
@@ -2739,6 +5638,21 @@
       "subcategory": "percussion",
       "importPath": "stdlib/drums/percussion/shaker.vibe",
       "sourcePath": "drums/percussion/shaker.vibe",
+      "params": [
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "snap",
+      "type": "instrument",
+      "description": "Genre: Pop, R&B | Character: Finger snap, quick and sharp",
+      "category": "drums",
+      "subcategory": "percussion",
+      "importPath": "stdlib/drums/percussion/snap.vibe",
+      "sourcePath": "drums/percussion/snap.vibe",
       "params": [
         {
           "name": "amp",
@@ -2838,6 +5752,21 @@
       ]
     },
     {
+      "name": "snare_808",
+      "type": "instrument",
+      "description": "Genre: Hip-hop, Trap | Character: Classic 808 snare, short and snappy",
+      "category": "drums",
+      "subcategory": "snares",
+      "importPath": "stdlib/drums/snares/snare_808.vibe",
+      "sourcePath": "drums/snares/snare_808.vibe",
+      "params": [
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
       "name": "snare_909",
       "type": "instrument",
       "description": "Genre: House, Techno | Character: Classic 909, crisp and bright",
@@ -2864,6 +5793,25 @@
         {
           "name": "amp",
           "default": 1
+        }
+      ]
+    },
+    {
+      "name": "snare_brush",
+      "type": "instrument",
+      "description": "Genre: Jazz, Acoustic | Character: Brush snare with swishing texture",
+      "category": "drums",
+      "subcategory": "snares",
+      "importPath": "stdlib/drums/snares/snare_brush.vibe",
+      "sourcePath": "drums/snares/snare_brush.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 180
+        },
+        {
+          "name": "amp",
+          "default": 0.6
         }
       ]
     },
@@ -2898,6 +5846,63 @@
         {
           "name": "cutoff",
           "default": 1200
+        }
+      ]
+    },
+    {
+      "name": "snare_garage",
+      "type": "instrument",
+      "description": "Genre: UK Garage, 2-Step | Character: Snappy UK garage snare",
+      "category": "drums",
+      "subcategory": "snares",
+      "importPath": "stdlib/drums/snares/snare_garage.vibe",
+      "sourcePath": "drums/snares/snare_garage.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 210
+        },
+        {
+          "name": "amp",
+          "default": 0.85
+        }
+      ]
+    },
+    {
+      "name": "snare_gated",
+      "type": "instrument",
+      "description": "Genre: 80s Rock, Pop | Character: Big gated reverb snare from the 80s",
+      "category": "drums",
+      "subcategory": "snares",
+      "importPath": "stdlib/drums/snares/snare_gated.vibe",
+      "sourcePath": "drums/snares/snare_gated.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 190
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        }
+      ]
+    },
+    {
+      "name": "snare_jungle",
+      "type": "instrument",
+      "description": "Genre: Jungle, Drum & Bass | Character: Amen-break style snare with roll potential",
+      "category": "drums",
+      "subcategory": "snares",
+      "importPath": "stdlib/drums/snares/snare_jungle.vibe",
+      "sourcePath": "drums/snares/snare_jungle.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.9
         }
       ]
     },
@@ -2947,6 +5952,48 @@
       ]
     },
     {
+      "name": "snare_marching",
+      "type": "instrument",
+      "description": "Genre: Marching Band, Orchestral | Character: Tight marching snare with wire buzz",
+      "category": "drums",
+      "subcategory": "snares",
+      "importPath": "stdlib/drums/snares/snare_marching.vibe",
+      "sourcePath": "drums/snares/snare_marching.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 250
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        }
+      ]
+    },
+    {
+      "name": "snare_noise_layer",
+      "type": "instrument",
+      "description": "Genre: Electronic, Production | Character: Pure noise snare layer for stacking",
+      "category": "drums",
+      "subcategory": "snares",
+      "importPath": "stdlib/drums/snares/snare_noise_layer.vibe",
+      "sourcePath": "drums/snares/snare_noise_layer.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 5000
+        },
+        {
+          "name": "amp",
+          "default": 0.7
+        },
+        {
+          "name": "decay",
+          "default": 0.2
+        }
+      ]
+    },
+    {
       "name": "snare_piccolo",
       "type": "instrument",
       "description": "Genre: Funk, Pop | Character: High-pitched, tight piccolo snare",
@@ -2958,6 +6005,29 @@
         {
           "name": "amp",
           "default": 1
+        }
+      ]
+    },
+    {
+      "name": "snare_pitched",
+      "type": "instrument",
+      "description": "Genre: Electronic, Experimental | Character: Tunable synth snare with tonal body",
+      "category": "drums",
+      "subcategory": "snares",
+      "importPath": "stdlib/drums/snares/snare_pitched.vibe",
+      "sourcePath": "drums/snares/snare_pitched.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 200
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "tone",
+          "default": 0.6
         }
       ]
     },
@@ -3003,6 +6073,101 @@
         {
           "name": "amp",
           "default": 1
+        }
+      ]
+    },
+    {
+      "name": "tom_808",
+      "type": "instrument",
+      "description": "Genre: Hip-hop, Trap | Character: 808 tom with pitch decay",
+      "category": "drums",
+      "subcategory": "toms",
+      "importPath": "stdlib/drums/toms/tom_808.vibe",
+      "sourcePath": "drums/toms/tom_808.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 120
+        },
+        {
+          "name": "amp",
+          "default": 0.85
+        }
+      ]
+    },
+    {
+      "name": "tom_concert",
+      "type": "instrument",
+      "description": "Genre: Orchestral, Cinematic | Character: Concert tom with long resonance",
+      "category": "drums",
+      "subcategory": "toms",
+      "importPath": "stdlib/drums/toms/tom_concert.vibe",
+      "sourcePath": "drums/toms/tom_concert.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 100
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        }
+      ]
+    },
+    {
+      "name": "tom_floor",
+      "type": "instrument",
+      "description": "Genre: Rock, Pop | Character: Deep floor tom",
+      "category": "drums",
+      "subcategory": "toms",
+      "importPath": "stdlib/drums/toms/tom_floor.vibe",
+      "sourcePath": "drums/toms/tom_floor.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 80
+        },
+        {
+          "name": "amp",
+          "default": 0.85
+        }
+      ]
+    },
+    {
+      "name": "tom_roto",
+      "type": "instrument",
+      "description": "Genre: 70s Rock, Prog | Character: Rototom with tunable, sustained pitch",
+      "category": "drums",
+      "subcategory": "toms",
+      "importPath": "stdlib/drums/toms/tom_roto.vibe",
+      "sourcePath": "drums/toms/tom_roto.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 200
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        }
+      ]
+    },
+    {
+      "name": "tom_synth",
+      "type": "instrument",
+      "description": "Genre: Electronic, Synthpop | Character: Synthetic electronic tom",
+      "category": "drums",
+      "subcategory": "toms",
+      "importPath": "stdlib/drums/toms/tom_synth.vibe",
+      "sourcePath": "drums/toms/tom_synth.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 150
+        },
+        {
+          "name": "amp",
+          "default": 0.8
         }
       ]
     },
@@ -9816,10 +12981,6 @@
           "default": 0
         },
         {
-          "name": "quantize",
-          "default": 0
-        },
-        {
           "name": "scale_mask",
           "default": 2741
         },
@@ -11221,6 +14382,10 @@
           "default": 220
         },
         {
+          "name": "v_oct",
+          "default": 0
+        },
+        {
           "name": "partials",
           "default": 1
         },
@@ -11266,6 +14431,29 @@
         },
         {
           "name": "active",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "accordion_keys",
+      "type": "instrument",
+      "description": "Folk instrument | Character: Reedy, bright",
+      "category": "keys",
+      "subcategory": null,
+      "importPath": "stdlib/keys/accordion_keys.vibe",
+      "sourcePath": "keys/accordion_keys.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
           "default": 1
         }
       ]
@@ -11510,6 +14698,29 @@
       ]
     },
     {
+      "name": "harpsichord",
+      "type": "instrument",
+      "description": "Baroque keyboard | Character: Plucked string, bright",
+      "category": "keys",
+      "subcategory": null,
+      "importPath": "stdlib/keys/harpsichord.vibe",
+      "sourcePath": "keys/harpsichord.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
       "name": "honky_tonk",
       "type": "instrument",
       "description": "Honky-Tonk Piano",
@@ -11533,6 +14744,209 @@
         {
           "name": "detune",
           "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "mellotron_choir",
+      "type": "instrument",
+      "description": "Sampler-style | Character: Classic mellotron choir",
+      "category": "keys",
+      "subcategory": null,
+      "importPath": "stdlib/keys/mellotron_choir.vibe",
+      "sourcePath": "keys/mellotron_choir.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "mellotron_flute",
+      "type": "instrument",
+      "description": "Sampler-style | Character: Classic mellotron flute sound",
+      "category": "keys",
+      "subcategory": null,
+      "importPath": "stdlib/keys/mellotron_flute.vibe",
+      "sourcePath": "keys/mellotron_flute.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "mellotron_strings",
+      "type": "instrument",
+      "description": "Genre: Progressive Rock, Psychedelic | Character: Mellotron string sound",
+      "category": "keys",
+      "subcategory": null,
+      "importPath": "stdlib/keys/mellotron_strings.vibe",
+      "sourcePath": "keys/mellotron_strings.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "organ_b3",
+      "type": "instrument",
+      "description": "Genre: Gospel, Jazz, Rock | Character: Hammond B3 organ with drawbars",
+      "category": "keys",
+      "subcategory": null,
+      "importPath": "stdlib/keys/organ_b3.vibe",
+      "sourcePath": "keys/organ_b3.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "piano_felt",
+      "type": "instrument",
+      "description": "Genre: Ambient, Cinematic | Character: Felt piano - soft and muted",
+      "category": "keys",
+      "subcategory": null,
+      "importPath": "stdlib/keys/piano_felt.vibe",
+      "sourcePath": "keys/piano_felt.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "piano_toy",
+      "type": "instrument",
+      "description": "Genre: Lo-fi, Indie | Character: Toy piano - bright and metallic",
+      "category": "keys",
+      "subcategory": null,
+      "importPath": "stdlib/keys/piano_toy.vibe",
+      "sourcePath": "keys/piano_toy.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 880
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "pipe_organ",
+      "type": "instrument",
+      "description": "Church instrument | Character: Majestic, sustained",
+      "category": "keys",
+      "subcategory": null,
+      "importPath": "stdlib/keys/pipe_organ.vibe",
+      "sourcePath": "keys/pipe_organ.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "rhodes_bright",
+      "type": "instrument",
+      "description": "Genre: Jazz, R&B, Soul | Character: Bright Rhodes electric piano",
+      "category": "keys",
+      "subcategory": null,
+      "importPath": "stdlib/keys/rhodes_bright.vibe",
+      "sourcePath": "keys/rhodes_bright.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "rhodes_dark",
+      "type": "instrument",
+      "description": "Genre: Jazz, Neo-Soul | Character: Dark, mellow Rhodes",
+      "category": "keys",
+      "subcategory": null,
+      "importPath": "stdlib/keys/rhodes_dark.vibe",
+      "sourcePath": "keys/rhodes_dark.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
         }
       ]
     },
@@ -11614,6 +15028,544 @@
         {
           "name": "drive",
           "default": 0.3
+        }
+      ]
+    },
+    {
+      "name": "lead_arp",
+      "type": "instrument",
+      "description": "Genre: Progressive Rock, Electronic | Character: ARP Odyssey-style lead - bright and buzzy",
+      "category": "leads",
+      "subcategory": "classic",
+      "importPath": "stdlib/leads/classic/lead_arp.vibe",
+      "sourcePath": "leads/classic/lead_arp.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_cs80",
+      "type": "instrument",
+      "description": "Genre: Cinematic, Synthwave | Character: Yamaha CS-80 brass lead - expressive and lush",
+      "category": "leads",
+      "subcategory": "classic",
+      "importPath": "stdlib/leads/classic/lead_cs80.vibe",
+      "sourcePath": "leads/classic/lead_cs80.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_dx7",
+      "type": "instrument",
+      "description": "Genre: 80s Pop, R&B | Character: DX7 FM lead - bell-like and cutting",
+      "category": "leads",
+      "subcategory": "classic",
+      "importPath": "stdlib/leads/classic/lead_dx7.vibe",
+      "sourcePath": "leads/classic/lead_dx7.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_juno_hoover",
+      "type": "instrument",
+      "description": "Genre: Rave, Hardcore, Jungle | Character: Hoover/Mentasm sound - aggressive and iconic",
+      "category": "leads",
+      "subcategory": "classic",
+      "importPath": "stdlib/leads/classic/lead_juno_hoover.vibe",
+      "sourcePath": "leads/classic/lead_juno_hoover.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_moog",
+      "type": "instrument",
+      "description": "Genre: Funk, Progressive Rock | Character: Classic Minimoog lead - fat and expressive",
+      "category": "leads",
+      "subcategory": "classic",
+      "importPath": "stdlib/leads/classic/lead_moog.vibe",
+      "sourcePath": "leads/classic/lead_moog.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "cutoff",
+          "default": 2000
+        }
+      ]
+    },
+    {
+      "name": "lead_ms20",
+      "type": "instrument",
+      "description": "Genre: Industrial, Experimental | Character: Korg MS-20 lead - screaming and aggressive",
+      "category": "leads",
+      "subcategory": "classic",
+      "importPath": "stdlib/leads/classic/lead_ms20.vibe",
+      "sourcePath": "leads/classic/lead_ms20.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "drive",
+          "default": 1.5
+        }
+      ]
+    },
+    {
+      "name": "lead_prophet",
+      "type": "instrument",
+      "description": "Genre: Synthpop, New Wave | Character: Prophet-5 lead - lush and expressive",
+      "category": "leads",
+      "subcategory": "classic",
+      "importPath": "stdlib/leads/classic/lead_prophet.vibe",
+      "sourcePath": "leads/classic/lead_prophet.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_sh101",
+      "type": "instrument",
+      "description": "Genre: Acid, Techno, Synthpop | Character: Roland SH-101 lead - clean and versatile",
+      "category": "leads",
+      "subcategory": "classic",
+      "importPath": "stdlib/leads/classic/lead_sh101.vibe",
+      "sourcePath": "leads/classic/lead_sh101.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "pw",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "lead_complextro",
+      "type": "instrument",
+      "description": "Genre: Complextro, Electro House | Character: Complextro lead - glitchy and dynamic",
+      "category": "leads",
+      "subcategory": "modern",
+      "importPath": "stdlib/leads/modern/lead_complextro.vibe",
+      "sourcePath": "leads/modern/lead_complextro.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_future_bass",
+      "type": "instrument",
+      "description": "Genre: Future Bass, Kawaii | Character: Future bass lead - bright and wobbly",
+      "category": "leads",
+      "subcategory": "modern",
+      "importPath": "stdlib/leads/modern/lead_future_bass.vibe",
+      "sourcePath": "leads/modern/lead_future_bass.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_hardstyle",
+      "type": "instrument",
+      "description": "Genre: Hardstyle, Hardcore | Character: Hardstyle screech lead",
+      "category": "leads",
+      "subcategory": "modern",
+      "importPath": "stdlib/leads/modern/lead_hardstyle.vibe",
+      "sourcePath": "leads/modern/lead_hardstyle.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_neuro",
+      "type": "instrument",
+      "description": "Genre: Neurofunk, Drum & Bass | Character: Neurofunk lead - aggressive and morphing",
+      "category": "leads",
+      "subcategory": "modern",
+      "importPath": "stdlib/leads/modern/lead_neuro.vibe",
+      "sourcePath": "leads/modern/lead_neuro.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "morph",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "lead_progressive",
+      "type": "instrument",
+      "description": "Genre: Progressive House, Melodic Techno | Character: Progressive lead - smooth and evolving",
+      "category": "leads",
+      "subcategory": "modern",
+      "importPath": "stdlib/leads/modern/lead_progressive.vibe",
+      "sourcePath": "leads/modern/lead_progressive.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_psytrance",
+      "type": "instrument",
+      "description": "Genre: Psytrance, Goa | Character: Psytrance acid lead - hypnotic and squelchy",
+      "category": "leads",
+      "subcategory": "modern",
+      "importPath": "stdlib/leads/modern/lead_psytrance.vibe",
+      "sourcePath": "leads/modern/lead_psytrance.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "acid",
+          "default": 0.7
+        }
+      ]
+    },
+    {
+      "name": "lead_trance",
+      "type": "instrument",
+      "description": "Genre: Trance, Progressive | Character: Trance supersaw lead - massive and euphoric",
+      "category": "leads",
+      "subcategory": "modern",
+      "importPath": "stdlib/leads/modern/lead_trance.vibe",
+      "sourcePath": "leads/modern/lead_trance.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_bitcrushed",
+      "type": "instrument",
+      "description": "Genre: Chiptune, Lo-fi | Character: Bitcrushed lo-fi lead",
+      "category": "leads",
+      "subcategory": "organic",
+      "importPath": "stdlib/leads/organic/lead_bitcrushed.vibe",
+      "sourcePath": "leads/organic/lead_bitcrushed.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "bits",
+          "default": 8
+        }
+      ]
+    },
+    {
+      "name": "lead_flute",
+      "type": "instrument",
+      "description": "Genre: Ambient, World, Electronic | Character: Synth flute - breathy and soft",
+      "category": "leads",
+      "subcategory": "organic",
+      "importPath": "stdlib/leads/organic/lead_flute.vibe",
+      "sourcePath": "leads/organic/lead_flute.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_granular",
+      "type": "instrument",
+      "description": "Genre: Ambient, Experimental | Character: Granular lead texture",
+      "category": "leads",
+      "subcategory": "organic",
+      "importPath": "stdlib/leads/organic/lead_granular.vibe",
+      "sourcePath": "leads/organic/lead_granular.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "density",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "lead_tape",
+      "type": "instrument",
+      "description": "Genre: Lo-fi, Synthwave | Character: Tape-saturated warm lead",
+      "category": "leads",
+      "subcategory": "organic",
+      "importPath": "stdlib/leads/organic/lead_tape.vibe",
+      "sourcePath": "leads/organic/lead_tape.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_theremin",
+      "type": "instrument",
+      "description": "Genre: Experimental, Soundtrack | Character: Theremin emulation - eerie and wavering",
+      "category": "leads",
+      "subcategory": "organic",
+      "importPath": "stdlib/leads/organic/lead_theremin.vibe",
+      "sourcePath": "leads/organic/lead_theremin.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_vocal",
+      "type": "instrument",
+      "description": "Genre: Electronic, Synthpop | Character: Vocal synth lead - human-like formants",
+      "category": "leads",
+      "subcategory": "organic",
+      "importPath": "stdlib/leads/organic/lead_vocal.vibe",
+      "sourcePath": "leads/organic/lead_vocal.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "vowel",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "lead_whistle",
+      "type": "instrument",
+      "description": "Genre: Electronic, World | Character: Synth whistle - pure and expressive",
+      "category": "leads",
+      "subcategory": "organic",
+      "importPath": "stdlib/leads/organic/lead_whistle.vibe",
+      "sourcePath": "leads/organic/lead_whistle.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 880
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
         }
       ]
     },
@@ -12047,6 +15999,29 @@
         {
           "name": "amp",
           "default": 0.4
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_bright",
+      "type": "instrument",
+      "description": "Genre: Trance, Progressive | Character: Bright, energetic lead",
+      "category": "leads",
+      "subcategory": "synth",
+      "importPath": "stdlib/leads/synth/lead_bright.vibe",
+      "sourcePath": "leads/synth/lead_bright.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.45
         },
         {
           "name": "gate",
@@ -13099,6 +17074,186 @@
       ]
     },
     {
+      "name": "mod_lfo",
+      "type": "instrument",
+      "description": "Genre: Modular, Experimental | Character: LFO module (as audio rate for AM effects)",
+      "category": "modular",
+      "subcategory": null,
+      "importPath": "stdlib/modular/mod_lfo.vibe",
+      "sourcePath": "modular/mod_lfo.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 5
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "wave",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "mod_noise",
+      "type": "instrument",
+      "description": "Genre: Modular, Experimental | Character: Noise source module",
+      "category": "modular",
+      "subcategory": null,
+      "importPath": "stdlib/modular/mod_noise.vibe",
+      "sourcePath": "modular/mod_noise.vibe",
+      "params": [
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "color",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "mod_vco",
+      "type": "instrument",
+      "description": "Genre: Modular, Experimental | Character: Basic VCO module",
+      "category": "modular",
+      "subcategory": null,
+      "importPath": "stdlib/modular/mod_vco.vibe",
+      "sourcePath": "modular/mod_vco.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.7
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "wave",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "brass_stab",
+      "type": "instrument",
+      "description": "Genre: Orchestral, Cinematic | Character: Punchy brass stab",
+      "category": "orchestral",
+      "subcategory": null,
+      "importPath": "stdlib/orchestral/brass_stab.vibe",
+      "sourcePath": "orchestral/brass_stab.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.7
+        }
+      ]
+    },
+    {
+      "name": "strings_legato",
+      "type": "instrument",
+      "description": "Genre: Orchestral, Cinematic | Character: Smooth legato string section",
+      "category": "orchestral",
+      "subcategory": null,
+      "importPath": "stdlib/orchestral/strings_legato.vibe",
+      "sourcePath": "orchestral/strings_legato.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "strings_staccato",
+      "type": "instrument",
+      "description": "Genre: Orchestral, Cinematic | Character: Short staccato string section",
+      "category": "orchestral",
+      "subcategory": null,
+      "importPath": "stdlib/orchestral/strings_staccato.vibe",
+      "sourcePath": "orchestral/strings_staccato.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        }
+      ]
+    },
+    {
+      "name": "timpani",
+      "type": "instrument",
+      "description": "Genre: Orchestral, Cinematic | Character: Timpani drum with resonant tone",
+      "category": "orchestral",
+      "subcategory": null,
+      "importPath": "stdlib/orchestral/timpani.vibe",
+      "sourcePath": "orchestral/timpani.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 80
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        }
+      ]
+    },
+    {
+      "name": "wind_chimes",
+      "type": "instrument",
+      "description": "Genre: Orchestral, Ambient | Character: Metal wind chimes",
+      "category": "orchestral",
+      "subcategory": null,
+      "importPath": "stdlib/orchestral/wind_chimes.vibe",
+      "sourcePath": "orchestral/wind_chimes.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 2000
+        },
+        {
+          "name": "amp",
+          "default": 0.4
+        },
+        {
+          "name": "density",
+          "default": 0.5
+        }
+      ]
+    },
+    {
       "name": "pad_bright",
       "type": "instrument",
       "description": "Genre: Ambient, Chillout | Character: Bright, airy pad",
@@ -13321,6 +17476,236 @@
         {
           "name": "amp",
           "default": 0.4
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_cs80",
+      "type": "instrument",
+      "description": "Genre: Cinematic, Synthwave | Character: Yamaha CS-80 pad - expressive and cinematic",
+      "category": "pads",
+      "subcategory": "analog",
+      "importPath": "stdlib/pads/analog/pad_cs80.vibe",
+      "sourcePath": "pads/analog/pad_cs80.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_juno",
+      "type": "instrument",
+      "description": "Genre: House, Synthwave | Character: Roland Juno chorus pad - lush and warm",
+      "category": "pads",
+      "subcategory": "analog",
+      "importPath": "stdlib/pads/analog/pad_juno.vibe",
+      "sourcePath": "pads/analog/pad_juno.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_jupiter",
+      "type": "instrument",
+      "description": "Genre: Electronic, Synthpop | Character: Roland Jupiter-8 pad - bright and wide",
+      "category": "pads",
+      "subcategory": "analog",
+      "importPath": "stdlib/pads/analog/pad_jupiter.vibe",
+      "sourcePath": "pads/analog/pad_jupiter.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_oberheim",
+      "type": "instrument",
+      "description": "Genre: 80s, Synthpop | Character: Oberheim brass pad - thick and powerful",
+      "category": "pads",
+      "subcategory": "analog",
+      "importPath": "stdlib/pads/analog/pad_oberheim.vibe",
+      "sourcePath": "pads/analog/pad_oberheim.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_prophet",
+      "type": "instrument",
+      "description": "Genre: Synthpop, New Wave | Character: Prophet-5 strings pad",
+      "category": "pads",
+      "subcategory": "analog",
+      "importPath": "stdlib/pads/analog/pad_prophet.vibe",
+      "sourcePath": "pads/analog/pad_prophet.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_epic",
+      "type": "instrument",
+      "description": "Genre: Epic, Trailer | Character: Epic orchestral pad - massive and powerful",
+      "category": "pads",
+      "subcategory": "cinematic",
+      "importPath": "stdlib/pads/cinematic/pad_epic.vibe",
+      "sourcePath": "pads/cinematic/pad_epic.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_horror",
+      "type": "instrument",
+      "description": "Genre: Horror, Dark Ambient | Character: Horror pad - dark and unsettling",
+      "category": "pads",
+      "subcategory": "cinematic",
+      "importPath": "stdlib/pads/cinematic/pad_horror.vibe",
+      "sourcePath": "pads/cinematic/pad_horror.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 80
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_mysterious",
+      "type": "instrument",
+      "description": "Genre: Mystery, Thriller | Character: Mysterious pad - enigmatic and suspenseful",
+      "category": "pads",
+      "subcategory": "cinematic",
+      "importPath": "stdlib/pads/cinematic/pad_mysterious.vibe",
+      "sourcePath": "pads/cinematic/pad_mysterious.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 165
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_scifi",
+      "type": "instrument",
+      "description": "Genre: Sci-Fi, Electronic | Character: Sci-fi pad - futuristic and alien",
+      "category": "pads",
+      "subcategory": "cinematic",
+      "importPath": "stdlib/pads/cinematic/pad_scifi.vibe",
+      "sourcePath": "pads/cinematic/pad_scifi.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_tension",
+      "type": "instrument",
+      "description": "Genre: Film Score, Horror | Character: Tension-building pad",
+      "category": "pads",
+      "subcategory": "cinematic",
+      "importPath": "stdlib/pads/cinematic/pad_tension.vibe",
+      "sourcePath": "pads/cinematic/pad_tension.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.5
         },
         {
           "name": "gate",
@@ -13559,6 +17944,271 @@
       ]
     },
     {
+      "name": "pad_arp",
+      "type": "instrument",
+      "description": "Genre: Ambient, Electronic | Character: Arpeggiated pad texture",
+      "category": "pads",
+      "subcategory": "movement",
+      "importPath": "stdlib/pads/movement/pad_arp.vibe",
+      "sourcePath": "pads/movement/pad_arp.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.45
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "rate",
+          "default": 8
+        }
+      ]
+    },
+    {
+      "name": "pad_gate",
+      "type": "instrument",
+      "description": "Genre: Trance, EDM | Character: Gated/sidechain pad effect",
+      "category": "pads",
+      "subcategory": "movement",
+      "importPath": "stdlib/pads/movement/pad_gate.vibe",
+      "sourcePath": "pads/movement/pad_gate.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "rate",
+          "default": 4
+        }
+      ]
+    },
+    {
+      "name": "pad_pulsing",
+      "type": "instrument",
+      "description": "Genre: Electronic, Trance | Character: Rhythmic pulsing pad",
+      "category": "pads",
+      "subcategory": "movement",
+      "importPath": "stdlib/pads/movement/pad_pulsing.vibe",
+      "sourcePath": "pads/movement/pad_pulsing.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "rate",
+          "default": 4
+        }
+      ]
+    },
+    {
+      "name": "pad_random",
+      "type": "instrument",
+      "description": "Genre: Experimental, Ambient | Character: Random modulation pad",
+      "category": "pads",
+      "subcategory": "movement",
+      "importPath": "stdlib/pads/movement/pad_random.vibe",
+      "sourcePath": "pads/movement/pad_random.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.45
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_swelling",
+      "type": "instrument",
+      "description": "Genre: Cinematic, Ambient | Character: Slowly swelling pad",
+      "category": "pads",
+      "subcategory": "movement",
+      "importPath": "stdlib/pads/movement/pad_swelling.vibe",
+      "sourcePath": "pads/movement/pad_swelling.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_breath",
+      "type": "instrument",
+      "description": "Genre: Ambient, New Age | Character: Breathy pad - soft and airy",
+      "category": "pads",
+      "subcategory": "textural",
+      "importPath": "stdlib/pads/textural/pad_breath.vibe",
+      "sourcePath": "pads/textural/pad_breath.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_choir",
+      "type": "instrument",
+      "description": "Genre: Cinematic, Ambient | Character: Choir pad - ethereal voices",
+      "category": "pads",
+      "subcategory": "textural",
+      "importPath": "stdlib/pads/textural/pad_choir.vibe",
+      "sourcePath": "pads/textural/pad_choir.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_ghostly",
+      "type": "instrument",
+      "description": "Genre: Horror, Dark Ambient | Character: Ghostly pad - eerie and unsettling",
+      "category": "pads",
+      "subcategory": "textural",
+      "importPath": "stdlib/pads/textural/pad_ghostly.vibe",
+      "sourcePath": "pads/textural/pad_ghostly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.45
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_glass",
+      "type": "instrument",
+      "description": "Genre: Ambient, Cinematic | Character: Glass/crystalline pad - bright and delicate",
+      "category": "pads",
+      "subcategory": "textural",
+      "importPath": "stdlib/pads/textural/pad_glass.vibe",
+      "sourcePath": "pads/textural/pad_glass.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.45
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_metallic",
+      "type": "instrument",
+      "description": "Genre: Industrial, Ambient | Character: Metallic pad - cold and resonant",
+      "category": "pads",
+      "subcategory": "textural",
+      "importPath": "stdlib/pads/textural/pad_metallic.vibe",
+      "sourcePath": "pads/textural/pad_metallic.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.45
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_underwater",
+      "type": "instrument",
+      "description": "Genre: Ambient, Soundscape | Character: Underwater pad - muffled and deep",
+      "category": "pads",
+      "subcategory": "textural",
+      "importPath": "stdlib/pads/textural/pad_underwater.vibe",
+      "sourcePath": "pads/textural/pad_underwater.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
       "name": "dld",
       "type": "instrument",
       "description": "kind=processor | category=delays | flavor=dld | inputs=in_a:1,in_b:1,return_a:1,return_b:1 | outputs=out_a:1,out_b:1,send_a:1,send_b:1,clock:kr,loop_a:kr,loop_b:kr | params=ping_hz,ping_lock,cft_ms,time_a,feedback_a,delay_feed_a,mix_a,hold_a,reverse_a,clear_a,time_b,feedback_b,delay_feed_b,mix_b,hold_b,reverse_b,clear_b",
@@ -13634,6 +18284,695 @@
         {
           "name": "clear_b",
           "default": 0
+        }
+      ]
+    },
+    {
+      "name": "erica_black_bbd",
+      "type": "instrument",
+      "description": "kind=processor | category=delays | flavor=erica_black_bbd | inputs=in:1 | outputs=out:1 | params=time,time_cv,time_cv_amt,feedback,feedback_cv,feedback_cv_amt,mix,mix_cv,mix_cv_amt,line_blend,color,lfo_rate,lfo_depth,clock_noise",
+      "category": "processors",
+      "subcategory": "delays",
+      "importPath": "stdlib/processors/delays/erica_black_bbd.vibe",
+      "sourcePath": "processors/delays/erica_black_bbd.vibe",
+      "params": [
+        {
+          "name": "time",
+          "default": 200
+        },
+        {
+          "name": "time_cv",
+          "default": 0
+        },
+        {
+          "name": "time_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "feedback",
+          "default": 0.4
+        },
+        {
+          "name": "feedback_cv",
+          "default": 0
+        },
+        {
+          "name": "feedback_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "mix",
+          "default": 0.5
+        },
+        {
+          "name": "mix_cv",
+          "default": 0
+        },
+        {
+          "name": "mix_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "line_blend",
+          "default": 0.5
+        },
+        {
+          "name": "color",
+          "default": 0.5
+        },
+        {
+          "name": "lfo_rate",
+          "default": 0.3
+        },
+        {
+          "name": "lfo_depth",
+          "default": 0.1
+        },
+        {
+          "name": "clock_noise",
+          "default": 0.05
+        }
+      ]
+    },
+    {
+      "name": "mimeophon",
+      "type": "instrument",
+      "description": "kind=processor | category=delays | flavor=mimeophon | inputs=in:2 | outputs=out:2 | params=time,zone,repeats,skew,color,halo,halftime,mix,level",
+      "category": "processors",
+      "subcategory": "delays",
+      "importPath": "stdlib/processors/delays/mimeophon.vibe",
+      "sourcePath": "processors/delays/mimeophon.vibe",
+      "params": [
+        {
+          "name": "time",
+          "default": 0.25
+        },
+        {
+          "name": "zone",
+          "default": 0
+        },
+        {
+          "name": "repeats",
+          "default": 0.45
+        },
+        {
+          "name": "skew",
+          "default": 0.15
+        },
+        {
+          "name": "color",
+          "default": 0
+        },
+        {
+          "name": "halo",
+          "default": 0.25
+        },
+        {
+          "name": "halftime",
+          "default": 0
+        },
+        {
+          "name": "mix",
+          "default": 0.35
+        },
+        {
+          "name": "level",
+          "default": 0.9
+        }
+      ]
+    },
+    {
+      "name": "rainmaker",
+      "type": "instrument",
+      "description": "kind=processor | category=delays | flavor=rainmaker | inputs=in:2 | outputs=out:2",
+      "category": "processors",
+      "subcategory": "delays",
+      "importPath": "stdlib/processors/delays/rainmaker.vibe",
+      "sourcePath": "processors/delays/rainmaker.vibe",
+      "params": [
+        {
+          "name": "time",
+          "default": 500
+        },
+        {
+          "name": "grid",
+          "default": 16
+        },
+        {
+          "name": "feedback",
+          "default": 0.4
+        },
+        {
+          "name": "feedback_pitch",
+          "default": 0
+        },
+        {
+          "name": "feedback_tone",
+          "default": 0.5
+        },
+        {
+          "name": "reverse",
+          "default": 0
+        },
+        {
+          "name": "wet_dry",
+          "default": 0.5
+        },
+        {
+          "name": "tap_level_1",
+          "default": 0.5
+        },
+        {
+          "name": "tap_level_2",
+          "default": 0.48
+        },
+        {
+          "name": "tap_level_3",
+          "default": 0.46
+        },
+        {
+          "name": "tap_level_4",
+          "default": 0.44
+        },
+        {
+          "name": "tap_level_5",
+          "default": 0.42
+        },
+        {
+          "name": "tap_level_6",
+          "default": 0.4
+        },
+        {
+          "name": "tap_level_7",
+          "default": 0.38
+        },
+        {
+          "name": "tap_level_8",
+          "default": 0.36
+        },
+        {
+          "name": "tap_level_9",
+          "default": 0.34
+        },
+        {
+          "name": "tap_level_10",
+          "default": 0.32
+        },
+        {
+          "name": "tap_level_11",
+          "default": 0.3
+        },
+        {
+          "name": "tap_level_12",
+          "default": 0.28
+        },
+        {
+          "name": "tap_level_13",
+          "default": 0.26
+        },
+        {
+          "name": "tap_level_14",
+          "default": 0.24
+        },
+        {
+          "name": "tap_level_15",
+          "default": 0.22
+        },
+        {
+          "name": "tap_level_16",
+          "default": 0.2
+        },
+        {
+          "name": "tap_pan_1",
+          "default": -1
+        },
+        {
+          "name": "tap_pan_2",
+          "default": 1
+        },
+        {
+          "name": "tap_pan_3",
+          "default": -1
+        },
+        {
+          "name": "tap_pan_4",
+          "default": 1
+        },
+        {
+          "name": "tap_pan_5",
+          "default": -1
+        },
+        {
+          "name": "tap_pan_6",
+          "default": 1
+        },
+        {
+          "name": "tap_pan_7",
+          "default": -1
+        },
+        {
+          "name": "tap_pan_8",
+          "default": 1
+        },
+        {
+          "name": "tap_pan_9",
+          "default": -1
+        },
+        {
+          "name": "tap_pan_10",
+          "default": 1
+        },
+        {
+          "name": "tap_pan_11",
+          "default": -1
+        },
+        {
+          "name": "tap_pan_12",
+          "default": 1
+        },
+        {
+          "name": "tap_pan_13",
+          "default": -1
+        },
+        {
+          "name": "tap_pan_14",
+          "default": 1
+        },
+        {
+          "name": "tap_pan_15",
+          "default": -1
+        },
+        {
+          "name": "tap_pan_16",
+          "default": 1
+        },
+        {
+          "name": "tap_filter_cutoff_1",
+          "default": 5000
+        },
+        {
+          "name": "tap_filter_cutoff_2",
+          "default": 5000
+        },
+        {
+          "name": "tap_filter_cutoff_3",
+          "default": 5000
+        },
+        {
+          "name": "tap_filter_cutoff_4",
+          "default": 5000
+        },
+        {
+          "name": "tap_filter_cutoff_5",
+          "default": 5000
+        },
+        {
+          "name": "tap_filter_cutoff_6",
+          "default": 5000
+        },
+        {
+          "name": "tap_filter_cutoff_7",
+          "default": 5000
+        },
+        {
+          "name": "tap_filter_cutoff_8",
+          "default": 5000
+        },
+        {
+          "name": "tap_filter_cutoff_9",
+          "default": 5000
+        },
+        {
+          "name": "tap_filter_cutoff_10",
+          "default": 5000
+        },
+        {
+          "name": "tap_filter_cutoff_11",
+          "default": 5000
+        },
+        {
+          "name": "tap_filter_cutoff_12",
+          "default": 5000
+        },
+        {
+          "name": "tap_filter_cutoff_13",
+          "default": 5000
+        },
+        {
+          "name": "tap_filter_cutoff_14",
+          "default": 5000
+        },
+        {
+          "name": "tap_filter_cutoff_15",
+          "default": 5000
+        },
+        {
+          "name": "tap_filter_cutoff_16",
+          "default": 5000
+        },
+        {
+          "name": "tap_filter_q_1",
+          "default": 0.5
+        },
+        {
+          "name": "tap_filter_q_2",
+          "default": 0.5
+        },
+        {
+          "name": "tap_filter_q_3",
+          "default": 0.5
+        },
+        {
+          "name": "tap_filter_q_4",
+          "default": 0.5
+        },
+        {
+          "name": "tap_filter_q_5",
+          "default": 0.5
+        },
+        {
+          "name": "tap_filter_q_6",
+          "default": 0.5
+        },
+        {
+          "name": "tap_filter_q_7",
+          "default": 0.5
+        },
+        {
+          "name": "tap_filter_q_8",
+          "default": 0.5
+        },
+        {
+          "name": "tap_filter_q_9",
+          "default": 0.5
+        },
+        {
+          "name": "tap_filter_q_10",
+          "default": 0.5
+        },
+        {
+          "name": "tap_filter_q_11",
+          "default": 0.5
+        },
+        {
+          "name": "tap_filter_q_12",
+          "default": 0.5
+        },
+        {
+          "name": "tap_filter_q_13",
+          "default": 0.5
+        },
+        {
+          "name": "tap_filter_q_14",
+          "default": 0.5
+        },
+        {
+          "name": "tap_filter_q_15",
+          "default": 0.5
+        },
+        {
+          "name": "tap_filter_q_16",
+          "default": 0.5
+        },
+        {
+          "name": "tap_filter_type_1",
+          "default": 0
+        },
+        {
+          "name": "tap_filter_type_2",
+          "default": 0
+        },
+        {
+          "name": "tap_filter_type_3",
+          "default": 0
+        },
+        {
+          "name": "tap_filter_type_4",
+          "default": 0
+        },
+        {
+          "name": "tap_filter_type_5",
+          "default": 0
+        },
+        {
+          "name": "tap_filter_type_6",
+          "default": 0
+        },
+        {
+          "name": "tap_filter_type_7",
+          "default": 0
+        },
+        {
+          "name": "tap_filter_type_8",
+          "default": 0
+        },
+        {
+          "name": "tap_filter_type_9",
+          "default": 0
+        },
+        {
+          "name": "tap_filter_type_10",
+          "default": 0
+        },
+        {
+          "name": "tap_filter_type_11",
+          "default": 0
+        },
+        {
+          "name": "tap_filter_type_12",
+          "default": 0
+        },
+        {
+          "name": "tap_filter_type_13",
+          "default": 0
+        },
+        {
+          "name": "tap_filter_type_14",
+          "default": 0
+        },
+        {
+          "name": "tap_filter_type_15",
+          "default": 0
+        },
+        {
+          "name": "tap_filter_type_16",
+          "default": 0
+        },
+        {
+          "name": "tap_pitch_1",
+          "default": 0
+        },
+        {
+          "name": "tap_pitch_2",
+          "default": 0
+        },
+        {
+          "name": "tap_pitch_3",
+          "default": 0
+        },
+        {
+          "name": "tap_pitch_4",
+          "default": 0
+        },
+        {
+          "name": "tap_pitch_5",
+          "default": 0
+        },
+        {
+          "name": "tap_pitch_6",
+          "default": 0
+        },
+        {
+          "name": "tap_pitch_7",
+          "default": 0
+        },
+        {
+          "name": "tap_pitch_8",
+          "default": 0
+        },
+        {
+          "name": "tap_pitch_9",
+          "default": 0
+        },
+        {
+          "name": "tap_pitch_10",
+          "default": 0
+        },
+        {
+          "name": "tap_pitch_11",
+          "default": 0
+        },
+        {
+          "name": "tap_pitch_12",
+          "default": 0
+        },
+        {
+          "name": "tap_pitch_13",
+          "default": 0
+        },
+        {
+          "name": "tap_pitch_14",
+          "default": 0
+        },
+        {
+          "name": "tap_pitch_15",
+          "default": 0
+        },
+        {
+          "name": "tap_pitch_16",
+          "default": 0
+        },
+        {
+          "name": "tap_detune_1",
+          "default": 0
+        },
+        {
+          "name": "tap_detune_2",
+          "default": 0
+        },
+        {
+          "name": "tap_detune_3",
+          "default": 0
+        },
+        {
+          "name": "tap_detune_4",
+          "default": 0
+        },
+        {
+          "name": "tap_detune_5",
+          "default": 0
+        },
+        {
+          "name": "tap_detune_6",
+          "default": 0
+        },
+        {
+          "name": "tap_detune_7",
+          "default": 0
+        },
+        {
+          "name": "tap_detune_8",
+          "default": 0
+        },
+        {
+          "name": "tap_detune_9",
+          "default": 0
+        },
+        {
+          "name": "tap_detune_10",
+          "default": 0
+        },
+        {
+          "name": "tap_detune_11",
+          "default": 0
+        },
+        {
+          "name": "tap_detune_12",
+          "default": 0
+        },
+        {
+          "name": "tap_detune_13",
+          "default": 0
+        },
+        {
+          "name": "tap_detune_14",
+          "default": 0
+        },
+        {
+          "name": "tap_detune_15",
+          "default": 0
+        },
+        {
+          "name": "tap_detune_16",
+          "default": 0
+        },
+        {
+          "name": "tap_mute_1",
+          "default": 0
+        },
+        {
+          "name": "tap_mute_2",
+          "default": 0
+        },
+        {
+          "name": "tap_mute_3",
+          "default": 0
+        },
+        {
+          "name": "tap_mute_4",
+          "default": 0
+        },
+        {
+          "name": "tap_mute_5",
+          "default": 0
+        },
+        {
+          "name": "tap_mute_6",
+          "default": 0
+        },
+        {
+          "name": "tap_mute_7",
+          "default": 0
+        },
+        {
+          "name": "tap_mute_8",
+          "default": 0
+        },
+        {
+          "name": "tap_mute_9",
+          "default": 0
+        },
+        {
+          "name": "tap_mute_10",
+          "default": 0
+        },
+        {
+          "name": "tap_mute_11",
+          "default": 0
+        },
+        {
+          "name": "tap_mute_12",
+          "default": 0
+        },
+        {
+          "name": "tap_mute_13",
+          "default": 0
+        },
+        {
+          "name": "tap_mute_14",
+          "default": 0
+        },
+        {
+          "name": "tap_mute_15",
+          "default": 0
+        },
+        {
+          "name": "tap_mute_16",
+          "default": 0
+        },
+        {
+          "name": "comb_size",
+          "default": 100
+        },
+        {
+          "name": "comb_feedback",
+          "default": 0.5
+        },
+        {
+          "name": "comb_taps",
+          "default": 8
+        },
+        {
+          "name": "comb_density",
+          "default": 0.5
+        },
+        {
+          "name": "comb_nonlinear",
+          "default": 0.2
+        },
+        {
+          "name": "comb_mix",
+          "default": 0.3
         }
       ]
     },
@@ -13725,6 +19064,92 @@
         {
           "name": "env_decay",
           "default": 0.05
+        }
+      ]
+    },
+    {
+      "name": "ufold",
+      "type": "instrument",
+      "description": "kind=processor | category=distortion | flavor=ufold | inputs=in:1 | outputs=out:1 | params=folds,folds_cv,folds_cv_amt,symmetry,symmetry_cv,symmetry_cv_amt,stages,level",
+      "category": "processors",
+      "subcategory": "distortion",
+      "importPath": "stdlib/processors/distortion/ufold.vibe",
+      "sourcePath": "processors/distortion/ufold.vibe",
+      "params": [
+        {
+          "name": "folds",
+          "default": 0.3
+        },
+        {
+          "name": "folds_cv",
+          "default": 0
+        },
+        {
+          "name": "folds_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "symmetry",
+          "default": 0
+        },
+        {
+          "name": "symmetry_cv",
+          "default": 0
+        },
+        {
+          "name": "symmetry_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "stages",
+          "default": 4
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "dxg",
+      "type": "instrument",
+      "description": "kind=processor | category=dynamics | flavor=dxg | inputs=ch1:2,strike1:1,ch2:2,strike2:1,aux:2 | outputs=out:2 | params=ctrl1,ctrl2,strike_level,strike_decay,ch1_gain,ch2_gain,aux_gain,level",
+      "category": "processors",
+      "subcategory": "dynamics",
+      "importPath": "stdlib/processors/dynamics/dxg.vibe",
+      "sourcePath": "processors/dynamics/dxg.vibe",
+      "params": [
+        {
+          "name": "ctrl1",
+          "default": 0.75
+        },
+        {
+          "name": "ctrl2",
+          "default": 0.75
+        },
+        {
+          "name": "strike_level",
+          "default": 0.8
+        },
+        {
+          "name": "strike_decay",
+          "default": 0.45
+        },
+        {
+          "name": "ch1_gain",
+          "default": 0.8
+        },
+        {
+          "name": "ch2_gain",
+          "default": 0.8
+        },
+        {
+          "name": "aux_gain",
+          "default": 0.8
+        },
+        {
+          "name": "level",
+          "default": 0.85
         }
       ]
     },
@@ -13855,6 +19280,166 @@
         },
         {
           "name": "even_gain",
+          "default": 1
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "erica_polivoks_vcf",
+      "type": "instrument",
+      "description": "kind=processor | category=filters | flavor=erica_polivoks_vcf | inputs=in:1 | outputs=out:1 | params=cutoff,resonance,mode,input_gain,cv1_amt,cv2_amt,cv1,cv2,drive,level",
+      "category": "processors",
+      "subcategory": "filters",
+      "importPath": "stdlib/processors/filters/erica_polivoks_vcf.vibe",
+      "sourcePath": "processors/filters/erica_polivoks_vcf.vibe",
+      "params": [
+        {
+          "name": "cutoff",
+          "default": 1000
+        },
+        {
+          "name": "resonance",
+          "default": 0.5
+        },
+        {
+          "name": "mode",
+          "default": 0
+        },
+        {
+          "name": "input_gain",
+          "default": 1
+        },
+        {
+          "name": "cv1_amt",
+          "default": 0
+        },
+        {
+          "name": "cv2_amt",
+          "default": 0
+        },
+        {
+          "name": "cv1",
+          "default": 0
+        },
+        {
+          "name": "cv2",
+          "default": 0
+        },
+        {
+          "name": "drive",
+          "default": 0.2
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lowpass_mono",
+      "type": "instrument",
+      "description": "kind=processor | category=filters | flavor=lowpass_mono | inputs=in:1 | outputs=out:1 | params=cutoff,resonance,mix,level",
+      "category": "processors",
+      "subcategory": "filters",
+      "importPath": "stdlib/processors/filters/lowpass_mono.vibe",
+      "sourcePath": "processors/filters/lowpass_mono.vibe",
+      "params": [
+        {
+          "name": "cutoff",
+          "default": 2000
+        },
+        {
+          "name": "resonance",
+          "default": 0.5
+        },
+        {
+          "name": "mix",
+          "default": 1
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lowpass_stereo",
+      "type": "instrument",
+      "description": "kind=processor | category=filters | flavor=lowpass_stereo | inputs=in:2 | outputs=out:2 | params=cutoff,resonance,mix,level",
+      "category": "processors",
+      "subcategory": "filters",
+      "importPath": "stdlib/processors/filters/lowpass_stereo.vibe",
+      "sourcePath": "processors/filters/lowpass_stereo.vibe",
+      "params": [
+        {
+          "name": "cutoff",
+          "default": 2000
+        },
+        {
+          "name": "resonance",
+          "default": 0.5
+        },
+        {
+          "name": "mix",
+          "default": 1
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "qpas",
+      "type": "instrument",
+      "description": "kind=processor | category=filters | flavor=qpas | inputs=in:2 | outputs=out:2 | params=cutoff,q,radiate,smile,frown,q_plus,q_minus,mode,input_gain,mix,level",
+      "category": "processors",
+      "subcategory": "filters",
+      "importPath": "stdlib/processors/filters/qpas.vibe",
+      "sourcePath": "processors/filters/qpas.vibe",
+      "params": [
+        {
+          "name": "cutoff",
+          "default": 1200
+        },
+        {
+          "name": "q",
+          "default": 0.7222
+        },
+        {
+          "name": "radiate",
+          "default": 0.25
+        },
+        {
+          "name": "smile",
+          "default": 0.5
+        },
+        {
+          "name": "frown",
+          "default": 0.5
+        },
+        {
+          "name": "q_plus",
+          "default": 0
+        },
+        {
+          "name": "q_minus",
+          "default": 0
+        },
+        {
+          "name": "mode",
+          "default": 0
+        },
+        {
+          "name": "input_gain",
+          "default": 0.8
+        },
+        {
+          "name": "mix",
           "default": 1
         },
         {
@@ -14039,6 +19624,679 @@
         {
           "name": "transpose8",
           "default": 0
+        }
+      ]
+    },
+    {
+      "name": "erica_black_hole_dsp",
+      "type": "instrument",
+      "description": "kind=processor | category=fx | flavor=erica_black_hole_dsp | inputs=in:2 | outputs=out:2 | params=program,param1,param2,rate,mix,cv_assign,cv,cv_amt",
+      "category": "processors",
+      "subcategory": "fx",
+      "importPath": "stdlib/processors/fx/erica_black_hole_dsp.vibe",
+      "sourcePath": "processors/fx/erica_black_hole_dsp.vibe",
+      "params": [
+        {
+          "name": "program",
+          "default": 0
+        },
+        {
+          "name": "param1",
+          "default": 0.5
+        },
+        {
+          "name": "param2",
+          "default": 0.5
+        },
+        {
+          "name": "rate",
+          "default": 0.5
+        },
+        {
+          "name": "mix",
+          "default": 0.5
+        },
+        {
+          "name": "cv_assign",
+          "default": 1
+        },
+        {
+          "name": "cv",
+          "default": 0
+        },
+        {
+          "name": "cv_amt",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "looper_audio",
+      "type": "instrument",
+      "description": "kind=processor | category=loopers | flavor=looper_audio | inputs=in:1 | outputs=out:1 | params=bufnum,rec,play,overdub,clear,offset,head,feedback,level,threshold,silence_threshold",
+      "category": "processors",
+      "subcategory": "loopers",
+      "importPath": "stdlib/processors/loopers/looper_audio.vibe",
+      "sourcePath": "processors/loopers/looper_audio.vibe",
+      "params": [
+        {
+          "name": "bufnum",
+          "default": 0
+        },
+        {
+          "name": "rec",
+          "default": 0
+        },
+        {
+          "name": "play",
+          "default": 0
+        },
+        {
+          "name": "overdub",
+          "default": 0
+        },
+        {
+          "name": "clear",
+          "default": 0
+        },
+        {
+          "name": "offset",
+          "default": 0
+        },
+        {
+          "name": "head",
+          "default": 0
+        },
+        {
+          "name": "feedback",
+          "default": 1
+        },
+        {
+          "name": "level",
+          "default": 1
+        },
+        {
+          "name": "threshold",
+          "default": 0.01
+        },
+        {
+          "name": "silence_threshold",
+          "default": 0.003
+        }
+      ],
+      "availability": "native"
+    },
+    {
+      "name": "looper_audio_stereo",
+      "type": "instrument",
+      "description": "kind=processor | category=loopers | flavor=looper_audio | inputs=in:1 | outputs=out:1 | params=bufnum,rec,play,overdub,clear,offset,head,feedback,level,threshold,silence_threshold",
+      "category": "processors",
+      "subcategory": "loopers",
+      "importPath": "stdlib/processors/loopers/looper_audio.vibe",
+      "sourcePath": "processors/loopers/looper_audio.vibe",
+      "params": [
+        {
+          "name": "bufnum",
+          "default": 0
+        },
+        {
+          "name": "rec",
+          "default": 0
+        },
+        {
+          "name": "play",
+          "default": 0
+        },
+        {
+          "name": "overdub",
+          "default": 0
+        },
+        {
+          "name": "clear",
+          "default": 0
+        },
+        {
+          "name": "offset",
+          "default": 0
+        },
+        {
+          "name": "head",
+          "default": 0
+        },
+        {
+          "name": "feedback",
+          "default": 1
+        },
+        {
+          "name": "level",
+          "default": 1
+        },
+        {
+          "name": "threshold",
+          "default": 0.01
+        },
+        {
+          "name": "silence_threshold",
+          "default": 0.003
+        }
+      ],
+      "availability": "native"
+    },
+    {
+      "name": "crossfade_stereo",
+      "type": "instrument",
+      "description": "kind=processor | category=mixers | flavor=crossfade_stereo | inputs=a:2,b:2 | outputs=out:2 | params=fade,level",
+      "category": "processors",
+      "subcategory": "mixers",
+      "importPath": "stdlib/processors/mixers/crossfade_stereo.vibe",
+      "sourcePath": "processors/mixers/crossfade_stereo.vibe",
+      "params": [
+        {
+          "name": "fade",
+          "default": 0.5
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "erica_black_output",
+      "type": "instrument",
+      "description": "kind=processor | category=mixers | flavor=erica_black_output | inputs=in1:1,in2:1,in3:1 | outputs=out:2 | params=level1,level2,level3,pan1,pan2,pan3,pan3_cv_amt,pan3_cv,master,phones_level,limit",
+      "category": "processors",
+      "subcategory": "mixers",
+      "importPath": "stdlib/processors/mixers/erica_black_output.vibe",
+      "sourcePath": "processors/mixers/erica_black_output.vibe",
+      "params": [
+        {
+          "name": "level1",
+          "default": 0.7
+        },
+        {
+          "name": "level2",
+          "default": 0.7
+        },
+        {
+          "name": "level3",
+          "default": 0.7
+        },
+        {
+          "name": "pan1",
+          "default": 0
+        },
+        {
+          "name": "pan2",
+          "default": 0
+        },
+        {
+          "name": "pan3",
+          "default": 0
+        },
+        {
+          "name": "pan3_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "pan3_cv",
+          "default": 0
+        },
+        {
+          "name": "master",
+          "default": 0.8
+        },
+        {
+          "name": "phones_level",
+          "default": 0.5
+        },
+        {
+          "name": "limit",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "erica_quad_vca2",
+      "type": "instrument",
+      "description": "kind=processor | category=mixers | flavor=erica_quad_vca2 | inputs=in1:1,in2:1,in3:1,in4:1 | outputs=out:1,out1:1,out2:1,out3:1,out4:1 | params=level_1,bias_1,cv_1,curve_1,level_2,bias_2,cv_2,curve_2,level_3,bias_3,cv_3,curve_3,level_4,bias_4,cv_4,curve_4",
+      "category": "processors",
+      "subcategory": "mixers",
+      "importPath": "stdlib/processors/mixers/erica_quad_vca2.vibe",
+      "sourcePath": "processors/mixers/erica_quad_vca2.vibe",
+      "params": [
+        {
+          "name": "level_1",
+          "default": 0.7
+        },
+        {
+          "name": "bias_1",
+          "default": 0
+        },
+        {
+          "name": "cv_1",
+          "default": 0
+        },
+        {
+          "name": "curve_1",
+          "default": 0
+        },
+        {
+          "name": "level_2",
+          "default": 0.7
+        },
+        {
+          "name": "bias_2",
+          "default": 0
+        },
+        {
+          "name": "cv_2",
+          "default": 0
+        },
+        {
+          "name": "curve_2",
+          "default": 0
+        },
+        {
+          "name": "level_3",
+          "default": 0.7
+        },
+        {
+          "name": "bias_3",
+          "default": 0
+        },
+        {
+          "name": "cv_3",
+          "default": 0
+        },
+        {
+          "name": "curve_3",
+          "default": 0
+        },
+        {
+          "name": "level_4",
+          "default": 0.7
+        },
+        {
+          "name": "bias_4",
+          "default": 0
+        },
+        {
+          "name": "cv_4",
+          "default": 0
+        },
+        {
+          "name": "curve_4",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "mixer4_stereo",
+      "type": "instrument",
+      "description": "kind=processor | category=mixers | flavor=mixer4_stereo | inputs=ch1:2,ch2:2,ch3:2,ch4:2 | outputs=out:2 | params=ch1_gain,ch2_gain,ch3_gain,ch4_gain,level",
+      "category": "processors",
+      "subcategory": "mixers",
+      "importPath": "stdlib/processors/mixers/mixer4_stereo.vibe",
+      "sourcePath": "processors/mixers/mixer4_stereo.vibe",
+      "params": [
+        {
+          "name": "ch1_gain",
+          "default": 1
+        },
+        {
+          "name": "ch2_gain",
+          "default": 1
+        },
+        {
+          "name": "ch3_gain",
+          "default": 1
+        },
+        {
+          "name": "ch4_gain",
+          "default": 1
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "x_pan",
+      "type": "instrument",
+      "description": "kind=processor | category=mixers | flavor=x_pan | inputs=ch1_a:1,ch1_b:1,ch2_a:1,ch2_b:1,aux:2 | outputs=out:2 | params=ch1_fade,ch1_pan,ch1_gain,ch2_fade,ch2_pan,ch2_gain,aux_gain,level",
+      "category": "processors",
+      "subcategory": "mixers",
+      "importPath": "stdlib/processors/mixers/x_pan.vibe",
+      "sourcePath": "processors/mixers/x_pan.vibe",
+      "params": [
+        {
+          "name": "ch1_fade",
+          "default": 0
+        },
+        {
+          "name": "ch1_pan",
+          "default": -0.25
+        },
+        {
+          "name": "ch1_gain",
+          "default": 0.7
+        },
+        {
+          "name": "ch2_fade",
+          "default": 0
+        },
+        {
+          "name": "ch2_pan",
+          "default": 0.25
+        },
+        {
+          "name": "ch2_gain",
+          "default": 0.7
+        },
+        {
+          "name": "aux_gain",
+          "default": 0.8
+        },
+        {
+          "name": "level",
+          "default": 0.85
+        }
+      ]
+    },
+    {
+      "name": "ring_mod_mono",
+      "type": "instrument",
+      "description": "kind=processor | category=modulation | flavor=ring_mod_mono | inputs=carrier:1,modulator:1 | outputs=out:1 | params=mix,level",
+      "category": "processors",
+      "subcategory": "modulation",
+      "importPath": "stdlib/processors/modulation/ring_mod_mono.vibe",
+      "sourcePath": "processors/modulation/ring_mod_mono.vibe",
+      "params": [
+        {
+          "name": "mix",
+          "default": 1
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "ring_mod_stereo",
+      "type": "instrument",
+      "description": "kind=processor | category=modulation | flavor=ring_mod_stereo | inputs=carrier:2,modulator:2 | outputs=out:2 | params=mix,level",
+      "category": "processors",
+      "subcategory": "modulation",
+      "importPath": "stdlib/processors/modulation/ring_mod_stereo.vibe",
+      "sourcePath": "processors/modulation/ring_mod_stereo.vibe",
+      "params": [
+        {
+          "name": "mix",
+          "default": 1
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "passthrough_mono",
+      "type": "instrument",
+      "description": "kind=processor | category=utility | flavor=passthrough_mono | inputs=in:1 | outputs=out:1 | params=level",
+      "category": "processors",
+      "subcategory": "utility",
+      "importPath": "stdlib/processors/utility/passthrough_mono.vibe",
+      "sourcePath": "processors/utility/passthrough_mono.vibe",
+      "params": [
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "passthrough_stereo",
+      "type": "instrument",
+      "description": "kind=processor | category=utility | flavor=passthrough_stereo | inputs=in:2 | outputs=out:2 | params=level",
+      "category": "processors",
+      "subcategory": "utility",
+      "importPath": "stdlib/processors/utility/passthrough_stereo.vibe",
+      "sourcePath": "processors/utility/passthrough_stereo.vibe",
+      "params": [
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "verbos_amp_tone",
+      "type": "instrument",
+      "description": "kind=processor | category=utility | flavor=verbos_amp_tone | inputs=in:1 | outputs=out:1 | params=gain,cutoff,resonance,cutoff_cv_amt,cutoff_cv,amp,lin_cv_amt,lin_cv,exp_cv_amt,exp_cv,drive,level",
+      "category": "processors",
+      "subcategory": "utility",
+      "importPath": "stdlib/processors/utility/verbos_amp_tone.vibe",
+      "sourcePath": "processors/utility/verbos_amp_tone.vibe",
+      "params": [
+        {
+          "name": "gain",
+          "default": 1
+        },
+        {
+          "name": "cutoff",
+          "default": 8000
+        },
+        {
+          "name": "resonance",
+          "default": 0.3
+        },
+        {
+          "name": "cutoff_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "cutoff_cv",
+          "default": 0
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "lin_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "lin_cv",
+          "default": 0
+        },
+        {
+          "name": "exp_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "exp_cv",
+          "default": 0
+        },
+        {
+          "name": "drive",
+          "default": 0.1
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "chip_noise",
+      "type": "instrument",
+      "description": "Genre: Chiptune, 8-bit | Character: Chip noise channel for drums/sfx",
+      "category": "retro",
+      "subcategory": null,
+      "importPath": "stdlib/retro/chip_noise.vibe",
+      "sourcePath": "retro/chip_noise.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 8000
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "chip_pulse",
+      "type": "instrument",
+      "description": "Genre: Chiptune, 8-bit | Character: Classic pulse wave with variable duty",
+      "category": "retro",
+      "subcategory": null,
+      "importPath": "stdlib/retro/chip_pulse.vibe",
+      "sourcePath": "retro/chip_pulse.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "duty",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "chip_triangle",
+      "type": "instrument",
+      "description": "Genre: Chiptune, 8-bit | Character: NES-style triangle wave bass",
+      "category": "retro",
+      "subcategory": null,
+      "importPath": "stdlib/retro/chip_triangle.vibe",
+      "sourcePath": "retro/chip_triangle.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.7
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "sfx_coin",
+      "type": "instrument",
+      "description": "Genre: Video Game, Chiptune | Character: Coin collect sound effect",
+      "category": "retro",
+      "subcategory": null,
+      "importPath": "stdlib/retro/sfx_coin.vibe",
+      "sourcePath": "retro/sfx_coin.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 1200
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "sfx_jump",
+      "type": "instrument",
+      "description": "Genre: Video Game, Chiptune | Character: Jump sound effect",
+      "category": "retro",
+      "subcategory": null,
+      "importPath": "stdlib/retro/sfx_jump.vibe",
+      "sourcePath": "retro/sfx_jump.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 150
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "sfx_laser",
+      "type": "instrument",
+      "description": "Genre: Video Game, Chiptune | Character: Laser/shoot sound effect",
+      "category": "retro",
+      "subcategory": null,
+      "importPath": "stdlib/retro/sfx_laser.vibe",
+      "sourcePath": "retro/sfx_laser.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 800
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "sfx_powerup",
+      "type": "instrument",
+      "description": "Genre: Video Game, Chiptune | Character: Power-up ascending sound",
+      "category": "retro",
+      "subcategory": null,
+      "importPath": "stdlib/retro/sfx_powerup.vibe",
+      "sourcePath": "retro/sfx_powerup.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 200
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "synth_80s_brass",
+      "type": "instrument",
+      "description": "Genre: Synthwave, 80s | Character: Classic 80s brass stab",
+      "category": "retro",
+      "subcategory": null,
+      "importPath": "stdlib/retro/synth_80s_brass.vibe",
+      "sourcePath": "retro/synth_80s_brass.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
         }
       ]
     },
@@ -16483,6 +22741,51 @@
       ]
     },
     {
+      "name": "click_high",
+      "type": "instrument",
+      "description": "Utility: Click track for timing reference",
+      "category": "utility",
+      "subcategory": null,
+      "importPath": "stdlib/utility/click_track.vibe",
+      "sourcePath": "utility/click_track.vibe",
+      "params": [
+        {
+          "name": "amp",
+          "default": 0.6
+        }
+      ]
+    },
+    {
+      "name": "click_low",
+      "type": "instrument",
+      "description": "Utility: Click track for timing reference",
+      "category": "utility",
+      "subcategory": null,
+      "importPath": "stdlib/utility/click_track.vibe",
+      "sourcePath": "utility/click_track.vibe",
+      "params": [
+        {
+          "name": "amp",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "click_wood",
+      "type": "instrument",
+      "description": "Utility: Click track for timing reference",
+      "category": "utility",
+      "subcategory": null,
+      "importPath": "stdlib/utility/click_track.vibe",
+      "sourcePath": "utility/click_track.vibe",
+      "params": [
+        {
+          "name": "amp",
+          "default": 0.55
+        }
+      ]
+    },
+    {
       "name": "crackle_gen",
       "type": "instrument",
       "description": "Noise Generators",
@@ -16648,6 +22951,82 @@
       ]
     },
     {
+      "name": "metronome",
+      "type": "instrument",
+      "description": "Metronome Click",
+      "category": "utility",
+      "subcategory": null,
+      "importPath": "stdlib/utility/metronome.vibe",
+      "sourcePath": "utility/metronome.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 1000
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "metronome_accent",
+      "type": "instrument",
+      "description": "Metronome Click",
+      "category": "utility",
+      "subcategory": null,
+      "importPath": "stdlib/utility/metronome.vibe",
+      "sourcePath": "utility/metronome.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 1500
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        }
+      ]
+    },
+    {
+      "name": "noise_pink",
+      "type": "instrument",
+      "description": "Utility: Pure pink noise generator",
+      "category": "utility",
+      "subcategory": null,
+      "importPath": "stdlib/utility/noise_pink.vibe",
+      "sourcePath": "utility/noise_pink.vibe",
+      "params": [
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "noise_white",
+      "type": "instrument",
+      "description": "Utility: Pure white noise generator",
+      "category": "utility",
+      "subcategory": null,
+      "importPath": "stdlib/utility/noise_white.vibe",
+      "sourcePath": "utility/noise_white.vibe",
+      "params": [
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
       "name": "pink_noise_gen",
       "type": "instrument",
       "description": "Noise Generators",
@@ -16663,6 +23042,94 @@
         {
           "name": "gate",
           "default": 1
+        }
+      ]
+    },
+    {
+      "name": "saw_test",
+      "type": "instrument",
+      "description": "Utility: Oscilloscope calibration and test tones",
+      "category": "utility",
+      "subcategory": null,
+      "importPath": "stdlib/utility/oscilloscope_tones.vibe",
+      "sourcePath": "utility/oscilloscope_tones.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.35
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "silence",
+      "type": "instrument",
+      "description": "Utility: Silent placeholder for routing",
+      "category": "utility",
+      "subcategory": null,
+      "importPath": "stdlib/utility/silence.vibe",
+      "sourcePath": "utility/silence.vibe",
+      "params": [
+        {
+          "name": "amp",
+          "default": 0
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "square_test",
+      "type": "instrument",
+      "description": "Utility: Oscilloscope calibration and test tones",
+      "category": "utility",
+      "subcategory": null,
+      "importPath": "stdlib/utility/oscilloscope_tones.vibe",
+      "sourcePath": "utility/oscilloscope_tones.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.35
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "sweep_tone",
+      "type": "instrument",
+      "description": "Utility: Oscilloscope calibration and test tones",
+      "category": "utility",
+      "subcategory": null,
+      "importPath": "stdlib/utility/oscilloscope_tones.vibe",
+      "sourcePath": "utility/oscilloscope_tones.vibe",
+      "params": [
+        {
+          "name": "amp",
+          "default": 0.4
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "rate",
+          "default": 0.5
         }
       ]
     },
@@ -16724,6 +23191,101 @@
         {
           "name": "amp",
           "default": 0.3
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "test_sweep",
+      "type": "instrument",
+      "description": "Test Tones",
+      "category": "utility",
+      "subcategory": null,
+      "importPath": "stdlib/utility/test_tones.vibe",
+      "sourcePath": "utility/test_tones.vibe",
+      "params": [
+        {
+          "name": "amp",
+          "default": 0.2
+        }
+      ]
+    },
+    {
+      "name": "tri_test",
+      "type": "instrument",
+      "description": "Utility: Oscilloscope calibration and test tones",
+      "category": "utility",
+      "subcategory": null,
+      "importPath": "stdlib/utility/oscilloscope_tones.vibe",
+      "sourcePath": "utility/oscilloscope_tones.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.4
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "tuner_a432",
+      "type": "instrument",
+      "description": "Utility: Tuning reference tones",
+      "category": "utility",
+      "subcategory": null,
+      "importPath": "stdlib/utility/tuner.vibe",
+      "sourcePath": "utility/tuner.vibe",
+      "params": [
+        {
+          "name": "amp",
+          "default": 0.3
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "tuner_a440",
+      "type": "instrument",
+      "description": "Utility: Tuning reference tones",
+      "category": "utility",
+      "subcategory": null,
+      "importPath": "stdlib/utility/tuner.vibe",
+      "sourcePath": "utility/tuner.vibe",
+      "params": [
+        {
+          "name": "amp",
+          "default": 0.3
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "tuner_e_low",
+      "type": "instrument",
+      "description": "Utility: Tuning reference tones",
+      "category": "utility",
+      "subcategory": null,
+      "importPath": "stdlib/utility/tuner.vibe",
+      "sourcePath": "utility/tuner.vibe",
+      "params": [
+        {
+          "name": "amp",
+          "default": 0.35
         },
         {
           "name": "gate",
@@ -16805,6 +23367,52 @@
       ]
     },
     {
+      "name": "vocal_aaah",
+      "type": "instrument",
+      "description": "Genre: Ambient, Cinematic | Character: \"Aaah\" choir voice",
+      "category": "vocals",
+      "subcategory": null,
+      "importPath": "stdlib/vocals/vocal_aaah.vibe",
+      "sourcePath": "vocals/vocal_aaah.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "vocal_breathy",
+      "type": "instrument",
+      "description": "Genre: Pop, R&B | Character: Breathy vocal texture",
+      "category": "vocals",
+      "subcategory": null,
+      "importPath": "stdlib/vocals/vocal_breathy.vibe",
+      "sourcePath": "vocals/vocal_breathy.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
       "name": "vocal_chop",
       "type": "instrument",
       "description": "Vocal Chop Synth",
@@ -16828,6 +23436,144 @@
         {
           "name": "vowel",
           "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "vocal_eee",
+      "type": "instrument",
+      "description": "Genre: Pop, Electronic | Character: \"Eee\" vowel sound",
+      "category": "vocals",
+      "subcategory": null,
+      "importPath": "stdlib/vocals/vocal_eee.vibe",
+      "sourcePath": "vocals/vocal_eee.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "vocal_falsetto",
+      "type": "instrument",
+      "description": "Genre: Soul, Pop | Character: Light falsetto voice",
+      "category": "vocals",
+      "subcategory": null,
+      "importPath": "stdlib/vocals/vocal_falsetto.vibe",
+      "sourcePath": "vocals/vocal_falsetto.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.45
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "vocal_mmm",
+      "type": "instrument",
+      "description": "Genre: Ambient, Soul | Character: Humming \"Mmm\" sound",
+      "category": "vocals",
+      "subcategory": null,
+      "importPath": "stdlib/vocals/vocal_mmm.vibe",
+      "sourcePath": "vocals/vocal_mmm.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "vocal_oooh",
+      "type": "instrument",
+      "description": "Genre: Ambient, R&B | Character: \"Oooh\" choir voice",
+      "category": "vocals",
+      "subcategory": null,
+      "importPath": "stdlib/vocals/vocal_oooh.vibe",
+      "sourcePath": "vocals/vocal_oooh.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "vocal_operatic",
+      "type": "instrument",
+      "description": "Genre: Classical, Cinematic | Character: Operatic voice",
+      "category": "vocals",
+      "subcategory": null,
+      "importPath": "stdlib/vocals/vocal_operatic.vibe",
+      "sourcePath": "vocals/vocal_operatic.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "vocal_robot",
+      "type": "instrument",
+      "description": "Genre: Electronic, Experimental | Character: Robot voice effect",
+      "category": "vocals",
+      "subcategory": null,
+      "importPath": "stdlib/vocals/vocal_robot.vibe",
+      "sourcePath": "vocals/vocal_robot.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
         }
       ]
     },
@@ -17410,6 +24156,167 @@
       ]
     },
     {
+      "name": "accordion",
+      "type": "instrument",
+      "description": "Genre: Folk, Tango, Zydeco | Character: Accordion/melodeon",
+      "category": "world",
+      "subcategory": null,
+      "importPath": "stdlib/world/accordion.vibe",
+      "sourcePath": "world/accordion.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bagpipe",
+      "type": "instrument",
+      "description": "Genre: Celtic, Scottish | Character: Scottish bagpipe chanter",
+      "category": "world",
+      "subcategory": null,
+      "importPath": "stdlib/world/bagpipe.vibe",
+      "sourcePath": "world/bagpipe.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "balalaika",
+      "type": "instrument",
+      "description": "Region: Russian | Character: Triangular stringed instrument",
+      "category": "world",
+      "subcategory": null,
+      "importPath": "stdlib/world/balalaika.vibe",
+      "sourcePath": "world/balalaika.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "banjo",
+      "type": "instrument",
+      "description": "Region: American | Character: Bright, twangy plucked string",
+      "category": "world",
+      "subcategory": null,
+      "importPath": "stdlib/world/banjo.vibe",
+      "sourcePath": "world/banjo.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bouzouki",
+      "type": "instrument",
+      "description": "Region: Greek | Character: Long-necked lute with metallic tone",
+      "category": "world",
+      "subcategory": null,
+      "importPath": "stdlib/world/bouzouki.vibe",
+      "sourcePath": "world/bouzouki.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "darbuka",
+      "type": "instrument",
+      "description": "Genre: Middle Eastern, Arabic | Character: Darbuka/doumbek hand drum",
+      "category": "world",
+      "subcategory": null,
+      "importPath": "stdlib/world/darbuka.vibe",
+      "sourcePath": "world/darbuka.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 200
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "type",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "didgeridoo",
+      "type": "instrument",
+      "description": "Region: Australian | Character: Deep drone instrument",
+      "category": "world",
+      "subcategory": null,
+      "importPath": "stdlib/world/didgeridoo.vibe",
+      "sourcePath": "world/didgeridoo.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 55
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
       "name": "djembe_bass",
       "type": "instrument",
       "description": "Djembe",
@@ -17467,6 +24374,29 @@
       ]
     },
     {
+      "name": "erhu",
+      "type": "instrument",
+      "description": "Genre: Chinese Traditional | Character: Erhu - Chinese bowed string",
+      "category": "world",
+      "subcategory": null,
+      "importPath": "stdlib/world/erhu.vibe",
+      "sourcePath": "world/erhu.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
       "name": "gamelan_gong",
       "type": "instrument",
       "description": "Gamelan Instruments",
@@ -17513,6 +24443,29 @@
       ]
     },
     {
+      "name": "hang_drum",
+      "type": "instrument",
+      "description": "Region: Swiss | Character: Handpan with bell-like, ethereal tones",
+      "category": "world",
+      "subcategory": null,
+      "importPath": "stdlib/world/hang_drum.vibe",
+      "sourcePath": "world/hang_drum.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
       "name": "kalimba",
       "type": "instrument",
       "description": "Kalimba (Thumb Piano)",
@@ -17536,6 +24489,29 @@
       ]
     },
     {
+      "name": "kora",
+      "type": "instrument",
+      "description": "Genre: West African | Character: Kora - African harp-like instrument",
+      "category": "world",
+      "subcategory": null,
+      "importPath": "stdlib/world/kora.vibe",
+      "sourcePath": "world/kora.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.65
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
       "name": "koto",
       "type": "instrument",
       "description": "Koto",
@@ -17551,6 +24527,98 @@
         {
           "name": "amp",
           "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "mbira",
+      "type": "instrument",
+      "description": "Region: Zimbabwe | Character: Thumb piano with buzzing resonance",
+      "category": "world",
+      "subcategory": null,
+      "importPath": "stdlib/world/mbira.vibe",
+      "sourcePath": "world/mbira.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "ney",
+      "type": "instrument",
+      "description": "Genre: Middle Eastern, Sufi | Character: Ney flute - breathy and haunting",
+      "category": "world",
+      "subcategory": null,
+      "importPath": "stdlib/world/ney.vibe",
+      "sourcePath": "world/ney.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "oud",
+      "type": "instrument",
+      "description": "Genre: Middle Eastern, Arabic | Character: Arabic oud - warm, plucked string",
+      "category": "world",
+      "subcategory": null,
+      "importPath": "stdlib/world/oud.vibe",
+      "sourcePath": "world/oud.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.7
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "santoor",
+      "type": "instrument",
+      "description": "Region: Persian/Indian | Character: Hammered dulcimer with shimmering tone",
+      "category": "world",
+      "subcategory": null,
+      "importPath": "stdlib/world/santoor.vibe",
+      "sourcePath": "world/santoor.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
         },
         {
           "name": "gate",
@@ -17672,12 +24740,59 @@
           "default": 0.6
         }
       ]
+    },
+    {
+      "name": "tin_whistle",
+      "type": "instrument",
+      "description": "Genre: Celtic, Irish | Character: Irish tin whistle",
+      "category": "world",
+      "subcategory": null,
+      "importPath": "stdlib/world/tin_whistle.vibe",
+      "sourcePath": "world/tin_whistle.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 880
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "ukulele",
+      "type": "instrument",
+      "description": "Region: Hawaiian | Character: Small, bright, cheerful plucked string",
+      "category": "world",
+      "subcategory": null,
+      "importPath": "stdlib/world/ukulele.vibe",
+      "sourcePath": "world/ukulele.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
     }
   ],
   "categories": [
     "bass",
     "bells",
     "brass",
+    "cinematic",
     "cv",
     "drums",
     "effects",
@@ -17686,8 +24801,11 @@
     "keys",
     "leads",
     "modern",
+    "modular",
+    "orchestral",
     "pads",
     "processors",
+    "retro",
     "strings",
     "synths",
     "textures",
