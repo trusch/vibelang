@@ -20,7 +20,9 @@
 //! 4. Deleting a group defers the recursive group-node free past the grace
 //!    so gate-released children are not truncated.
 
+use std::collections::HashSet;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -48,6 +50,9 @@ impl std::error::Error for MockError {}
 #[derive(Default)]
 struct BackendState {
     free_log: Mutex<Vec<NodeId>>,
+    failed_frees: Mutex<HashSet<NodeId>>,
+    ended_nodes: Mutex<HashSet<NodeId>>,
+    fail_sync: AtomicBool,
     set_param_log: Mutex<Vec<(NodeId, String, f32)>>,
 }
 
@@ -92,11 +97,12 @@ impl Backend for MockBackend {
     async fn create_synth(
         &self,
         _def: &str,
-        _node: NodeId,
+        node: NodeId,
         _target: NodeId,
         _action: AddAction,
         _params: &ParamMap,
     ) -> Result<(), Self::Error> {
+        self.state.ended_nodes.lock().unwrap().remove(&node);
         Ok(())
     }
 
@@ -110,8 +116,23 @@ impl Backend for MockBackend {
     }
 
     async fn free_node(&self, node: NodeId) -> Result<(), Self::Error> {
+        if self.state.failed_frees.lock().unwrap().contains(&node) {
+            return Err(MockError);
+        }
         self.state.free_log.lock().unwrap().push(node);
         Ok(())
+    }
+
+    fn node_has_ended(&self, node: NodeId) -> bool {
+        self.state.ended_nodes.lock().unwrap().contains(&node)
+    }
+
+    async fn sync(&self) -> Result<(), Self::Error> {
+        if self.state.fail_sync.load(Ordering::Relaxed) {
+            Err(MockError)
+        } else {
+            Ok(())
+        }
     }
 
     async fn run_node(&self, _node: NodeId, _running: bool) -> Result<(), Self::Error> {
@@ -533,4 +554,60 @@ async fn deleted_gateless_voice_is_freed_immediately() {
         !backend.gate_zero_sets().contains(&sounding),
         "no gate=0 is sent to a synth without a gate param"
     );
+}
+
+#[tokio::test]
+async fn reload_reclaim_retries_failed_free_without_reusing_live_bus() {
+    let synth = "reload_reclaim_failure_gated";
+    register_gated_synthdef(synth);
+    let backend = MockBackend::new();
+    let mut runtime = Runtime::new(backend.clone());
+    load_synthdef(&mut runtime, synth).await;
+    apply(&mut runtime, voice_script(synth)).await;
+    let sounding = simulate_sounding_node(&runtime).await;
+    let bus = runtime.state().read().await.voices[&VOICE].output_buses[0].1;
+    backend.state.failed_frees.lock().unwrap().insert(sounding);
+    apply(&mut runtime, group_script()).await;
+    wait_grace_and_tick(&mut runtime).await;
+    {
+        let mut state = runtime.state().write().await;
+        assert_ne!(state.alloc_node_id().unwrap(), sounding);
+        assert_ne!(state.alloc_audio_bus(2).unwrap(), bus);
+    }
+    assert!(!backend.was_freed(sounding));
+    backend.state.failed_frees.lock().unwrap().clear();
+    wait_grace_and_tick(&mut runtime).await;
+    assert!(backend.was_freed(sounding));
+    let mut state = runtime.state().write().await;
+    assert_eq!(state.alloc_node_id().unwrap(), sounding);
+    assert_eq!(state.alloc_audio_bus(2).unwrap(), bus);
+}
+
+#[tokio::test]
+async fn reload_reclaim_keeps_bus_when_retirement_barrier_fails() {
+    let synth = "reload_reclaim_barrier_gated";
+    register_gated_synthdef(synth);
+    let backend = MockBackend::new();
+    let mut runtime = Runtime::new(backend.clone());
+    load_synthdef(&mut runtime, synth).await;
+    apply(&mut runtime, voice_script(synth)).await;
+    let sounding = simulate_sounding_node(&runtime).await;
+    let bus = runtime.state().read().await.voices[&VOICE].output_buses[0].1;
+    apply(&mut runtime, group_script()).await;
+    backend.state.fail_sync.store(true, Ordering::Relaxed);
+    wait_grace_and_tick(&mut runtime).await;
+    assert!(
+        backend.was_freed(sounding),
+        "a sent free alone is not sufficient"
+    );
+    {
+        let mut state = runtime.state().write().await;
+        assert_ne!(state.alloc_node_id().unwrap(), sounding);
+        assert_ne!(state.alloc_audio_bus(2).unwrap(), bus);
+    }
+    backend.state.fail_sync.store(false, Ordering::Relaxed);
+    wait_grace_and_tick(&mut runtime).await;
+    let mut state = runtime.state().write().await;
+    assert_eq!(state.alloc_node_id().unwrap(), sounding);
+    assert_eq!(state.alloc_audio_bus(2).unwrap(), bus);
 }

@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, Notify};
 
 /// Error type for scsynth backend operations.
 #[derive(Debug)]
@@ -353,6 +353,132 @@ impl GraphIntegrity {
     }
 }
 
+/// Runtime IDs may be recycled; OSC IDs must identify one creation for the
+/// entire connection because UDP notifications carry no generation token.
+struct NodeIdentities {
+    next_wire: u32,
+    current: HashMap<NodeId, NodeId>,
+    logical: HashMap<NodeId, NodeId>,
+    ended: HashSet<NodeId>,
+    retired: HashSet<NodeId>,
+}
+
+impl Default for NodeIdentities {
+    fn default() -> Self {
+        Self {
+            next_wire: 1000,
+            current: HashMap::new(),
+            logical: HashMap::new(),
+            ended: HashSet::new(),
+            retired: HashSet::new(),
+        }
+    }
+}
+
+impl NodeIdentities {
+    fn create(&mut self, logical: NodeId) -> Result<NodeId, ScsynthError> {
+        if self
+            .current
+            .get(&logical)
+            .is_some_and(|wire| !self.ended.contains(wire))
+        {
+            return Err(ScsynthError::ConnectionFailed(
+                "node ID still owns an unconfirmed creation".into(),
+            ));
+        }
+        if self.next_wire > i32::MAX as u32 {
+            return Err(ScsynthError::ConnectionFailed(
+                "OSC node IDs exhausted".into(),
+            ));
+        }
+        let wire = NodeId(self.next_wire);
+        self.next_wire += 1;
+        if let Some(old) = self.current.insert(logical, wire) {
+            self.logical.remove(&old);
+            self.ended.remove(&old);
+            self.retired.remove(&old);
+        }
+        self.logical.insert(wire, logical);
+        Ok(wire)
+    }
+
+    fn wire(&self, logical: NodeId) -> NodeId {
+        self.current.get(&logical).copied().unwrap_or(logical)
+    }
+
+    fn logical(&self, wire: NodeId) -> Option<NodeId> {
+        self.logical.get(&wire).copied().or_else(|| {
+            // Root and externally managed system nodes are never allocated here.
+            (wire.raw() < 1000 || wire.raw() >= self.next_wire).then_some(wire)
+        })
+    }
+
+    fn observe_end(&mut self, wire: NodeId) {
+        if self.logical.contains_key(&wire) {
+            self.ended.insert(wire);
+        }
+    }
+
+    fn translate(&self, response: OscResponse) -> Option<OscResponse> {
+        let node = match &response {
+            OscResponse::NodeEnd { node_id, .. }
+            | OscResponse::NodeGo { node_id, .. }
+            | OscResponse::Trigger { node_id, .. } => Some(node_id),
+            _ => None,
+        };
+        if node.is_some_and(|node| self.retired.contains(node)) {
+            return None;
+        }
+        let related = |id| self.logical(id).unwrap_or(id);
+        Some(match response {
+            OscResponse::NodeEnd {
+                node_id,
+                parent_group,
+                prev_node,
+                next_node,
+                is_group,
+                head_node,
+                tail_node,
+            } => OscResponse::NodeEnd {
+                node_id: self.logical(node_id)?,
+                parent_group: related(parent_group),
+                prev_node: related(prev_node),
+                next_node: related(next_node),
+                is_group,
+                head_node: head_node.map(related),
+                tail_node: tail_node.map(related),
+            },
+            OscResponse::NodeGo {
+                node_id,
+                parent_group,
+                prev_node,
+                next_node,
+                is_group,
+                head_node,
+                tail_node,
+            } => OscResponse::NodeGo {
+                node_id: self.logical(node_id)?,
+                parent_group: related(parent_group),
+                prev_node: related(prev_node),
+                next_node: related(next_node),
+                is_group,
+                head_node: head_node.map(related),
+                tail_node: tail_node.map(related),
+            },
+            OscResponse::Trigger {
+                node_id,
+                trig_id,
+                value,
+            } => OscResponse::Trigger {
+                node_id: self.logical(node_id)?,
+                trig_id,
+                value,
+            },
+            other => other,
+        })
+    }
+}
+
 /// SuperCollider scsynth backend.
 ///
 /// Communicates with scsynth via OSC over UDP.
@@ -382,9 +508,8 @@ pub struct ScsynthBackend {
     next_sync_id: Arc<std::sync::atomic::AtomicI32>,
     /// General response callbacks.
     callbacks: Arc<Mutex<Vec<OscCallback>>>,
-    /// Node IDs for which scsynth has delivered a definitive `/n_end`.
-    /// Cleared before an ID is submitted for a new node generation.
-    ended_nodes: Arc<Mutex<HashSet<NodeId>>>,
+    node_identities: Arc<Mutex<NodeIdentities>>,
+    node_ended: Arc<Notify>,
     /// `/s_new` requests the server has not answered, and the ones it refused.
     graph_integrity: Arc<Mutex<GraphIntegrity>>,
     /// Server status (updated by listener).
@@ -433,7 +558,8 @@ impl ScsynthBackend {
         let pending_node_tree = Arc::new(Mutex::new(None));
         let next_sync_id = Arc::new(std::sync::atomic::AtomicI32::new(1));
         let callbacks = Arc::new(Mutex::new(Vec::new()));
-        let ended_nodes = Arc::new(Mutex::new(HashSet::new()));
+        let node_identities = Arc::new(Mutex::new(NodeIdentities::default()));
+        let node_ended = Arc::new(Notify::new());
         let graph_integrity = Arc::new(Mutex::new(GraphIntegrity::default()));
 
         let socket = Arc::new(socket);
@@ -451,27 +577,29 @@ impl ScsynthBackend {
             pending_node_tree: pending_node_tree.clone(),
             next_sync_id,
             callbacks: callbacks.clone(),
-            ended_nodes: ended_nodes.clone(),
+            node_identities: node_identities.clone(),
+            node_ended: node_ended.clone(),
             graph_integrity: graph_integrity.clone(),
             server_ready: server_ready.clone(),
         };
 
-        // Record lifecycle notifications independently of the best-effort
-        // State callback installed by the CLI. Voice teardown consults this
-        // set before sending a fallback /n_free, so a contended State lock
-        // cannot turn an already-observed /n_end into a server-side failure.
-        backend.on_response(Arc::new(move |response| match response {
+        backend.on_wire_response(Arc::new(move |response| match response {
             OscResponse::NodeEnd { node_id, .. } => {
-                if let Ok(mut ended) = ended_nodes.lock() {
-                    ended.insert(node_id);
+                if let Ok(mut identities) = node_identities.lock() {
+                    identities.observe_end(node_id);
                 }
+                node_ended.notify_waiters();
             }
             OscResponse::NodeGo { node_id, .. } => {
-                if let Ok(mut ended) = ended_nodes.lock() {
-                    ended.remove(&node_id);
-                }
-                if let Ok(mut integrity) = graph_integrity.lock() {
-                    integrity.went_live(node_id);
+                // A reordered /n_go cannot resurrect an already ended wire ID.
+                let logical = node_identities
+                    .lock()
+                    .ok()
+                    .and_then(|identities| identities.logical.get(&node_id).copied());
+                if let Some(logical) = logical {
+                    if let Ok(mut integrity) = graph_integrity.lock() {
+                        integrity.went_live(logical);
+                    }
                 }
             }
             // A refused `/s_new` is the only place a SynthDef the server
@@ -1027,7 +1155,18 @@ impl ScsynthBackend {
         self.send_msg("/g_queryTree", vec![OscType::Int(0), OscType::Int(1)])?;
 
         match tokio::time::timeout(Duration::from_secs(5), rx).await {
-            Ok(Ok(tree)) => Ok(tree),
+            Ok(Ok(mut tree)) => {
+                let identities = self
+                    .node_identities
+                    .lock()
+                    .map_err(|_| ScsynthError::LockPoisoned)?;
+                for synth in &mut tree {
+                    if let Some(logical) = identities.logical(NodeId(synth.node as u32)) {
+                        synth.node = logical.raw() as i32;
+                    }
+                }
+                Ok(tree)
+            }
             Ok(Err(_)) => Err(ScsynthError::ConnectionFailed(
                 "Response channel closed".to_string(),
             )),
@@ -1483,17 +1622,39 @@ impl ScsynthBackend {
         self.server_ready.load(Ordering::Relaxed)
     }
 
-    /// Register a callback for OSC responses.
+    /// Register a callback for OSC responses using runtime node IDs.
     pub fn on_response(&self, callback: OscCallback) {
+        let identities = self.node_identities.clone();
+        self.on_wire_response(Arc::new(move |response| {
+            let response = identities
+                .lock()
+                .ok()
+                .and_then(|identities| identities.translate(response));
+            if let Some(response) = response {
+                callback(response);
+            }
+        }));
+    }
+
+    fn on_wire_response(&self, callback: OscCallback) {
         if let Ok(mut cbs) = self.callbacks.lock() {
             cbs.push(callback);
         }
     }
 
-    fn prepare_node_generation(&self, node: NodeId) {
-        if let Ok(mut ended) = self.ended_nodes.lock() {
-            ended.remove(&node);
-        }
+    fn prepare_node_generation(&self, node: NodeId) -> Result<NodeId, ScsynthError> {
+        self.node_identities
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?
+            .create(node)
+    }
+
+    fn wire_node(&self, node: NodeId) -> Result<NodeId, ScsynthError> {
+        Ok(self
+            .node_identities
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?
+            .wire(node))
     }
 
     /// Request buffer info and wait for response.
@@ -1680,7 +1841,8 @@ impl Backend for ScsynthBackend {
         action: AddAction,
         params: &ParamMap,
     ) -> Result<(), Self::Error> {
-        self.prepare_node_generation(node);
+        let wire = self.prepare_node_generation(node)?;
+        let target = self.wire_node(target)?;
         tracing::debug!(
             "s_new: def='{}', node={}, target={}, params={:?}",
             def,
@@ -1692,7 +1854,7 @@ impl Backend for ScsynthBackend {
         self.record_synth_request(node, def);
         self.send_msg(
             "/s_new",
-            Self::s_new_args(def, node, target, action, params),
+            Self::s_new_args(def, wire, target, action, params),
         )?;
         Ok(())
     }
@@ -1707,7 +1869,8 @@ impl Backend for ScsynthBackend {
         param_buses: &[(String, u32)],
         at: Option<Instant>,
     ) -> Result<(), Self::Error> {
-        self.prepare_node_generation(node);
+        let wire = self.prepare_node_generation(node)?;
+        let target = self.wire_node(target)?;
         tracing::debug!(
             "s_new (scheduled): def='{}', node={}, target={}, at={:?}, params={:?}",
             def,
@@ -1720,13 +1883,13 @@ impl Backend for ScsynthBackend {
         self.record_synth_request(node, def);
         let mut msgs = vec![(
             "/s_new",
-            Self::s_new_args(def, node, target, action, params),
+            Self::s_new_args(def, wire, target, action, params),
         )];
         for (param, bus) in param_buses {
             msgs.push((
                 "/n_map",
                 vec![
-                    OscType::Int(node.0 as i32),
+                    OscType::Int(wire.0 as i32),
                     OscType::String(param.clone()),
                     OscType::Int(*bus as i32),
                 ],
@@ -1742,11 +1905,12 @@ impl Backend for ScsynthBackend {
         target: NodeId,
         action: AddAction,
     ) -> Result<(), Self::Error> {
-        self.prepare_node_generation(node);
+        let wire = self.prepare_node_generation(node)?;
+        let target = self.wire_node(target)?;
         self.send_msg(
             "/g_new",
             vec![
-                OscType::Int(node.0 as i32),
+                OscType::Int(wire.0 as i32),
                 OscType::Int(action.to_sc_int()),
                 OscType::Int(target.0 as i32),
             ],
@@ -1755,21 +1919,70 @@ impl Backend for ScsynthBackend {
     }
 
     async fn free_node(&self, node: NodeId) -> Result<(), Self::Error> {
-        if self.node_has_ended(node) {
-            tracing::debug!(
-                "Skipping /n_free for node {} after definitive /n_end",
-                node.0
-            );
-            return Ok(());
+        let wire = self.wire_node(node)?;
+        {
+            let mut identities = self
+                .node_identities
+                .lock()
+                .map_err(|_| ScsynthError::LockPoisoned)?;
+            if identities.ended.contains(&wire) {
+                identities.retired.insert(wire);
+                return Ok(());
+            }
         }
-        self.send_msg("/n_free", vec![OscType::Int(node.0 as i32)])?;
+        // A local UDP send is not destruction. Only this creation's /n_end
+        // proves that it can no longer read or write its buses.
+        self.send_msg("/n_free", vec![OscType::Int(wire.0 as i32)])?;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let notified = self.node_ended.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                {
+                    let mut identities = self
+                        .node_identities
+                        .lock()
+                        .map_err(|_| ScsynthError::LockPoisoned)?;
+                    if identities.current.get(&node) != Some(&wire) {
+                        return Err(ScsynthError::ConnectionFailed(
+                            "node ownership changed during free".into(),
+                        ));
+                    }
+                    if identities.ended.contains(&wire) {
+                        identities.retired.insert(wire);
+                        return Ok(());
+                    }
+                }
+                notified.await;
+            }
+        })
+        .await
+        .map_err(|_| ScsynthError::Timeout)?
+    }
+
+    async fn retire_node(&self, node: NodeId) -> Result<(), Self::Error> {
+        let wire = self.wire_node(node)?;
+        let already_ended = self
+            .node_identities
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?
+            .ended
+            .contains(&wire);
+        self.free_node(node).await?;
+        if !already_ended {
+            self.sync().await?;
+        }
         Ok(())
     }
 
     fn node_has_ended(&self, node: NodeId) -> bool {
-        self.ended_nodes
+        self.node_identities
             .lock()
-            .map(|ended| ended.contains(&node))
+            .map(|identities| {
+                identities.current.get(&node).is_some_and(|wire| {
+                    identities.ended.contains(wire) && !identities.retired.contains(wire)
+                })
+            })
             .unwrap_or(false)
     }
 
@@ -1777,7 +1990,7 @@ impl Backend for ScsynthBackend {
         self.send_msg(
             "/n_run",
             vec![
-                OscType::Int(node.0 as i32),
+                OscType::Int(self.wire_node(node)?.0 as i32),
                 OscType::Int(if running { 1 } else { 0 }),
             ],
         )?;
@@ -1787,7 +2000,10 @@ impl Backend for ScsynthBackend {
     async fn move_node_before(&self, node: NodeId, before: NodeId) -> Result<(), Self::Error> {
         self.send_msg(
             "/n_before",
-            vec![OscType::Int(node.0 as i32), OscType::Int(before.0 as i32)],
+            vec![
+                OscType::Int(self.wire_node(node)?.0 as i32),
+                OscType::Int(self.wire_node(before)?.0 as i32),
+            ],
         )?;
         Ok(())
     }
@@ -1796,7 +2012,10 @@ impl Backend for ScsynthBackend {
         // `/g_tail` takes the group first, then the node.
         self.send_msg(
             "/g_tail",
-            vec![OscType::Int(group.0 as i32), OscType::Int(node.0 as i32)],
+            vec![
+                OscType::Int(self.wire_node(group)?.0 as i32),
+                OscType::Int(self.wire_node(node)?.0 as i32),
+            ],
         )?;
         Ok(())
     }
@@ -1805,7 +2024,7 @@ impl Backend for ScsynthBackend {
         self.send_msg(
             "/n_set",
             vec![
-                OscType::Int(node.0 as i32),
+                OscType::Int(self.wire_node(node)?.0 as i32),
                 OscType::String(param.to_string()),
                 OscType::Float(value),
             ],
@@ -1824,7 +2043,7 @@ impl Backend for ScsynthBackend {
             vec![(
                 "/n_set",
                 vec![
-                    OscType::Int(node.0 as i32),
+                    OscType::Int(self.wire_node(node)?.0 as i32),
                     OscType::String(param.to_string()),
                     OscType::Float(value),
                 ],
@@ -1843,7 +2062,7 @@ impl Backend for ScsynthBackend {
         self.send_msg(
             "/n_map",
             vec![
-                OscType::Int(node.0 as i32),
+                OscType::Int(self.wire_node(node)?.0 as i32),
                 OscType::String(param.to_string()),
                 OscType::Int(bus as i32),
             ],
@@ -2133,20 +2352,32 @@ pub fn setup_node_tracking(
     backend: &ScsynthBackend,
     state: Arc<tokio::sync::RwLock<crate::State>>,
 ) {
-    let state_clone = state;
-
-    backend.on_response(Arc::new(move |response| {
-        if let OscResponse::NodeEnd { node_id, .. } = response {
-            // Use try_write to avoid blocking in the callback
-            // If we can't get the lock, we skip this update (node removal is best-effort)
-            let result = state_clone.try_write();
-            if let Ok(mut guard) = result {
-                // Remove the node from any voice's active_nodes list
-                for voice in guard.voices.values_mut() {
-                    voice.active_nodes.retain(|&n| n != node_id);
-                    voice.note_nodes.retain(|_, &mut n| n != node_id);
+    let identities = backend.node_identities.clone();
+    backend.on_wire_response(Arc::new(move |response| {
+        if let OscResponse::NodeEnd { node_id: wire, .. } = response {
+            if let Ok(mut identities) = identities.lock() {
+                if identities.retired.contains(&wire) {
+                    return;
                 }
-                tracing::trace!("Node {} ended, removed from voice tracking", node_id.0);
+                let Some(node_id) = identities.logical.get(&wire).copied() else {
+                    return;
+                };
+                if let Ok(mut guard) = state.try_write() {
+                    let mut removed = false;
+                    for voice in guard.voices.values_mut() {
+                        let old_len = voice.active_nodes.len();
+                        voice.active_nodes.retain(|&n| n != node_id);
+                        // Tracked notes retain their IDs until VoicesHandler
+                        // also invalidates their scheduled note-off tokens.
+                        removed |= old_len != voice.active_nodes.len();
+                    }
+                    // Detached release entries own their IDs until their own
+                    // reclaim succeeds; self-ended active notes reclaim here.
+                    if removed {
+                        identities.retired.insert(wire);
+                        guard.free_node_id(node_id);
+                    }
+                }
             }
         }
     }));
@@ -2363,6 +2594,397 @@ mod tests {
             fabric_node(2, "system_link_audio", 4.0, 0.0),
         ];
         assert_eq!(audio_path_breaks(&tree), vec![]);
+    }
+
+    fn lifecycle_response(wire: NodeId, ended: bool) -> OscResponse {
+        if ended {
+            OscResponse::NodeEnd {
+                node_id: wire,
+                parent_group: NodeId(0),
+                prev_node: NodeId(u32::MAX),
+                next_node: NodeId(u32::MAX),
+                is_group: false,
+                head_node: None,
+                tail_node: None,
+            }
+        } else {
+            OscResponse::NodeGo {
+                node_id: wire,
+                parent_group: NodeId(0),
+                prev_node: NodeId(u32::MAX),
+                next_node: NodeId(u32::MAX),
+                is_group: false,
+                head_node: None,
+                tail_node: None,
+            }
+        }
+    }
+
+    fn dispatch_lifecycle(backend: &ScsynthBackend, wire: NodeId, ended: bool) {
+        let response = lifecycle_response(wire, ended);
+        for callback in backend.callbacks.lock().unwrap().iter() {
+            callback(response.clone());
+        }
+    }
+
+    struct LifecycleServer {
+        stop: Arc<AtomicBool>,
+        fail_free: Arc<AtomicBool>,
+        thread: Option<thread::JoinHandle<()>>,
+        messages: Arc<Mutex<Vec<OscMessage>>>,
+    }
+
+    impl Drop for LifecycleServer {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Relaxed);
+            self.thread.take().unwrap().join().unwrap();
+        }
+    }
+
+    async fn lifecycle_backend() -> (ScsynthBackend, LifecycleServer) {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        server
+            .set_read_timeout(Some(Duration::from_millis(50)))
+            .unwrap();
+        let addr = server.local_addr().unwrap().to_string();
+        let stop = Arc::new(AtomicBool::new(false));
+        let fail_free = Arc::new(AtomicBool::new(false));
+        let messages = Arc::new(Mutex::new(Vec::new()));
+        let running = stop.clone();
+        let failing = fail_free.clone();
+        let seen = messages.clone();
+        let handle = thread::spawn(move || {
+            let recorded = Arc::new(Mutex::new(Vec::new()));
+            let mut buf = [0u8; 8192];
+            while !running.load(Ordering::Relaxed) {
+                let Ok((size, peer)) = server.recv_from(&mut buf) else {
+                    continue;
+                };
+                let (_, packet) = decoder::decode_udp(&buf[..size]).unwrap();
+                let mut packets = vec![packet];
+                while let Some(packet) = packets.pop() {
+                    let msg = match packet {
+                        OscPacket::Message(msg) => msg,
+                        OscPacket::Bundle(bundle) => {
+                            packets.extend(bundle.content.into_iter().rev());
+                            continue;
+                        }
+                    };
+                    seen.lock().unwrap().push(msg.clone());
+                    if msg.addr == "/n_free" {
+                        let wire = ScsynthBackend::get_int(&msg.args, 0).unwrap();
+                        let reply = if failing.load(Ordering::Relaxed) {
+                            OscMessage {
+                                addr: "/fail".into(),
+                                args: vec![
+                                    OscType::String("/n_free".into()),
+                                    OscType::String("injected free failure".into()),
+                                ],
+                            }
+                        } else {
+                            OscMessage {
+                                addr: "/n_end".into(),
+                                args: vec![
+                                    OscType::Int(wire),
+                                    OscType::Int(0),
+                                    OscType::Int(-1),
+                                    OscType::Int(-1),
+                                    OscType::Int(0),
+                                ],
+                            }
+                        };
+                        server
+                            .send_to(&encoder::encode(&OscPacket::Message(reply)).unwrap(), peer)
+                            .unwrap();
+                    } else if msg.addr == "/g_queryTree" {
+                        let mut args = vec![OscType::Int(1), OscType::Int(0)];
+                        let seen = seen.lock().unwrap();
+                        let synths: Vec<&OscMessage> =
+                            seen.iter().filter(|m| m.addr == "/s_new").collect();
+                        args.push(OscType::Int(synths.len() as i32));
+                        for synth in synths {
+                            args.extend([
+                                synth.args[1].clone(),
+                                OscType::Int(-1),
+                                synth.args[0].clone(),
+                                OscType::Int(0),
+                            ]);
+                        }
+                        let reply = OscPacket::Message(OscMessage {
+                            addr: "/g_queryTree.reply".into(),
+                            args,
+                        });
+                        server
+                            .send_to(&encoder::encode(&reply).unwrap(), peer)
+                            .unwrap();
+                    } else {
+                        fake_scsynth_handle(OscPacket::Message(msg), &server, peer, &recorded);
+                    }
+                }
+            }
+        });
+        let backend = ScsynthBackend::connect(&addr).await.unwrap();
+        (
+            backend,
+            LifecycleServer {
+                stop,
+                fail_free,
+                thread: Some(handle),
+                messages,
+            },
+        )
+    }
+
+    #[test]
+    fn wire_identity_never_reuses_an_untagged_generation() {
+        let mut identities = NodeIdentities::default();
+        let logical = NodeId(4000);
+        let old = identities.create(logical).unwrap();
+        assert!(
+            identities.create(logical).is_err(),
+            "live creation cannot be overwritten"
+        );
+        identities.observe_end(old);
+        let new = identities.create(logical).unwrap();
+        assert_ne!(old, new);
+        assert!(identities
+            .translate(lifecycle_response(new, false))
+            .is_some());
+        identities.observe_end(old);
+        assert!(!identities.ended.contains(&new));
+        assert!(identities
+            .translate(lifecycle_response(old, true))
+            .is_none());
+        identities.observe_end(new);
+        assert!(identities
+            .translate(lifecycle_response(new, false))
+            .is_some());
+        assert!(
+            identities.ended.contains(&new),
+            "late go cannot clear matching end"
+        );
+    }
+
+    #[test]
+    fn wire_id_exhaustion_fails_closed_without_wrapping() {
+        let mut identities = NodeIdentities {
+            next_wire: i32::MAX as u32,
+            ..Default::default()
+        };
+        assert_eq!(
+            identities.create(NodeId(12)).unwrap().raw(),
+            i32::MAX as u32
+        );
+        assert!(identities.create(NodeId(13)).is_err());
+        assert!(!identities.current.contains_key(&NodeId(13)));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn stale_end_after_reused_id_and_new_go_does_not_suppress_free() {
+        use crate::traits::Voices;
+        let (backend, server) = lifecycle_backend().await;
+        let backend = Arc::new(backend);
+        let state = Arc::new(tokio::sync::RwLock::new(crate::State::default()));
+        let handler = crate::handlers::VoicesHandler::new(backend.clone(), state.clone());
+        {
+            let mut state = state.write().await;
+            state.synthdefs.insert("lifecycle_test".into());
+            state.groups.insert(
+                crate::GroupId(1),
+                crate::GroupState {
+                    id: crate::GroupId(1),
+                    name: "g".into(),
+                    parent: None,
+                    node_id: NodeId(100),
+                    audio_bus: crate::BusId(16),
+                    link_synth_node_id: None,
+                    muted: false,
+                    soloed: false,
+                    params: ParamMap::new(),
+                    output_bus: None,
+                    output_channels: None,
+                },
+            );
+        }
+        setup_node_tracking(&backend, state.clone());
+        let voice = crate::VoiceId(1);
+        handler
+            .create(
+                voice,
+                crate::VoiceConfig::new("v", "lifecycle_test", crate::GroupId(1)),
+            )
+            .await
+            .unwrap();
+        handler.trigger(voice, &ParamMap::new()).await.unwrap();
+        let logical = state.read().await.voices[&voice].active_nodes[0];
+        let old = backend.wire_node(logical).unwrap();
+        dispatch_lifecycle(&backend, old, true);
+        dispatch_lifecycle(&backend, old, true);
+        assert!(state.read().await.voices[&voice].active_nodes.is_empty());
+        // Exercise the gap between logical allocation and backend creation.
+        {
+            let mut state = state.write().await;
+            assert_eq!(state.alloc_node_id().unwrap(), logical);
+            state
+                .voices
+                .get_mut(&voice)
+                .unwrap()
+                .active_nodes
+                .push(logical);
+        }
+        dispatch_lifecycle(&backend, old, true);
+        assert_eq!(
+            state.read().await.voices[&voice].active_nodes,
+            vec![logical]
+        );
+        backend
+            .create_synth(
+                "lifecycle_test",
+                logical,
+                NodeId(100),
+                AddAction::Head,
+                &ParamMap::new(),
+            )
+            .await
+            .unwrap();
+        let new = backend.wire_node(logical).unwrap();
+        assert_ne!(old, new);
+        dispatch_lifecycle(&backend, new, false);
+        dispatch_lifecycle(&backend, old, true);
+        assert_eq!(
+            state.read().await.voices[&voice].active_nodes,
+            vec![logical]
+        );
+        assert!(!backend.node_has_ended(logical));
+        handler.delete(voice).await.unwrap();
+        let frees: Vec<i32> = server
+            .messages
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|msg| msg.addr == "/n_free")
+            .map(|msg| ScsynthBackend::get_int(&msg.args, 0).unwrap())
+            .collect();
+        assert_eq!(
+            frees,
+            vec![new.raw() as i32],
+            "new creation still needs teardown"
+        );
+        let mut state = state.write().await;
+        assert_eq!(state.alloc_node_id().unwrap(), logical);
+        assert_ne!(
+            state.alloc_node_id().unwrap(),
+            logical,
+            "each allocation reclaimed once"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn scsynth_failed_free_is_unconfirmed_despite_successful_udp_send() {
+        let (backend, server) = lifecycle_backend().await;
+        let logical = NodeId(5000);
+        backend
+            .create_synth(
+                "test",
+                logical,
+                NodeId(0),
+                AddAction::Head,
+                &ParamMap::new(),
+            )
+            .await
+            .unwrap();
+        backend.sync().await.unwrap();
+        assert!(
+            !backend.node_has_ended(logical),
+            "a barrier is not a destruction acknowledgment"
+        );
+        server.fail_free.store(true, Ordering::Relaxed);
+        assert!(matches!(
+            backend.retire_node(logical).await,
+            Err(ScsynthError::Timeout)
+        ));
+        assert!(!backend.node_has_ended(logical));
+        assert!(backend
+            .create_synth(
+                "test",
+                logical,
+                NodeId(0),
+                AddAction::Head,
+                &ParamMap::new()
+            )
+            .await
+            .is_err());
+        server.fail_free.store(false, Ordering::Relaxed);
+        backend.retire_node(logical).await.unwrap();
+        assert!(
+            !backend.node_has_ended(logical),
+            "retired notification ownership cannot affect the next allocation"
+        );
+        let wire = backend.wire_node(logical).unwrap();
+        assert!(backend
+            .node_identities
+            .lock()
+            .unwrap()
+            .retired
+            .contains(&wire));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn node_operations_translate_targets_and_ids_but_leave_buses_unchanged() {
+        let (backend, server) = lifecycle_backend().await;
+        let group = NodeId(7000);
+        let node = NodeId(8000);
+        backend
+            .create_group(group, NodeId(0), AddAction::Tail)
+            .await
+            .unwrap();
+        backend
+            .create_synth_at(
+                "test",
+                node,
+                group,
+                AddAction::Head,
+                &ParamMap::new(),
+                &[("freq".into(), 52)],
+                None,
+            )
+            .await
+            .unwrap();
+        backend.set_param(node, "amp", 0.5).await.unwrap();
+        backend.set_param_at(node, "gate", 0.0, None).await.unwrap();
+        backend.map_param_to_bus(node, "freq", 53).await.unwrap();
+        backend.run_node(node, false).await.unwrap();
+        backend.move_node_before(node, group).await.unwrap();
+        backend.move_node_to_tail(node, group).await.unwrap();
+        backend.sync().await.unwrap();
+        let tree = backend.query_node_tree().await.unwrap();
+        assert_eq!(tree.len(), 1);
+        assert_eq!(
+            tree[0].node,
+            node.raw() as i32,
+            "tree consumers see runtime IDs"
+        );
+        let wire_group = backend.wire_node(group).unwrap().raw() as i32;
+        let wire_node = backend.wire_node(node).unwrap().raw() as i32;
+        let messages = server.messages.lock().unwrap();
+        let synth = messages.iter().find(|msg| msg.addr == "/s_new").unwrap();
+        assert_eq!(ScsynthBackend::get_int(&synth.args, 1), Some(wire_node));
+        assert_eq!(ScsynthBackend::get_int(&synth.args, 3), Some(wire_group));
+        for msg in messages
+            .iter()
+            .filter(|msg| ["/n_set", "/n_map", "/n_run", "/n_before"].contains(&msg.addr.as_str()))
+        {
+            assert_eq!(ScsynthBackend::get_int(&msg.args, 0), Some(wire_node));
+        }
+        let maps: Vec<i32> = messages
+            .iter()
+            .filter(|msg| msg.addr == "/n_map")
+            .map(|msg| ScsynthBackend::get_int(&msg.args, 2).unwrap())
+            .collect();
+        assert_eq!(maps, vec![52, 53]);
+        let tail = messages.iter().find(|msg| msg.addr == "/g_tail").unwrap();
+        assert_eq!(ScsynthBackend::get_int(&tail.args, 0), Some(wire_group));
+        assert_eq!(ScsynthBackend::get_int(&tail.args, 1), Some(wire_node));
     }
 
     #[test]

@@ -174,10 +174,23 @@ pub trait Backend: Send + Sync + 'static {
 
     /// Free (destroy) a node.
     ///
-    /// Works for both synths and groups.
+    /// Works for both synths and groups. Network backends must confirm
+    /// destruction rather than equating a local send with a successful free.
     async fn free_node(&self, node: NodeId) -> Result<(), Self::Error>;
 
-    /// Return whether the backend has observed this node's definitive end.
+    /// Retire the current allocation before recycling its ID or buses.
+    /// `node_has_ended` must refer to this allocation, never an older one.
+    /// Free/barrier failures leave ownership with the caller for retry.
+    async fn retire_node(&self, node: NodeId) -> Result<(), Self::Error> {
+        if self.node_has_ended(node) {
+            return Ok(());
+        }
+        self.free_node(node).await?;
+        self.sync().await
+    }
+
+    /// Return whether the current allocation has an unclaimed definitive end.
+    /// Retirement must fence that notification before its ID is recycled.
     ///
     /// Backends with node-lifecycle notifications can use this to suppress a
     /// stale teardown command after a synth has already freed itself. The
@@ -457,10 +470,22 @@ pub trait Backend: 'static {
         action: AddAction,
     ) -> Result<(), Self::Error>;
 
-    /// Free (destroy) a node.
+    /// Free (destroy) a node after confirming backend destruction.
     async fn free_node(&self, node: NodeId) -> Result<(), Self::Error>;
 
-    /// Return whether the backend has observed this node's definitive end.
+    /// Retire the current allocation before recycling its ID or buses.
+    /// `node_has_ended` must refer to this allocation, never an older one.
+    /// Free/barrier failures leave ownership with the caller for retry.
+    async fn retire_node(&self, node: NodeId) -> Result<(), Self::Error> {
+        if self.node_has_ended(node) {
+            return Ok(());
+        }
+        self.free_node(node).await?;
+        self.sync().await
+    }
+
+    /// Return whether the current allocation has an unclaimed definitive end.
+    /// Retirement must fence that notification before its ID is recycled.
     fn node_has_ended(&self, _node: NodeId) -> bool {
         false
     }
