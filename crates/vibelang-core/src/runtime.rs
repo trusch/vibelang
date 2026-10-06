@@ -158,6 +158,10 @@ pub struct Runtime<B: Backend> {
     /// Reapply their routes on the next reload instead of accepting a clean diff.
     param_routes_need_retry: bool,
 
+    /// Failed link creation can leave routing metadata matching the script.
+    /// Retry finalization even when the next entity diff is empty.
+    group_links_need_retry: bool,
+
     /// A failed spawn may have left a tentative active node in the voice handler.
     /// Clear it through the handler before retrying a script's continuous voice.
     failed_running_voices: std::collections::HashSet<VoiceId>,
@@ -332,6 +336,7 @@ impl<B: Backend> Runtime<B> {
             deferred_sync_notifies: Vec::new(),
             pending_errors: Vec::new(),
             param_routes_need_retry: false,
+            group_links_need_retry: false,
             failed_running_voices: std::collections::HashSet::new(),
         }
     }
@@ -1907,6 +1912,7 @@ impl<B: Backend> Runtime<B> {
         // If no changes, return early - patterns continue playing seamlessly.
         if !diff.has_changes()
             && !self.param_routes_need_retry
+            && !self.group_links_need_retry
             && self.failed_running_voices.is_empty()
         {
             // Still refresh the script-config snapshots: a clean diff means
@@ -3295,47 +3301,32 @@ impl<B: Backend> Runtime<B> {
                 }
             }
 
-            // Update output_bus / output_channels routing if either changed.
-            //
-            // `output_channels` selects between the stereo `system_link_audio`
-            // and the mono `system_link_audio_mono` mixdown variants — a
-            // mono↔stereo flip therefore can't be patched in place. To keep
-            // the code path uniform across all four mono/stereo × bus-change
-            // combinations, we always tear down the existing link synth and
-            // clear `link_synth_node_id` when either field changes;
-            // `groups.finalize()` then spawns the right variant for the new
-            // `output_channels` and routes it to the resolved out_bus, reusing
-            // the dispatch already covered by `handlers::groups` unit tests.
-            let teardown_link_node: Option<crate::types::NodeId> = {
+            // Retire the old link before publishing routing changes. A failed
+            // free or barrier leaves the old metadata and link visible to retry.
+            let routing_change = {
+                let state = self.state.read().await;
+                state.groups.get(id).and_then(|group| {
+                    (group.output_bus != new_config.output_bus
+                        || group.output_channels != new_config.output_channels)
+                        .then_some((group.output_bus, group.output_channels))
+                })
+            };
+            if let Some((old_bus, old_channels)) = routing_change {
+                self.group_links_need_retry = true;
+                self.groups.retire_link(*id).await?;
                 let mut state = self.state.write().await;
                 if let Some(group) = state.groups.get_mut(id) {
-                    let bus_changed = group.output_bus != new_config.output_bus;
-                    let channels_changed = group.output_channels != new_config.output_channels;
-                    if bus_changed || channels_changed {
-                        let old_bus = group.output_bus;
-                        let old_channels = group.output_channels;
-                        group.output_bus = new_config.output_bus;
-                        group.output_channels = new_config.output_channels;
-                        let teardown = group.link_synth_node_id.take();
-                        tracing::info!(
-                            "Reload: group {:?} routing changed (bus {:?} -> {:?}, channels {:?} -> {:?}); link will be respawned by finalize",
-                            id,
-                            old_bus,
-                            new_config.output_bus,
-                            old_channels,
-                            new_config.output_channels
-                        );
-                        teardown
-                    } else {
-                        None
-                    }
-                } else {
-                    None
+                    group.output_bus = new_config.output_bus;
+                    group.output_channels = new_config.output_channels;
                 }
-            };
-            if let Some(node) = teardown_link_node {
-                self.backend.free_node(node).await.map_err(Error::backend)?;
-                self.state.write().await.free_node_id(node);
+                tracing::info!(
+                    "Reload: group {:?} routing changed (bus {:?} -> {:?}, channels {:?} -> {:?}); link will be respawned by finalize",
+                    id,
+                    old_bus,
+                    new_config.output_bus,
+                    old_channels,
+                    new_config.output_channels
+                );
             }
         }
 
@@ -3956,12 +3947,17 @@ impl<B: Backend> Runtime<B> {
         // Finalize groups if any were created or updated — ensures link synths exist
         // and are properly configured. This handles group renames where the old group
         // is deleted and a new one is created.
-        if !diff.groups.created.is_empty() || !diff.groups.updated.is_empty() {
+        if !diff.groups.created.is_empty()
+            || !diff.groups.updated.is_empty()
+            || self.group_links_need_retry
+        {
+            self.group_links_need_retry = true;
             tracing::debug!("Reload: finalizing groups");
             self.groups.finalize().await?;
 
             // Confirm link synth creation before starting dependent entities.
             self.sync_backend("after finalize").await?;
+            self.group_links_need_retry = false;
         }
         Ok(())
     }
@@ -4330,34 +4326,9 @@ impl<B: Backend> Runtime<B> {
         // voices/effects read their mapped params.
         if diff.param_routes_have_changes() || self.param_routes_need_retry {
             if self.param_routes_need_retry {
-                // An adapter registry entry does not prove its backend create
-                // succeeded. Confirm teardown before returning IDs/buses, then
-                // let the handler rebuild adapters and rebind every affected target.
-                let mut adapters: Vec<_> = self
-                    .state
-                    .read()
-                    .await
-                    .ar_to_kr_adapters
-                    .iter()
-                    .map(|(key, value)| (key.clone(), *value))
-                    .collect();
-                adapters.sort_by_key(|(key, _)| (key.0.raw(), key.1.clone()));
-                for (_, (node, _)) in &adapters {
-                    self.backend
-                        .free_node(*node)
-                        .await
-                        .map_err(Error::backend)?;
-                }
-                if !adapters.is_empty() {
-                    self.sync_backend("after failed parameter-route adapter teardown")
-                        .await?;
-                    let mut state = self.state.write().await;
-                    for (key, (node, bus)) in adapters {
-                        state.ar_to_kr_adapters.remove(&key);
-                        state.free_node_id(node);
-                        state.free_control_bus(bus);
-                    }
-                }
+                // Retire adapters together with their summers, trigger links
+                // and mapped readers before rebuilding a failed application.
+                self.routes.retire_param_routes_for_retry().await?;
             }
             tracing::debug!(
                 "Reload: finalizing param routes (set +{} -{}, bend +{} -{}, trigger +{} -{})",

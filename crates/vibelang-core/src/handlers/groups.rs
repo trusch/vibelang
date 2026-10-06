@@ -149,6 +149,7 @@ impl<B: Backend> GroupsHandler<B> {
 
     /// Retire a link before changing its routing or channel count.
     pub async fn retire_link(&self, id: GroupId) -> Result<()> {
+        let mut failed = self.failed_links.write().await;
         let mut state = self.state.write().await;
         let link = state
             .groups
@@ -156,6 +157,9 @@ impl<B: Backend> GroupsHandler<B> {
             .ok_or(Error::GroupNotFound(id))?
             .link_synth_node_id;
         if let Some(node) = link {
+            // Even when routing metadata stays unchanged, a failed barrier
+            // may follow a successful free. Finalize must rebuild this link.
+            failed.insert(id);
             self.backend
                 .retire_node(node)
                 .await
@@ -163,6 +167,7 @@ impl<B: Backend> GroupsHandler<B> {
             state.groups.get_mut(&id).unwrap().link_synth_node_id = None;
             state.free_node_id(node);
         }
+        failed.remove(&id);
         Ok(())
     }
 
@@ -287,15 +292,14 @@ impl<B: Backend> GroupsHandler<B> {
     /// This creates `system_link_audio` synths that route audio from each
     /// group's audio bus to its parent's bus (or bus 0 for the main output).
     pub async fn finalize(&self) -> Result<()> {
-        let mut failed = self.failed_links.write().await;
-        let ids: Vec<_> = failed.iter().copied().collect();
+        let ids: Vec<_> = self.failed_links.read().await.iter().copied().collect();
         for id in ids {
             if self.state.read().await.groups.contains_key(&id) {
                 self.retire_link(id).await?;
+            } else {
+                self.failed_links.write().await.remove(&id);
             }
-            failed.remove(&id);
         }
-        drop(failed);
         // Collect groups that need link synths
         #[allow(clippy::type_complexity)]
         let groups_to_link: Vec<(GroupId, NodeId, BusId, BusId, Option<u32>, f32, f32)> = {

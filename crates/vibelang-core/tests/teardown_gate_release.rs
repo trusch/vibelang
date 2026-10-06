@@ -53,6 +53,12 @@ struct BackendState {
     failed_frees: Mutex<HashSet<NodeId>>,
     ended_nodes: Mutex<HashSet<NodeId>>,
     fail_sync: AtomicBool,
+    fail_sync_after_free: Mutex<HashSet<NodeId>>,
+    failed_create_defs: Mutex<HashSet<String>>,
+    fail_created_node_free: AtomicBool,
+    failed_maps: Mutex<HashSet<(NodeId, String)>>,
+    map_log: Mutex<Vec<(NodeId, String, u32)>>,
+    retired_generations: Mutex<HashSet<(NodeId, u64)>>,
     set_param_log: Mutex<Vec<(NodeId, String, f32)>>,
     generations: Mutex<HashMap<NodeId, u64>>,
     next_generation: AtomicU64,
@@ -114,13 +120,19 @@ impl Backend for MockBackend {
 
     async fn create_synth(
         &self,
-        _def: &str,
+        def: &str,
         node: NodeId,
         _target: NodeId,
         _action: AddAction,
         _params: &ParamMap,
     ) -> Result<(), Self::Error> {
         self.record_creation(node);
+        if self.state.failed_create_defs.lock().unwrap().contains(def) {
+            if self.state.fail_created_node_free.load(Ordering::Relaxed) {
+                self.state.failed_frees.lock().unwrap().insert(node);
+            }
+            return Err(MockError);
+        }
         Ok(())
     }
 
@@ -139,6 +151,45 @@ impl Backend for MockBackend {
             return Err(MockError);
         }
         self.state.free_log.lock().unwrap().push(node);
+        if self
+            .state
+            .fail_sync_after_free
+            .lock()
+            .unwrap()
+            .contains(&node)
+        {
+            self.state.fail_sync.store(true, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
+    async fn retire_node(&self, node: NodeId) -> Result<(), Self::Error> {
+        let generation = self
+            .state
+            .generations
+            .lock()
+            .unwrap()
+            .get(&node)
+            .copied()
+            .unwrap_or(0);
+        if self
+            .state
+            .retired_generations
+            .lock()
+            .unwrap()
+            .contains(&(node, generation))
+        {
+            return Ok(());
+        }
+        if !self.node_has_ended(node) {
+            self.free_node(node).await?;
+            self.sync().await?;
+        }
+        self.state
+            .retired_generations
+            .lock()
+            .unwrap()
+            .insert((node, generation));
         Ok(())
     }
 
@@ -169,10 +220,24 @@ impl Backend for MockBackend {
 
     async fn map_param_to_bus(
         &self,
-        _node: NodeId,
-        _param: &str,
-        _bus: u32,
+        node: NodeId,
+        param: &str,
+        bus: u32,
     ) -> Result<(), Self::Error> {
+        self.state
+            .map_log
+            .lock()
+            .unwrap()
+            .push((node, param.to_string(), bus));
+        if self
+            .state
+            .failed_maps
+            .lock()
+            .unwrap()
+            .contains(&(node, param.to_string()))
+        {
+            return Err(MockError);
+        }
         Ok(())
     }
 
@@ -788,4 +853,535 @@ async fn group_tick_and_delayed_old_notifications_do_not_retire_reused_allocatio
         backend.freed_nodes().iter().filter(|n| **n == node).count(),
         before + 1
     );
+}
+
+async fn apply_with_result(
+    runtime: &mut Runtime<MockBackend>,
+    script: ScriptState,
+) -> vibelang_core::Result<()> {
+    use vibelang_core::SyncMessage;
+    let (notify, result) = tokio::sync::oneshot::channel();
+    runtime
+        .send(ReloadMessage::Apply { state: script }.into())
+        .await
+        .unwrap();
+    runtime
+        .send(SyncMessage::SyncAndNotify { notify }.into())
+        .await
+        .unwrap();
+    runtime.tick().await;
+    result.await.unwrap()
+}
+
+fn assert_reload_phase(error: vibelang_core::Error, expected: &str) {
+    let vibelang_core::Error::OperationsFailed { failures } = error else {
+        panic!("expected a failed processing barrier: {error}");
+    };
+    assert!(
+        failures.iter().any(|failure| matches!(
+            failure, vibelang_core::Error::ReloadFailed { phase, .. } if *phase == expected
+        )),
+        "expected {expected}, got {failures:?}"
+    );
+}
+
+#[tokio::test]
+async fn public_group_output_reconfiguration_keeps_link_and_metadata_until_retired() {
+    for (output_bus, output_channels) in [(4, 2), (2, 1), (4, 1)] {
+        for fail_barrier in [false, true] {
+            let backend = MockBackend::new();
+            let mut runtime = Runtime::new(backend.clone());
+            let mut original = group_script();
+            original.groups.get_mut(&GROUP).unwrap().output_bus = Some(2);
+            original.groups.get_mut(&GROUP).unwrap().output_channels = Some(2);
+            apply_with_result(&mut runtime, original.clone())
+                .await
+                .unwrap();
+            let old = runtime.state().read().await.groups[&GROUP].clone();
+            let link = old.link_synth_node_id.unwrap();
+            let generation = backend.state.generations.lock().unwrap()[&link];
+            let mut changed = original;
+            changed.groups.get_mut(&GROUP).unwrap().output_bus = Some(output_bus);
+            changed.groups.get_mut(&GROUP).unwrap().output_channels = Some(output_channels);
+            if fail_barrier {
+                backend
+                    .state
+                    .fail_sync_after_free
+                    .lock()
+                    .unwrap()
+                    .insert(link);
+            } else {
+                backend.state.failed_frees.lock().unwrap().insert(link);
+            }
+            assert_reload_phase(
+                apply_with_result(&mut runtime, changed.clone())
+                    .await
+                    .unwrap_err(),
+                "update_entities",
+            );
+            {
+                let mut state = runtime.state().write().await;
+                let group = &state.groups[&GROUP];
+                assert_eq!(group.link_synth_node_id, Some(link));
+                assert_eq!(group.output_bus, old.output_bus);
+                assert_eq!(group.output_channels, old.output_channels);
+                assert_eq!(group.audio_bus, old.audio_bus);
+                assert_ne!(state.alloc_node_id().unwrap(), link);
+                assert_ne!(state.alloc_audio_bus(2).unwrap(), old.audio_bus);
+            }
+            assert!(!backend
+                .state
+                .retired_generations
+                .lock()
+                .unwrap()
+                .contains(&(link, generation)));
+            backend.state.failed_frees.lock().unwrap().clear();
+            backend.state.fail_sync_after_free.lock().unwrap().clear();
+            backend.state.fail_sync.store(false, Ordering::Relaxed);
+            apply_with_result(&mut runtime, changed.clone())
+                .await
+                .unwrap();
+            let current = runtime.state().read().await.groups[&GROUP].clone();
+            assert_eq!(current.output_bus, Some(output_bus));
+            assert_eq!(current.output_channels, Some(output_channels));
+            assert_eq!(current.audio_bus, old.audio_bus);
+            let replacement = current.link_synth_node_id.unwrap();
+            assert!(backend.state.generations.lock().unwrap()[&replacement] > generation);
+            assert!(backend
+                .state
+                .retired_generations
+                .lock()
+                .unwrap()
+                .contains(&(link, generation)));
+            let frees = backend.freed_nodes();
+            apply_with_result(&mut runtime, changed).await.unwrap();
+            runtime.tick().await;
+            assert_eq!(backend.freed_nodes(), frees);
+            assert_ne!(
+                runtime.state().write().await.alloc_node_id().unwrap(),
+                replacement
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn public_group_link_creation_failure_retries_even_when_live_config_matches() {
+    let backend = MockBackend::new();
+    let mut runtime = Runtime::new(backend.clone());
+    apply_with_result(&mut runtime, group_script())
+        .await
+        .unwrap();
+    let mut changed = group_script();
+    changed.groups.get_mut(&GROUP).unwrap().output_bus = Some(4);
+    changed.groups.get_mut(&GROUP).unwrap().output_channels = Some(1);
+    backend
+        .state
+        .failed_create_defs
+        .lock()
+        .unwrap()
+        .insert("system_link_audio_mono".into());
+    backend
+        .state
+        .fail_created_node_free
+        .store(true, Ordering::Relaxed);
+    assert_reload_phase(
+        apply_with_result(&mut runtime, changed.clone())
+            .await
+            .unwrap_err(),
+        "finalize_groups",
+    );
+    let failed = runtime.state().read().await.groups[&GROUP].clone();
+    let link = failed.link_synth_node_id.unwrap();
+    let generation = backend.state.generations.lock().unwrap()[&link];
+    assert_eq!(failed.output_bus, Some(4));
+    assert_eq!(failed.output_channels, Some(1));
+    assert_ne!(runtime.state().write().await.alloc_node_id().unwrap(), link);
+    assert_ne!(
+        runtime.state().write().await.alloc_audio_bus(2).unwrap(),
+        failed.audio_bus
+    );
+    backend.state.failed_create_defs.lock().unwrap().clear();
+    backend.state.failed_frees.lock().unwrap().clear();
+    backend
+        .state
+        .fail_created_node_free
+        .store(false, Ordering::Relaxed);
+    apply_with_result(&mut runtime, changed.clone())
+        .await
+        .unwrap();
+    let replacement = runtime.state().read().await.groups[&GROUP]
+        .link_synth_node_id
+        .unwrap();
+    assert!(backend.state.generations.lock().unwrap()[&replacement] > generation);
+    assert!(backend
+        .state
+        .retired_generations
+        .lock()
+        .unwrap()
+        .contains(&(link, generation)));
+    let frees = backend.freed_nodes();
+    apply_with_result(&mut runtime, changed).await.unwrap();
+    runtime.tick().await;
+    assert_eq!(backend.freed_nodes(), frees);
+    assert_ne!(
+        runtime.state().write().await.alloc_node_id().unwrap(),
+        replacement
+    );
+}
+
+const PARAM_SOURCE: VoiceId = VoiceId(81);
+const PARAM_TARGET_A: VoiceId = VoiceId(82);
+const PARAM_TARGET_B: VoiceId = VoiceId(83);
+
+async fn param_runtime_fixture() -> (Runtime<MockBackend>, MockBackend, ScriptState) {
+    use vibelang_dsp::{OutputPort, PortRate};
+    const SOURCE_DEF: &str = "public_retirement_ar_source";
+    const TARGET_DEF: &str = "public_retirement_param_reader";
+    register_gated_synthdef(TARGET_DEF);
+    let backend = MockBackend::new();
+    let mut runtime = Runtime::new(backend.clone());
+    load_synthdef(&mut runtime, SOURCE_DEF).await;
+    load_synthdef(&mut runtime, TARGET_DEF).await;
+    runtime.state().write().await.synthdef_outputs.insert(
+        SOURCE_DEF.into(),
+        vec![OutputPort {
+            name: "cv".into(),
+            channels: 1,
+            rate: PortRate::Ar,
+        }],
+    );
+    let mut script = group_script();
+    let mut source = VoiceConfig::new("source", SOURCE_DEF, GROUP);
+    source.modulator_only = true;
+    script.add_voice(PARAM_SOURCE, source);
+    for (id, name) in [(PARAM_TARGET_A, "target-a"), (PARAM_TARGET_B, "target-b")] {
+        let mut voice = VoiceConfig::new(name, TARGET_DEF, GROUP);
+        voice.params.insert("cutoff".into(), 100.0);
+        voice.polyphony = 8;
+        script.add_voice(id, voice);
+        script.running_voices.insert(id);
+    }
+    apply_with_result(&mut runtime, script.clone())
+        .await
+        .unwrap();
+    (runtime, backend, script)
+}
+
+fn add_param_fanout(script: &mut ScriptState) {
+    use vibelang_core::handlers::ParamRouteTarget;
+    use vibelang_core::reload::ParamRouteKind;
+    for target in [PARAM_TARGET_A, PARAM_TARGET_B] {
+        script
+            .add_param_route(
+                ParamRouteKind::Set,
+                PARAM_SOURCE,
+                "cv",
+                ParamRouteTarget::Voice(target),
+                "cutoff",
+            )
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn public_failed_param_cleanup_retains_complete_batch_and_retries_without_snapshot_success() {
+    use vibelang_core::handlers::ParamRouteTarget;
+    // Fail an adapter free, its barrier, a later consumer, or the unmap barrier.
+    for fault in 0..4 {
+        let (mut runtime, backend, mut script) = param_runtime_fixture().await;
+        add_param_fanout(&mut script);
+        script
+            .voices
+            .get_mut(&PARAM_TARGET_A)
+            .unwrap()
+            .params
+            .insert("cutoff".into(), 200.0);
+        let reader = runtime.state().read().await.voices[&PARAM_TARGET_B].active_nodes[0];
+        backend
+            .state
+            .failed_maps
+            .lock()
+            .unwrap()
+            .insert((reader, "cutoff".into()));
+        assert_reload_phase(
+            apply_with_result(&mut runtime, script.clone())
+                .await
+                .unwrap_err(),
+            "finalize_param_routes",
+        );
+        backend.state.failed_maps.lock().unwrap().clear();
+        let (adapter, summers, generations) = {
+            let state = runtime.state().read().await;
+            assert_eq!(state.param_summers.len(), 2);
+            assert_eq!(
+                state.script_voice_params[&PARAM_TARGET_A]["cutoff"], 100.0,
+                "failed reload must not snapshot success"
+            );
+            (
+                state.ar_to_kr_adapters[&(PARAM_SOURCE, "cv".into())],
+                state.param_summers.clone(),
+                backend.state.generations.lock().unwrap().clone(),
+            )
+        };
+        let mut consumers: Vec<_> = summers.values().map(|summer| summer.node).collect();
+        consumers.sort_by_key(|node| node.raw());
+        match fault {
+            0 => {
+                backend.state.failed_frees.lock().unwrap().insert(adapter.0);
+            }
+            1 => {
+                backend
+                    .state
+                    .fail_sync_after_free
+                    .lock()
+                    .unwrap()
+                    .insert(adapter.0);
+            }
+            2 => {
+                backend
+                    .state
+                    .failed_frees
+                    .lock()
+                    .unwrap()
+                    .insert(consumers[1]);
+            }
+            _ => backend.state.fail_sync.store(true, Ordering::Relaxed),
+        }
+        assert_reload_phase(
+            apply_with_result(&mut runtime, script.clone())
+                .await
+                .unwrap_err(),
+            "finalize_param_routes",
+        );
+        let mut owned_nodes = consumers.clone();
+        owned_nodes.push(adapter.0);
+        let mut owned_buses: Vec<_> = summers.values().map(|summer| summer.bus.raw()).collect();
+        owned_buses.push(adapter.1.raw());
+        {
+            let mut state = runtime.state().write().await;
+            assert_eq!(
+                state.ar_to_kr_adapters[&(PARAM_SOURCE, "cv".into())],
+                adapter
+            );
+            assert_eq!(
+                state.param_summers, summers,
+                "partial retirement keeps every registry entry"
+            );
+            assert_eq!(state.script_voice_params[&PARAM_TARGET_A]["cutoff"], 100.0);
+            for _ in 0..owned_nodes.len() {
+                assert!(!owned_nodes.contains(&state.alloc_node_id().unwrap()));
+                assert!(!owned_buses.contains(&state.alloc_control_bus().unwrap().raw()));
+            }
+        }
+        if fault == 2 {
+            assert!(
+                backend
+                    .state
+                    .retired_generations
+                    .lock()
+                    .unwrap()
+                    .contains(&(consumers[0], generations[&consumers[0]])),
+                "first consumer retired before the next free failed"
+            );
+            assert!(!backend
+                .state
+                .retired_generations
+                .lock()
+                .unwrap()
+                .contains(&(consumers[1], generations[&consumers[1]])));
+        }
+        backend.state.failed_frees.lock().unwrap().clear();
+        backend.state.fail_sync_after_free.lock().unwrap().clear();
+        backend.state.fail_sync.store(false, Ordering::Relaxed);
+        apply_with_result(&mut runtime, script.clone())
+            .await
+            .unwrap();
+        {
+            let state = runtime.state().read().await;
+            assert_eq!(state.param_summers.len(), 2);
+            assert_eq!(state.ar_to_kr_adapters.len(), 1);
+            assert_eq!(state.script_voice_params[&PARAM_TARGET_A]["cutoff"], 200.0);
+            let bus = state.param_summers
+                [&(ParamRouteTarget::Voice(PARAM_TARGET_B), "cutoff".into())]
+                .bus
+                .raw();
+            assert!(backend.state.map_log.lock().unwrap().contains(&(
+                reader,
+                "cutoff".into(),
+                bus
+            )));
+            for node in &owned_nodes {
+                assert!(backend
+                    .state
+                    .retired_generations
+                    .lock()
+                    .unwrap()
+                    .contains(&(*node, generations[node])));
+            }
+        }
+        let frees = backend.freed_nodes();
+        apply_with_result(&mut runtime, script.clone())
+            .await
+            .unwrap();
+        runtime.tick().await;
+        assert_eq!(backend.freed_nodes(), frees);
+        script.param_routes_set.clear();
+        apply_with_result(&mut runtime, script.clone())
+            .await
+            .unwrap();
+        let frees = backend.freed_nodes();
+        apply_with_result(&mut runtime, script).await.unwrap();
+        runtime.tick().await;
+        assert_eq!(backend.freed_nodes(), frees);
+        let mut state = runtime.state().write().await;
+        assert!(state.param_summers.is_empty());
+        assert!(state.ar_to_kr_adapters.is_empty());
+        let returned_nodes: HashSet<_> = (0..owned_nodes.len())
+            .map(|_| state.alloc_node_id().unwrap())
+            .collect();
+        let returned_buses: HashSet<_> = (0..owned_buses.len())
+            .map(|_| state.alloc_control_bus().unwrap().raw())
+            .collect();
+        assert_eq!(returned_nodes, owned_nodes.into_iter().collect());
+        assert_eq!(returned_buses, owned_buses.into_iter().collect());
+        assert!(!returned_nodes.contains(&state.alloc_node_id().unwrap()));
+        assert!(!returned_buses.contains(&state.alloc_control_bus().unwrap().raw()));
+    }
+}
+
+#[tokio::test]
+async fn public_later_param_readers_pin_retired_bus_through_failed_release_retry() {
+    use vibelang_core::handlers::ParamRouteTarget;
+    use vibelang_core::VoiceMessage;
+    for note in [false, true] {
+        let (mut runtime, backend, mut script) = param_runtime_fixture().await;
+        add_param_fanout(&mut script);
+        apply_with_result(&mut runtime, script.clone())
+            .await
+            .unwrap();
+        let original = runtime.state().read().await.voices[&PARAM_TARGET_A]
+            .active_nodes
+            .clone();
+        let message = if note {
+            VoiceMessage::NoteOn {
+                voice: PARAM_TARGET_A,
+                note: 60,
+                velocity: 1.0,
+            }
+        } else {
+            VoiceMessage::Trigger {
+                id: PARAM_TARGET_A,
+                params: ParamMap::new(),
+            }
+        };
+        runtime.send(message.into()).await.unwrap();
+        runtime.tick().await;
+        let (later, bus) = {
+            let state = runtime.state().read().await;
+            let voice = &state.voices[&PARAM_TARGET_A];
+            let later = if note {
+                voice.note_nodes[&60]
+            } else {
+                *voice
+                    .active_nodes
+                    .iter()
+                    .find(|node| !original.contains(node))
+                    .unwrap()
+            };
+            let bus = state.param_summers
+                [&(ParamRouteTarget::Voice(PARAM_TARGET_A), "cutoff".into())]
+                .bus;
+            (later, bus)
+        };
+        assert!(backend.state.map_log.lock().unwrap().contains(&(
+            later,
+            "cutoff".into(),
+            bus.raw()
+        )));
+        backend.state.failed_frees.lock().unwrap().insert(later);
+        let message = if note {
+            VoiceMessage::NoteOff {
+                voice: PARAM_TARGET_A,
+                note: 60,
+            }
+        } else {
+            VoiceMessage::Stop { id: PARAM_TARGET_A }
+        };
+        runtime.send(message.into()).await.unwrap();
+        runtime.tick().await;
+        if !note {
+            script.running_voices.remove(&PARAM_TARGET_A);
+        }
+        script.param_routes_set.clear();
+        apply_with_result(&mut runtime, script).await.unwrap();
+        wait_grace_and_tick(&mut runtime).await;
+        {
+            let mut state = runtime.state().write().await;
+            assert!(state.param_summers.is_empty());
+            // Drain the other summer and adapter bus, then probe the pinned tail bus.
+            for _ in 0..3 {
+                assert_ne!(state.alloc_control_bus().unwrap().raw(), bus.raw());
+            }
+            assert_ne!(state.alloc_node_id().unwrap(), later);
+        }
+        backend.state.failed_frees.lock().unwrap().clear();
+        wait_grace_and_tick(&mut runtime).await;
+        let frees = backend.freed_nodes();
+        runtime.tick().await;
+        assert_eq!(backend.freed_nodes(), frees);
+        let mut state = runtime.state().write().await;
+        assert_eq!(state.alloc_control_bus().unwrap().raw(), bus.raw());
+        assert_ne!(state.alloc_control_bus().unwrap().raw(), bus.raw());
+    }
+}
+
+#[tokio::test]
+async fn public_group_reverted_routing_rebuilds_after_failed_retirement_barrier() {
+    let backend = MockBackend::new();
+    let mut runtime = Runtime::new(backend.clone());
+    let original = group_script();
+    apply_with_result(&mut runtime, original.clone())
+        .await
+        .unwrap();
+    let link = runtime.state().read().await.groups[&GROUP]
+        .link_synth_node_id
+        .unwrap();
+    let generation = backend.state.generations.lock().unwrap()[&link];
+    let mut changed = original.clone();
+    changed.groups.get_mut(&GROUP).unwrap().output_bus = Some(4);
+    changed.groups.get_mut(&GROUP).unwrap().output_channels = Some(1);
+    backend
+        .state
+        .fail_sync_after_free
+        .lock()
+        .unwrap()
+        .insert(link);
+    assert_reload_phase(
+        apply_with_result(&mut runtime, changed).await.unwrap_err(),
+        "update_entities",
+    );
+    assert!(
+        backend.was_freed(link),
+        "the failed barrier followed a sent free"
+    );
+    backend.state.fail_sync_after_free.lock().unwrap().clear();
+    backend.state.fail_sync.store(false, Ordering::Relaxed);
+    apply_with_result(&mut runtime, original.clone())
+        .await
+        .unwrap();
+    let group = runtime.state().read().await.groups[&GROUP].clone();
+    assert_eq!(group.output_bus, None);
+    assert_eq!(group.output_channels, None);
+    let replacement = group.link_synth_node_id.unwrap();
+    assert!(backend.state.generations.lock().unwrap()[&replacement] > generation);
+    assert!(backend
+        .state
+        .retired_generations
+        .lock()
+        .unwrap()
+        .contains(&(link, generation)));
+    let frees = backend.freed_nodes();
+    apply_with_result(&mut runtime, original).await.unwrap();
+    assert_eq!(backend.freed_nodes(), frees);
 }
