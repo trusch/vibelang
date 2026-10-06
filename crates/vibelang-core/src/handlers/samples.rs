@@ -64,7 +64,7 @@ pub(crate) async fn free_buffer_confirmed<B: Backend>(
     state: &Arc<RwLock<State>>,
     buffer_id: BufferId,
 ) -> Result<()> {
-    let result = async {
+    let result: Result<()> = async {
         backend.sync().await.map_err(Error::backend)?;
         backend
             .free_buffer(buffer_id)

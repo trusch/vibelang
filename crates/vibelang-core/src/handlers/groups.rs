@@ -181,7 +181,7 @@ impl<B: Backend> GroupsHandler<B> {
         }
         let entry = &state.retiring_groups[index];
         if state.audio_bus_has_other_owners(entry.group.audio_bus, &entry.nodes) {
-            return Err(Error::backend(format!(
+            return Err(Error::backend_msg(format!(
                 "group bus {} retained by dependent nodes awaiting retirement",
                 entry.group.audio_bus.raw()
             )));
