@@ -656,6 +656,30 @@ async fn full_queue_does_not_delay_duration_rejection_and_valid_writes_still_wai
 
 #[tokio::test]
 async fn dedicated_positive_fade_keeps_real_start_midpoint_and_completion_timing() {
+    async fn stable_snapshot(app: &Router) -> Value {
+        let mut public = snapshot(app).await;
+        // These two fields are recomputed using wall time by every GET.
+        for fade in public["/live/fades"].as_array_mut().unwrap() {
+            let fields = fade.as_object_mut().unwrap();
+            fields.remove("current_value");
+            fields.remove("progress");
+        }
+        public
+    }
+
+    async fn owners(
+        runtime: &TestRuntime,
+    ) -> Vec<(vibelang_core::traits::FadeConfig, Instant, f32)> {
+        runtime
+            .state()
+            .read()
+            .await
+            .active_fades
+            .iter()
+            .map(|fade| (fade.config.clone(), fade.start_time, fade.start_value))
+            .collect()
+    }
+
     let (mut runtime, app, capacity) = fixture().await;
     let before = snapshot(&app).await;
     let link = runtime.state().read().await.groups[&GroupId::new(37)]
@@ -684,7 +708,8 @@ async fn dedicated_positive_fade_keeps_real_start_midpoint_and_completion_timing
     );
     // At 120 BPM four beats last two seconds. Rejected setters cannot replace this fade.
     for (path, _) in setters() {
-        let before = snapshot(&app).await;
+        let before = stable_snapshot(&app).await;
+        let fade_owners = owners(&runtime).await;
         let writes = runtime.backend().writes();
         assert_eq!(
             send(&app, "PUT", path, r#"{"value":0.25,"fade_beats":4}"#)
@@ -692,10 +717,14 @@ async fn dedicated_positive_fade_keeps_real_start_midpoint_and_completion_timing
                 .status,
             StatusCode::UNPROCESSABLE_ENTITY
         );
+        assert_eq!(owners(&runtime).await, fade_owners);
         assert_eq!(fill(&runtime), capacity);
-        assert_eq!(snapshot(&app).await, before);
+        assert_eq!(stable_snapshot(&app).await, before);
         assert_eq!(runtime.backend().writes(), writes);
         runtime.tick().await;
+        assert_eq!(owners(&runtime).await, fade_owners);
+        assert_eq!(stable_snapshot(&app).await, before);
+        assert_eq!(runtime.backend().writes(), writes);
     }
     runtime.backend().advance(1);
     runtime.tick().await;
