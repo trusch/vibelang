@@ -8,16 +8,13 @@
 //! which are automatically added by `define_fx()` in vibelang-dsp.
 
 use crate::backend::{AddAction, Backend};
-use crate::compat::{Instant, RwLock};
-use crate::state::{EffectState, State};
+use crate::compat::{Duration, Instant, RwLock};
+use crate::state::{EffectRetirement, EffectState, State};
 use crate::traits::Effects;
 use crate::types::{EffectId, GroupId, NodeId, ParamMap};
 use crate::{Error, Result};
 use async_trait::async_trait;
 use std::sync::Arc;
-
-#[cfg(not(target_arch = "wasm32"))]
-use crate::compat::Duration;
 
 /// Grace period before freeing an effect node (in milliseconds).
 /// This allows time for the mix parameter to fade to 0.
@@ -27,67 +24,57 @@ pub(crate) const EFFECT_GRACE_PERIOD_MS: u64 = 50;
 pub struct EffectsHandler<B: Backend> {
     backend: Arc<B>,
     state: Arc<RwLock<State>>,
-    /// Effects pending removal after grace period.
-    /// Each entry is (node_id, instant when removal was requested).
-    pending_frees: Arc<RwLock<Vec<(NodeId, Instant)>>>,
 }
 
 impl<B: Backend> EffectsHandler<B> {
     /// Create a new effects handler.
     pub fn new(backend: Arc<B>, state: Arc<RwLock<State>>) -> Self {
-        Self {
-            backend,
-            state,
-            pending_frees: Arc::new(RwLock::new(Vec::new())),
-        }
+        Self { backend, state }
     }
 
-    /// Process pending effect frees.
-    ///
-    /// Called by the runtime's tick loop to free effects after their grace period.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub async fn tick(&self) {
+    /// Retire due effects, retaining ownership and returning all observed failures.
+    /// Native removals preserve the fade grace; WASM removals are immediate.
+    /// Removal schedules cleanup. Ok confirms due retirements only; entries
+    /// still within the grace period remain owned for a later tick.
+    pub async fn tick(&self) -> Result<()> {
+        self.retire_pending(cfg!(target_arch = "wasm32")).await
+    }
+
+    async fn retire_pending(&self, immediate: bool) -> Result<()> {
         let now = Instant::now();
-        let grace_period = Duration::from_millis(EFFECT_GRACE_PERIOD_MS);
-
-        // Collect nodes to free
-        let nodes_to_free: Vec<NodeId> = {
-            let mut pending = self.pending_frees.write().await;
-            let mut to_free = Vec::new();
-            let mut remaining = Vec::new();
-
-            for (node_id, requested_at) in pending.drain(..) {
-                if now.duration_since(requested_at) >= grace_period {
-                    to_free.push(node_id);
-                } else {
-                    remaining.push((node_id, requested_at));
+        let grace = Duration::from_millis(EFFECT_GRACE_PERIOD_MS);
+        // Shared ownership stays in place across every await. Holding the
+        // registry lock serializes separate handlers and cancellation leaves
+        // the original record intact, including any not-yet-attempted entries.
+        let mut state = self.state.write().await;
+        let mut due: Vec<_> = state
+            .retiring_effects
+            .iter()
+            .filter(|(_, entry)| {
+                immediate || now.saturating_duration_since(entry.requested_at) >= grace
+            })
+            .map(|(node, entry)| (*node, entry.effect.id))
+            .collect();
+        due.sort_by_key(|(node, _)| node.raw());
+        let mut failures = Vec::new();
+        for (node, effect) in due {
+            match self.backend.retire_node(node).await {
+                Ok(()) => {
+                    state.retiring_effects.remove(&node);
+                    state.free_node_id(node);
                 }
+                Err(error) => failures.push(format!(
+                    "effect {} node {} retirement retained for retry: {}",
+                    effect.raw(),
+                    node.raw(),
+                    error
+                )),
             }
-
-            *pending = remaining;
-            to_free
-        };
-
-        // Free the nodes
-        for node_id in nodes_to_free {
-            tracing::debug!("Effect grace period elapsed, freeing node {:?}", node_id);
-            let _ = self.backend.free_node(node_id).await;
-            self.state.write().await.free_node_id(node_id);
         }
-    }
-
-    /// Process pending effect frees (WASM version - immediate free).
-    #[cfg(target_arch = "wasm32")]
-    pub async fn tick(&self) {
-        // On WASM, just free immediately (no reliable timing)
-        let nodes_to_free: Vec<NodeId> = {
-            let mut pending = self.pending_frees.write().await;
-            pending.drain(..).map(|(node_id, _)| node_id).collect()
-        };
-
-        for node_id in nodes_to_free {
-            let _ = self.backend.free_node(node_id).await;
-            self.state.write().await.free_node_id(node_id);
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::backend_msg(failures.join("; ")))
         }
     }
 }
@@ -149,6 +136,7 @@ impl<B: Backend> Effects for EffectsHandler<B> {
                     params: params.clone(),
                 },
             );
+            state.retain_node_buses(node_id, vec![audio_bus], Vec::new());
             // New effects always land at the chain tail (Tail on first
             // build, Before the link synth on later reloads), so append to
             // the live chain-order tracking.
@@ -186,37 +174,27 @@ impl<B: Backend> Effects for EffectsHandler<B> {
     }
 
     async fn remove(&self, id: EffectId) -> Result<()> {
-        let node_to_free = {
-            let mut state = self.state.write().await;
-            let effect = state.effects.remove(&id).ok_or(Error::EffectNotFound(id))?;
-            // Drain any param routes targeting this fx so the route registry
-            // doesn't carry stale `Effect(id)` entries through the next
-            // reload diff. Mirrors the voice-removal path
-            // ([`State::take_voice_param_routes`]) — fx are never sources, so
-            // there are no source-side entries to follow up on; the in-place
-            // scrub is sufficient.
-            state.take_effect_param_routes(id);
-            if let Some(chain) = state.group_effect_chain.get_mut(&effect.group) {
-                chain.retain(|e| *e != id);
-            }
-            effect.node_id
-        };
-
-        // Try to fade out by setting mix=0 (effects may or may not have this param)
-        // This is best-effort - if the effect doesn't have a mix param, it's ignored
-        tracing::debug!("Effect {:?}: setting mix=0 for fade-out before removal", id);
-        let _ = self.backend.set_param(node_to_free, "mix", 0.0).await;
-
-        // Schedule the free after grace period (allows fade-out to complete)
-        {
-            let mut pending = self.pending_frees.write().await;
-            pending.push((node_to_free, Instant::now()));
-            tracing::debug!(
-                "Effect {:?}: scheduled for removal after {}ms grace period",
-                id,
-                EFFECT_GRACE_PERIOD_MS
-            );
+        let mut state = self.state.write().await;
+        let effect = state.effects.remove(&id).ok_or(Error::EffectNotFound(id))?;
+        state.take_effect_param_routes(id);
+        if let Some(chain) = state.group_effect_chain.get_mut(&effect.group) {
+            chain.retain(|e| *e != id);
         }
+        let node = effect.node_id;
+        state.retain_node_buses(node, vec![effect.audio_bus], Vec::new());
+        // Stage before the fade await so cancellation cannot orphan the node.
+        // Existing mapped-param dependencies stay attached to this allocation
+        // even after its authoring routes and live EffectId have been removed.
+        state.retiring_effects.insert(
+            node,
+            EffectRetirement {
+                effect,
+                requested_at: Instant::now(),
+            },
+        );
+        tracing::debug!("Effect {:?}: setting mix=0 before deferred removal", id);
+        let _ = self.backend.set_param(node, "mix", 0.0).await;
+        state.retiring_effects.get_mut(&node).unwrap().requested_at = Instant::now();
 
         Ok(())
     }
@@ -253,7 +231,8 @@ mod tests {
     use crate::state::GroupState;
     use crate::types::{BufferId, BusId};
     use std::path::Path;
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::sync::Mutex;
 
     // =========================================================================
     // Mock Backend for Testing
@@ -274,6 +253,11 @@ mod tests {
         synths_created: AtomicU32,
         nodes_freed: AtomicU32,
         params_set: AtomicU32,
+        fail_free: AtomicBool,
+        fail_sync: AtomicBool,
+        hold_free: AtomicBool,
+        free_calls: Mutex<Vec<NodeId>>,
+        sync_calls: AtomicU32,
     }
 
     impl MockBackend {
@@ -282,6 +266,11 @@ mod tests {
                 synths_created: AtomicU32::new(0),
                 nodes_freed: AtomicU32::new(0),
                 params_set: AtomicU32::new(0),
+                fail_free: AtomicBool::new(false),
+                fail_sync: AtomicBool::new(false),
+                hold_free: AtomicBool::new(false),
+                free_calls: Mutex::new(Vec::new()),
+                sync_calls: AtomicU32::new(0),
             }
         }
 
@@ -331,9 +320,25 @@ mod tests {
             Ok(())
         }
 
-        async fn free_node(&self, _node: NodeId) -> std::result::Result<(), Self::Error> {
+        async fn free_node(&self, node: NodeId) -> std::result::Result<(), Self::Error> {
+            self.free_calls.lock().unwrap().push(node);
+            if self.hold_free.load(Ordering::Relaxed) {
+                std::future::pending::<()>().await;
+            }
+            if self.fail_free.load(Ordering::Relaxed) {
+                return Err(MockError);
+            }
             self.nodes_freed.fetch_add(1, Ordering::Relaxed);
             Ok(())
+        }
+
+        async fn sync(&self) -> std::result::Result<(), Self::Error> {
+            self.sync_calls.fetch_add(1, Ordering::Relaxed);
+            if self.fail_sync.load(Ordering::Relaxed) {
+                Err(MockError)
+            } else {
+                Ok(())
+            }
         }
 
         async fn run_node(
@@ -586,7 +591,7 @@ mod tests {
         // Effect removal uses a deferred grace period (50ms) for fade-out.
         // Wait for the grace period to elapse, then tick to process the free.
         tokio::time::sleep(std::time::Duration::from_millis(60)).await;
-        handler.tick().await;
+        handler.tick().await.unwrap();
 
         assert_eq!(
             backend.nodes_freed(),
@@ -721,5 +726,70 @@ mod tests {
         let state_read = state.read().await;
         let effect = state_read.effects.get(&effect_id).unwrap();
         assert_eq!(effect.group, GroupId::new(1));
+    }
+
+    #[tokio::test]
+    async fn immediate_effect_path_retains_free_and_barrier_failures_then_reclaims_once() {
+        let (handler, backend, state) = create_handler();
+        setup_state_with_group(&state).await;
+        let id = EffectId::new(1);
+        handler
+            .add(id, "immediate", GroupId::new(1), "reverb", &ParamMap::new())
+            .await
+            .unwrap();
+        let node = state.read().await.effects[&id].node_id;
+        handler.remove(id).await.unwrap();
+        backend.fail_free.store(true, Ordering::Relaxed);
+        let error = handler.retire_pending(true).await.unwrap_err().to_string();
+        assert!(error.contains(&format!("node {}", node.raw())));
+        assert!(state.read().await.retiring_effects.contains_key(&node));
+        assert_ne!(state.write().await.alloc_node_id().unwrap(), node);
+        assert_eq!(backend.sync_calls.load(Ordering::Relaxed), 0);
+
+        backend.fail_free.store(false, Ordering::Relaxed);
+        backend.fail_sync.store(true, Ordering::Relaxed);
+        assert!(handler.retire_pending(true).await.is_err());
+        assert_eq!(backend.nodes_freed(), 1, "local send is insufficient");
+        assert!(state.read().await.retiring_effects.contains_key(&node));
+        assert_ne!(state.write().await.alloc_node_id().unwrap(), node);
+
+        backend.fail_sync.store(false, Ordering::Relaxed);
+        let replacement_handler = EffectsHandler::new(backend.clone(), state.clone());
+        replacement_handler.retire_pending(true).await.unwrap();
+        handler.retire_pending(true).await.unwrap();
+        assert_eq!(*backend.free_calls.lock().unwrap(), vec![node, node, node]);
+        assert_eq!(backend.sync_calls.load(Ordering::Relaxed), 2);
+        assert!(state.read().await.retiring_effects.is_empty());
+        assert_eq!(state.write().await.alloc_node_id().unwrap(), node);
+        assert_ne!(state.write().await.alloc_node_id().unwrap(), node);
+    }
+
+    #[tokio::test]
+    async fn immediate_effect_path_cancellation_keeps_shared_record_for_retry() {
+        let (handler, backend, state) = create_handler();
+        setup_state_with_group(&state).await;
+        let id = EffectId::new(1);
+        handler
+            .add(id, "cancel", GroupId::new(1), "reverb", &ParamMap::new())
+            .await
+            .unwrap();
+        let node = state.read().await.effects[&id].node_id;
+        handler.remove(id).await.unwrap();
+        backend.hold_free.store(true, Ordering::Relaxed);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(10), handler.retire_pending(true))
+                .await
+                .is_err()
+        );
+        assert_eq!(*backend.free_calls.lock().unwrap(), vec![node]);
+        assert!(state.read().await.retiring_effects.contains_key(&node));
+        assert_ne!(state.write().await.alloc_node_id().unwrap(), node);
+        backend.hold_free.store(false, Ordering::Relaxed);
+        let retry = EffectsHandler::new(backend.clone(), state.clone());
+        retry.retire_pending(true).await.unwrap();
+        handler.retire_pending(true).await.unwrap();
+        assert_eq!(*backend.free_calls.lock().unwrap(), vec![node, node]);
+        assert_eq!(backend.sync_calls.load(Ordering::Relaxed), 1);
+        assert_eq!(state.write().await.alloc_node_id().unwrap(), node);
     }
 }

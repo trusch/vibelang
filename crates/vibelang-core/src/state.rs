@@ -526,6 +526,14 @@ pub struct EffectState {
     pub params: ParamMap,
 }
 
+/// Detached effect ownership awaiting matching backend retirement proof.
+#[derive(Clone, Debug)]
+pub struct EffectRetirement {
+    /// Original allocation and group bus, preserved after EffectId recreation.
+    pub effect: EffectState,
+    pub(crate) requested_at: Instant,
+}
+
 impl EffectState {
     /// True when this live effect matches the proposed `config`, without cloning.
     ///
@@ -1073,6 +1081,10 @@ pub struct State {
     /// Effects.
     pub effects: HashMap<EffectId, EffectState>,
 
+    /// Deferred effect allocations, removed only after Backend::retire_node succeeds.
+    /// Read for ownership diagnostics; EffectsHandler owns cleanup and retry.
+    pub retiring_effects: HashMap<NodeId, EffectRetirement>,
+
     // =========================================================================
     // Script-Config Snapshots (reload diffing)
     // =========================================================================
@@ -1552,6 +1564,7 @@ impl Default for State {
             melodies: HashMap::new(),
             sequences: HashMap::new(),
             effects: HashMap::new(),
+            retiring_effects: HashMap::new(),
             script_group_params: HashMap::new(),
             script_group_effects: HashMap::new(),
             group_effect_chain: HashMap::new(),

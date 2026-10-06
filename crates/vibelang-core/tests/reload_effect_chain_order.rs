@@ -19,15 +19,19 @@
 //! honouring AddActions and `/n_before`) so "tree order" is asserted for
 //! real, not inferred from message counts.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use vibelang_core::handlers::{
+    EffectsHandler, ParamRoute, ParamRouteDiff, ParamRouteTarget, RoutesHandler,
+};
 use vibelang_core::reload::{EffectConfig, GroupConfig, ScriptState};
 use vibelang_core::{
-    AddAction, Backend, BufferId, BufferInfo, EffectId, GroupId, NodeId, ParamMap, ReloadMessage,
-    Runtime, SynthDefMessage,
+    AddAction, Backend, BufferId, BufferInfo, EffectId, EffectMessage, GroupId, GroupMessage,
+    NodeId, ParamMap, ReloadMessage, Runtime, SyncMessage, SynthDefMessage, VoiceConfig, VoiceId,
+    VoiceMessage,
 };
 
 // =========================================================================
@@ -53,6 +57,13 @@ enum Op {
         node: NodeId,
     },
     Free(NodeId),
+    Sync,
+    EndCheck(NodeId),
+    Map {
+        node: NodeId,
+        param: String,
+        bus: u32,
+    },
     MoveBefore {
         node: NodeId,
         before: NodeId,
@@ -170,6 +181,15 @@ impl Tree {
 struct BackendState {
     tree: Mutex<Tree>,
     ops: Mutex<Vec<Op>>,
+    pending_frees: Mutex<HashSet<NodeId>>,
+    ended: Mutex<HashSet<NodeId>>,
+    last_free: Mutex<Option<NodeId>>,
+    fail_frees: Mutex<HashSet<NodeId>>,
+    fail_barriers: Mutex<HashSet<NodeId>>,
+    timeout_barriers: Mutex<HashSet<NodeId>>,
+    hold_free: Mutex<HashSet<NodeId>>,
+    hold_barrier: Mutex<HashSet<NodeId>>,
+    hold_fade: Mutex<HashSet<NodeId>>,
 }
 
 #[derive(Clone, Default)]
@@ -256,6 +276,7 @@ impl Backend for MockBackend {
         action: AddAction,
         _params: &ParamMap,
     ) -> Result<(), Self::Error> {
+        self.state.ended.lock().unwrap().remove(&node);
         let mut tree = self.state.tree.lock().unwrap();
         tree.insert(node, target, action)?;
         tree.defs.insert(node, def.to_string());
@@ -273,13 +294,56 @@ impl Backend for MockBackend {
         target: NodeId,
         action: AddAction,
     ) -> Result<(), Self::Error> {
+        self.state.ended.lock().unwrap().remove(&node);
         self.state.tree.lock().unwrap().insert(node, target, action)
     }
 
     async fn free_node(&self, node: NodeId) -> Result<(), Self::Error> {
-        self.state.tree.lock().unwrap().free(node);
         self.state.ops.lock().unwrap().push(Op::Free(node));
+        let hold = self.state.hold_free.lock().unwrap().contains(&node);
+        if hold {
+            std::future::pending::<()>().await;
+        }
+        if self.state.fail_frees.lock().unwrap().contains(&node) {
+            return Err(MockError(format!(
+                "injected free failure for {}",
+                node.raw()
+            )));
+        }
+        self.state.pending_frees.lock().unwrap().insert(node);
+        *self.state.last_free.lock().unwrap() = Some(node);
         Ok(())
+    }
+
+    async fn sync(&self) -> Result<(), Self::Error> {
+        self.state.ops.lock().unwrap().push(Op::Sync);
+        let last = self.state.last_free.lock().unwrap().take();
+        if let Some(node) = last {
+            let hold = self.state.hold_barrier.lock().unwrap().contains(&node);
+            if hold {
+                std::future::pending::<()>().await;
+            }
+            if self.state.fail_barriers.lock().unwrap().contains(&node) {
+                return Err(MockError(format!(
+                    "injected barrier failure for {}",
+                    node.raw()
+                )));
+            }
+            if self.state.timeout_barriers.lock().unwrap().contains(&node) {
+                return Err(MockError(format!("retirement timeout for {}", node.raw())));
+            }
+        }
+        let confirmed: Vec<_> = self.state.pending_frees.lock().unwrap().drain().collect();
+        for node in confirmed {
+            self.state.tree.lock().unwrap().free(node);
+            self.state.ended.lock().unwrap().insert(node);
+        }
+        Ok(())
+    }
+
+    fn node_has_ended(&self, node: NodeId) -> bool {
+        self.state.ops.lock().unwrap().push(Op::EndCheck(node));
+        self.state.ended.lock().unwrap().contains(&node)
     }
 
     async fn run_node(&self, _node: NodeId, _running: bool) -> Result<(), Self::Error> {
@@ -302,15 +366,24 @@ impl Backend for MockBackend {
             param: param.to_string(),
             value,
         });
+        let hold = param == "mix" && self.state.hold_fade.lock().unwrap().contains(&node);
+        if hold {
+            std::future::pending::<()>().await;
+        }
         Ok(())
     }
 
     async fn map_param_to_bus(
         &self,
-        _node: NodeId,
-        _param: &str,
-        _bus: u32,
+        node: NodeId,
+        param: &str,
+        bus: u32,
     ) -> Result<(), Self::Error> {
+        self.state.ops.lock().unwrap().push(Op::Map {
+            node,
+            param: param.to_string(),
+            bus,
+        });
         Ok(())
     }
 
@@ -588,4 +661,565 @@ async fn mid_chain_removal_fades_defers_free_and_keeps_order() {
         "a removal that preserves relative order needs no moves: {:?}",
         backend.moves()
     );
+}
+
+async fn receipt(runtime: &mut Runtime<MockBackend>) -> vibelang_core::Result<()> {
+    let (notify, result) = tokio::sync::oneshot::channel();
+    runtime
+        .send(SyncMessage::SyncAndNotify { notify }.into())
+        .await
+        .unwrap();
+    runtime.tick().await;
+    result.await.unwrap()
+}
+
+async fn remove_message(runtime: &mut Runtime<MockBackend>, id: EffectId) {
+    runtime
+        .send(EffectMessage::Remove { id }.into())
+        .await
+        .unwrap();
+    runtime.tick().await;
+}
+
+async fn removal_due() {
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+}
+
+async fn assert_owned(runtime: &Runtime<MockBackend>, node: NodeId, id: EffectId) {
+    let mut state = runtime.state().write().await;
+    let original = &state
+        .retiring_effects
+        .get(&node)
+        .expect("detached owner retained")
+        .effect;
+    assert_eq!(original.id, id);
+    assert_eq!(original.node_id, node);
+    assert_eq!(original.group, GROUP);
+    assert_eq!(original.synthdef, def_of(id));
+    assert_ne!(
+        state.alloc_node_id().unwrap(),
+        node,
+        "unconfirmed ID is reserved"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_effect_failed_free_pins_group_bus_and_retries_exactly_once() {
+    let (mut runtime, backend) = boot(&[FX_A]).await;
+    let node = fx_node(&runtime, FX_A).await;
+    let bus = runtime.state().read().await.groups[&GROUP].audio_bus;
+    backend.state.fail_frees.lock().unwrap().insert(node);
+    remove_message(&mut runtime, FX_A).await;
+    assert!(backend.frees().is_empty(), "native fade grace retained");
+    assert_owned(&runtime, node, FX_A).await;
+
+    // The actual group caller cannot recycle its bus while the detached
+    // effect allocation still owns a reader/writer claim.
+    runtime
+        .send(GroupMessage::Delete { id: GROUP }.into())
+        .await
+        .unwrap();
+    runtime.tick().await;
+    assert_ne!(
+        runtime.state().write().await.alloc_audio_bus(2).unwrap(),
+        bus
+    );
+    removal_due().await;
+    runtime.tick().await;
+    assert_owned(&runtime, node, FX_A).await;
+    assert!(backend.frees().contains(&node));
+    let error = receipt(&mut runtime).await.unwrap_err().to_string();
+    assert!(
+        error.contains("effect") && error.contains("free failure"),
+        "{error}"
+    );
+    assert_ne!(
+        runtime.state().write().await.alloc_audio_bus(2).unwrap(),
+        bus
+    );
+    let attempts = backend.frees().iter().filter(|n| **n == node).count();
+
+    backend.state.fail_frees.lock().unwrap().clear();
+    runtime.tick().await;
+    assert!(runtime.state().read().await.retiring_effects.is_empty());
+    assert_eq!(
+        backend.frees().iter().filter(|n| **n == node).count(),
+        attempts + 1
+    );
+    runtime.tick().await;
+    assert_eq!(
+        backend.frees().iter().filter(|n| **n == node).count(),
+        attempts + 1
+    );
+    let mut state = runtime.state().write().await;
+    assert_eq!(state.alloc_audio_bus(2).unwrap(), bus);
+    assert_ne!(
+        state.alloc_audio_bus(2).unwrap(),
+        bus,
+        "bus returned only once"
+    );
+    drop(state);
+    // Acknowledging previously observed failures is separate from the next
+    // clean receipt; success of a later barrier does not erase that history.
+    assert!(receipt(&mut runtime).await.is_err());
+    receipt(&mut runtime).await.unwrap();
+}
+
+async fn public_effect_barrier_fault(timeout: bool) {
+    let (mut runtime, backend) = boot(&[FX_A]).await;
+    let node = fx_node(&runtime, FX_A).await;
+    if timeout {
+        backend.state.timeout_barriers.lock().unwrap().insert(node);
+    } else {
+        backend.state.fail_barriers.lock().unwrap().insert(node);
+    }
+    remove_message(&mut runtime, FX_A).await;
+    removal_due().await;
+    runtime.tick().await;
+    assert_owned(&runtime, node, FX_A).await;
+    assert!(
+        backend.state.tree.lock().unwrap().defs.contains_key(&node),
+        "local free send has no completed proof"
+    );
+    let error = receipt(&mut runtime).await.unwrap_err().to_string();
+    assert!(
+        error.contains(if timeout {
+            "retirement timeout"
+        } else {
+            "barrier failure"
+        }),
+        "{error}"
+    );
+    let diagnostic = format!("effect {} node {} retirement", FX_A.raw(), node.raw());
+    assert_eq!(
+        error.matches(diagnostic.as_str()).count(),
+        1,
+        "unchanged automatic tick failures are collected once per receipt"
+    );
+    assert_owned(&runtime, node, FX_A).await;
+    backend.state.fail_barriers.lock().unwrap().clear();
+    backend.state.timeout_barriers.lock().unwrap().clear();
+    runtime.tick().await;
+    assert!(!runtime
+        .state()
+        .read()
+        .await
+        .retiring_effects
+        .contains_key(&node));
+    let count = backend.frees().iter().filter(|n| **n == node).count();
+    runtime.tick().await;
+    assert_eq!(
+        backend.frees().iter().filter(|n| **n == node).count(),
+        count
+    );
+    let mut state = runtime.state().write().await;
+    assert_eq!(state.alloc_node_id().unwrap(), node);
+    assert_ne!(
+        state.alloc_node_id().unwrap(),
+        node,
+        "ID returned only once"
+    );
+    drop(state);
+    assert!(receipt(&mut runtime).await.is_err());
+    receipt(&mut runtime).await.unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_effect_barrier_failure_keeps_ownership_after_local_send() {
+    public_effect_barrier_fault(false).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_effect_retirement_timeout_keeps_ownership_after_local_send() {
+    public_effect_barrier_fault(true).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_effect_partial_cleanup_reports_independent_failures_and_preserves_success() {
+    let (mut runtime, backend) = boot(&[FX_A, FX_B, FX_C]).await;
+    let a = fx_node(&runtime, FX_A).await;
+    let b = fx_node(&runtime, FX_B).await;
+    let c = fx_node(&runtime, FX_C).await;
+    backend.state.fail_frees.lock().unwrap().insert(a);
+    backend.state.fail_barriers.lock().unwrap().insert(b);
+    for id in [FX_A, FX_B, FX_C] {
+        remove_message(&mut runtime, id).await;
+    }
+    removal_due().await;
+    // Queue the receipt BEFORE this tick: it must see the due failures
+    // without relying on a previous tick to have discovered them.
+    let error = receipt(&mut runtime).await.unwrap_err().to_string();
+    assert!(
+        error.contains(&format!("node {}", a.raw())) && error.contains("free failure"),
+        "{error}"
+    );
+    assert!(
+        error.contains(&format!("node {}", b.raw())) && error.contains("barrier failure"),
+        "{error}"
+    );
+    assert_owned(&runtime, a, FX_A).await;
+    assert!(!runtime
+        .state()
+        .read()
+        .await
+        .retiring_effects
+        .contains_key(&c));
+    assert_eq!(backend.frees().iter().filter(|n| **n == c).count(), 1);
+    backend.state.fail_frees.lock().unwrap().clear();
+    backend.state.fail_barriers.lock().unwrap().clear();
+    runtime.tick().await;
+    runtime.tick().await;
+    assert!(runtime.state().read().await.retiring_effects.is_empty());
+    assert_eq!(
+        backend.frees().iter().filter(|n| **n == c).count(),
+        1,
+        "confirmed success never repeated"
+    );
+    assert!(receipt(&mut runtime).await.is_err());
+    receipt(&mut runtime).await.unwrap();
+}
+
+async fn public_effect_cancelled_retirement(at_barrier: bool) {
+    let (mut runtime, backend) = boot(&[FX_A, FX_B, FX_C]).await;
+    let a = fx_node(&runtime, FX_A).await;
+    let b = fx_node(&runtime, FX_B).await;
+    let c = fx_node(&runtime, FX_C).await;
+    for id in [FX_A, FX_B, FX_C] {
+        remove_message(&mut runtime, id).await;
+    }
+    removal_due().await;
+    if at_barrier {
+        backend.state.hold_barrier.lock().unwrap().insert(b);
+    } else {
+        backend.state.hold_free.lock().unwrap().insert(b);
+    }
+    // Cancels a real public runtime tick after the backend records the
+    // operation. Earlier success and all remaining owners must survive.
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
+            .await
+            .is_err()
+    );
+    assert!(
+        backend.frees().contains(&b),
+        "cancellation reached backend operation"
+    );
+    assert!(!runtime
+        .state()
+        .read()
+        .await
+        .retiring_effects
+        .contains_key(&a));
+    assert_owned(&runtime, b, FX_B).await;
+    assert_owned(&runtime, c, FX_C).await;
+    assert_eq!(backend.frees().iter().filter(|n| **n == a).count(), 1);
+    backend.state.hold_free.lock().unwrap().clear();
+    backend.state.hold_barrier.lock().unwrap().clear();
+    receipt(&mut runtime).await.unwrap();
+    assert!(runtime.state().read().await.retiring_effects.is_empty());
+    assert_eq!(backend.frees().iter().filter(|n| **n == a).count(), 1);
+    assert_eq!(backend.frees().iter().filter(|n| **n == c).count(), 1);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_effect_cancellation_during_free_keeps_partial_progress_and_remaining_owners() {
+    public_effect_cancelled_retirement(false).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_effect_cancellation_during_barrier_keeps_partial_progress_and_remaining_owners() {
+    public_effect_cancelled_retirement(true).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_effect_cancelled_fade_keeps_shared_owner_and_later_handler_can_retry() {
+    let (mut runtime, backend) = boot(&[FX_A]).await;
+    let node = fx_node(&runtime, FX_A).await;
+    backend.state.hold_fade.lock().unwrap().insert(node);
+    runtime
+        .send(EffectMessage::Remove { id: FX_A }.into())
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
+            .await
+            .is_err()
+    );
+    assert_owned(&runtime, node, FX_A).await;
+    assert!(backend.sets_of("mix").contains(&(node, 0.0)));
+    backend.state.hold_fade.lock().unwrap().clear();
+    removal_due().await;
+    let later_handler = EffectsHandler::new(Arc::new(backend.clone()), runtime.state().clone());
+    later_handler.tick().await.unwrap();
+    runtime.tick().await;
+    assert_eq!(backend.frees().iter().filter(|n| **n == node).count(), 1);
+    assert!(runtime.state().read().await.retiring_effects.is_empty());
+    receipt(&mut runtime).await.unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_effect_same_id_replacement_survives_old_retirement_and_reused_node() {
+    let (mut runtime, backend) = boot(&[FX_A]).await;
+    let old = fx_node(&runtime, FX_A).await;
+    backend.state.fail_frees.lock().unwrap().insert(old);
+    remove_message(&mut runtime, FX_A).await;
+    runtime
+        .send(
+            EffectMessage::Add {
+                id: FX_A,
+                name: "replacement".into(),
+                group: GROUP,
+                synthdef: DEF_A.into(),
+                params: ParamMap::new(),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    let replacement = fx_node(&runtime, FX_A).await;
+    assert_ne!(old, replacement);
+    removal_due().await;
+    let error = receipt(&mut runtime).await.unwrap_err().to_string();
+    assert!(error.contains("free failure"));
+    assert_owned(&runtime, old, FX_A).await;
+    backend.state.fail_frees.lock().unwrap().clear();
+    let later_handler = EffectsHandler::new(Arc::new(backend.clone()), runtime.state().clone());
+    later_handler.tick().await.unwrap();
+    let confirmed_attempts = backend.frees().iter().filter(|n| **n == old).count();
+    runtime
+        .send(
+            EffectMessage::Add {
+                id: FX_B,
+                name: "reuse".into(),
+                group: GROUP,
+                synthdef: DEF_B.into(),
+                params: ParamMap::new(),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    assert_eq!(
+        fx_node(&runtime, FX_B).await,
+        old,
+        "confirmed ID available for new allocation"
+    );
+    later_handler.tick().await.unwrap();
+    runtime.tick().await;
+    assert_eq!(fx_node(&runtime, FX_A).await, replacement);
+    assert!(backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .defs
+        .contains_key(&replacement));
+    assert_eq!(
+        backend.state.tree.lock().unwrap().defs.get(&old).unwrap(),
+        DEF_B
+    );
+    assert_eq!(
+        backend.frees().iter().filter(|n| **n == old).count(),
+        confirmed_attempts,
+        "no stale local queue retires reused ID"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_effect_mapped_param_reader_pins_detached_bus_until_retirement_proof() {
+    let (mut runtime, backend) = boot(&[FX_A]).await;
+    let node = fx_node(&runtime, FX_A).await;
+    let source = VoiceId(900);
+    let source_def = "effect_retirement_param_reader_source";
+    vibelang_dsp::register_synthdef_outputs(
+        source_def.to_string(),
+        vec![vibelang_dsp::OutputPort {
+            name: "out".into(),
+            channels: 1,
+            rate: vibelang_dsp::PortRate::Kr,
+        }],
+    );
+    load_synthdef(&mut runtime, source_def).await;
+    runtime
+        .send(
+            VoiceMessage::Create {
+                id: source,
+                config: Box::new(VoiceConfig::new("source", source_def, GROUP)),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    let routes = RoutesHandler::new(Arc::new(backend.clone()), runtime.state().clone());
+    let mut diff = ParamRouteDiff::default();
+    diff.additions.push(ParamRoute {
+        source_voice: source,
+        source_port: "out".into(),
+        target: ParamRouteTarget::Effect(FX_A),
+        target_param: "pan".into(),
+    });
+    routes
+        .finalize_params(
+            &diff,
+            &ParamRouteDiff::default(),
+            &ParamRouteDiff::default(),
+        )
+        .await
+        .unwrap();
+    let key = (ParamRouteTarget::Effect(FX_A), "pan".to_string());
+    let (summer, bus) = {
+        let state = runtime.state().read().await;
+        let entry = &state.param_summers[&key];
+        (entry.node, entry.bus)
+    };
+    assert!(backend.ops().contains(&Op::Map {
+        node,
+        param: "pan".into(),
+        bus: bus.raw()
+    }));
+    backend.state.fail_frees.lock().unwrap().insert(node);
+    remove_message(&mut runtime, FX_A).await;
+    assert!(!runtime
+        .state()
+        .read()
+        .await
+        .param_routes_set
+        .values()
+        .any(|v| v.iter().any(|(target, _)| *target == key.0)));
+    // The public route cleanup retires its producer, but the removed fx is
+    // still a mapped reader even though it is absent from live effects.
+    routes.retire_param_routes_for_retry().await.unwrap();
+    assert!(!runtime
+        .state()
+        .read()
+        .await
+        .param_summers
+        .contains_key(&key));
+    assert_eq!(backend.frees().iter().filter(|n| **n == summer).count(), 1);
+    assert_ne!(
+        runtime
+            .state()
+            .write()
+            .await
+            .alloc_control_bus()
+            .unwrap()
+            .raw(),
+        bus.raw()
+    );
+    removal_due().await;
+    let error = receipt(&mut runtime).await.unwrap_err().to_string();
+    assert!(error.contains("free failure"));
+    assert_owned(&runtime, node, FX_A).await;
+    assert_ne!(
+        runtime
+            .state()
+            .write()
+            .await
+            .alloc_control_bus()
+            .unwrap()
+            .raw(),
+        bus.raw()
+    );
+    backend.state.fail_frees.lock().unwrap().clear();
+    runtime.tick().await;
+    routes.retire_param_routes_for_retry().await.unwrap();
+    let mut state = runtime.state().write().await;
+    assert_eq!(state.alloc_control_bus().unwrap().raw(), bus.raw());
+    assert_ne!(
+        state.alloc_control_bus().unwrap().raw(),
+        bus.raw(),
+        "last reader releases bus once"
+    );
+    drop(state);
+    assert_eq!(backend.frees().iter().filter(|n| **n == summer).count(), 1);
+    assert!(receipt(&mut runtime).await.is_err());
+    receipt(&mut runtime).await.unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_effect_healthy_group_reload_preserves_fade_grace_and_reclaims_bus() {
+    let (mut runtime, backend) = boot(&[FX_A]).await;
+    let node = fx_node(&runtime, FX_A).await;
+    let bus = runtime.state().read().await.groups[&GROUP].audio_bus;
+    runtime
+        .send(
+            ReloadMessage::Apply {
+                state: ScriptState::new(),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    receipt(&mut runtime).await.unwrap();
+    assert!(runtime.state().read().await.effects.is_empty());
+    assert_owned(&runtime, node, FX_A).await;
+    assert!(!backend.frees().contains(&node));
+    assert!(backend.sets_of("mix").contains(&(node, 0.0)));
+    assert_ne!(
+        runtime.state().write().await.alloc_audio_bus(2).unwrap(),
+        bus
+    );
+    removal_due().await;
+    receipt(&mut runtime).await.unwrap();
+    assert!(runtime.state().read().await.retiring_effects.is_empty());
+    assert_eq!(backend.frees().iter().filter(|n| **n == node).count(), 1);
+    assert_eq!(
+        runtime.state().write().await.alloc_audio_bus(2).unwrap(),
+        bus
+    );
+    assert_ne!(
+        runtime.state().write().await.alloc_audio_bus(2).unwrap(),
+        bus
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_effect_matching_end_proof_reclaims_without_repeating_free_and_reuse_is_live() {
+    let (mut runtime, backend) = boot(&[FX_A]).await;
+    let node = fx_node(&runtime, FX_A).await;
+    remove_message(&mut runtime, FX_A).await;
+    // Backend-confirmed external destruction leaves the logical owner intact
+    // until the effect handler claims this allocation's matching end proof.
+    backend.free_node(node).await.unwrap();
+    backend.sync().await.unwrap();
+    assert!(!backend.state.tree.lock().unwrap().defs.contains_key(&node));
+    assert_owned(&runtime, node, FX_A).await;
+    removal_due().await;
+    receipt(&mut runtime).await.unwrap();
+    assert!(backend.ops().contains(&Op::EndCheck(node)));
+    assert_eq!(backend.frees().iter().filter(|n| **n == node).count(), 1);
+    assert!(runtime.state().read().await.retiring_effects.is_empty());
+
+    runtime
+        .send(
+            EffectMessage::Add {
+                id: FX_B,
+                name: "new allocation".into(),
+                group: GROUP,
+                synthdef: DEF_B.into(),
+                params: ParamMap::new(),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    assert_eq!(fx_node(&runtime, FX_B).await, node);
+    assert!(
+        !backend.node_has_ended(node),
+        "creation clears prior allocation proof"
+    );
+    remove_message(&mut runtime, FX_B).await;
+    removal_due().await;
+    receipt(&mut runtime).await.unwrap();
+    assert_eq!(
+        backend.frees().iter().filter(|n| **n == node).count(),
+        2,
+        "new live allocation needs its own retirement"
+    );
+    assert_eq!(runtime.state().write().await.alloc_node_id().unwrap(), node);
+    assert_ne!(runtime.state().write().await.alloc_node_id().unwrap(), node);
 }

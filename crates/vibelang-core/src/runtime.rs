@@ -545,7 +545,7 @@ impl<B: Backend> Runtime<B> {
         self.fades.tick().await;
 
         // Tick effects to process pending frees (after grace period)
-        self.effects.tick().await;
+        self.tick_effect_retirements().await;
 
         // Tick voices/groups to process deferred teardown: fallback frees,
         // node-ID recycling, and bus reclaim for gate-released nodes.
@@ -578,6 +578,20 @@ impl<B: Backend> Runtime<B> {
         #[cfg(feature = "midi")]
         {
             self.tick_count = self.tick_count.wrapping_add(1);
+        }
+    }
+
+    async fn tick_effect_retirements(&mut self) {
+        if let Err(error) = self.effects.tick().await {
+            tracing::warn!("Deferred effect retirement failed: {}", error);
+            // Repeated ticks must keep the failure visible without retaining
+            // another copy of the same diagnostic until the caller collects it.
+            let recorded = self.pending_errors.iter().any(|pending| {
+                matches!((pending, &error), (Error::Backend(old), Error::Backend(new)) if old == new)
+            });
+            if !recorded {
+                self.pending_errors.push(error);
+            }
         }
     }
 
@@ -836,6 +850,7 @@ impl<B: Backend> Runtime<B> {
                             self.deferred_sync_notifies.push(notify);
                             return Ok(());
                         }
+                        self.tick_effect_retirements().await;
                         let backend = self.backend.clone();
                         let failures = std::mem::take(&mut self.pending_errors);
                         tokio::spawn(async move {
@@ -849,6 +864,7 @@ impl<B: Backend> Runtime<B> {
                     }
                     #[cfg(target_arch = "wasm32")]
                     {
+                        self.tick_effect_retirements().await;
                         let failures = std::mem::take(&mut self.pending_errors);
                         let result = Self::barrier_result(
                             self.backend.sync().await.map_err(Error::backend),
@@ -1498,7 +1514,7 @@ impl<B: Backend> Runtime<B> {
             }
         }
         if !self.reload_staging_in_flight {
-            self.drain_deferred_sync_notifies();
+            self.drain_deferred_sync_notifies().await;
         }
     }
 
@@ -1612,10 +1628,11 @@ impl<B: Backend> Runtime<B> {
 
     /// Releases deferred `SyncAndNotify` barriers on a side task.
     #[cfg(not(target_arch = "wasm32"))]
-    fn drain_deferred_sync_notifies(&mut self) {
+    async fn drain_deferred_sync_notifies(&mut self) {
         if self.deferred_sync_notifies.is_empty() {
             return;
         }
+        self.tick_effect_retirements().await;
         let notifies = std::mem::take(&mut self.deferred_sync_notifies);
         let backend = self.backend.clone();
         let failures = std::mem::take(&mut self.pending_errors);
@@ -6761,7 +6778,7 @@ mod tests {
 
     async fn settle_reload_shape_teardown(runtime: &mut Runtime<RecordingBackend>) {
         tokio::time::sleep(std::time::Duration::from_millis(110)).await;
-        runtime.effects.tick().await;
+        runtime.effects.tick().await.unwrap();
         runtime.voices.tick().await;
         runtime.groups.tick().await;
         runtime.backend.sync().await.unwrap();
