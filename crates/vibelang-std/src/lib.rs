@@ -78,6 +78,13 @@ fn get_stdlib_install_path() -> PathBuf {
 
 /// Ensure the stdlib is extracted to the target path.
 fn ensure_stdlib_extracted(target_path: &PathBuf) {
+    if let Err(e) = refresh_stdlib(target_path) {
+        eprintln!("Warning: Failed to extract stdlib: {}", e);
+        eprintln!("You may need to manually specify stdlib path with -I flag");
+    }
+}
+
+fn refresh_stdlib(target_path: &PathBuf) -> std::io::Result<bool> {
     // Check if stdlib already exists and has content
     if target_path.exists() && target_path.join("index.vibe").exists() {
         // Stdlib already extracted, check version
@@ -87,7 +94,7 @@ fn ensure_stdlib_extracted(target_path: &PathBuf) {
         if let Ok(installed_version) = std::fs::read_to_string(&version_file) {
             if installed_version.trim() == current_version {
                 // Same version, no need to re-extract
-                return;
+                return Ok(false);
             }
         }
 
@@ -102,10 +109,8 @@ fn ensure_stdlib_extracted(target_path: &PathBuf) {
     }
 
     // Extract the embedded stdlib
-    if let Err(e) = extract_stdlib(target_path) {
-        eprintln!("Warning: Failed to extract stdlib: {}", e);
-        eprintln!("You may need to manually specify stdlib path with -I flag");
-    }
+    extract_stdlib(target_path)?;
+    Ok(true)
 }
 
 /// Extract the embedded stdlib to the target directory.
@@ -651,5 +656,131 @@ mod tests {
             .compile(snippet)
             .map(|_| ())
             .map_err(|err| format!("{err} in {path} usage example `{name}`\n{snippet}"))
+    }
+}
+
+#[cfg(test)]
+mod extraction_upgrade_tests {
+    use super::*;
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct InstallDir(PathBuf);
+
+    impl InstallDir {
+        fn new() -> Self {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "vibelang-stdlib-upgrade-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for InstallDir {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    fn assert_embedded_bytes(target: &PathBuf, dir: &Dir) {
+        for file in dir.files() {
+            assert_eq!(fs::read(target.join(file.path())).unwrap(), file.contents());
+        }
+        for child in dir.dirs() {
+            assert_embedded_bytes(target, child);
+        }
+    }
+
+    #[test]
+    fn old_0_4_install_refreshes_every_bundled_file_and_retains_user_files() {
+        let install = InstallDir::new();
+        fs::write(install.0.join("index.vibe"), "old bundled content").unwrap();
+        fs::write(install.0.join(".version"), "0.4.0\n").unwrap();
+        fs::create_dir(install.0.join("user")).unwrap();
+        fs::write(install.0.join("user/custom.vibe"), "user owned").unwrap();
+        fs::write(install.0.join("obsolete-user.vibe"), "retained").unwrap();
+
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.5.0");
+        assert!(refresh_stdlib(&install.0).unwrap());
+        assert_embedded_bytes(&install.0, &STDLIB_DIR);
+        assert!(install
+            .0
+            .join("processors/loopers/looper_audio.vibe")
+            .is_file());
+        assert_eq!(
+            fs::read_to_string(install.0.join(".version")).unwrap(),
+            "0.5.0"
+        );
+        assert_eq!(
+            fs::read_to_string(install.0.join("user/custom.vibe")).unwrap(),
+            "user owned"
+        );
+        assert_eq!(
+            fs::read_to_string(install.0.join("obsolete-user.vibe")).unwrap(),
+            "retained"
+        );
+    }
+
+    #[test]
+    fn same_version_keeps_local_edits_and_does_not_repair_missing_modules() {
+        let install = InstallDir::new();
+        assert!(refresh_stdlib(&install.0).unwrap());
+        fs::write(install.0.join("index.vibe"), "local edit").unwrap();
+        let looper = install.0.join("processors/loopers/looper_audio.vibe");
+        fs::remove_file(&looper).unwrap();
+
+        assert!(!refresh_stdlib(&install.0).unwrap());
+        assert_eq!(
+            fs::read_to_string(install.0.join("index.vibe")).unwrap(),
+            "local edit"
+        );
+        assert!(!looper.exists());
+    }
+
+    #[test]
+    fn missing_marker_or_index_requires_refresh() {
+        let install = InstallDir::new();
+        fs::write(install.0.join("index.vibe"), "unversioned").unwrap();
+        assert!(refresh_stdlib(&install.0).unwrap());
+        fs::remove_file(install.0.join("index.vibe")).unwrap();
+        assert!(refresh_stdlib(&install.0).unwrap());
+        assert_embedded_bytes(&install.0, &STDLIB_DIR);
+    }
+
+    #[test]
+    fn extraction_error_preserves_old_version_and_user_content_then_retries() {
+        let install = InstallDir::new();
+        fs::write(install.0.join("index.vibe"), "old").unwrap();
+        fs::write(install.0.join(".version"), "0.4.0").unwrap();
+        fs::write(install.0.join("user.vibe"), "user owned").unwrap();
+        // A file where an embedded directory belongs fails on all platforms,
+        // including privileged test users for whom permission bits are ineffective.
+        fs::write(install.0.join("processors"), "directory blocker").unwrap();
+
+        assert!(refresh_stdlib(&install.0).is_err());
+        assert_eq!(
+            fs::read_to_string(install.0.join(".version")).unwrap(),
+            "0.4.0"
+        );
+        assert_eq!(
+            fs::read_to_string(install.0.join("user.vibe")).unwrap(),
+            "user owned"
+        );
+        fs::remove_file(install.0.join("processors")).unwrap();
+        assert!(refresh_stdlib(&install.0).unwrap());
+        assert_embedded_bytes(&install.0, &STDLIB_DIR);
+    }
+
+    #[test]
+    fn marker_write_error_is_reported_after_extraction() {
+        let install = InstallDir::new();
+        fs::create_dir(install.0.join(".version")).unwrap();
+        assert!(refresh_stdlib(&install.0).is_err());
+        assert!(install.0.join(".version").is_dir());
+        assert_embedded_bytes(&install.0, &STDLIB_DIR);
     }
 }

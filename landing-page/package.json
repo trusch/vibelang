@@ -1,6 +1,6 @@
 {
   "name": "vibelang-landing",
-  "version": "1.0.0",
+  "version": "0.5.0",
   "description": "VibeLang - Make music with code",
   "source": "src/index.html",
   "scripts": {

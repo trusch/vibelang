@@ -2,7 +2,7 @@
   "name": "vibelang-vscode",
   "displayName": "VibeLang",
   "description": "VS Code support for VibeLang music programming language with DAW-style studio interface",
-  "version": "0.1.0",
+  "version": "0.5.0",
   "publisher": "vibelang",
   "engines": {
     "vscode": "^1.85.0"

@@ -1,0 +1,115 @@
+"""Focused harness regressions; synthetic fixtures never qualify a real package."""
+import io
+import json
+from pathlib import Path
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+import qualify_packages as qualification
+
+
+class PackageHarnessTests(unittest.TestCase):
+    def manifest(self):
+        return {"package": {"name": "vibelang-std", "version": "0.5.0"},
+                "dependencies": {"include_dir": "0.7"},
+                "dev-dependencies": {"vibelang-rhai": "0.5.0"},
+                "target": {'cfg(target_arch = "wasm32")': {
+                    "dependencies": {"alias": {"package": "getrandom", "version": "0.3",
+                                               "default-features": False, "features": ["wasm_js"]}}}},
+                "features": {"optional": ["dep:include_dir", "include_dir?/feature"]}}
+
+    def test_index_retains_dev_target_rename_and_feature_semantics(self):
+        record = qualification.index_record(self.manifest(), "checksum")
+        self.assertEqual(record["cksum"], "checksum")
+        self.assertEqual(record["features2"]["optional"], ["dep:include_dir", "include_dir?/feature"])
+        dev = next(d for d in record["deps"] if d["kind"] == "dev")
+        self.assertEqual((dev["name"], dev["req"]), ("vibelang-rhai", "0.5.0"))
+        target = next(d for d in record["deps"] if d["target"])
+        self.assertEqual(target["package"], "getrandom")
+        self.assertFalse(target["default_features"])
+
+    def test_dependency_failure_preserves_full_log_status_and_process_exit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stage = Path(directory)
+            (stage / "logs").mkdir()
+            process = Mock(returncode=101)
+            process.poll.return_value = 101
+
+            def failed_command(command, cwd, env, stdout, stderr, start_new_session):
+                stdout.write(b"full original dependency resolution failure\n")
+                return process
+
+            with patch.object(qualification, "guard"), patch.object(
+                    qualification.subprocess, "Popen", side_effect=failed_command):
+                with self.assertRaises(SystemExit) as failure:
+                    qualification.run_logged("dependency", ["cargo", "package", "--locked"],
+                                             stage, {}, stage, stage)
+            self.assertEqual(failure.exception.code, 101)
+            self.assertEqual((stage / "logs/dependency.log").read_bytes(),
+                             b"full original dependency resolution failure\n")
+            status = json.loads((stage / "logs/dependency.status.json").read_text())
+            self.assertEqual(status["exit_code"], 101)
+            self.assertEqual(status["command"], ["cargo", "package", "--locked"])
+
+    def test_index_rejects_source_override(self):
+        manifest = self.manifest()
+        manifest["dependencies"]["vibelang-dsp"] = {"version": "0.5.0", "path": "../dsp"}
+        with self.assertRaisesRegex(RuntimeError, "nonregistry"):
+            qualification.index_record(manifest, "checksum")
+
+    def archive(self, root, overrides=None):
+        source = root / "candidate/crates/vibelang-std/src/lib.rs"
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"pub fn shipped() {}\n")
+        files = {"src/lib.rs": source.read_bytes(),
+                 "Cargo.toml": b'[package]\nname="vibelang-std"\nversion="0.5.0"\n',
+                 "Cargo.toml.orig": b"original", "Cargo.lock": b"lock",
+                 ".cargo_vcs_info.json": json.dumps({"git": {"sha1": "frozen", "dirty": False}}).encode()}
+        files.update(overrides or {})
+        archive = root / "vibelang-std-0.5.0.crate"
+        with tarfile.open(archive, "w:gz") as tar:
+            for name, data in files.items():
+                info = tarfile.TarInfo("vibelang-std-0.5.0/" + name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        return archive
+
+    def inspect(self, root, overrides=None):
+        archive = self.archive(root, overrides)
+        with patch.object(qualification.subprocess, "check_output",
+                          return_value="crates/vibelang-std/src/lib.rs\0"):
+            return qualification.inspect_archive(archive, root / "candidate", "frozen", root / "out")
+
+    def test_archive_accepts_identical_required_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, files, required = self.inspect(Path(directory))
+            self.assertEqual(required, ["src/lib.rs"])
+            self.assertEqual(files["src/lib.rs"], b"pub fn shipped() {}\n")
+
+    def test_archive_rejects_changed_shipped_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(RuntimeError, "bytes differ"):
+                self.inspect(Path(directory), {"src/lib.rs": b"different"})
+
+    def test_archive_rejects_dirty_provenance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(RuntimeError, "provenance"):
+                self.inspect(Path(directory), {".cargo_vcs_info.json": json.dumps({
+                    "git": {"sha1": "frozen", "dirty": True}}).encode()})
+
+    def test_archive_rejects_traversal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(RuntimeError, "unsafe"):
+                self.inspect(Path(directory), {"../escape": b"unsafe"})
+
+    def test_archive_rejects_workspace_patch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(RuntimeError, "workspace overrides"):
+                self.inspect(Path(directory), {"Cargo.toml": b'[package]\nname="vibelang-std"\n'
+                              b'version="0.5.0"\n[patch.crates-io]\n'})
+
+
+if __name__ == "__main__":
+    unittest.main()
