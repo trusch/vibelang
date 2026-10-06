@@ -700,6 +700,8 @@ pub struct SynthDefInfo {
 pub enum FadeTargetType {
     Group,
     Voice,
+    Pattern,
+    Melody,
     Effect,
 }
 

@@ -359,7 +359,7 @@ pub async fn fade_melody(
 /// Request to cancel a fade.
 #[derive(Debug, Deserialize)]
 pub struct CancelFadeRequest {
-    /// Target type: "group", "voice", or "effect".
+    /// Target type: "group", "voice", "pattern", "melody", or "effect".
     pub target_type: FadeTargetType,
     /// Target name/ID.
     pub target_name: String,
@@ -378,6 +378,12 @@ pub async fn cancel_fade(
         }
         FadeTargetType::Voice => {
             FadeTarget::Voice(resolve_voice_id(&state, &req.target_name).await?)
+        }
+        FadeTargetType::Pattern => {
+            FadeTarget::Pattern(resolve_pattern_id(&state, &req.target_name).await?)
+        }
+        FadeTargetType::Melody => {
+            FadeTarget::Melody(resolve_melody_id(&state, &req.target_name).await?)
         }
         FadeTargetType::Effect => {
             FadeTarget::Effect(resolve_effect_id(&state, &req.target_name).await?)
@@ -414,6 +420,12 @@ pub async fn start_fade(
         }
         FadeTargetType::Voice => {
             FadeTarget::Voice(resolve_voice_id(&state, &req.target_name).await?)
+        }
+        FadeTargetType::Pattern => {
+            FadeTarget::Pattern(resolve_pattern_id(&state, &req.target_name).await?)
+        }
+        FadeTargetType::Melody => {
+            FadeTarget::Melody(resolve_melody_id(&state, &req.target_name).await?)
         }
         FadeTargetType::Effect => {
             FadeTarget::Effect(resolve_effect_id(&state, &req.target_name).await?)

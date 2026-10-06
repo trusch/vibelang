@@ -345,3 +345,6 @@ mod param_duration_integration_support;
 
 #[cfg(test)]
 mod param_duration_integration_tests;
+
+#[cfg(test)]
+mod fade_receipt_tests;

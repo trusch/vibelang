@@ -93,8 +93,8 @@ pub async fn get_live_state(State(state): State<Arc<AppState>>) -> Json<LiveStat
                     let (target_type, target_name) = match &af.config.target {
                         FadeTarget::Group(g) => (FadeTargetType::Group, g.raw().to_string()),
                         FadeTarget::Voice(v) => (FadeTargetType::Voice, v.raw().to_string()),
-                        FadeTarget::Pattern(p) => (FadeTargetType::Group, p.raw().to_string()), // Map to group type
-                        FadeTarget::Melody(m) => (FadeTargetType::Group, m.raw().to_string()),
+                        FadeTarget::Pattern(p) => (FadeTargetType::Pattern, p.raw().to_string()),
+                        FadeTarget::Melody(m) => (FadeTargetType::Melody, m.raw().to_string()),
                         FadeTarget::Effect(e) => (FadeTargetType::Effect, e.raw().to_string()),
                     };
 
@@ -211,8 +211,8 @@ pub async fn get_active_fades(State(state): State<Arc<AppState>>) -> Json<Vec<Ac
                     let (target_type, target_name) = match &af.config.target {
                         FadeTarget::Group(g) => (FadeTargetType::Group, g.raw().to_string()),
                         FadeTarget::Voice(v) => (FadeTargetType::Voice, v.raw().to_string()),
-                        FadeTarget::Pattern(p) => (FadeTargetType::Group, p.raw().to_string()),
-                        FadeTarget::Melody(m) => (FadeTargetType::Group, m.raw().to_string()),
+                        FadeTarget::Pattern(p) => (FadeTargetType::Pattern, p.raw().to_string()),
+                        FadeTarget::Melody(m) => (FadeTargetType::Melody, m.raw().to_string()),
                         FadeTarget::Effect(e) => (FadeTargetType::Effect, e.raw().to_string()),
                     };
 

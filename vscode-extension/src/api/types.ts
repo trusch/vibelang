@@ -342,7 +342,7 @@ export interface SynthDef {
 // Fades
 // =============================================================================
 
-export type FadeTargetType = 'group' | 'voice' | 'effect';
+export type FadeTargetType = 'group' | 'voice' | 'pattern' | 'melody' | 'effect';
 
 export interface ActiveFade {
     id: string;
