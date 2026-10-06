@@ -29,6 +29,30 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use vibelang_dsp::{InputPort, OutputPort};
 
+/// Original logical owner of a deferred sample buffer allocation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BufferRetirementOwner {
+    Sample(SampleId),
+    Sfz(SfzId),
+}
+
+/// Next unconfirmed backend stage. A local free send is not destruction proof.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BufferRetirementPhase {
+    PreFree,
+    Free,
+    PostFree,
+}
+
+/// Deferred buffer ownership, retained until both fences and the free complete.
+#[derive(Clone, Debug)]
+pub struct BufferRetirement {
+    pub buffer_id: BufferId,
+    pub owner: BufferRetirementOwner,
+    pub phase: BufferRetirementPhase,
+    pub(crate) requested_at: Instant,
+}
+
 /// Internal state for a group.
 #[derive(Clone, Debug)]
 pub struct GroupState {
@@ -1091,6 +1115,11 @@ pub struct State {
     /// Loaded samples.
     pub samples: HashMap<SampleId, SampleInfo>,
 
+    /// Ordered original allocations; handlers alone retire and return these IDs.
+    pub retiring_buffers: Vec<BufferRetirement>,
+    pub(crate) sample_buffer_retirement_errors: Vec<String>,
+    pub(crate) sfz_buffer_retirement_errors: Vec<String>,
+
     /// Script-allocated audio-rate buffers (alive across hot-reload).
     ///
     /// Mirrors [`crate::reload::ScriptState::buffers`] — each entry
@@ -1615,6 +1644,9 @@ impl Default for State {
             synthdef_outputs: HashMap::new(),
             synthdef_inputs: HashMap::new(),
             samples: HashMap::new(),
+            retiring_buffers: Vec::new(),
+            sample_buffer_retirement_errors: Vec::new(),
+            sfz_buffer_retirement_errors: Vec::new(),
             buffers: HashMap::new(),
             sfz_instruments: HashMap::new(),
             groups: HashMap::new(),

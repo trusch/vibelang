@@ -5,9 +5,9 @@
 //! persistent round-robin state for proper sample alternation.
 
 use crate::backend::Backend;
-use crate::compat::{Instant, RwLock};
-use crate::handlers::samples::{free_buffer_confirmed, BUFFER_FREE_GRACE_PERIOD_MS};
-use crate::state::{SfzInstrumentState, SfzRegionState, State};
+use crate::compat::RwLock;
+use crate::handlers::samples::{defer_buffer_free, free_buffer_confirmed, tick_buffer_frees};
+use crate::state::{BufferRetirementOwner, SfzInstrumentState, SfzRegionState, State};
 use crate::traits::{Sfz, SfzTriggerInfo, SfzTriggerMode};
 use crate::types::{BufferId, SfzId};
 use crate::{Error, Result};
@@ -15,9 +15,6 @@ use async_trait::async_trait;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-
-#[cfg(not(target_arch = "wasm32"))]
-use crate::compat::Duration;
 
 /// Handler for SFZ instrument management.
 ///
@@ -34,105 +31,37 @@ use crate::compat::Duration;
 pub struct SfzHandler<B: Backend> {
     backend: Arc<B>,
     state: Arc<RwLock<State>>,
-    /// Region buffers pending backend free after the grace period (same
-    /// deferred-free discipline as `SamplesHandler`: never `/b_free` a
-    /// buffer a live synth node may still read). Drained by [`Self::tick`];
-    /// buffer IDs return to the allocator pool only when the free executes.
-    pending_frees: Arc<RwLock<Vec<(BufferId, Instant)>>>,
 }
 
 impl<B: Backend> SfzHandler<B> {
     /// Create a new SFZ handler.
     pub fn new(backend: Arc<B>, state: Arc<RwLock<State>>) -> Self {
-        Self {
-            backend,
-            state,
-            pending_frees: Arc::new(RwLock::new(Vec::new())),
+        Self { backend, state }
+    }
+
+    /// Stage unique region allocations before any detached-owner await.
+    fn defer_free_instrument_buffers(state: &mut State, instrument: &SfzInstrumentState) {
+        let mut seen = std::collections::HashSet::new();
+        for region in &instrument.regions {
+            if seen.insert(region.buffer_id) {
+                defer_buffer_free(
+                    state,
+                    region.buffer_id,
+                    BufferRetirementOwner::Sfz(instrument.id),
+                );
+            }
         }
     }
 
-    /// Schedule an instrument's region buffers for backend free after the
-    /// grace period (deduplicated — one buffer may back multiple regions).
-    async fn defer_free_instrument_buffers(&self, instrument: &SfzInstrumentState) {
-        let unique: std::collections::HashSet<BufferId> =
-            instrument.regions.iter().map(|r| r.buffer_id).collect();
-        if unique.is_empty() {
-            return;
-        }
-        let now = Instant::now();
-        let mut pending = self.pending_frees.write().await;
-        for buffer_id in unique {
-            pending.push((buffer_id, now));
-        }
-        tracing::debug!(
-            "SFZ instrument {}: scheduled {} buffer(s) for free after {}ms grace period",
-            instrument.id.0,
-            instrument.regions.len(),
-            BUFFER_FREE_GRACE_PERIOD_MS
-        );
-    }
-
-    /// Process pending buffer frees whose grace period elapsed.
-    ///
-    /// Called by the runtime's tick loop.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// Retire due buffers, logging failures on a completed direct-handler call.
     pub async fn tick(&self) {
-        let now = Instant::now();
-        let grace_period = Duration::from_millis(BUFFER_FREE_GRACE_PERIOD_MS);
-
-        let buffers_to_free: Vec<BufferId> = {
-            let mut pending = self.pending_frees.write().await;
-            if pending.is_empty() {
-                return;
-            }
-            let mut to_free = Vec::new();
-            let mut remaining = Vec::new();
-            for (buffer_id, requested_at) in pending.drain(..) {
-                if now.duration_since(requested_at) >= grace_period {
-                    to_free.push(buffer_id);
-                } else {
-                    remaining.push((buffer_id, requested_at));
-                }
-            }
-            *pending = remaining;
-            to_free
-        };
-
-        for buffer_id in buffers_to_free {
-            tracing::debug!(
-                "SFZ buffer grace period elapsed, freeing buffer {}",
-                buffer_id.0
-            );
-            if let Err(e) =
-                free_buffer_confirmed(self.backend.as_ref(), &self.state, buffer_id).await
-            {
-                tracing::warn!("SFZ buffer {} remains owned: {}", buffer_id.0, e);
-                self.pending_frees
-                    .write()
-                    .await
-                    .push((buffer_id, Instant::now()));
-            }
+        for error in self.tick_errors().await {
+            tracing::warn!("{error}");
         }
     }
 
-    /// Process pending buffer frees (WASM version - immediate free).
-    #[cfg(target_arch = "wasm32")]
-    pub async fn tick(&self) {
-        let buffers_to_free: Vec<BufferId> = {
-            let mut pending = self.pending_frees.write().await;
-            pending.drain(..).map(|(buffer_id, _)| buffer_id).collect()
-        };
-        for buffer_id in buffers_to_free {
-            if let Err(e) =
-                free_buffer_confirmed(self.backend.as_ref(), &self.state, buffer_id).await
-            {
-                tracing::warn!("SFZ buffer {} remains owned: {}", buffer_id.0, e);
-                self.pending_frees
-                    .write()
-                    .await
-                    .push((buffer_id, Instant::now()));
-            }
-        }
+    pub(crate) async fn tick_errors(&self) -> Vec<String> {
+        tick_buffer_frees(self.backend.as_ref(), &self.state, true).await
     }
 
     /// Convert vibelang-sfz LoopMode to our boolean.
@@ -359,12 +288,9 @@ impl<B: Backend> SfzHandler<B> {
     /// only after the grace period — playing notes keep reading them,
     /// while new note-ons match regions against the new instrument.
     pub async fn commit(&self, instrument: SfzInstrumentState) {
-        let displaced = {
-            let mut state = self.state.write().await;
-            state.sfz_instruments.insert(instrument.id, instrument)
-        };
-        if let Some(old) = displaced {
-            self.defer_free_instrument_buffers(&old).await;
+        let mut state = self.state.write().await;
+        if let Some(old) = state.sfz_instruments.insert(instrument.id, instrument) {
+            Self::defer_free_instrument_buffers(&mut state, &old);
         }
     }
 }
@@ -384,14 +310,12 @@ impl<B: Backend> Sfz for SfzHandler<B> {
         // Remove the mapping now (no new note may match this instrument),
         // but defer the backend frees and ID-pool returns past the grace
         // period — live nodes may still be reading the region buffers.
-        let instrument = {
-            let mut state = self.state.write().await;
-            state
-                .sfz_instruments
-                .remove(&id)
-                .ok_or(Error::SfzNotFound(id))?
-        };
-        self.defer_free_instrument_buffers(&instrument).await;
+        let mut state = self.state.write().await;
+        let instrument = state
+            .sfz_instruments
+            .remove(&id)
+            .ok_or(Error::SfzNotFound(id))?;
+        Self::defer_free_instrument_buffers(&mut state, &instrument);
 
         Ok(())
     }

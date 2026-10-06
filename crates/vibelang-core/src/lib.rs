@@ -152,9 +152,10 @@ pub use message::{
 };
 pub use runtime::{Runtime, RuntimeHandle};
 pub use state::{
-    ActiveFade, EffectRetirement, EffectState, GroupRetirement, GroupState, LinkStatus,
-    MelodyState, MeterLevel, PatternOwner, PatternState, SequenceState, SfzInstrumentState,
-    SfzRegionState, State, VoiceRetirement, VoiceRole, VoiceState,
+    ActiveFade, BufferRetirement, BufferRetirementOwner, BufferRetirementPhase, EffectRetirement,
+    EffectState, GroupRetirement, GroupState, LinkStatus, MelodyState, MeterLevel, PatternOwner,
+    PatternState, SequenceState, SfzInstrumentState, SfzRegionState, State, VoiceRetirement,
+    VoiceRole, VoiceState,
 };
 
 #[cfg(all(feature = "link", not(target_arch = "wasm32")))]

@@ -582,8 +582,7 @@ impl<B: Backend> Runtime<B> {
 
         // Tick sample/SFZ buffer frees deferred past their grace period
         // (buffers displaced by in-place content reloads or unloads).
-        self.samples.tick().await;
-        self.sfz.tick().await;
+        self.tick_buffer_retirements().await;
 
         // Tick schedulers (patterns and melodies now use updated fade values)
         self.patterns.tick(current_beat).await;
@@ -642,6 +641,26 @@ impl<B: Backend> Runtime<B> {
         for message in self.groups.tick_errors().await {
             let error = Error::backend_msg(message);
             tracing::warn!("Deferred group retirement failed: {}", error);
+            let recorded = self.pending_errors.iter().any(|pending| {
+                matches!((pending, &error), (Error::Backend(old), Error::Backend(new)) if old == new)
+            });
+            if !recorded {
+                self.pending_errors.push(error);
+            }
+        }
+    }
+
+    async fn tick_buffer_retirements(&mut self) {
+        let failures = self.samples.tick_errors().await;
+        self.record_buffer_retirement_errors(failures);
+        let failures = self.sfz.tick_errors().await;
+        self.record_buffer_retirement_errors(failures);
+    }
+
+    fn record_buffer_retirement_errors(&mut self, failures: Vec<String>) {
+        for message in failures {
+            let error = Error::backend_msg(message);
+            tracing::warn!("Deferred buffer retirement failed: {}", error);
             let recorded = self.pending_errors.iter().any(|pending| {
                 matches!((pending, &error), (Error::Backend(old), Error::Backend(new)) if old == new)
             });
@@ -930,6 +949,7 @@ impl<B: Backend> Runtime<B> {
                         self.tick_effect_retirements().await;
                         self.tick_voice_retirements().await;
                         self.tick_group_retirements().await;
+                        self.tick_buffer_retirements().await;
                         self.collect_input_retirement_errors().await;
                         let backend = self.backend.clone();
                         #[cfg(feature = "midi")]
@@ -949,6 +969,7 @@ impl<B: Backend> Runtime<B> {
                         self.tick_effect_retirements().await;
                         self.tick_voice_retirements().await;
                         self.tick_group_retirements().await;
+                        self.tick_buffer_retirements().await;
                         self.collect_input_retirement_errors().await;
                         #[cfg(feature = "midi")]
                         self.collect_scheduled_midi_errors();
@@ -1722,6 +1743,7 @@ impl<B: Backend> Runtime<B> {
         self.tick_effect_retirements().await;
         self.tick_voice_retirements().await;
         self.tick_group_retirements().await;
+        self.tick_buffer_retirements().await;
         self.collect_input_retirement_errors().await;
         let notifies = std::mem::take(&mut self.deferred_sync_notifies);
         let backend = self.backend.clone();
