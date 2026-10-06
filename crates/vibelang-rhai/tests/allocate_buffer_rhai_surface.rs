@@ -238,6 +238,7 @@ struct DataBackend(Arc<DataBackendState>);
 struct DataBackendState {
     data: Mutex<HashMap<BufferId, Vec<f32>>>,
     allocations: Mutex<Vec<BufferId>>,
+    maps: Mutex<Vec<(NodeId, String, u32)>>,
     fail_free: AtomicBool,
     fail_alloc: AtomicBool,
     fail_sync_after_free: AtomicBool,
@@ -269,6 +270,19 @@ impl Backend for DataBackend {
         Ok(())
     }
     async fn set_param(&self, _: NodeId, _: &str, _: f32) -> Result<(), BufferFault> {
+        Ok(())
+    }
+    async fn map_param_to_bus(
+        &self,
+        node: NodeId,
+        param: &str,
+        bus: u32,
+    ) -> Result<(), BufferFault> {
+        self.0
+            .maps
+            .lock()
+            .unwrap()
+            .push((node, param.to_string(), bus));
         Ok(())
     }
     async fn load_buffer(&self, id: BufferId, _: &Path) -> Result<BufferInfo, BufferFault> {
