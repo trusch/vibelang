@@ -237,6 +237,69 @@ async function extensionScenario(scenario) {
     }
 }
 
+async function independentDurationScenario() {
+    const positive = 'positive fade_beats is unsupported by parameter setters; use /fades for duration in beats, or omit it or use 0 for an immediate set; no parameter change queued';
+    const negative = 'fade_beats must be finite and nonnegative; no parameter change queued';
+    const transcript = [];
+    async function checkpoint(phase) {
+        process.stdout.write(JSON.stringify({ kind: 'duration-checkpoint', phase }) + '\n');
+        const next = await responses.next();
+        assert.equal(next.done, false);
+        assert.deepEqual(JSON.parse(next.value), { kind: 'duration-checkpoint', phase });
+    }
+    const calls = [
+        { method: 'setGroupParam', path: '/groups/set%20room%2Fmain/params/pan', param: 'pan',
+            set: (value, timing) => runtime.setGroupParam('set room/main', 'pan', value, timing),
+            get: () => runtime.getGroup('set room/main'), initial: -0.125, values: [-0.75, -0.5, 0.25, 0.625] },
+        { method: 'setVoiceParam', path: '/voices/air%20lead/params/resonance', param: 'resonance',
+            set: (value, timing) => runtime.setVoiceParam('air lead', 'resonance', value, timing),
+            get: () => runtime.getVoice('air lead'), initial: 0.5, values: [0.125, 0.25, 0.625, 0.875] },
+        { method: 'setEffectParam', path: '/effects/tap%2Fecho/params/mix', param: 'mix',
+            set: (value, timing) => runtime.setEffectParam('tap/echo', 'mix', value, timing),
+            get: () => runtime.getEffect('tap/echo'), initial: 0.5, values: [0.3125, 0.5625, 0.6875, 0.9375] },
+    ];
+    for (const call of calls) {
+        const original = await call.get();
+        assert.equal(original.params[call.param], call.initial);
+        for (const [timing, status, code, message] of [[0.0625, 422, 'unsupported', positive],
+            [-0.125, 400, 'bad_request', negative]]) {
+            let observed;
+            await assert.rejects(call.set(call.values[0], timing), error => {
+                observed = error.message;
+                assert.equal(observed, `HTTP ${status}: ${JSON.stringify({ error: code, message })}`);
+                return true;
+            });
+            assert.deepEqual(JSON.parse(requests.at(-1).body), { value: call.values[0], fade_beats: timing });
+            assert.equal(requests.at(-1).path, call.path);
+            transcript.push({ method: call.method, path: call.path, error: observed });
+            assert.deepEqual(await call.get(), original);
+        }
+        for (const timing of [NaN, Infinity, -Infinity]) {
+            const count = requests.length;
+            await assert.rejects(call.set(call.values[0], timing), { message: 'fadeBeats must be finite; no parameter change sent' });
+            assert.equal(requests.length, count);
+        }
+        await checkpoint('local-rejection');
+        let previous = call.initial;
+        for (const [index, timing] of [undefined, null, +0, -0].entries()) {
+            const value = call.values[index];
+            assert.equal(await call.set(value, timing), undefined);
+            assert.equal(requests.at(-1).path, call.path);
+            const body = JSON.parse(requests.at(-1).body);
+            assert.deepEqual(body, timing === undefined ? { value } : { value, fade_beats: timing === null ? null : 0 });
+            assert.equal((await call.get()).params[call.param], previous, 'successful PUT is a queue receipt before processing');
+            await checkpoint('apply');
+            assert.equal((await call.get()).params[call.param], value);
+            previous = value;
+        }
+    }
+    assert.equal(transcript.length, 6);
+    assert.equal(sourceAccesses, 0);
+    assert.deepEqual(errors, []);
+    process.stdout.write(JSON.stringify({ kind: 'done', requests: requests.length,
+        transcript, localRejections: 9, immediateSets: 12, sourceAccesses }) + '\n');
+}
+
 async function durationSettersScenario() {
     const calls = [
         timing => runtime.setGroupParam('g/main', 'amp', 0.25, timing),
@@ -257,6 +320,10 @@ async function durationSettersScenario() {
 }
 
 async function main() {
+    if (process.argv[2] === 'independent-duration') {
+        await independentDurationScenario();
+        return;
+    }
     if (process.argv[2] === 'duration-setters') {
         await durationSettersScenario();
         assert.equal(sourceAccesses, 0);

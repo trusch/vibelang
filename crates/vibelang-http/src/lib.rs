@@ -339,3 +339,9 @@ mod ui_extension_tests;
 
 #[cfg(test)]
 mod param_duration_tests;
+
+#[cfg(test)]
+mod param_duration_integration_support;
+
+#[cfg(test)]
+mod param_duration_integration_tests;
