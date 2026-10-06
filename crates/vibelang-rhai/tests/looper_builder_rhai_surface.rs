@@ -1,3 +1,6 @@
+// MIDI and audio looper APIs are both registered only with the MIDI feature.
+#![cfg(feature = "midi")]
+
 use vibelang_core::handlers::{InputRouteSrc, RouteDest};
 use vibelang_core::reload::{
     LoopLength, LooperConfig, LooperControl, LooperControlAction, LooperControlInput, LooperSource,
