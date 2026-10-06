@@ -53,9 +53,11 @@ async fn scenario(name: &str) {
         .send(
             VoiceMessage::Create {
                 id: VoiceId::new(1),
-                config: VoiceConfig::new("v", "test", GroupId::new(1))
-                    .with_param("cutoff", 11.0)
-                    .with_param("amp", 0.25),
+                config: Box::new(
+                    VoiceConfig::new("v", "test", GroupId::new(1))
+                        .with_param("cutoff", 11.0)
+                        .with_param("amp", 0.25),
+                ),
             }
             .into(),
         )
