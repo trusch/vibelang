@@ -505,7 +505,7 @@ impl LooperBuilder {
             format!("{}_buf", self.name),
             frames,
             if stereo { 2 } else { 1 },
-        );
+        )?;
 
         let db_to_linear = |db: f64| 10f64.powf(db / 20.0);
         let voice = Voice::from_name(self.name.clone())

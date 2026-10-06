@@ -22,15 +22,19 @@ use vibelang_core::traits::SampleConfig;
 
 use crate::context;
 
-/// Handle to a loaded sample.
+/// Logical handle to a file sample or pending recording.
+/// Raw `.bufnum`/`.buffer_id` access raises a language error: runtime reloads
+/// may swap file buffers after evaluation. Attach file samples with `.on(handle)`.
+/// Pending recording playback by handle is unsupported; save with `.to_file(...)`
+/// and load the completed file in a later script with `sample(name, path)`.
+/// Scratch memory exposes a supported raw number via `allocate_buffer(...).bufnum`.
 #[derive(Debug, Clone, CustomType)]
 pub struct SampleHandle {
     /// Sample ID name.
     pub id: String,
     /// Path to the audio file.
     pub path: PathBuf,
-    /// Buffer ID (assigned by runtime).
-    pub buffer_id: u32,
+    pub(crate) pending_recording: bool,
 }
 
 impl SampleHandle {
@@ -39,18 +43,19 @@ impl SampleHandle {
         Self {
             id,
             path,
-            buffer_id: 0,
+            pending_recording: false,
         }
     }
 
     /// Create a pending sample handle for recordings.
     ///
-    /// The buffer isn't ready yet, but will be available once the recording completes.
-    pub fn new_pending(id: String, path: String, buffer_id: i32, _channels: i32) -> Self {
+    /// This identifies recording metadata; script-time playback by this handle
+    /// is rejected. Load the completed file with sample(name, path) instead.
+    pub fn new_pending(id: String, path: String) -> Self {
         Self {
             id,
             path: PathBuf::from(path),
-            buffer_id: buffer_id as u32,
+            pending_recording: true,
         }
     }
 
@@ -64,9 +69,10 @@ impl SampleHandle {
         self.path.to_string_lossy().to_string()
     }
 
-    /// Get the underlying SC buffer ID.
-    pub fn get_bufnum(&mut self) -> i64 {
-        self.buffer_id as i64
+    /// Raw sample buffers are assigned/swapped by the runtime after evaluation.
+    /// Use file sample handles with voice.on(handle).
+    pub fn get_bufnum(&mut self) -> Result<i64, Box<rhai::EvalAltResult>> {
+        Err("SampleHandle.bufnum/buffer_id is unavailable during script evaluation; use voice(...).on(sample_handle), or allocate_buffer(...).bufnum for scratch memory; pending recordings require to_file(...) then sample(name, path) after completion".into())
     }
 
     // === Envelope methods ===
@@ -395,11 +401,7 @@ mod tests {
 
     /// Create a SampleHandle for testing.
     fn test_sample(id: &str, path: &str) -> SampleHandle {
-        SampleHandle {
-            id: id.to_string(),
-            path: PathBuf::from(path),
-            buffer_id: 0,
-        }
+        SampleHandle::new(id.to_string(), PathBuf::from(path))
     }
 
     // ==================== Constructor Tests ====================
@@ -409,16 +411,16 @@ mod tests {
         let sample = SampleHandle::new("kick".to_string(), PathBuf::from("samples/kick.wav"));
         assert_eq!(sample.id, "kick");
         assert_eq!(sample.path, PathBuf::from("samples/kick.wav"));
-        assert_eq!(sample.buffer_id, 0);
+        assert!(sample.clone().get_bufnum().is_err());
     }
 
     #[test]
     fn test_sample_handle_new_pending() {
         let sample =
-            SampleHandle::new_pending("recording".to_string(), "output/rec.wav".to_string(), 42, 2);
+            SampleHandle::new_pending("recording".to_string(), "output/rec.wav".to_string());
         assert_eq!(sample.id, "recording");
         assert_eq!(sample.path, PathBuf::from("output/rec.wav"));
-        assert_eq!(sample.buffer_id, 42);
+        assert!(sample.clone().get_bufnum().is_err());
     }
 
     // ==================== Getter Tests ====================

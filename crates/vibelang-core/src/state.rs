@@ -12,8 +12,8 @@ use crate::reload::{ChangeQuant, EffectConfig, GroupConfig};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::traits::RecordingInfo;
 use crate::traits::{
-    BufferConfig, FadeConfig, MelodyConfig, MelodyContent, PatternConfig, PatternContent,
-    SampleInfo, SequenceConfig, VoiceConfig,
+    BufferAllocator, BufferConfig, FadeConfig, MelodyConfig, MelodyContent, PatternConfig,
+    PatternContent, SampleInfo, SequenceConfig, VoiceConfig,
 };
 use crate::types::FadeId;
 #[cfg(feature = "midi")]
@@ -1176,8 +1176,9 @@ pub struct State {
     /// Node ID allocator — reclaims IDs when nodes are freed.
     pub node_ids: FreeListAllocator,
 
-    /// Buffer ID allocator — reclaims IDs when buffers are freed.
-    pub buffer_ids: FreeListAllocator,
+    /// Shared session buffer ownership; general IDs recycle after confirmed free,
+    /// while named reservations survive deletion/recreation.
+    pub buffer_ids: BufferAllocator,
 
     /// Audio bus allocator.
     ///
@@ -1547,7 +1548,7 @@ impl Default for State {
             recordings: HashMap::new(),
             meter_levels: HashMap::new(),
             node_ids: FreeListAllocator::new(1000, u32::MAX), // Reserve low IDs for system nodes
-            buffer_ids: FreeListAllocator::new(0, u32::MAX),
+            buffer_ids: BufferAllocator::default(),
             audio_buses: AudioBusAllocator::default(),
             route_synths: HashMap::new(),
             current_routes: HashMap::new(),
@@ -2210,7 +2211,7 @@ mod tests {
     #[test]
     fn test_state_alloc_buffer_id_exhaustion_errs() {
         let mut state = State::new();
-        state.buffer_ids = FreeListAllocator::new(0, 1);
+        state.buffer_ids = BufferAllocator::new(0, 1);
         let b = state.alloc_buffer_id().unwrap();
         assert!(matches!(
             state.alloc_buffer_id(),

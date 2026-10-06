@@ -52,7 +52,7 @@ mod recordings;
 mod midi;
 
 // Re-export traits
-pub use buffers::BufferConfig;
+pub use buffers::{BufferAllocator, BufferConfig};
 pub use effects::Effects;
 pub use fades::{FadeConfig, FadeCurve, FadeTarget, Fades};
 pub use groups::Groups;

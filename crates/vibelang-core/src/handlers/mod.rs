@@ -97,6 +97,7 @@ pub use routes::{
     InputRouteDiff, InputRouteMap, InputRouteSrc, ParamRoute, ParamRouteDiff, ParamRouteMap,
     ParamRouteTarget, Route, RouteDest, RouteDiff, RouteMap, RoutesHandler,
 };
+pub(crate) use samples::free_buffer_confirmed;
 pub use samples::SamplesHandler;
 pub use sequences::SequencesHandler;
 pub use sfz::{sfz_note_spawn_params, SfzHandler, SfzNoteSpawn};

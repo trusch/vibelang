@@ -154,6 +154,7 @@ pub use wasm_resolver::InMemoryModuleResolver;
 /// ```
 pub struct ScriptEngine {
     engine: Engine,
+    buffer_ids: vibelang_core::traits::BufferAllocator,
     #[cfg(not(target_arch = "wasm32"))]
     import_paths: Vec<PathBuf>,
 }
@@ -199,9 +200,16 @@ impl ScriptEngine {
 
         Self {
             engine,
+            buffer_ids: vibelang_core::traits::BufferAllocator::default(),
             #[cfg(not(target_arch = "wasm32"))]
             import_paths: Vec::new(),
         }
+    }
+
+    /// Share the runtime's buffer ownership before evaluating scripts. Keep the
+    /// same ledger when replacing an engine during hot reload.
+    pub fn set_buffer_allocator(&mut self, allocator: vibelang_core::traits::BufferAllocator) {
+        self.buffer_ids = allocator;
     }
 
     /// Add import paths for module resolution (native only).
@@ -221,7 +229,7 @@ impl ScriptEngine {
         crate::reset_exit_code();
 
         // Initialize context
-        context::init_context();
+        context::init_context_with_buffers(self.buffer_ids.clone());
 
         // Execute script
         let result = self.engine.run(script).map_err(Error::from);
@@ -263,7 +271,7 @@ impl ScriptEngine {
         crate::reset_exit_code();
 
         // Initialize context
-        context::init_context();
+        context::init_context_with_buffers(self.buffer_ids.clone());
         context::set_current_file(Some(path.to_path_buf()));
         context::set_import_paths(self.import_paths.clone());
 
@@ -332,7 +340,7 @@ impl ScriptEngine {
         api::clear_all_registries();
         crate::reset_exit_code();
 
-        context::init_context();
+        context::init_context_with_buffers(self.buffer_ids.clone());
         context::set_current_file(Some(path.to_path_buf()));
         context::set_import_paths(self.import_paths.clone());
 
@@ -366,7 +374,7 @@ impl ScriptEngine {
         api::clear_all_registries();
 
         // Initialize context
-        context::init_context();
+        context::init_context_with_buffers(self.buffer_ids.clone());
 
         // Execute
         let result = self.engine.run_ast(ast).map_err(Error::from);

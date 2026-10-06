@@ -553,6 +553,7 @@ async fn run_simple_mode(
 
     // Get state handle before spawning runtime (needed for HTTP API)
     let state_handle = runtime.state().clone();
+    let buffer_ids = state_handle.read().await.buffer_ids.clone();
 
     // Spawn the MIDI dispatcher task. It owns the latest compiled AST + script
     // FnPtr callback map, and invokes the right closure for each runtime-emitted
@@ -597,9 +598,15 @@ async fn run_simple_mode(
             ExtensionSettings::default()
         };
         let eval_handle = handle.clone();
+        let eval_buffer_ids = buffer_ids.clone();
         tokio::spawn(async move {
             while let Ok(job) = eval_rx.recv() {
-                let result = match evaluate_code(&job.code, &eval_include_paths, &eval_ext_config) {
+                let result = match evaluate_code(
+                    &job.code,
+                    &eval_include_paths,
+                    &eval_ext_config,
+                    &eval_buffer_ids,
+                ) {
                     Ok(state) => {
                         // Apply the state
                         match eval_handle
@@ -664,7 +671,7 @@ async fn run_simple_mode(
 
     // Execute initial script
     info!("Loading script: {}", file.display());
-    let output = execute_script(&file, &include_paths, &ext_config)?;
+    let output = execute_script(&file, &include_paths, &ext_config, &buffer_ids)?;
 
     // Wait for all synthdefs queued during script execution to be loaded
     // This ensures modulators and voices can find their synthdefs
@@ -733,6 +740,7 @@ async fn run_simple_mode(
         let file_clone = file.clone();
         let include_paths_clone = include_paths.clone();
         let ext_config_clone = ext_config.clone();
+        let reload_buffer_ids = buffer_ids.clone();
         let handle_clone = handle.clone();
         let reload_backend = integrity_backend.clone();
         #[cfg(feature = "midi")]
@@ -781,7 +789,12 @@ async fn run_simple_mode(
                     // Anything the server refused before this reload is not
                     // this reload's verdict.
                     let _ = reload_backend.take_missing_synthdefs();
-                    match execute_script(&file_clone, &include_paths_clone, &ext_config_clone) {
+                    match execute_script(
+                        &file_clone,
+                        &include_paths_clone,
+                        &ext_config_clone,
+                        &reload_buffer_ids,
+                    ) {
                         Ok(output) => {
                             #[cfg(feature = "midi")]
                             {
@@ -962,8 +975,10 @@ fn execute_script(
     file: &PathBuf,
     include_paths: &[PathBuf],
     ext_settings: &ExtensionSettings,
+    buffer_ids: &vibelang_core::traits::BufferAllocator,
 ) -> Result<ScriptOutput> {
     let mut engine = ScriptEngine::new();
+    engine.set_buffer_allocator(buffer_ids.clone());
 
     // Register extensions if enabled
     #[cfg(any(feature = "ext-fs", feature = "ext-exec", feature = "ext-net"))]
@@ -1030,8 +1045,10 @@ fn evaluate_code(
     code: &str,
     include_paths: &[PathBuf],
     ext_settings: &ExtensionSettings,
+    buffer_ids: &vibelang_core::traits::BufferAllocator,
 ) -> Result<vibelang_core::reload::ScriptState> {
     let mut engine = ScriptEngine::new();
+    engine.set_buffer_allocator(buffer_ids.clone());
 
     // Register extensions if enabled
     #[cfg(any(feature = "ext-fs", feature = "ext-exec", feature = "ext-net"))]

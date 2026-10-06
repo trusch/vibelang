@@ -15,9 +15,14 @@
 //!     .to_file("recordings/drums_take1.wav")
 //!     .apply();
 //!
-//! // The sample handle can be used immediately
-//! // (audio arrives when recording completes)
-//! let drums_voice = voice("playback").on(take1).apply();
+//! ```
+//!
+//! After the recording file is complete, load it in a later script:
+//!
+//! ```rhai
+//! let completed = sample("completed_take", "recordings/drums_take1.wav");
+//! let drums_voice = voice("playback").on(completed).apply();
+//! // Attaching take1 itself is rejected: pending-handle playback is unsupported.
 //! ```
 
 use rhai::{CustomType, Dynamic, Engine, EvalAltResult, NativeCallContext, Position, TypeBuilder};
@@ -223,11 +228,7 @@ impl RecordHandle {
             state.recordings.insert(recording_id, config);
         });
 
-        // Calculate approximate buffer ID for the sample handle
-        // The actual buffer will be allocated by the runtime
-        let buffer_id = recording_id.raw() as i32;
-
-        SampleHandle::new_pending(self.id, file_path_str, buffer_id, self.num_channels as i32)
+        SampleHandle::new_pending(self.id, file_path_str)
     }
 }
 

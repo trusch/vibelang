@@ -64,6 +64,7 @@ struct BackendState {
     freed_buffers: Mutex<Vec<BufferId>>,
     loaded_buffer_ids: Mutex<Vec<BufferId>>,
     adapter_creates: AtomicU32,
+    free_with_loads_in_flight: AtomicBool,
 }
 
 #[derive(Clone, Default)]
@@ -180,6 +181,11 @@ impl Backend for GatedBackend {
             .max_loads_in_flight
             .fetch_max(in_flight, Ordering::SeqCst);
 
+        if path.to_string_lossy().contains("early_failure") {
+            self.state.loads_in_flight.fetch_sub(1, Ordering::SeqCst);
+            self.state.loads_completed.fetch_add(1, Ordering::SeqCst);
+            return Err(MockError("load_buffer_timeout_after_submission"));
+        }
         while !self.state.release_loads.load(Ordering::SeqCst) {
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
@@ -215,6 +221,11 @@ impl Backend for GatedBackend {
     }
 
     async fn free_buffer(&self, id: BufferId) -> Result<(), Self::Error> {
+        if self.loads_in_flight() != 0 {
+            self.state
+                .free_with_loads_in_flight
+                .store(true, Ordering::SeqCst);
+        }
         self.check(FAIL_FREE_BUFFER, "free_buffer")?;
         self.state.freed_buffers.lock().unwrap().push(id);
         Ok(())
@@ -582,8 +593,8 @@ async fn deferred_barriers_report_all_staging_and_sync_failures_and_preserve_old
     assert_eq!(backend.state.free_node_calls.load(Ordering::SeqCst), 0);
     assert_eq!(
         backend.state.freed_buffers.lock().unwrap().len(),
-        2,
-        "successful staged assets from the rejected batch must be cleaned up"
+        0,
+        "failed pre-free barriers retain all staged ownership until cleanup can be confirmed"
     );
 }
 
@@ -954,4 +965,347 @@ async fn failed_adapter_create_is_retried_and_failed_teardown_retains_ownership(
     assert_eq!(runtime.state().read().await.script_tempo, Some(140.0));
     assert_eq!(backend.state.adapter_creates.load(Ordering::SeqCst), 2);
     assert!(backend.state.map_calls.load(Ordering::SeqCst) > 0);
+}
+
+struct SfzBufferFixture(std::path::PathBuf);
+impl SfzBufferFixture {
+    fn new(names: &[String]) -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "vibelang-buffer-ownership-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::SeqCst)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut sfz = String::new();
+        for name in names {
+            // The loader requires an existing sample. Backend data is fault-injected.
+            std::fs::write(dir.join(format!("{name}.wav")), []).unwrap();
+            sfz.push_str(&format!("<region> sample={name}.wav key=60\n"));
+        }
+        std::fs::write(dir.join("instrument.sfz"), sfz).unwrap();
+        Self(dir)
+    }
+    fn path(&self) -> std::path::PathBuf {
+        self.0.join("instrument.sfz")
+    }
+}
+impl Drop for SfzBufferFixture {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn sample_timeout_cleanup_failure_keeps_id_owned_without_publishing() {
+    use vibelang_core::handlers::SamplesHandler;
+    use vibelang_core::traits::BufferAllocator;
+    let backend = Arc::new(GatedBackend::new());
+    backend.release_loads();
+    backend.fail(FAIL_FREE_BUFFER);
+    let state = Arc::new(tokio::sync::RwLock::new(vibelang_core::State::default()));
+    state.write().await.buffer_ids = BufferAllocator::new(0, 2);
+    let handler = SamplesHandler::new(backend.clone(), state.clone());
+    let error = handler
+        .stage_load(SampleId(10), SampleConfig::new("early_failure.wav"))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("early_failure.wav"));
+    assert!(error.to_string().contains("free_buffer"));
+    assert!(state.read().await.samples.is_empty());
+    assert!(state.read().await.buffer_ids.is_uncertain(BufferId(0)));
+    assert_eq!(state.write().await.alloc_buffer_id().unwrap(), BufferId(1));
+    assert!(state.write().await.alloc_buffer_id().is_err());
+}
+
+#[tokio::test]
+async fn sample_cleanup_barrier_failure_does_not_recycle_a_freed_but_unconfirmed_id() {
+    use vibelang_core::handlers::SamplesHandler;
+    let backend = Arc::new(GatedBackend::new());
+    backend.release_loads();
+    backend.state.fail_sync_call.store(2, Ordering::SeqCst);
+    let state = Arc::new(tokio::sync::RwLock::new(vibelang_core::State::default()));
+    let handler = SamplesHandler::new(backend.clone(), state.clone());
+    assert!(handler
+        .stage_load(SampleId(10), SampleConfig::new("early_failure.wav"))
+        .await
+        .is_err());
+    assert_eq!(
+        *backend.state.freed_buffers.lock().unwrap(),
+        vec![BufferId(0)]
+    );
+    assert!(state.read().await.buffer_ids.is_uncertain(BufferId(0)));
+    assert_eq!(state.write().await.alloc_buffer_id().unwrap(), BufferId(1));
+}
+
+#[tokio::test]
+async fn sample_timeout_recycles_only_after_both_cleanup_barriers_succeed() {
+    use vibelang_core::handlers::SamplesHandler;
+    let backend = Arc::new(GatedBackend::new());
+    backend.release_loads();
+    let state = Arc::new(tokio::sync::RwLock::new(vibelang_core::State::default()));
+    let handler = SamplesHandler::new(backend.clone(), state.clone());
+    assert!(handler
+        .stage_load(SampleId(10), SampleConfig::new("early_failure.wav"))
+        .await
+        .is_err());
+    assert_eq!(backend.state.sync_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        *backend.state.freed_buffers.lock().unwrap(),
+        vec![BufferId(0)]
+    );
+    assert_eq!(state.write().await.alloc_buffer_id().unwrap(), BufferId(0));
+}
+
+#[tokio::test]
+async fn sfz_failure_drains_all_inflight_and_queued_loads_before_batch_cleanup() {
+    use vibelang_core::handlers::SfzHandler;
+    let mut names = vec!["early_failure".to_string()];
+    names.extend((1..18).map(|i| format!("ok_{i}")));
+    let fixture = SfzBufferFixture::new(&names);
+    let backend = Arc::new(GatedBackend::new());
+    let state = Arc::new(tokio::sync::RwLock::new(vibelang_core::State::default()));
+    let handler = SfzHandler::new(backend.clone(), state.clone());
+    let path = fixture.path();
+    let stage =
+        tokio::spawn(async move { handler.stage_load(vibelang_core::SfzId(10), &path).await });
+    for _ in 0..1000 {
+        if backend.loads_in_flight() >= 8 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    assert_eq!(backend.loads_in_flight(), 8);
+    assert!(
+        !stage.is_finished(),
+        "an early error must not abandon remaining futures"
+    );
+    assert!(backend.state.freed_buffers.lock().unwrap().is_empty());
+    backend.release_loads();
+    let error = tokio::time::timeout(Duration::from_secs(2), stage)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert!(error.to_string().contains("early_failure.wav"));
+    assert_eq!(
+        backend.loads_completed(),
+        18,
+        "include loads beyond the parallelism limit"
+    );
+    assert_eq!(backend.loads_in_flight(), 0);
+    assert!(!backend
+        .state
+        .free_with_loads_in_flight
+        .load(Ordering::SeqCst));
+    assert_eq!(backend.state.freed_buffers.lock().unwrap().len(), 18);
+    assert!(state.read().await.sfz_instruments.is_empty());
+    let reclaimed: std::collections::HashSet<_> = (0..18)
+        .map(|_| state.try_write().unwrap().alloc_buffer_id().unwrap())
+        .collect();
+    assert_eq!(
+        reclaimed,
+        backend
+            .state
+            .loaded_buffer_ids
+            .lock()
+            .unwrap()
+            .iter()
+            .copied()
+            .collect()
+    );
+}
+
+#[tokio::test]
+async fn sfz_failed_cleanup_retains_every_batch_id() {
+    use vibelang_core::handlers::SfzHandler;
+    use vibelang_core::traits::BufferAllocator;
+    let fixture = SfzBufferFixture::new(&["early_failure".into(), "ok_1".into(), "ok_2".into()]);
+    let backend = Arc::new(GatedBackend::new());
+    backend.release_loads();
+    backend.fail(FAIL_FREE_BUFFER);
+    let state = Arc::new(tokio::sync::RwLock::new(vibelang_core::State::default()));
+    state.write().await.buffer_ids = BufferAllocator::new(0, 3);
+    let handler = SfzHandler::new(backend.clone(), state.clone());
+    assert!(handler
+        .stage_load(vibelang_core::SfzId(10), &fixture.path())
+        .await
+        .is_err());
+    assert_eq!(backend.loads_completed(), 3);
+    assert!(state.read().await.sfz_instruments.is_empty());
+    for id in backend.state.loaded_buffer_ids.lock().unwrap().iter() {
+        assert!(state.try_read().unwrap().buffer_ids.is_uncertain(*id));
+    }
+    assert!(state.write().await.alloc_buffer_id().is_err());
+}
+
+#[tokio::test]
+async fn sfz_allocator_partial_failure_releases_only_never_submitted_reservations() {
+    use vibelang_core::handlers::SfzHandler;
+    use vibelang_core::traits::BufferAllocator;
+    let fixture = SfzBufferFixture::new(&["ok_1".into(), "ok_2".into()]);
+    let backend = Arc::new(GatedBackend::new());
+    let state = Arc::new(tokio::sync::RwLock::new(vibelang_core::State::default()));
+    state.write().await.buffer_ids = BufferAllocator::new(0, 1);
+    let handler = SfzHandler::new(backend.clone(), state.clone());
+    assert!(handler
+        .stage_load(vibelang_core::SfzId(10), &fixture.path())
+        .await
+        .is_err());
+    assert!(backend.state.loaded_buffer_ids.lock().unwrap().is_empty());
+    assert!(backend.state.freed_buffers.lock().unwrap().is_empty());
+    assert_eq!(state.write().await.alloc_buffer_id().unwrap(), BufferId(0));
+}
+
+#[tokio::test]
+async fn scratch_samples_sfz_and_recordings_share_one_namespace() {
+    use vibelang_core::handlers::{RecordingsHandler, SamplesHandler, SfzHandler};
+    use vibelang_core::traits::{RecordingConfig, Recordings, Samples};
+    let backend = Arc::new(GatedBackend::new());
+    backend.release_loads();
+    let mut runtime = Runtime::new(backend.as_ref().clone());
+    let state = runtime.state().clone();
+    let ledger = state.read().await.buffer_ids.clone();
+    let scratch = ledger.named("audit_reserved_2736").unwrap();
+    let mut script = script_with_samples(&[]);
+    script.add_buffer(
+        scratch,
+        vibelang_core::traits::BufferConfig::new("audit_reserved_2736", 8, 1),
+    );
+    reload(&mut runtime, script).await.unwrap();
+    let samples = SamplesHandler::new(backend.clone(), state.clone());
+    let sample = samples
+        .load(SampleId(123), SampleConfig::new("sample.wav"))
+        .await
+        .unwrap();
+    let sfz = SfzHandler::new(backend.clone(), state.clone());
+    let fixture = SfzBufferFixture::new(&["ok_1".into(), "ok_2".into()]);
+    let instrument = sfz
+        .stage_load(vibelang_core::SfzId(10), &fixture.path())
+        .await
+        .unwrap();
+    let recordings = RecordingsHandler::new(backend.clone(), state.clone());
+    let recording = recordings
+        .start(vibelang_core::RecordingId(10), RecordingConfig::new(GROUP))
+        .await
+        .unwrap();
+    let ids: std::collections::HashSet<_> = [scratch, sample.buffer_id, recording]
+        .into_iter()
+        .chain(instrument.regions.iter().map(|region| region.buffer_id))
+        .collect();
+    assert_eq!(ids.len(), 5);
+    sfz.commit(instrument).await;
+    backend.fail(FAIL_FREE_BUFFER);
+    assert!(recordings
+        .cancel(vibelang_core::RecordingId(10))
+        .await
+        .is_err());
+    assert!(state
+        .read()
+        .await
+        .recordings
+        .contains_key(&vibelang_core::RecordingId(10)));
+    assert_eq!(
+        state.read().await.recordings[&vibelang_core::RecordingId(10)].status,
+        vibelang_core::traits::RecordingStatus::Cancelled
+    );
+    let next = state.write().await.alloc_buffer_id().unwrap();
+    assert!(!ids.contains(&next));
+    backend.fail(0);
+    recordings
+        .cancel(vibelang_core::RecordingId(10))
+        .await
+        .unwrap();
+    assert_eq!(state.write().await.alloc_buffer_id().unwrap(), recording);
+}
+
+#[tokio::test]
+async fn cancelled_completed_recording_never_frees_transferred_or_recycled_sample_buffer() {
+    use vibelang_core::handlers::RecordingsHandler;
+    use vibelang_core::traits::{RecordingConfig, RecordingStatus, Recordings};
+    let backend = Arc::new(GatedBackend::new());
+    backend.release_loads();
+    let mut runtime = Runtime::new(backend.as_ref().clone());
+    reload(&mut runtime, script_with_samples(&[]))
+        .await
+        .unwrap();
+    let state = runtime.state().clone();
+    let recordings = RecordingsHandler::new(backend.clone(), state.clone());
+    let recording_id = vibelang_core::RecordingId(10);
+    let buffer = recordings
+        .start(recording_id, RecordingConfig::new(GROUP))
+        .await
+        .unwrap();
+    {
+        let mut s = state.write().await;
+        let info = s.recordings.get_mut(&recording_id).unwrap();
+        // Model completion's explicit transfer. SamplesHandler can later unload
+        // it; recording metadata can outlive that transfer and its backend free.
+        info.status = RecordingStatus::Completed;
+        info.sample_id = Some(SampleId(123));
+    }
+    backend.sync().await.unwrap();
+    backend.free_buffer(buffer).await.unwrap();
+    backend.sync().await.unwrap();
+    {
+        let mut s = state.write().await;
+        s.free_buffer_id(buffer);
+        assert_eq!(s.alloc_buffer_id().unwrap(), buffer);
+    }
+    recordings.cancel(recording_id).await.unwrap();
+    assert_eq!(*backend.state.freed_buffers.lock().unwrap(), vec![buffer]);
+    assert_ne!(
+        state.write().await.alloc_buffer_id().unwrap(),
+        buffer,
+        "cancelling old recording metadata must not recycle a new owner's slot"
+    );
+}
+
+#[tokio::test]
+async fn deferred_sample_and_sfz_free_failures_retain_ownership_then_retry() {
+    use vibelang_core::handlers::{SamplesHandler, SfzHandler};
+    use vibelang_core::traits::{Samples, Sfz};
+    let backend = Arc::new(GatedBackend::new());
+    backend.release_loads();
+    let state = Arc::new(tokio::sync::RwLock::new(vibelang_core::State::default()));
+    let samples = SamplesHandler::new(backend.clone(), state.clone());
+    let sample = samples
+        .load(SampleId(123), SampleConfig::new("ok.wav"))
+        .await
+        .unwrap();
+    let fixture = SfzBufferFixture::new(&["ok_1".into()]);
+    let sfz = SfzHandler::new(backend.clone(), state.clone());
+    let instrument = sfz
+        .stage_load(vibelang_core::SfzId(10), &fixture.path())
+        .await
+        .unwrap();
+    let sfz_buffer = instrument.regions[0].buffer_id;
+    sfz.commit(instrument).await;
+    samples.unload(SampleId(123)).await.unwrap();
+    sfz.unload(vibelang_core::SfzId(10)).await.unwrap();
+    backend.fail(FAIL_FREE_BUFFER);
+    tokio::time::sleep(Duration::from_millis(550)).await;
+    samples.tick().await;
+    sfz.tick().await;
+    let ledger = state.read().await.buffer_ids.clone();
+    assert!(ledger.is_uncertain(sample.buffer_id));
+    assert!(ledger.is_uncertain(sfz_buffer));
+    let during_failure = state.write().await.alloc_buffer_id().unwrap();
+    assert!(during_failure != sample.buffer_id && during_failure != sfz_buffer);
+    backend.fail(0);
+    tokio::time::sleep(Duration::from_millis(550)).await;
+    samples.tick().await;
+    sfz.tick().await;
+    assert!(!ledger.is_uncertain(sample.buffer_id) && !ledger.is_uncertain(sfz_buffer));
+    let reclaimed = {
+        let mut s = state.write().await;
+        std::collections::HashSet::from([
+            s.alloc_buffer_id().unwrap(),
+            s.alloc_buffer_id().unwrap(),
+        ])
+    };
+    assert_eq!(
+        reclaimed,
+        std::collections::HashSet::from([sample.buffer_id, sfz_buffer])
+    );
 }

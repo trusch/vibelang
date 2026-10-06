@@ -20,6 +20,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use vibelang_core::reload::{BodyContribution, GroupAliasError, GroupAliasTarget, ScriptState};
+use vibelang_core::traits::BufferAllocator;
 use vibelang_core::types::{
     EffectId, FadeId, GroupId, MelodyId, PatternId, RecordingId, SampleId, SequenceId, SfzId,
     VoiceId,
@@ -103,6 +104,7 @@ impl SourceLocation {
 struct ScriptContext {
     /// Current script state being built.
     state: ScriptState,
+    buffer_ids: BufferAllocator,
 
     /// Group path stack for nested define_group calls.
     group_stack: Vec<String>,
@@ -159,6 +161,7 @@ impl Default for ScriptContext {
     fn default() -> Self {
         Self {
             state: ScriptState::default(),
+            buffer_ids: BufferAllocator::default(),
             group_stack: Vec::new(),
             current_file: None,
             next_body_contribution_ordinal: 0,
@@ -202,6 +205,28 @@ pub fn init_context() {
     CONTEXT.with(|ctx| {
         *ctx.borrow_mut() = Some(ScriptContext::default());
     });
+}
+
+/// Initialize execution with the runtime/session buffer ownership ledger.
+pub fn init_context_with_buffers(buffer_ids: BufferAllocator) {
+    CONTEXT.with(|ctx| {
+        *ctx.borrow_mut() = Some(ScriptContext {
+            buffer_ids,
+            ..ScriptContext::default()
+        });
+    });
+}
+
+pub fn get_or_create_buffer_id(
+    name: &str,
+) -> vibelang_core::Result<vibelang_core::types::BufferId> {
+    CONTEXT.with(|ctx| {
+        ctx.borrow()
+            .as_ref()
+            .expect("Script context not initialized")
+            .buffer_ids
+            .named(name)
+    })
 }
 
 /// Clear the script context.

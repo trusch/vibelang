@@ -1770,6 +1770,7 @@ impl<B: Backend> Runtime<B> {
                 )));
             }
         }
+        state.buffer_ids.reserve_named(&script.buffers)?;
         Ok(())
     }
 
@@ -1847,11 +1848,10 @@ impl<B: Backend> Runtime<B> {
         );
         let mut failures = Vec::new();
         for id in buffer_ids {
-            match self.backend.free_buffer(id).await {
-                Ok(()) => self.state.write().await.free_buffer_id(id),
-                Err(error) => failures.push(Error::Backend(format!(
-                    "staged buffer {id} cleanup: {error}"
-                ))),
+            if let Err(error) =
+                crate::handlers::free_buffer_confirmed(self.backend.as_ref(), &self.state, id).await
+            {
+                failures.push(error);
             }
         }
         Self::barrier_result(Ok(()), failures)
@@ -2484,20 +2484,13 @@ impl<B: Backend> Runtime<B> {
         // Free script-allocated buffers that disappeared from the script.
         // Updated buffers (frames/channels resize) are torn down here so
         // entity creation can re-alloc them at the new size.
-        for id in &diff.buffers.deleted {
-            tracing::debug!("Reload: freeing script buffer {:?}", id);
-            if let Err(e) = self.backend.free_buffer(*id).await {
-                tracing::warn!("Reload: free_buffer({:?}) failed: {}", id, e);
-                return Err(Error::backend(e));
-            }
-            self.state.write().await.buffers.remove(id);
-        }
-        for (id, _) in &diff.buffers.updated {
-            tracing::debug!("Reload: freeing script buffer {:?} for resize", id);
-            if let Err(e) = self.backend.free_buffer(*id).await {
-                tracing::warn!("Reload: free_buffer({:?}) failed: {}", id, e);
-                return Err(Error::backend(e));
-            }
+        for id in diff
+            .buffers
+            .deleted
+            .iter()
+            .chain(diff.buffers.updated.keys())
+        {
+            crate::handlers::free_buffer_confirmed(self.backend.as_ref(), &self.state, *id).await?;
             self.state.write().await.buffers.remove(id);
         }
 
@@ -2980,13 +2973,20 @@ impl<B: Backend> Runtime<B> {
                 config.frames,
                 config.channels
             );
+            self.state
+                .read()
+                .await
+                .buffer_ids
+                .begin_named_allocation(*id)?;
             match self
                 .backend
                 .alloc_buffer(*id, config.frames, config.channels)
                 .await
             {
                 Ok(_info) => {
-                    self.state.write().await.buffers.insert(*id, config.clone());
+                    let mut state = self.state.write().await;
+                    state.buffer_ids.materialized(*id);
+                    state.buffers.insert(*id, config.clone());
                 }
                 Err(e) => {
                     tracing::error!(
@@ -2996,7 +2996,19 @@ impl<B: Backend> Runtime<B> {
                         config.channels,
                         e
                     );
-                    return Err(Error::backend(e));
+                    let allocation = Error::backend(e);
+                    return match crate::handlers::free_buffer_confirmed(
+                        self.backend.as_ref(),
+                        &self.state,
+                        *id,
+                    )
+                    .await
+                    {
+                        Ok(()) => Err(allocation),
+                        Err(cleanup) => Err(Error::OperationsFailed {
+                            failures: vec![allocation, cleanup],
+                        }),
+                    };
                 }
             }
         }

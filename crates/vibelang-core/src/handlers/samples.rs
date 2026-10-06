@@ -59,6 +59,39 @@ use crate::compat::Duration;
 /// silent rather than glitch. A permanent fix would refcount reading nodes.
 pub(crate) const BUFFER_FREE_GRACE_PERIOD_MS: u64 = 500;
 
+/// Fence any earlier async load, then free and fence the free. A timeout may
+/// leave a backend buffer alive; ownership is retained whenever confirmation
+/// fails. Call only once all load futures for this ID have completed.
+pub(crate) async fn free_buffer_confirmed<B: Backend>(
+    backend: &B,
+    state: &Arc<RwLock<State>>,
+    buffer_id: BufferId,
+) -> Result<()> {
+    let result = async {
+        backend.sync().await.map_err(Error::backend)?;
+        backend
+            .free_buffer(buffer_id)
+            .await
+            .map_err(Error::backend)?;
+        backend.sync().await.map_err(Error::backend)?;
+        Ok(())
+    }
+    .await;
+    let state = state.write().await;
+    match result {
+        Ok(()) => {
+            state.buffer_ids.free(buffer_id.raw());
+            Ok(())
+        }
+        Err(error) => {
+            state.buffer_ids.mark_uncertain(buffer_id);
+            Err(Error::Backend(format!(
+                "buffer {buffer_id} retirement: {error}"
+            )))
+        }
+    }
+}
+
 /// Handler for sample loading and management.
 ///
 /// Samples are audio files loaded into the backend's buffer system. Once loaded,
@@ -134,10 +167,15 @@ impl<B: Backend> SamplesHandler<B> {
                 "Buffer grace period elapsed, freeing buffer {}",
                 buffer_id.0
             );
-            if let Err(e) = self.backend.free_buffer(buffer_id).await {
-                tracing::warn!("free_buffer({}) failed: {}", buffer_id.0, e);
+            if let Err(e) =
+                free_buffer_confirmed(self.backend.as_ref(), &self.state, buffer_id).await
+            {
+                tracing::warn!("free_buffer({}) remains owned: {}", buffer_id.0, e);
+                self.pending_frees
+                    .write()
+                    .await
+                    .push((buffer_id, Instant::now()));
             }
-            self.state.write().await.free_buffer_id(buffer_id);
         }
     }
 
@@ -149,8 +187,15 @@ impl<B: Backend> SamplesHandler<B> {
             pending.drain(..).map(|(buffer_id, _)| buffer_id).collect()
         };
         for buffer_id in buffers_to_free {
-            let _ = self.backend.free_buffer(buffer_id).await;
-            self.state.write().await.free_buffer_id(buffer_id);
+            if let Err(e) =
+                free_buffer_confirmed(self.backend.as_ref(), &self.state, buffer_id).await
+            {
+                tracing::warn!("free_buffer({}) remains owned: {}", buffer_id.0, e);
+                self.pending_frees
+                    .write()
+                    .await
+                    .push((buffer_id, Instant::now()));
+            }
         }
     }
 
@@ -163,8 +208,7 @@ impl<B: Backend> SamplesHandler<B> {
     /// the runtime tick task — for the duration of the file load.
     ///
     /// Pair with [`Self::commit`] to make the sample visible, or return
-    /// the buffer via `State::free_buffer_id` + `Backend::free_buffer` if
-    /// the staged sample is discarded.
+    /// the buffer via `free_buffer_confirmed` if the staged sample is discarded.
     pub async fn stage_load(&self, id: SampleId, config: SampleConfig) -> Result<SampleInfo> {
         // Allocate buffer ID (short lock, dropped before the await below)
         let buffer_id = self.state.write().await.alloc_buffer_id()?;
@@ -173,12 +217,18 @@ impl<B: Backend> SamplesHandler<B> {
         let buffer_info = match self.backend.load_buffer(buffer_id, &config.path).await {
             Ok(info) => info,
             Err(e) => {
-                // Nothing references the ID yet — return it to the pool.
-                self.state.write().await.free_buffer_id(buffer_id);
-                return Err(Error::SampleLoadFailed {
+                let load = Error::SampleLoadFailed {
                     path: config.path,
                     reason: e.to_string(),
-                });
+                };
+                return match free_buffer_confirmed(self.backend.as_ref(), &self.state, buffer_id)
+                    .await
+                {
+                    Ok(()) => Err(load),
+                    Err(cleanup) => Err(Error::OperationsFailed {
+                        failures: vec![load, cleanup],
+                    }),
+                };
             }
         };
 

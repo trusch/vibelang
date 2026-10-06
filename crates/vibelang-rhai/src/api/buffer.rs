@@ -18,43 +18,14 @@
 //!     .set_param("array_buf", arr.bufnum);
 //! ```
 //!
-//! ## ID derivation
-//!
-//! `BufferId` is hashed (FNV-1a) from the script-side `name` and folded
-//! into the reserved range `2048..4096` — well above the
-//! sample/recording free-list allocator (which starts at 0) and inside
-//! scsynth's bumped `-b 4096` buffer pool. Collisions inside a single
-//! script run are detected and resolved via linear probing, mirroring
-//! the entity-ID logic in [`crate::context`]. Across reloads the same
-//! name resolves to the same ID deterministically.
-
-use rhai::{CustomType, Engine, TypeBuilder};
-use vibelang_core::traits::BufferConfig;
-use vibelang_core::types::BufferId;
+//! Buffer numbers are session reservations from the same ownership ledger used
+//! by samples, SFZ and recordings. A name keeps its number across reloads,
+//! declaration reordering and deletion/recreation in that session. Exhaustion
+//! returns a language error; restarting the session clears the reservations.
 
 use crate::context;
-
-/// Reserved bufnum range for script-allocated buffers.
-///
-/// Lower bound is well above the sample/recording free-list allocator
-/// (which grows from 0). Upper bound matches scsynth's bumped `-b 4096`
-/// default — see `ScsynthConfig::num_buffers`.
-const SCRIPT_BUFFER_MIN: u32 = 2048;
-const SCRIPT_BUFFER_MAX: u32 = 4096;
-const SCRIPT_BUFFER_RANGE: u32 = SCRIPT_BUFFER_MAX - SCRIPT_BUFFER_MIN;
-
-/// FNV-1a hash → bufnum in `SCRIPT_BUFFER_MIN..SCRIPT_BUFFER_MAX`.
-fn hash_name_to_bufnum(name: &str) -> u32 {
-    const FNV_OFFSET_BASIS: u32 = 2166136261;
-    const FNV_PRIME: u32 = 16777619;
-
-    let mut hash = FNV_OFFSET_BASIS;
-    for byte in name.bytes() {
-        hash ^= byte as u32;
-        hash = hash.wrapping_mul(FNV_PRIME);
-    }
-    SCRIPT_BUFFER_MIN + (hash % SCRIPT_BUFFER_RANGE)
-}
+use rhai::{CustomType, Engine, EvalAltResult, TypeBuilder};
+use vibelang_core::traits::BufferConfig;
 
 /// Handle to a script-allocated buffer.
 ///
@@ -88,48 +59,35 @@ impl BufferHandle {
 /// sees the call; subsequent reloads with an unchanged
 /// `(name, frames, channels)` tuple are no-ops and the buffer's
 /// contents are preserved.
-pub fn allocate_buffer(name: String, frames: i64, channels: i64) -> BufferHandle {
-    let frames = frames.max(1) as u32;
-    let channels = channels.clamp(1, 16) as u16;
-
-    let buffer_id = context::with_state(|state| {
-        // Linear-probe within the reserved range until we find a slot
-        // that is either free or already owned by this name. The probe
-        // is deterministic, so the same name always lands at the same ID
-        // across reloads (assuming the script's set of named buffers is
-        // stable — collision-induced shifts only kick in when *another*
-        // name with a colliding hash is also present).
-        let start_raw = hash_name_to_bufnum(&name);
-        let mut raw = start_raw;
-        loop {
-            let candidate = BufferId::new(raw);
-            match state.buffers.get(&candidate) {
-                Some(existing) if existing.name == name => break candidate,
-                Some(_) => {
-                    // Collision with a different name — probe forward.
-                    raw = SCRIPT_BUFFER_MIN + ((raw - SCRIPT_BUFFER_MIN + 1) % SCRIPT_BUFFER_RANGE);
-                    if raw == start_raw {
-                        panic!(
-                            "allocate_buffer: script buffer ID space exhausted \
-                             ({} slots)",
-                            SCRIPT_BUFFER_RANGE
-                        );
-                    }
-                }
-                None => break candidate,
-            }
-        }
-    });
+pub fn allocate_buffer(
+    name: String,
+    frames: i64,
+    channels: i64,
+) -> Result<BufferHandle, Box<EvalAltResult>> {
+    let frames = u32::try_from(frames)
+        .ok()
+        .filter(|frames| *frames > 0)
+        .ok_or_else(|| {
+            Box::<EvalAltResult>::from("allocate_buffer frames must be between 1 and 4294967295")
+        })?;
+    let channels = u16::try_from(channels)
+        .ok()
+        .filter(|channels| (1..=16).contains(channels))
+        .ok_or_else(|| {
+            Box::<EvalAltResult>::from("allocate_buffer channels must be between 1 and 16")
+        })?;
+    let buffer_id = context::get_or_create_buffer_id(&name)
+        .map_err(|error| Box::<EvalAltResult>::from(error.to_string()))?;
 
     let config = BufferConfig::new(name.clone(), frames, channels);
     context::with_state(|state| {
         state.buffers.insert(buffer_id, config);
     });
 
-    BufferHandle {
+    Ok(BufferHandle {
         name,
         bufnum: buffer_id.raw() as f64,
-    }
+    })
 }
 
 /// Register the buffer API with a Rhai engine.
@@ -140,89 +98,4 @@ pub fn register(engine: &mut Engine) {
     engine.register_get("name", BufferHandle::get_name);
     engine.register_fn("bufnum", BufferHandle::get_bufnum);
     engine.register_get("bufnum", BufferHandle::get_bufnum);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_hash_in_range() {
-        for name in &["spec_arrays", "delay_buf", "x", "verylongnamehere"] {
-            let bufnum = hash_name_to_bufnum(name);
-            assert!(
-                (SCRIPT_BUFFER_MIN..SCRIPT_BUFFER_MAX).contains(&bufnum),
-                "name {} → bufnum {} out of range",
-                name,
-                bufnum
-            );
-        }
-    }
-
-    #[test]
-    fn test_hash_deterministic() {
-        // Same name → same bufnum across calls (and therefore across reloads).
-        assert_eq!(
-            hash_name_to_bufnum("spec_arrays"),
-            hash_name_to_bufnum("spec_arrays")
-        );
-        assert_ne!(
-            hash_name_to_bufnum("spec_arrays"),
-            hash_name_to_bufnum("other_buf")
-        );
-    }
-
-    #[test]
-    fn test_allocate_buffer_basic() {
-        context::init_context();
-        let h = allocate_buffer("spec_arrays".to_string(), 65536, 1);
-        assert_eq!(h.name, "spec_arrays");
-        let bufnum_u32 = h.bufnum as u32;
-        assert!(
-            (SCRIPT_BUFFER_MIN..SCRIPT_BUFFER_MAX).contains(&bufnum_u32),
-            "bufnum {} not in script range",
-            bufnum_u32
-        );
-
-        let id = BufferId::new(bufnum_u32);
-        let frames_channels = context::with_state(|s| {
-            let cfg = s.buffers.get(&id).expect("buffer should be in state");
-            (cfg.name.clone(), cfg.frames, cfg.channels)
-        });
-        assert_eq!(frames_channels, ("spec_arrays".to_string(), 65536, 1));
-        context::clear_context();
-    }
-
-    #[test]
-    fn test_allocate_buffer_idempotent_same_name() {
-        context::init_context();
-        let h1 = allocate_buffer("spec_arrays".to_string(), 65536, 1);
-        let h2 = allocate_buffer("spec_arrays".to_string(), 65536, 1);
-        assert_eq!(h1.bufnum, h2.bufnum);
-        let n_buffers = context::with_state(|s| s.buffers.len());
-        assert_eq!(
-            n_buffers, 1,
-            "duplicate allocate_buffer with same name must not add a second entry"
-        );
-        context::clear_context();
-    }
-
-    #[test]
-    fn test_allocate_buffer_different_names_different_ids() {
-        context::init_context();
-        let a = allocate_buffer("buf_a".to_string(), 1024, 1);
-        let b = allocate_buffer("buf_b".to_string(), 1024, 1);
-        assert_ne!(a.bufnum, b.bufnum);
-        context::clear_context();
-    }
-
-    #[test]
-    fn test_allocate_buffer_clamps_channels() {
-        context::init_context();
-        let h = allocate_buffer("clamped".to_string(), 1024, 99);
-        let id = BufferId::new(h.bufnum as u32);
-        let channels = context::with_state(|s| s.buffers[&id].channels);
-        assert_eq!(channels, 16);
-        context::clear_context();
-    }
 }

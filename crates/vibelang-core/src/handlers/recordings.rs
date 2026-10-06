@@ -29,6 +29,7 @@
 
 use crate::backend::{AddAction, Backend};
 use crate::compat::RwLock;
+use crate::handlers::samples::free_buffer_confirmed;
 use crate::state::State;
 use crate::traits::{RecordingConfig, RecordingInfo, RecordingStatus, Recordings};
 use crate::types::{Beat, BufferId, RecordingId};
@@ -255,15 +256,13 @@ impl<B: Backend> Recordings for RecordingsHandler<B> {
                 return Err(Error::RecordingAlreadyExists(id));
             }
 
-            // Allocate buffer ID
-            let buffer_id = state.alloc_buffer_id()?;
-
             // Get audio bus from the group
             let group_state = state
                 .groups
                 .get(&config.group)
                 .ok_or(Error::GroupNotFound(config.group))?;
             let audio_bus = group_state.audio_bus;
+            let buffer_id = state.alloc_buffer_id()?;
 
             // Calculate start beat (quantized if not specified)
             let start_beat = config.start_beat.unwrap_or_else(|| {
@@ -376,32 +375,38 @@ impl<B: Backend> Recordings for RecordingsHandler<B> {
     }
 
     async fn cancel(&self, id: RecordingId) -> Result<()> {
-        let (node_id, buffer_id) = {
-            let mut state = self.state.write().await;
-            let info = state
-                .recordings
-                .remove(&id)
-                .ok_or(Error::RecordingNotFound(id))?;
-            if let Some(nid) = info.node_id {
-                state.free_node_id(nid);
-            }
-            state.free_buffer_id(info.buffer_id);
-            (info.node_id, info.buffer_id)
-        };
-
-        // Free the recording synth if running
-        if let Some(node_id) = node_id {
+        let info = self
+            .state
+            .read()
+            .await
+            .recordings
+            .get(&id)
+            .cloned()
+            .ok_or(Error::RecordingNotFound(id))?;
+        // Keep the recording's ownership visible if node/buffer retirement fails.
+        if let Some(node_id) = info.node_id {
             self.backend
-                .free_node(node_id)
+                .retire_node(node_id)
                 .await
                 .map_err(Error::backend)?;
+            let mut state = self.state.write().await;
+            state.free_node_id(node_id);
+            state.recordings.get_mut(&id).unwrap().node_id = None;
         }
-
-        // Free the buffer
-        self.backend
-            .free_buffer(buffer_id)
-            .await
-            .map_err(Error::backend)?;
+        if info.sample_id.is_some() {
+            // Completed recordings transferred ownership to SamplesHandler. Its
+            // buffer may since have been unloaded and recycled for another owner.
+            self.state.write().await.recordings.remove(&id);
+            return Ok(());
+        }
+        {
+            let mut state = self.state.write().await;
+            let recording = state.recordings.get_mut(&id).unwrap();
+            recording.status = RecordingStatus::Cancelled;
+            recording.buffer_ready = false;
+        }
+        free_buffer_confirmed(self.backend.as_ref(), &self.state, info.buffer_id).await?;
+        self.state.write().await.recordings.remove(&id);
 
         tracing::info!("Recording {} cancelled", id.0);
 

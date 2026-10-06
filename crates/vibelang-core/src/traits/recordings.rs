@@ -24,8 +24,14 @@
 //!     .to_file("recordings/drums_take1.wav")
 //!     .apply();
 //!
-//! // The sample handle can be used immediately (audio arrives when recording completes)
-//! let drums_voice = voice("playback").on(take1).apply();
+//! ```
+//!
+//! Pending recording handles cannot be attached for playback. After the file
+//! completes, load it in a later script:
+//!
+//! ```rhai
+//! let completed = sample("completed_take", "recordings/drums_take1.wav");
+//! let drums_voice = voice("playback").on(completed).apply();
 //! ```
 
 use crate::error::Result;

@@ -6,7 +6,7 @@
 
 use crate::backend::Backend;
 use crate::compat::{Instant, RwLock};
-use crate::handlers::samples::BUFFER_FREE_GRACE_PERIOD_MS;
+use crate::handlers::samples::{free_buffer_confirmed, BUFFER_FREE_GRACE_PERIOD_MS};
 use crate::state::{SfzInstrumentState, SfzRegionState, State};
 use crate::traits::{Sfz, SfzTriggerInfo, SfzTriggerMode};
 use crate::types::{BufferId, SfzId};
@@ -103,10 +103,15 @@ impl<B: Backend> SfzHandler<B> {
                 "SFZ buffer grace period elapsed, freeing buffer {}",
                 buffer_id.0
             );
-            if let Err(e) = self.backend.free_buffer(buffer_id).await {
-                tracing::warn!("free_buffer({}) failed: {}", buffer_id.0, e);
+            if let Err(e) =
+                free_buffer_confirmed(self.backend.as_ref(), &self.state, buffer_id).await
+            {
+                tracing::warn!("SFZ buffer {} remains owned: {}", buffer_id.0, e);
+                self.pending_frees
+                    .write()
+                    .await
+                    .push((buffer_id, Instant::now()));
             }
-            self.state.write().await.free_buffer_id(buffer_id);
         }
     }
 
@@ -118,8 +123,15 @@ impl<B: Backend> SfzHandler<B> {
             pending.drain(..).map(|(buffer_id, _)| buffer_id).collect()
         };
         for buffer_id in buffers_to_free {
-            let _ = self.backend.free_buffer(buffer_id).await;
-            self.state.write().await.free_buffer_id(buffer_id);
+            if let Err(e) =
+                free_buffer_confirmed(self.backend.as_ref(), &self.state, buffer_id).await
+            {
+                tracing::warn!("SFZ buffer {} remains owned: {}", buffer_id.0, e);
+                self.pending_frees
+                    .write()
+                    .await
+                    .push((buffer_id, Instant::now()));
+            }
         }
     }
 
@@ -184,7 +196,7 @@ impl<B: Backend> SfzHandler<B> {
     /// off the runtime task; pair with [`Self::commit`] to make the
     /// instrument visible atomically. If the staged instrument is
     /// discarded instead, its region buffers must be freed via
-    /// `State::free_buffer_id` + `Backend::free_buffer`.
+    /// `free_buffer_confirmed`. Failed cleanup retains the buffer reservation.
     pub async fn stage_load(&self, id: SfzId, path: &Path) -> Result<SfzInstrumentState> {
         tracing::info!("Loading SFZ instrument {} from {}", id.0, path.display());
 
@@ -240,11 +252,22 @@ impl<B: Backend> SfzHandler<B> {
             {
                 let mut state = self.state.write().await;
                 for load in &buffer_loads {
-                    let our_buffer_id = state.alloc_buffer_id()?;
-                    allocations.push((load.sfz_buffer_id, our_buffer_id, load.path.clone()));
+                    match state.alloc_buffer_id() {
+                        Ok(our_buffer_id) => {
+                            allocations.push((load.sfz_buffer_id, our_buffer_id, load.path.clone()))
+                        }
+                        Err(error) => {
+                            // None of this batch has been submitted to the backend yet.
+                            for (_, buffer_id, _) in &allocations {
+                                state.free_buffer_id(*buffer_id);
+                            }
+                            return Err(error);
+                        }
+                    }
                 }
             }
 
+            let allocated_ids: Vec<_> = allocations.iter().map(|(_, id, _)| *id).collect();
             let backend = &self.backend;
             let mut loads = futures::stream::iter(allocations.into_iter().map(
                 |(sfz_buffer_id, buffer_id, path)| async move {
@@ -254,19 +277,31 @@ impl<B: Backend> SfzHandler<B> {
                             reason: e.to_string(),
                         }
                     })?;
-                    tracing::debug!(
-                        "Loaded SFZ sample {} -> buffer {}",
-                        path.display(),
-                        buffer_id.0
-                    );
                     Ok::<(i32, BufferId), Error>((sfz_buffer_id, buffer_id))
                 },
             ))
             .buffer_unordered(8);
 
+            let mut failures = Vec::new();
+            // Drain every future, including queued loads, before freeing anything.
+            // Dropping the stream on the first error leaves backend work in flight.
             while let Some(result) = loads.next().await {
-                let (sfz_buffer_id, our_buffer_id) = result?;
-                buffer_id_map.insert(sfz_buffer_id, our_buffer_id);
+                match result {
+                    Ok((sfz_buffer_id, buffer_id)) => {
+                        buffer_id_map.insert(sfz_buffer_id, buffer_id);
+                    }
+                    Err(error) => failures.push(error),
+                }
+            }
+            if !failures.is_empty() {
+                for buffer_id in allocated_ids {
+                    if let Err(error) =
+                        free_buffer_confirmed(self.backend.as_ref(), &self.state, buffer_id).await
+                    {
+                        failures.push(error);
+                    }
+                }
+                return Err(Error::OperationsFailed { failures });
             }
 
             instrument

@@ -326,3 +326,77 @@ async fn trigger_with_two_samples_emits_distinct_bufnums() {
     assert_eq!(bufnum_b, buf_b.0 as f32);
     assert_ne!(bufnum_a, bufnum_b);
 }
+
+#[tokio::test]
+async fn missing_sample_rejects_immediate_scheduled_and_parameterized_triggers_without_node_mutation(
+) {
+    let backend = MockBackend::new();
+    let state = Arc::new(RwLock::new(State::default()));
+    let voices = vibelang_core::handlers::VoicesHandler::new(backend.clone(), state.clone());
+    let group = GroupId(1);
+    let voice = VoiceId(100);
+    let missing = SampleId(999);
+    {
+        let mut s = state.write().await;
+        let group_node = s.alloc_node_id().unwrap();
+        let bus = s.alloc_audio_bus(2).unwrap();
+        s.groups.insert(
+            group,
+            GroupState {
+                id: group,
+                name: "g".into(),
+                parent: None,
+                node_id: group_node,
+                audio_bus: bus,
+                link_synth_node_id: None,
+                muted: false,
+                soloed: false,
+                params: ParamMap::new(),
+                output_bus: None,
+                output_channels: None,
+            },
+        );
+        // Buffer zero is live but belongs to a DIFFERENT logical sample.
+        install_sample(&mut s, SampleId(1), BufferId(0), "unrelated");
+        install_sample_voice(&mut s, voice, "missing", group, missing);
+        let active = s.alloc_node_id().unwrap();
+        let noted = s.alloc_node_id().unwrap();
+        s.voices.get_mut(&voice).unwrap().active_nodes.push(active);
+        s.voices
+            .get_mut(&voice)
+            .unwrap()
+            .note_nodes
+            .insert(60, noted);
+    }
+    let original_nodes = state.read().await.voices[&voice].active_nodes.clone();
+    let original_notes = state.read().await.voices[&voice].note_nodes.clone();
+    let high_water = state.read().await.node_ids.allocated_count();
+    let mut overrides = ParamMap::new();
+    overrides.insert("bufnum".into(), 0.0);
+    let errors = [
+        voices.trigger(voice, &overrides).await.unwrap_err(),
+        voices
+            .trigger_at(voice, &overrides, Some(std::time::Instant::now()))
+            .await
+            .unwrap_err(),
+        voices.note_on(voice, 60, 1.0).await.unwrap_err(),
+        voices
+            .note_on_with_params(voice, 60, 1.0, &overrides)
+            .await
+            .unwrap_err(),
+    ];
+    for error in errors {
+        assert!(matches!(error, vibelang_core::Error::SampleNotFound(id) if id == missing));
+    }
+    #[cfg(feature = "midi")]
+    assert!(
+        matches!(voices.note_on_at_with_params(voice, 60, 1.0, Some(std::time::Instant::now()), &overrides).await,
+        Err(vibelang_core::Error::SampleNotFound(id)) if id == missing)
+    );
+    assert!(backend.create_log().is_empty());
+    let s = state.read().await;
+    assert_eq!(s.node_ids.allocated_count(), high_water);
+    assert_eq!(s.voices[&voice].active_nodes, original_nodes);
+    assert_eq!(s.voices[&voice].note_nodes, original_notes);
+    assert_eq!(s.samples[&SampleId(1)].buffer_id, BufferId(0));
+}

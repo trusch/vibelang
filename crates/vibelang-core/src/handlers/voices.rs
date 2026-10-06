@@ -1171,7 +1171,11 @@ impl<B: Backend> VoicesHandler<B> {
 
             // Convert sample offset/length from seconds to synth params
             if let Some(sample_id) = voice.config.sample_id {
-                if let Some(sample_info) = state.samples.get(&sample_id) {
+                let sample_info = state
+                    .samples
+                    .get(&sample_id)
+                    .ok_or(Error::SampleNotFound(sample_id))?;
+                {
                     params.insert("bufnum".to_string(), sample_info.buffer_id.0 as f32);
 
                     let sample_rate = sample_info.sample_rate;
@@ -2098,7 +2102,11 @@ impl<B: Backend> Voices for VoicesHandler<B> {
 
             // Convert sample offset/length from seconds to synth params
             if let Some(sample_id) = voice.config.sample_id {
-                if let Some(sample_info) = state.samples.get(&sample_id) {
+                let sample_info = state
+                    .samples
+                    .get(&sample_id)
+                    .ok_or(Error::SampleNotFound(sample_id))?;
+                {
                     merged_params.insert("bufnum".to_string(), sample_info.buffer_id.0 as f32);
 
                     let sample_rate = sample_info.sample_rate;

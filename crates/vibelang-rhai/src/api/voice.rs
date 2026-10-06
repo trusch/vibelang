@@ -213,7 +213,10 @@ impl Voice {
     ///
     /// This extracts all sample configuration (envelope, playback, warp settings)
     /// and stores them in the voice params for use at trigger time.
-    pub fn on_sample(mut self, sample: SampleHandle) -> Self {
+    pub fn on_sample(mut self, sample: SampleHandle) -> Result<Self, Box<EvalAltResult>> {
+        if sample.pending_recording {
+            return Err("pending recording playback by handle is unsupported; record with to_file(...), then load the completed file with sample(name, path)".into());
+        }
         // Get sample ID and config from context
         if let Some(sample_id) = context::get_sample_id(&sample.id) {
             self.sample_id = Some(sample_id);
@@ -271,13 +274,12 @@ impl Voice {
                         .insert("_release_secs".to_string(), config.release as f32);
                 }
             });
+        } else {
+            return Err(format!("sample '{}' is not declared in this script", sample.id).into());
         }
 
-        // Always set bufnum
-        self.params
-            .insert("bufnum".to_string(), sample.buffer_id as f32);
         self.sync_to_state();
-        self
+        Ok(self)
     }
 
     /// Set the sound source to an SFZ instrument (native only).
