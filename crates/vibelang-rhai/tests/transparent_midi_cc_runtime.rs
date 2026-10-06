@@ -1,3 +1,5 @@
+#![cfg(all(feature = "midi", not(target_arch = "wasm32")))]
+
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 

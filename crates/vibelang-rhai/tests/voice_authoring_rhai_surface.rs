@@ -400,6 +400,7 @@ struct CaptureBackend(Arc<Mutex<BackendCalls>>);
 struct BackendCalls {
     creates: Vec<(String, NodeId, ParamMap)>,
     sets: Vec<(NodeId, String, f32)>,
+    maps: Vec<(NodeId, String, u32)>,
 }
 
 #[async_trait]
@@ -438,6 +439,19 @@ impl Backend for CaptureBackend {
             .unwrap()
             .sets
             .push((node, param.to_string(), value));
+        Ok(())
+    }
+    async fn map_param_to_bus(
+        &self,
+        node: NodeId,
+        param: &str,
+        bus: u32,
+    ) -> Result<(), Self::Error> {
+        self.0
+            .lock()
+            .unwrap()
+            .maps
+            .push((node, param.to_string(), bus));
         Ok(())
     }
     async fn load_buffer(&self, _: BufferId, _: &Path) -> Result<BufferInfo, Self::Error> {
