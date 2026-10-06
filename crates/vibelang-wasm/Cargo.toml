@@ -19,12 +19,16 @@ wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = ["console"] }
 serde = { version = "1", features = ["derive"] }
+rhai = { version = "1", features = ["sync"] }
 serde-wasm-bindgen = "0.6"
 console_error_panic_hook = "0.1"
 
 # Enable JavaScript random source for WASM
 getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
 getrandom = { version = "0.3", features = ["wasm_js"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "sync"] }
 
 [profile.release]
 # Optimize for small code size

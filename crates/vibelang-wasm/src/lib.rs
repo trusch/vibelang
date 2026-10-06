@@ -3,6 +3,10 @@
 //! This crate provides WASM bindings for running VibeLang in the browser
 //! using the native Rust runtime and scheduler.
 //!
+//! These source bindings do not qualify a generated package. WASM is not a
+//! qualified 0.5.0 shipping artifact; fresh generation and browser/worker tests
+//! remain separate release gates.
+//!
 //! ## Usage (JavaScript)
 //!
 //! ```javascript
@@ -10,6 +14,10 @@
 //!
 //! // Initialize WASM module
 //! await init();
+//!
+//! // Syntax checking needs no live runtime and never evaluates the script.
+//! const syntax = VibelangRuntime.checkSyntax("set_tempo(128);");
+//! if (!syntax.success) throw new Error(syntax.error);
 //!
 //! // Create runtime (connects to SuperSonic)
 //! const runtime = new VibelangRuntime();
@@ -24,9 +32,13 @@
 //!     });
 //! `);
 //!
+//! if (!result.success) throw new Error(result.error);
+//! // result.delivery is "queued"; result.application is "pending".
+//! // Counts describe evaluation, not completed live application.
+//!
 //! // Start the tick loop (call this ~60fps)
-//! function gameLoop() {
-//!     runtime.tick();
+//! async function gameLoop() {
+//!     await runtime.tick();
 //!     requestAnimationFrame(gameLoop);
 //! }
 //! gameLoop();
@@ -41,6 +53,7 @@ use serde::{Deserialize, Serialize};
 use vibelang_core::backends::WebScsynthBackend;
 #[cfg(target_arch = "wasm32")]
 use vibelang_core::message::TransportMessage;
+use vibelang_core::reload::ScriptState;
 #[cfg(target_arch = "wasm32")]
 use vibelang_core::{Message, Runtime};
 use vibelang_dsp::{
@@ -61,23 +74,147 @@ pub fn init_panic_hook() {
     set_deploy_callback(|_| Ok(()));
 }
 
-/// Result from executing a VibeLang script.
-#[derive(Serialize, Deserialize)]
-pub struct ExecutionResult {
-    /// Whether execution succeeded.
+/// Result of parsing syntax without evaluating script code or resolving imports.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SyntaxResult {
     pub success: bool,
+    pub error: Option<String>,
+}
+
+fn check_syntax(script: &str) -> SyntaxResult {
+    // No registered host functions, module evaluation, or constant folding.
+    let mut parser = rhai::Engine::new_raw();
+    parser.set_max_expr_depths(4096, 4096);
+    parser.set_optimization_level(rhai::OptimizationLevel::None);
+    match parser.compile(script) {
+        Ok(_) => SyntaxResult {
+            success: true,
+            error: None,
+        },
+        Err(error) => SyntaxResult {
+            success: false,
+            error: Some(error.to_string()),
+        },
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeliveryStatus {
+    NotRequested,
+    Queued,
+    Failed,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApplicationStatus {
+    NotRequested,
+    Pending,
+}
+
+/// Evaluation and delivery result; this is not an asynchronous apply receipt.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ExecutionResult {
+    /// True for successful evaluation and, for a runtime, successful delivery.
+    pub success: bool,
+    /// Whether script evaluation completed successfully.
+    pub evaluated: bool,
+    pub delivery: DeliveryStatus,
+    /// Queued state is pending until the runtime processes it; no receipt exists here.
+    pub application: ApplicationStatus,
     /// Error message if failed.
     pub error: Option<String>,
-    /// Number of groups created.
+    /// Number of groups in the evaluated script state.
     pub groups: usize,
-    /// Number of voices created.
+    /// Number of voices in the evaluated script state.
     pub voices: usize,
-    /// Number of patterns created.
+    /// Number of patterns in the evaluated script state.
     pub patterns: usize,
-    /// Number of melodies created.
+    /// Number of melodies in the evaluated script state.
     pub melodies: usize,
     /// Tempo in BPM.
     pub tempo: f64,
+}
+
+impl ExecutionResult {
+    fn evaluation_failed(error: String) -> Self {
+        Self {
+            success: false,
+            evaluated: false,
+            delivery: DeliveryStatus::NotRequested,
+            application: ApplicationStatus::NotRequested,
+            error: Some(error),
+            groups: 0,
+            voices: 0,
+            patterns: 0,
+            melodies: 0,
+            tempo: 120.0,
+        }
+    }
+
+    fn evaluated(state: &ScriptState) -> Self {
+        Self {
+            success: true,
+            evaluated: true,
+            delivery: DeliveryStatus::NotRequested,
+            application: ApplicationStatus::NotRequested,
+            error: None,
+            groups: state.groups.len(),
+            voices: state.voices.len(),
+            patterns: state.patterns.len(),
+            melodies: state.melodies.len(),
+            tempo: state.tempo,
+        }
+    }
+
+    fn delivery_failed(mut self, error: String) -> Self {
+        self.success = false;
+        self.delivery = DeliveryStatus::Failed;
+        self.error = Some(error);
+        self
+    }
+}
+
+// Shared by the browser runtime and the native failure-injection tests.
+trait ScriptDelivery {
+    fn ensure_available(&self) -> Result<(), String>;
+    async fn load_synthdef(&self, name: &str, data: &[u8]) -> Result<(), String>;
+    async fn enqueue(&self, state: ScriptState) -> Result<(), String>;
+}
+
+async fn execute_script(
+    engine: &mut ScriptEngine,
+    script: &str,
+    delivery: &impl ScriptDelivery,
+) -> ExecutionResult {
+    if let Err(error) = delivery.ensure_available() {
+        return ExecutionResult::evaluation_failed(error.clone()).delivery_failed(error);
+    }
+    clear_synthdef_registry();
+    clear_effect_registry();
+    let state = match engine.execute(script) {
+        Ok(state) => state,
+        Err(error) => return ExecutionResult::evaluation_failed(error.to_string()),
+    };
+    let result = ExecutionResult::evaluated(&state);
+    for (name, data) in get_all_synthdefs_encoded()
+        .into_iter()
+        .chain(get_all_effects_encoded())
+    {
+        if let Err(error) = delivery.load_synthdef(&name, &data).await {
+            return result
+                .delivery_failed(format!("Failed to deliver synthdef/effect {name}: {error}"));
+        }
+    }
+    if let Err(error) = delivery.enqueue(state).await {
+        return result.delivery_failed(format!("Failed to enqueue script state: {error}"));
+    }
+    ExecutionResult {
+        delivery: DeliveryStatus::Queued,
+        application: ApplicationStatus::Pending,
+        ..result
+    }
 }
 
 /// Compiled synthdef ready to send to SuperSonic.
@@ -164,94 +301,23 @@ impl VibelangRuntime {
         Ok(())
     }
 
-    /// Execute a VibeLang script.
+    /// Check syntax without evaluating code, resolving imports, or borrowing live runtime state.
+    #[wasm_bindgen(js_name = checkSyntax)]
+    pub fn check_syntax(script: &str) -> JsValue {
+        result_to_js(&check_syntax(script))
+    }
+
+    /// Evaluate the script, deliver definitions, and enqueue its state.
     ///
-    /// This parses the script, loads synthdefs, and applies the state to the runtime.
+    /// Success acknowledges delivery only. Application is asynchronous during ticks.
+    /// Delivery failure can occur after some definitions were sent; no rollback is promised.
     #[wasm_bindgen]
     pub async fn execute(&mut self, script: &str) -> JsValue {
-        web_sys::console::log_1(&JsValue::from_str("VibelangRuntime.execute() called"));
-
-        // Clear old synthdefs
-        clear_synthdef_registry();
-        clear_effect_registry();
-
-        // Parse and execute the script
-        web_sys::console::log_1(&JsValue::from_str("Parsing script..."));
-        let result = self.script_engine.execute(script);
-
-        let execution_result = match result {
-            Ok(state) => {
-                let result = ExecutionResult {
-                    success: true,
-                    error: None,
-                    groups: state.groups.len(),
-                    voices: state.voices.len(),
-                    patterns: state.patterns.len(),
-                    melodies: state.melodies.len(),
-                    tempo: state.tempo,
-                };
-
-                // If runtime is initialized, apply the state
-                if let Some(runtime) = &self.runtime {
-                    web_sys::console::log_1(&JsValue::from_str(
-                        "Runtime present, applying state...",
-                    ));
-
-                    // Load user synthdefs to SuperSonic
-                    let synthdefs = get_all_synthdefs_encoded();
-                    web_sys::console::log_1(&JsValue::from_str(&format!(
-                        "Found {} synthdefs to load",
-                        synthdefs.len()
-                    )));
-                    for (name, data) in synthdefs {
-                        web_sys::console::log_1(&JsValue::from_str(&format!(
-                            "Loading synthdef: {} ({} bytes)",
-                            name,
-                            data.len()
-                        )));
-                        if let Err(e) = load_synthdef_to_supersonic(&name, &data).await {
-                            web_sys::console::warn_1(&JsValue::from_str(&format!(
-                                "Failed to load synthdef {}: {:?}",
-                                name, e
-                            )));
-                        }
-                    }
-
-                    // Load user effects
-                    for (name, data) in get_all_effects_encoded() {
-                        if let Err(e) = load_synthdef_to_supersonic(&name, &data).await {
-                            web_sys::console::warn_1(&JsValue::from_str(&format!(
-                                "Failed to load effect {}: {:?}",
-                                name, e
-                            )));
-                        }
-                    }
-
-                    // Send reload message to apply the new state
-                    let handle = runtime.handle();
-                    let reload_msg = vibelang_core::message::ReloadMessage::Apply { state };
-                    if let Err(e) = handle.send(Message::Reload(Box::new(reload_msg))).await {
-                        web_sys::console::warn_1(&JsValue::from_str(&format!(
-                            "Failed to apply state: {}",
-                            e
-                        )));
-                    }
-                }
-
-                result
-            }
-            Err(e) => ExecutionResult {
-                success: false,
-                error: Some(format!("{}", e)),
-                groups: 0,
-                voices: 0,
-                patterns: 0,
-                melodies: 0,
-                tempo: 120.0,
-            },
+        let delivery = BrowserDelivery {
+            runtime: self.runtime.as_ref(),
         };
-
-        serde_wasm_bindgen::to_value(&execution_result).unwrap_or(JsValue::NULL)
+        let result = execute_script(&mut self.script_engine, script, &delivery).await;
+        result_to_js(&result)
     }
 
     /// Tick the runtime.
@@ -280,7 +346,7 @@ impl VibelangRuntime {
                 "TransportMessage::Start sent successfully",
             ));
         } else {
-            web_sys::console::warn_1(&JsValue::from_str("Runtime not initialized - cannot start"));
+            return Err(JsValue::from_str("Runtime not initialized - cannot start"));
         }
         Ok(())
     }
@@ -294,6 +360,8 @@ impl VibelangRuntime {
                 .send(TransportMessage::Stop.into())
                 .await
                 .map_err(|e| JsValue::from_str(&format!("Failed to stop: {}", e)))?;
+        } else {
+            return Err(JsValue::from_str("Runtime not initialized - cannot stop"));
         }
         Ok(())
     }
@@ -365,33 +433,90 @@ impl Default for VibelangRuntime {
     }
 }
 
-/// Helper to load a synthdef to SuperSonic via JS bridge.
 #[cfg(target_arch = "wasm32")]
-async fn load_synthdef_to_supersonic(name: &str, data: &[u8]) -> Result<(), JsValue> {
-    #[wasm_bindgen]
-    extern "C" {
-        #[wasm_bindgen(js_namespace = ["window", "vibelangBridge"])]
-        async fn loadSynthdef(name: &str, data: js_sys::Uint8Array) -> JsValue;
-    }
+fn result_to_js(result: &impl Serialize) -> JsValue {
+    result
+        .serialize(&serde_wasm_bindgen::Serializer::new().serialize_missing_as_null(true))
+        .expect("script result is serializable")
+}
 
-    let array = js_sys::Uint8Array::new_with_length(data.len() as u32);
-    array.copy_from(data);
+#[cfg(target_arch = "wasm32")]
+struct BrowserDelivery<'a> {
+    runtime: Option<&'a Runtime<WebScsynthBackend>>,
+}
 
-    if let Some(bridge) =
-        js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("vibelangBridge")).ok()
-    {
-        if !bridge.is_undefined() {
-            loadSynthdef(name, array).await;
+#[cfg(target_arch = "wasm32")]
+impl ScriptDelivery for BrowserDelivery<'_> {
+    fn ensure_available(&self) -> Result<(), String> {
+        if self.runtime.is_none() {
+            return Err("Runtime not initialized; call init() before execute()".into());
         }
+        synthdef_bridge().map(|_| ())
     }
 
-    Ok(())
+    async fn load_synthdef(&self, name: &str, data: &[u8]) -> Result<(), String> {
+        let (bridge, load) = synthdef_bridge()?;
+        let array = js_sys::Uint8Array::from(data);
+        let promise = load
+            .call2(&bridge, &JsValue::from_str(name), &array)
+            .map_err(js_error_message)?;
+        wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&promise))
+            .await
+            .map_err(js_error_message)?;
+        Ok(())
+    }
+
+    async fn enqueue(&self, state: ScriptState) -> Result<(), String> {
+        synthdef_bridge()?;
+        let runtime = self.runtime.ok_or("Runtime not initialized")?;
+        runtime
+            .handle()
+            .send(Message::Reload(Box::new(
+                vibelang_core::message::ReloadMessage::Apply { state },
+            )))
+            .await
+            .map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn js_error_message(error: JsValue) -> String {
+    error
+        .as_string()
+        .or_else(|| {
+            js_sys::Reflect::get(&error, &JsValue::from_str("message"))
+                .ok()?
+                .as_string()
+        })
+        .unwrap_or_else(|| format!("{error:?}"))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn synthdef_bridge() -> Result<(JsValue, js_sys::Function), String> {
+    use wasm_bindgen::JsCast;
+    let bridge = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("vibelangBridge"))
+        .map_err(js_error_message)?;
+    if bridge.is_null() || bridge.is_undefined() {
+        return Err("vibelangBridge is unavailable".into());
+    }
+    let load = js_sys::Reflect::get(&bridge, &JsValue::from_str("loadSynthdef"))
+        .map_err(js_error_message)?
+        .dyn_into::<js_sys::Function>()
+        .map_err(|_| "vibelangBridge.loadSynthdef is unavailable".to_string())?;
+    let is_ready = js_sys::Reflect::get(&bridge, &JsValue::from_str("isReady"))
+        .map_err(js_error_message)?
+        .dyn_into::<js_sys::Function>()
+        .map_err(|_| "vibelangBridge.isReady is unavailable".to_string())?;
+    if is_ready.call0(&bridge).map_err(js_error_message)?.as_bool() != Some(true) {
+        return Err("vibelangBridge is not ready".into());
+    }
+    Ok((bridge, load))
 }
 
 // Keep the old VibelangEngine for backwards compatibility during transition
 // TODO: Remove this once the new runtime is fully working
 
-/// Legacy VibeLang engine (parse-only, for backwards compatibility).
+/// Legacy evaluation-only engine (no live delivery, for backwards compatibility).
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 pub struct VibelangEngine {
@@ -417,32 +542,16 @@ impl VibelangEngine {
         let result = self.engine.execute(script);
         let execution_result = match result {
             Ok(state) => {
-                let result = ExecutionResult {
-                    success: true,
-                    error: None,
-                    groups: state.groups.len(),
-                    voices: state.voices.len(),
-                    patterns: state.patterns.len(),
-                    melodies: state.melodies.len(),
-                    tempo: state.tempo,
-                };
+                let result = ExecutionResult::evaluated(&state);
                 self.last_state = Some(state);
                 result
             }
             Err(e) => {
                 self.last_state = None;
-                ExecutionResult {
-                    success: false,
-                    error: Some(format!("{}", e)),
-                    groups: 0,
-                    voices: 0,
-                    patterns: 0,
-                    melodies: 0,
-                    tempo: 120.0,
-                }
+                ExecutionResult::evaluation_failed(e.to_string())
             }
         };
-        serde_wasm_bindgen::to_value(&execution_result).unwrap_or(JsValue::NULL)
+        result_to_js(&execution_result)
     }
 
     #[wasm_bindgen(js_name = getSynthdefs)]
@@ -508,6 +617,249 @@ pub fn version() -> String {
 #[cfg(test)]
 mod tests {
     use super::parse_note_name;
+
+    use super::{
+        check_syntax, execute_script, ApplicationStatus, DeliveryStatus, ScriptDelivery,
+        ScriptState,
+    };
+    use std::cell::RefCell;
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    use vibelang_dsp::{get_all_effects_encoded, get_all_synthdefs_encoded, set_deploy_callback};
+    use vibelang_rhai::{context, ScriptEngine};
+
+    static SCRIPT_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    const SYNTH_SCRIPT: &str = r#"
+        define_synthdef("browser_tone").param("freq", 440.0).body(|freq| {
+            let sig = saw_ar(freq) * 0.1;
+            [sig, sig]
+        });
+        set_tempo(128);
+        define_group("Browser", || {
+            let lead = voice("lead").synth("browser_tone");
+            pattern("beat").on(lead).step("x...").start();
+            melody("notes").on(lead).notes("C4 E4").start();
+        });
+    "#;
+    const EFFECT_SCRIPT: &str = r#"
+        define_fx("browser_fx", |builder| {
+            builder.param("gain", 0.5).body(|input, gain| {
+                [input[0] * gain, input[1] * gain]
+            });
+        });
+    "#;
+
+    #[derive(Default)]
+    struct FakeDelivery {
+        unavailable: Option<&'static str>,
+        failed_load: Option<&'static str>,
+        failed_enqueue: bool,
+        loads: RefCell<Vec<String>>,
+        states: RefCell<Vec<ScriptState>>,
+    }
+
+    impl ScriptDelivery for FakeDelivery {
+        fn ensure_available(&self) -> Result<(), String> {
+            self.unavailable.map_or(Ok(()), |error| Err(error.into()))
+        }
+
+        async fn load_synthdef(&self, name: &str, data: &[u8]) -> Result<(), String> {
+            assert!(data.starts_with(b"SCgf"), "real encoded synthdef bytes");
+            self.loads.borrow_mut().push(name.into());
+            if self.failed_load == Some(name) {
+                Err("injected bridge rejection".into())
+            } else {
+                Ok(())
+            }
+        }
+
+        async fn enqueue(&self, state: ScriptState) -> Result<(), String> {
+            if self.failed_enqueue {
+                return Err("injected closed runtime channel".into());
+            }
+            self.states.borrow_mut().push(state);
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn syntax_check_during_active_delivery_preserves_context_registries_and_queue() {
+        let _guard = SCRIPT_TEST_LOCK.lock().await;
+        vibelang_dsp::clear_synthdef_hash_registry();
+        let deployments = Arc::new(AtomicUsize::new(0));
+        let observed = deployments.clone();
+        set_deploy_callback(move |_| {
+            observed.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        });
+        let mut engine = ScriptEngine::new();
+        let delivery = FakeDelivery::default();
+        let initial = execute_script(
+            &mut engine,
+            &format!("{SYNTH_SCRIPT}{EFFECT_SCRIPT}"),
+            &delivery,
+        )
+        .await;
+        assert!(initial.success, "{:?}", initial.error);
+        assert!(deployments.load(Ordering::SeqCst) > 0);
+        let definitions = get_all_synthdefs_encoded();
+        let effects = get_all_effects_encoded();
+        let loads = delivery.loads.borrow().clone();
+        let deploy_count = deployments.load(Ordering::SeqCst);
+        context::init_context();
+        context::with_state(|state| state.tempo = 128.0);
+
+        let changed_script = format!("{SYNTH_SCRIPT}{EFFECT_SCRIPT} set_tempo(60);");
+        for script in [
+            changed_script.as_str(),
+            "import \"nonexistent/module\" as missing; missing::run();",
+            "throw \"must not execute\";",
+            "while true { set_tempo(60); }",
+        ] {
+            assert!(
+                check_syntax(script).success,
+                "syntax should parse: {script}"
+            );
+        }
+        assert!(!check_syntax("set_tempo(;").success);
+        assert_eq!(context::get_tempo(), 128.0);
+        context::clear_context();
+        assert_eq!(get_all_synthdefs_encoded(), definitions);
+        assert_eq!(get_all_effects_encoded(), effects);
+        assert_eq!(*delivery.loads.borrow(), loads);
+        assert_eq!(deployments.load(Ordering::SeqCst), deploy_count);
+        assert_eq!(delivery.states.borrow().len(), 1);
+        assert_eq!(delivery.states.borrow()[0].tempo, 128.0);
+        set_deploy_callback(|_| Ok(()));
+    }
+
+    #[test]
+    fn syntax_errors_include_location_without_evaluation_statistics() {
+        let result = check_syntax("set_tempo(120);\nlet broken = ;");
+        assert!(!result.success);
+        assert!(result.error.unwrap().contains("line 2"));
+        assert!(
+            check_syntax("unknown_function();").success,
+            "syntax is not call validation"
+        );
+    }
+
+    #[tokio::test]
+    async fn unavailable_runtime_or_bridge_fails_before_evaluation() {
+        let _guard = SCRIPT_TEST_LOCK.lock().await;
+        for error in [
+            "Runtime not initialized",
+            "vibelangBridge is unavailable",
+            "loadSynthdef is unavailable",
+            "vibelangBridge is not ready",
+        ] {
+            let delivery = FakeDelivery {
+                unavailable: Some(error),
+                ..Default::default()
+            };
+            let mut engine = ScriptEngine::new();
+            // A registered evaluation probe would run even without a synthdef.
+            let evaluations = Arc::new(AtomicUsize::new(0));
+            let observed = evaluations.clone();
+            engine.engine_mut().register_fn("probe", move || {
+                observed.fetch_add(1, Ordering::SeqCst);
+            });
+            let result = execute_script(&mut engine, "probe(); set_tempo(60);", &delivery).await;
+            assert!(!result.success);
+            assert!(!result.evaluated);
+            assert_eq!(result.delivery, DeliveryStatus::Failed);
+            assert_eq!(result.application, ApplicationStatus::NotRequested);
+            assert_eq!(result.error.as_deref(), Some(error));
+            assert_eq!(evaluations.load(Ordering::SeqCst), 0);
+            assert!(delivery.loads.borrow().is_empty());
+            assert!(delivery.states.borrow().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn evaluation_failure_never_delivers_definitions_or_state() {
+        let _guard = SCRIPT_TEST_LOCK.lock().await;
+        set_deploy_callback(|_| Ok(()));
+        for script in [
+            "set_tempo(;".to_string(),
+            format!("{SYNTH_SCRIPT} throw \"evaluation failed\";"),
+        ] {
+            let delivery = FakeDelivery::default();
+            let result = execute_script(&mut ScriptEngine::new(), &script, &delivery).await;
+            assert!(!result.success);
+            assert!(!result.evaluated);
+            assert_eq!(result.delivery, DeliveryStatus::NotRequested);
+            assert_eq!(result.application, ApplicationStatus::NotRequested);
+            assert!(result.error.is_some());
+            assert!(delivery.loads.borrow().is_empty());
+            assert!(delivery.states.borrow().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn rejected_synthdef_or_effect_delivery_does_not_enqueue_apply() {
+        let _guard = SCRIPT_TEST_LOCK.lock().await;
+        set_deploy_callback(|_| Ok(()));
+        for failed_load in ["browser_tone", "browser_fx"] {
+            let delivery = FakeDelivery {
+                failed_load: Some(failed_load),
+                ..Default::default()
+            };
+            let script = format!("{SYNTH_SCRIPT}{EFFECT_SCRIPT}");
+            let result = execute_script(&mut ScriptEngine::new(), &script, &delivery).await;
+            assert!(!result.success);
+            assert!(result.evaluated);
+            assert_eq!(result.voices, 1);
+            assert_eq!(result.patterns, 1);
+            assert_eq!(result.melodies, 1);
+            assert_eq!(result.tempo, 128.0);
+            assert_eq!(result.delivery, DeliveryStatus::Failed);
+            assert_eq!(result.application, ApplicationStatus::NotRequested);
+            let error = result.error.unwrap();
+            assert!(error.contains(failed_load));
+            assert!(error.contains("injected bridge rejection"));
+            assert_eq!(delivery.loads.borrow().last().unwrap(), failed_load);
+            assert!(delivery.states.borrow().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn closed_apply_channel_is_a_delivery_failure_after_evaluation() {
+        let _guard = SCRIPT_TEST_LOCK.lock().await;
+        set_deploy_callback(|_| Ok(()));
+        let delivery = FakeDelivery {
+            failed_enqueue: true,
+            ..Default::default()
+        };
+        let result = execute_script(&mut ScriptEngine::new(), SYNTH_SCRIPT, &delivery).await;
+        assert!(!result.success);
+        assert!(result.evaluated);
+        assert_eq!(result.delivery, DeliveryStatus::Failed);
+        assert_eq!(result.application, ApplicationStatus::NotRequested);
+        assert!(result.error.unwrap().contains("closed runtime channel"));
+        assert_eq!(delivery.loads.borrow().as_slice(), ["browser_tone"]);
+        assert!(delivery.states.borrow().is_empty());
+    }
+
+    #[tokio::test]
+    async fn successful_delivery_reports_pending_application_not_completed_live_state() {
+        let _guard = SCRIPT_TEST_LOCK.lock().await;
+        set_deploy_callback(|_| Ok(()));
+        let delivery = FakeDelivery::default();
+        let result = execute_script(&mut ScriptEngine::new(), SYNTH_SCRIPT, &delivery).await;
+        assert!(result.success, "{:?}", result.error);
+        assert!(result.evaluated);
+        assert_eq!(result.delivery, DeliveryStatus::Queued);
+        assert_eq!(result.application, ApplicationStatus::Pending);
+        assert_eq!(result.voices, 1);
+        assert_eq!(result.patterns, 1);
+        assert_eq!(result.melodies, 1);
+        assert_eq!(result.tempo, 128.0);
+        assert_eq!(delivery.states.borrow().len(), 1);
+        assert_eq!(delivery.states.borrow()[0].tempo, 128.0);
+    }
 
     #[test]
     fn parse_note_name_handles_browser_safe_notes_without_midi_feature() {

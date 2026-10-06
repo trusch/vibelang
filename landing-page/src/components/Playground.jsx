@@ -286,21 +286,20 @@ function Playground({ theme, onToggleTheme }) {
     setError(null);
     setIsCompiling(true);
     setCompileStatus(null);
-    addLog('info', 'Compiling...');
+    addLog('info', 'Checking syntax...');
 
     try {
       // Initialize if needed (for parse-only mode)
       if (!vibelangRef.current.isReady()) {
-        addLog('info', 'Initializing compiler...');
+        addLog('info', 'Initializing syntax checker...');
         await vibelangRef.current.initVibelang({ enableAudio: false });
       }
 
       const result = await vibelangRef.current.compileScript(script);
 
       if (result.success) {
-        setStats(result.stats);
         setCompileStatus('success');
-        addLog('success', `Compiled: ${result.stats.voices} voices, ${result.stats.patterns} patterns @ ${result.stats.tempo} BPM`);
+        addLog('success', 'Syntax valid');
       } else {
         setError(result.error);
         setCompileStatus('error');
@@ -308,9 +307,9 @@ function Playground({ theme, onToggleTheme }) {
       }
     } catch (err) {
       console.error('Compile error:', err);
-      setError(err.message);
+      setError(err?.message || String(err));
       setCompileStatus('error');
-      addLog('error', err.message);
+      addLog('error', err?.message || String(err));
     } finally {
       setIsCompiling(false);
     }
@@ -328,7 +327,7 @@ function Playground({ theme, onToggleTheme }) {
     addLog('info', 'Running...');
 
     try {
-      if (!vibelangRef.current.isReady()) {
+      if (!vibelangRef.current.isAudioEnabled()) {
         addLog('info', 'Starting audio engine...');
         const initResult = await vibelangRef.current.initVibelang({ enableAudio: true });
         setAudioEnabled(initResult.audioEnabled);
@@ -340,19 +339,19 @@ function Playground({ theme, onToggleTheme }) {
         setStats(result.stats);
         setIsPlaying(true);
         setCompileStatus('success');
-        addLog('success', `Playing @ ${result.stats.tempo} BPM`);
+        addLog('success', `Script queued @ ${result.stats.tempo} BPM; application pending`);
       } else {
         setError(result.error);
         setCompileStatus('error');
         addLog('error', result.error);
-        setIsPlaying(false);
+        setIsPlaying(vibelangRef.current.isPlaybackActive());
       }
     } catch (err) {
       console.error('Execution error:', err);
-      setError(err.message);
+      setError(err?.message || String(err));
       setCompileStatus('error');
-      addLog('error', err.message);
-      setIsPlaying(false);
+      addLog('error', err?.message || String(err));
+      setIsPlaying(vibelangRef.current.isPlaybackActive());
     } finally {
       setIsRunning(false);
     }
@@ -554,7 +553,7 @@ function Playground({ theme, onToggleTheme }) {
                   className={`toolbar-btn compile-btn ${compileStatus === 'success' ? 'success' : ''} ${compileStatus === 'error' ? 'error' : ''}`}
                   onClick={handleCompile}
                   disabled={isLoading || isCompiling}
-                  title="Compile (Ctrl+B)"
+                  title="Check syntax (Ctrl+B)"
                 >
                   {isCompiling ? (
                     <div className="spinner small" />
@@ -657,7 +656,7 @@ function Playground({ theme, onToggleTheme }) {
               <span className="output-label">Console</span>
               <div className="output-actions">
                 {stats && (
-                  <div className="stats">
+                  <div className="stats" title="Counts from script evaluation; live application is asynchronous">
                     <span className="stat">{stats.voices} voices</span>
                     <span className="stat-sep">/</span>
                     <span className="stat">{stats.patterns} patterns</span>

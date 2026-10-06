@@ -18,7 +18,7 @@ export function useSoundPreview(vibelangRef) {
 
     try {
       // Initialize if not ready
-      if (!vibelangRef.current.isReady()) {
+      if (!vibelangRef.current.isAudioEnabled()) {
         await vibelangRef.current.initVibelang({ enableAudio: true });
       }
 
@@ -26,7 +26,8 @@ export function useSoundPreview(vibelangRef) {
       const previewScript = generatePreviewScript(synthdef);
 
       // Execute the preview
-      await vibelangRef.current.executeScript(previewScript);
+      const result = await vibelangRef.current.executeScript(previewScript);
+      if (!result.success) throw new Error(result.error);
 
       // Auto-stop after 3 seconds
       timeoutRef.current = setTimeout(() => {

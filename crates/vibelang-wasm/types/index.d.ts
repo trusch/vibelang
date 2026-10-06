@@ -7,27 +7,40 @@
  * consumers (e.g. modular-hub) catch breaking changes at type-check time.
  *
  * Keep this file in sync with `src/lib.rs` whenever the public surface
- * changes — wasm-pack will not regenerate it.
+ * changes — wasm-pack will not regenerate it. Source declarations do not qualify
+ * stale generated pkg files. WASM is not a qualified 0.5.0 shipping artifact;
+ * fresh generation and browser/worker/package gates require separate verification.
  */
 
 /* ----------------------------- result types ----------------------------- */
 
+/** Syntax-only result. No evaluation, import resolution, counts, or live effects. */
+export interface VibelangSyntaxResult {
+  success: boolean;
+  error: string | null;
+}
+
 /**
- * Result returned by `VibelangRuntime#execute` and `VibelangEngine#execute`.
+ * Mirrors Rust ExecutionResult. Counts describe evaluated script state, not
+ * created live entities. Runtime success acknowledges delivery only: queued
+ * application remains pending and may fail later while tick() processes it.
+ * There is no application-completion receipt on this API.
  *
- * Mirrors the Rust `ExecutionResult` struct. On parse/runtime failure the
- * runtime returns `success: false` with `error` populated; on success the
- * counts reflect the post-execution `ScriptState`.
+ * Legacy VibelangEngine.execute evaluates without requesting live delivery.
  */
 export interface VibelangResult {
   success: boolean;
-  /** Populated when `success` is `false`. */
+  /** True when script evaluation completed, including on delivery failure. */
+  evaluated: boolean;
+  delivery: 'not_requested' | 'queued' | 'failed';
+  application: 'not_requested' | 'pending';
+  /** Populated when success is false. */
   error: string | null;
   groups: number;
   voices: number;
   patterns: number;
   melodies: number;
-  /** Tempo in BPM. Defaults to 120 on failure. */
+  /** Evaluated tempo in BPM, or 120 when evaluation did not complete. */
   tempo: number;
 }
 
@@ -62,19 +75,22 @@ export interface VibelangError {
 /**
  * The JS-side bridge that wasm calls into for SuperSonic communication.
  *
- * `crates/vibelang-wasm/src/lib.rs::load_synthdef_to_supersonic` looks up
- * `window.vibelangBridge` and invokes `loadSynthdef`. Embedders must define
- * `globalThis.vibelangBridge` before calling `runtime.execute(...)`.
+ * The runtime looks up `globalThis.vibelangBridge` and invokes `loadSynthdef`.
+ * Embedders must define `globalThis.vibelangBridge` before calling runtime.execute.
  */
 export interface VibelangBridge {
+  /** True when the backend can receive messages; false rejects live execution. */
+  isReady(): boolean;
   /**
    * Send a compiled synthdef to SuperSonic. Called once per user synthdef
-   * and once per built-in / effect synthdef on every `execute` invocation.
+   * and effect on each runtime execute invocation. System definitions are
+   * initialized separately.
    *
-   * The wasm side awaits this — return a Promise that resolves once the
-   * synthdef has been registered. The resolved value is currently ignored.
+   * Resolve when delivery succeeds; reject on failure. The supplied bridge
+   * resolves after sending /d_recv, without a backend application receipt.
+   * Synchronous throws and promise rejections become execution failures.
    */
-  loadSynthdef(name: string, data: Uint8Array): Promise<unknown>;
+  loadSynthdef(name: string, data: Uint8Array): Promise<void>;
 }
 
 declare global {
@@ -96,7 +112,7 @@ declare global {
  *   1. `new VibelangRuntime()` — clears synthdef registries.
  *   2. `await runtime.init()` — wires up the WebScsynth backend; must be
  *      called once after SuperSonic is ready.
- *   3. `await runtime.execute(script)` — parses and applies a script.
+ *   3. `await runtime.execute(script)` — evaluates and queues script state.
  *   4. Drive `runtime.tick()` ~60Hz via requestAnimationFrame.
  *   5. `await runtime.start()` / `runtime.stop()` to control transport.
  */
@@ -117,9 +133,19 @@ export class VibelangRuntime {
   init(): Promise<void>;
 
   /**
-   * Parse, deploy synthdefs, and apply state. Returns a `VibelangResult`
-   * describing the post-execution state. Never rejects — parse/runtime
-   * failures surface as `{ success: false, error }`.
+   * Check syntax without evaluation, resolving imports, or changing live state.
+   * This static method borrows no runtime, including during an async tick.
+   * Available before init() and during playback. Syntax success does not prove
+   * that function calls, imports, or other evaluation-time behavior will succeed.
+   */
+  static checkSyntax(script: string): VibelangSyntaxResult;
+
+  /**
+   * Evaluate, deliver synthdefs/effects, and enqueue state for later ticks.
+   * Evaluation, uninitialized runtime/unready bridge, bridge throws/rejections, and enqueue
+   * failures return success:false with error. Delivery failure may follow some
+   * successful definition sends; no atomic rollback is promised.
+   * success:true means delivery:queued and application:pending, not completion.
    */
   execute(script: string): Promise<VibelangResult>;
 
@@ -129,13 +155,13 @@ export class VibelangRuntime {
    */
   tick(): Promise<void>;
 
-  /** Start transport. Rejects with a string on backend send failure. */
+  /** Queue transport start. Rejects if uninitialized or enqueue fails. */
   start(): Promise<void>;
 
-  /** Stop transport. Rejects with a string on backend send failure. */
+  /** Queue transport stop. Rejects if uninitialized or enqueue fails. */
   stop(): Promise<void>;
 
-  /** Stop transport and free all live synths. */
+  /** Queue transport stop; this method does not free all backend synths. */
   stopAll(): Promise<void>;
 
   /** True once `init()` has resolved successfully. */
@@ -162,7 +188,7 @@ export class VibelangRuntime {
 /* ----------------------------- legacy engine ---------------------------- */
 
 /**
- * Legacy parse-only engine kept for backwards compatibility. Prefer
+ * Legacy evaluation-only engine kept for backwards compatibility. Prefer
  * `VibelangRuntime` for new code. This will be removed once consumers
  * have migrated.
  */
@@ -171,6 +197,7 @@ export class VibelangEngine {
   free(): void;
   [Symbol.dispose](): void;
 
+  /** Evaluate only; delivery and application both remain not_requested. */
   execute(script: string): VibelangResult;
   getSynthdefs(): VibelangCompiledSynthdef[];
   static getSystemSynthdefs(): VibelangCompiledSynthdef[];

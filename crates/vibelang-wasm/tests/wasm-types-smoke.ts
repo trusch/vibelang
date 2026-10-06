@@ -14,6 +14,7 @@ import init, {
   VibelangRuntime,
   VibelangEngine,
   type VibelangResult,
+  type VibelangSyntaxResult,
   type VibelangCompiledSynthdef,
   type VibelangError,
   type VibelangBridge,
@@ -46,6 +47,7 @@ async function smoke(): Promise<void> {
 
   // bridge wiring on the global window
   const bridge: VibelangBridge = {
+    isReady() { return true; },
     async loadSynthdef(name, data) {
       const _name: string = name;
       const _data: Uint8Array = data;
@@ -58,6 +60,14 @@ async function smoke(): Promise<void> {
 
   // VibelangRuntime
   const runtime = new VibelangRuntime();
+  const syntax: VibelangSyntaxResult = VibelangRuntime.checkSyntax("set_tempo(128);");
+  const syntaxOk: boolean = syntax.success;
+  const syntaxError: string | null = syntax.error;
+  void syntaxOk;
+  void syntaxError;
+  // Syntax validation cannot promise evaluated counts.
+  // @ts-expect-error syntax results contain no evaluation statistics
+  void syntax.voices;
   await runtime.init();
 
   const result: VibelangResult = await runtime.execute("set_tempo(128);");
@@ -65,6 +75,15 @@ async function smoke(): Promise<void> {
     const err: string | null = result.error;
     void err;
   }
+  const evaluated: boolean = result.evaluated;
+  const delivery: 'not_requested' | 'queued' | 'failed' = result.delivery;
+  const application: 'not_requested' | 'pending' = result.application;
+  void evaluated;
+  void delivery;
+  void application;
+  // @ts-expect-error queued delivery cannot claim completed application
+  const completed: 'applied' = result.application;
+  void completed;
   const counts: number = result.groups + result.voices + result.patterns + result.melodies;
   const tempo: number = result.tempo;
   void counts;
