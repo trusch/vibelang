@@ -7,8 +7,7 @@
 //! name and number was tried first, and whether an unknown identifier was a
 //! 404 or a 400.
 //!
-//! [`define_id_resolver!`] generates one resolver per entity so the rule is
-//! written once:
+//! [`define_id_resolver!`] generates the resolvers for entities with flat names:
 //!
 //! 1. A numeric identifier that addresses a **live** entity wins. Liveness is
 //!    what makes the numeric branch safe to try first — an entity legitimately
@@ -21,6 +20,10 @@
 //! `hash_name_to_id`, but `define_id_accessors!` probes forward while a slot
 //! is occupied, so the hash is not invertible and recomputing it can resolve a
 //! name onto an unrelated entity.
+//!
+//! Groups share an ancestry-aware named lookup: duplicate stored names or full
+//! paths are rejected before enqueue. Controls still require a live numeric ID;
+//! voice creation preserves its legacy raw numeric/default queue semantics.
 
 /// Generate a `resolve_*_id` function with the uniform rule above.
 ///
@@ -91,30 +94,39 @@ define_id_resolver!(
     |v| v.config.name
 );
 
-define_id_resolver!(
-    /// Resolve a group by numeric id or declared name.
-    resolve_group_id,
-    find_group,
-    vibelang_core::GroupId,
-    groups,
-    "Group",
-    |g| g.name
+type GroupResolutionError = (
+    axum::http::StatusCode,
+    axum::Json<crate::models::ErrorResponse>,
 );
+
+fn find_group(
+    state: &vibelang_core::State,
+    reference: &str,
+) -> Result<vibelang_core::GroupId, GroupResolutionError> {
+    if let Ok(id) = reference.parse::<u32>() {
+        let id = vibelang_core::GroupId::new(id);
+        if state.groups.contains_key(&id) {
+            return Ok(id);
+        }
+    }
+    // Preserve stored numeric-looking names when no live ID takes precedence.
+    find_named_group(state, reference)
+}
+
+/// Resolve a live numeric group, unique stored name, or unique full parent path.
+pub(crate) async fn resolve_group_id(
+    state: &std::sync::Arc<crate::AppState>,
+    reference: &str,
+) -> Result<vibelang_core::GroupId, GroupResolutionError> {
+    state.with_state(|s| find_group(s, reference)).await
+}
 
 /// Resolve voice-create group references without changing legacy numeric/default
 /// queue semantics. Named references must identify exactly one published group.
 pub(crate) async fn resolve_voice_create_group(
     state: &std::sync::Arc<crate::AppState>,
     reference: Option<&str>,
-) -> Result<
-    vibelang_core::GroupId,
-    (
-        axum::http::StatusCode,
-        axum::Json<crate::models::ErrorResponse>,
-    ),
-> {
-    use crate::models::ErrorResponse;
-    use axum::{http::StatusCode, Json};
+) -> Result<vibelang_core::GroupId, GroupResolutionError> {
     use vibelang_core::GroupId;
 
     let Some(reference) = reference else {
@@ -123,7 +135,18 @@ pub(crate) async fn resolve_voice_create_group(
     if let Ok(id) = reference.parse::<u32>() {
         return Ok(GroupId::new(id));
     }
-    if reference.chars().all(|c| c.is_ascii_digit())
+
+    state.with_state(|s| find_named_group(s, reference)).await
+}
+
+fn find_named_group(
+    state: &vibelang_core::State,
+    reference: &str,
+) -> Result<vibelang_core::GroupId, GroupResolutionError> {
+    use crate::models::ErrorResponse;
+    use axum::{http::StatusCode, Json};
+
+    if (reference.parse::<u32>().is_err() && reference.chars().all(|c| c.is_ascii_digit()))
         || reference
             .strip_prefix('-')
             .map(|part| part.chars().all(|c| c.is_ascii_digit()))
@@ -142,51 +165,67 @@ pub(crate) async fn resolve_voice_create_group(
         ));
     }
 
-    state
-        .with_state(|s| {
-            let mut matches = Vec::new();
-            for (id, group) in &s.groups {
-                let leaf = reference.rsplit('/').next().unwrap();
-                if group.name != reference && (!reference.contains('/') || group.name != leaf) {
-                    continue;
-                }
-                let mut parts = vec![group.name.as_str()];
-                let mut visited = std::collections::HashSet::from([*id]);
-                let mut parent = group.parent;
-                while let Some(parent_id) = parent {
-                    let ancestor = s.groups.get(&parent_id)
-                        .filter(|_| visited.insert(parent_id))
-                        .ok_or_else(|| {
-                            let message = format!(
-                                "Invalid group metadata for path '{reference}': missing or cyclic parent; no creation queued"
-                            );
-                            (StatusCode::BAD_REQUEST, Json(ErrorResponse::bad_request(&message)))
-                        })?;
-                    parts.push(ancestor.name.as_str());
-                    parent = ancestor.parent;
-                }
-                parts.reverse();
-                if group.name == reference || parts.join("/") == reference {
-                    matches.push(*id);
-                }
-            }
-            match matches.as_slice() {
-                [id] => Ok(*id),
-                [] => Err((
-                    StatusCode::NOT_FOUND,
-                    Json(ErrorResponse::not_found(&format!(
-                        "Group '{reference}' not found; no creation queued"
-                    ))),
-                )),
-                _ => Err((
-                    StatusCode::CONFLICT,
-                    Json(ErrorResponse::new("ambiguous_group", &format!(
-                        "Group '{reference}' is ambiguous; use a numeric ID or unique full path; no creation queued"
-                    ))),
-                )),
-            }
-        })
-        .await
+    let ambiguous = || {
+        (
+            StatusCode::CONFLICT,
+            Json(ErrorResponse::new(
+                "ambiguous_group",
+                &format!(
+                    "Group '{reference}' is ambiguous; use a numeric ID or unique full path; no operation queued"
+                ),
+            )),
+        )
+    };
+    if !reference.contains('/')
+        && state
+            .groups
+            .values()
+            .filter(|g| g.name == reference)
+            .take(2)
+            .count()
+            > 1
+    {
+        return Err(ambiguous());
+    }
+
+    let leaf = reference.rsplit('/').next().unwrap();
+    let mut matches = Vec::new();
+    for (id, group) in &state.groups {
+        if group.name != reference && (!reference.contains('/') || group.name != leaf) {
+            continue;
+        }
+        let mut parts = vec![group.name.as_str()];
+        let mut visited = std::collections::HashSet::from([*id]);
+        let mut parent = group.parent;
+        while let Some(parent_id) = parent {
+            let ancestor = state
+                .groups
+                .get(&parent_id)
+                .filter(|_| visited.insert(parent_id))
+                .ok_or_else(|| {
+                    let message = format!(
+                        "Invalid group metadata for path '{reference}': missing or cyclic parent; no operation queued"
+                    );
+                    (StatusCode::BAD_REQUEST, Json(ErrorResponse::bad_request(&message)))
+                })?;
+            parts.push(ancestor.name.as_str());
+            parent = ancestor.parent;
+        }
+        parts.reverse();
+        if group.name == reference || parts.join("/") == reference {
+            matches.push(*id);
+        }
+    }
+    match matches.as_slice() {
+        [id] => Ok(*id),
+        [] => Err((
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse::not_found(&format!(
+                "Group '{reference}' not found; no operation queued"
+            ))),
+        )),
+        _ => Err(ambiguous()),
+    }
 }
 
 define_id_resolver!(
@@ -317,8 +356,7 @@ mod tests {
         assert_ne!(find_effect(&state, "probed"), Some(squatter_id));
     }
 
-    /// The same rule, generated for a different entity and a different
-    /// name accessor (`GroupState::name`, `VoiceState::config.name`).
+    /// Unique group names retain the flat resolver's numeric/name behavior.
     #[test]
     fn rule_is_identical_across_entities() {
         let mut state = State::default();
@@ -341,10 +379,56 @@ mod tests {
             },
         );
 
-        assert_eq!(find_group(&state, "drums"), Some(gid));
-        assert_eq!(find_group(&state, "missing"), None);
+        assert_eq!(find_group(&state, "drums").unwrap(), gid);
+        assert_eq!(
+            find_group(&state, "missing").unwrap_err().0,
+            axum::http::StatusCode::NOT_FOUND
+        );
 
         assert_eq!(find_voice(&state, "nothing_here"), None);
         let _ = VoiceId::new(1);
+    }
+
+    #[test]
+    fn group_ambiguity_does_not_override_live_numeric_precedence_or_unique_ancestry() {
+        let mut state = State::default();
+        for (raw, name, parent) in [
+            (1, "g", None),
+            (81, "other", None),
+            (37, "main", Some(GroupId::new(1))),
+            (93, "main", Some(GroupId::new(81))),
+            (98, "37", None),
+            (99, "12345", None),
+        ] {
+            let id = GroupId::new(raw);
+            state.groups.insert(
+                id,
+                GroupState {
+                    id,
+                    name: name.into(),
+                    parent,
+                    node_id: NodeId::new(raw),
+                    audio_bus: BusId::new(16),
+                    link_synth_node_id: None,
+                    muted: false,
+                    soloed: false,
+                    params: ParamMap::new(),
+                    output_bus: None,
+                    output_channels: None,
+                },
+            );
+        }
+        assert_eq!(
+            find_group(&state, "main").unwrap_err().0,
+            axum::http::StatusCode::CONFLICT
+        );
+        assert_eq!(find_group(&state, "37").unwrap(), GroupId::new(37));
+        assert_eq!(find_group(&state, "g/main").unwrap(), GroupId::new(37));
+        assert_eq!(find_group(&state, "other/main").unwrap(), GroupId::new(93));
+        assert_eq!(find_group(&state, "12345").unwrap(), GroupId::new(99));
+        assert_eq!(
+            find_group(&state, "99999").unwrap_err().0,
+            axum::http::StatusCode::NOT_FOUND
+        );
     }
 }
