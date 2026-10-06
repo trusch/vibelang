@@ -630,7 +630,7 @@ mod tests {
     use vibelang_dsp::{get_all_effects_encoded, get_all_synthdefs_encoded, set_deploy_callback};
     use vibelang_rhai::{context, ScriptEngine};
 
-    static SCRIPT_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    pub(super) static SCRIPT_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     const SYNTH_SCRIPT: &str = r#"
         define_synthdef("browser_tone").param("freq", 440.0).body(|freq| {
             let sig = saw_ar(freq) * 0.1;
@@ -884,3 +884,6 @@ mod tests {
         assert_eq!(parse_note_name("G#9"), None);
     }
 }
+
+#[cfg(test)]
+mod operation_contract_tests;

@@ -1,0 +1,367 @@
+//! Real exported editor/client methods -> production router -> core processing.
+//! The Node fetch adapter only transports bytes; it never fabricates HTTP success.
+
+use super::{create_router, edit_tests, AppState};
+use axum::{
+    body::{to_bytes, Body},
+    http::{Request, StatusCode},
+    Router,
+};
+use futures::FutureExt;
+use serde_json::{json, Value};
+use std::{path::PathBuf, process::Stdio, sync::atomic::Ordering, sync::Arc, time::Duration};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tower::ServiceExt;
+use vibelang_core::{
+    traits::{MelodyConfig, PatternConfig, Step},
+    types::{Beat, MelodyId, ParamMap, PatternId, VoiceId},
+    MelodyMessage, PatternMessage, Runtime,
+};
+
+type TestRuntime = Runtime<edit_tests::EditBackend>;
+
+fn app(runtime: &TestRuntime) -> Router {
+    let (ws_tx, _) = tokio::sync::broadcast::channel(8);
+    create_router(Arc::new(AppState {
+        handle: runtime.handle(),
+        state: runtime.state().clone(),
+        ws_tx,
+        eval_tx: None,
+    }))
+}
+
+async fn exchange(runtime: &mut Option<TestRuntime>, app: &Router, wire: &Value) -> Value {
+    let mut request = Request::builder()
+        .method(wire["method"].as_str().unwrap())
+        .uri(wire["path"].as_str().unwrap());
+    for (key, value) in wire["headers"].as_object().unwrap() {
+        request = request.header(key.as_str(), value.as_str().unwrap());
+    }
+    let request = request
+        .body(Body::from(wire["body"].as_str().unwrap().to_owned()))
+        .unwrap();
+    let future = app.clone().oneshot(request);
+    tokio::pin!(future);
+    let response = loop {
+        if let Some(result) = future.as_mut().now_or_never() {
+            break result.unwrap();
+        }
+        if let Some(runtime) = runtime.as_mut() {
+            runtime.tick().await;
+            tokio::task::yield_now().await;
+        } else {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    let status = response.status().as_u16();
+    let content_type = response
+        .headers()
+        .get("content-type")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    json!({"kind": "response", "status": status,
+        "headers": {"content-type": content_type},
+        "body": String::from_utf8(body.to_vec()).unwrap()})
+}
+
+async fn client_scenario(scenario: &str) {
+    let (mut runtime, _, backend) = edit_tests::fixture().await;
+    if scenario == "encoded" {
+        runtime
+            .send(
+                PatternMessage::Create {
+                    id: PatternId::new(9),
+                    owner: vibelang_core::PatternOwner::Script,
+                    config: PatternConfig::new("drums/α β?#", VoiceId::new(1), Beat::from_f64(4.0)),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime
+            .send(
+                MelodyMessage::Create {
+                    id: MelodyId::new(10),
+                    config: MelodyConfig::new("notes/α β?#", VoiceId::new(1), Beat::from_f64(4.0)),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+    }
+    if scenario == "failures" {
+        runtime
+            .send(
+                PatternMessage::Edit {
+                    id: PatternId::new(7),
+                    steps: Some(vec![Step::new(Beat::from_f64(3.0))]),
+                    pattern_string: None,
+                    length: None,
+                    params: ParamMap::new(),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+        backend.fail_sync.store(true, Ordering::SeqCst);
+    }
+    runtime.state().write().await.current_beat = Beat::from_f64(3.25);
+    let router = app(&runtime);
+    let state = runtime.state().clone();
+    let mut runtime = (scenario != "unavailable").then_some(runtime);
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut child = tokio::process::Command::new("node")
+        .arg(root.join("vscode-extension/tests/axum-client-contract.cjs"))
+        .arg(scenario)
+        .current_dir(&root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("Node and installed TypeScript must be available (set NODE_PATH)");
+    let mut input = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut stderr = child.stderr.take().unwrap();
+    let diagnostics = tokio::spawn(async move {
+        let mut text = String::new();
+        stderr.read_to_string(&mut text).await.unwrap();
+        text
+    });
+    let transcript = tokio::time::timeout(Duration::from_secs(30), async {
+        let mut count = 0;
+        loop {
+            let line = lines
+                .next_line()
+                .await
+                .expect("client pipe")
+                .expect("client outcome");
+            let message: Value = serde_json::from_str(&line).expect("client JSON protocol");
+            match message["kind"].as_str().unwrap() {
+                "request" => {
+                    count += 1;
+                    if scenario == "controls"
+                        && message["path"].as_str().unwrap().ends_with("/start")
+                    {
+                        let body: Value =
+                            serde_json::from_str(message["body"].as_str().unwrap()).unwrap();
+                        if body["quantize_beats"].is_null() || body["quantize_beats"] == 0 {
+                            state.write().await.current_beat = Beat::from_f64(3.25);
+                        }
+                    }
+                    let response = if scenario == "timeout" && message["method"] == "PATCH" {
+                        let held_runtime = runtime.take();
+                        let response = exchange(&mut runtime, &router, &message).await;
+                        assert_eq!(response["status"], 504);
+                        assert_eq!(
+                            state.read().await.patterns[&PatternId::new(7)]
+                                .content
+                                .length,
+                            Beat::from_f64(4.0)
+                        );
+                        runtime = held_runtime;
+                        runtime.as_mut().unwrap().tick().await;
+                        assert_eq!(
+                            state.read().await.patterns[&PatternId::new(7)]
+                                .content
+                                .length,
+                            Beat::from_f64(8.0)
+                        );
+                        response
+                    } else {
+                        exchange(&mut runtime, &router, &message).await
+                    };
+                    if scenario == "controls"
+                        && response["status"] == 200
+                        && message["path"].as_str().unwrap().ends_with("/start")
+                    {
+                        let state = state.read().await;
+                        if message["path"] == "/patterns/p/start" {
+                            assert_eq!(
+                                state.patterns[&PatternId::new(7)].start_beat,
+                                Beat::from_f64(3.25)
+                            );
+                        } else {
+                            assert_eq!(
+                                state.melodies[&MelodyId::new(8)].start_beat,
+                                Beat::from_f64(3.25)
+                            );
+                        }
+                    }
+                    input
+                        .write_all(format!("{response}\n").as_bytes())
+                        .await
+                        .unwrap();
+                    input.flush().await.unwrap();
+                }
+                "done" => {
+                    assert_eq!(message["requests"], count);
+                    assert!(count >= 5, "the scenario must reach Axum repeatedly");
+                    assert_eq!(message["sourceAccesses"], 0);
+                    break message;
+                }
+                "failure" => panic!("exported client contract {scenario}: {}", message["error"]),
+                _ => panic!("unknown client message: {message}"),
+            }
+        }
+    })
+    .await
+    .expect("bounded exported client/core contract scenario");
+    drop(input);
+    let status = child.wait().await.unwrap();
+    let diagnostics = diagnostics.await.unwrap();
+    assert!(status.success(), "{scenario}: {transcript}\n{diagnostics}");
+    if matches!(scenario, "edits" | "encoded") {
+        let state = state.read().await;
+        let (pattern, melody) = if scenario == "encoded" {
+            (9, 10)
+        } else {
+            (7, 8)
+        };
+        assert!(state.patterns[&PatternId::new(pattern)]
+            .content
+            .steps
+            .is_empty());
+        assert!(state.melodies[&MelodyId::new(melody)]
+            .content
+            .notes
+            .is_empty());
+        assert_eq!(
+            state.patterns[&PatternId::new(pattern)].content.length,
+            Beat::from_f64(8.0)
+        );
+    }
+}
+
+#[tokio::test]
+async fn webview_edits_and_clear_roundtrip_through_exported_client_and_real_core() {
+    client_scenario("edits").await;
+}
+
+#[tokio::test]
+async fn encoded_editor_names_reach_the_same_entity_through_the_production_routes() {
+    client_scenario("encoded").await;
+}
+
+#[tokio::test]
+async fn client_controls_apply_now_or_reject_fractional_positive_beat_timing() {
+    client_scenario("controls").await;
+}
+
+#[tokio::test]
+async fn client_validation_and_missing_ids_fail_without_changing_observed_content() {
+    client_scenario("rejections").await;
+}
+
+#[tokio::test]
+async fn real_processing_and_barrier_errors_reach_client_and_editor_intact() {
+    client_scenario("failures").await;
+}
+
+#[tokio::test]
+async fn closed_core_queue_rejects_client_and_editor_operations() {
+    client_scenario("unavailable").await;
+}
+
+#[tokio::test]
+async fn actual_server_timeout_reaches_client_with_may_still_apply_semantics() {
+    client_scenario("timeout").await;
+}
+
+#[tokio::test]
+async fn malformed_http_bodies_fail_before_enqueue_through_the_production_router() {
+    let (runtime, _, _) = edit_tests::fixture().await;
+    let router = app(&runtime);
+    let state = runtime.state().clone();
+    let mut runtime = Some(runtime);
+    for entity in ["patterns/p", "melodies/m"] {
+        let before = exchange(
+            &mut runtime,
+            &router,
+            &json!({"method": "GET",
+            "path": format!("/{entity}"), "headers": {}, "body": ""}),
+        )
+        .await;
+        for (body, mime, expected) in [
+            ("{", "application/json", StatusCode::BAD_REQUEST),
+            (
+                "{\"loop_beats\":\"eight\"}",
+                "application/json",
+                StatusCode::UNPROCESSABLE_ENTITY,
+            ),
+            (
+                "{\"loop_beats\":8}",
+                "text/plain",
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            ),
+            (
+                "{\"loop_beats\":1e999}",
+                "application/json",
+                StatusCode::BAD_REQUEST,
+            ),
+        ] {
+            let response = exchange(
+                &mut runtime,
+                &router,
+                &json!({"method": "PATCH",
+                "path": format!("/{entity}"), "headers": {"content-type": mime}, "body": body}),
+            )
+            .await;
+            assert_eq!(response["status"], expected.as_u16(), "{response}");
+            assert!(!response["body"].as_str().unwrap().is_empty());
+        }
+        let after = exchange(
+            &mut runtime,
+            &router,
+            &json!({"method": "GET",
+            "path": format!("/{entity}"), "headers": {}, "body": ""}),
+        )
+        .await;
+        assert_eq!(after, before);
+    }
+    assert_eq!(
+        state.read().await.patterns[&PatternId::new(7)]
+            .content
+            .length,
+        Beat::from_f64(4.0)
+    );
+}
+
+#[tokio::test]
+async fn positional_json_arrays_are_rejected_as_non_object_edits_and_controls() {
+    let (runtime, _, _) = edit_tests::fixture().await;
+    let router = app(&runtime);
+    let mut runtime = Some(runtime);
+    for (entity, positional_edit) in [
+        ("patterns/p", "[[],null,8,{}]"),
+        ("melodies/m", "[[],null,null,8,{}]"),
+    ] {
+        let read =
+            json!({"method": "GET", "path": format!("/{entity}"), "headers": {}, "body": ""});
+        let before = exchange(&mut runtime, &router, &read).await;
+        for (method, path, body) in [
+            ("PATCH", format!("/{entity}"), positional_edit),
+            ("POST", format!("/{entity}/start"), "[0]"),
+            ("POST", format!("/{entity}/stop"), "[0]"),
+        ] {
+            let response = exchange(
+                &mut runtime,
+                &router,
+                &json!({"method": method,
+                "path": path, "headers": {"content-type": "application/json"}, "body": body}),
+            )
+            .await;
+            assert_eq!(
+                response["status"], 422,
+                "non-object authoring payload must be rejected: {response}"
+            );
+            assert!(!response["body"].as_str().unwrap().is_empty());
+        }
+        assert_eq!(exchange(&mut runtime, &router, &read).await, before);
+    }
+}

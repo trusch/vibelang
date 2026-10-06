@@ -118,6 +118,21 @@ pub async fn start_server(
         websocket::run_event_broadcaster(broadcast_state, broadcast_tx).await;
     });
 
+    let app = create_router(app_state);
+
+    let addr = SocketAddr::new(bind_addr, port);
+    tracing::info!(
+        "HTTP API server starting on http://{}:{}",
+        addr.ip(),
+        addr.port()
+    );
+
+    let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
+    axum::serve(listener, app).await.unwrap();
+}
+
+/// Build the same HTTP application served by [`start_server`], without binding a socket.
+pub fn create_router(app_state: Arc<AppState>) -> Router {
     // Build the router with all routes
     let app = Router::new()
         // Transport
@@ -301,16 +316,11 @@ pub async fn start_server(
             .allow_headers(Any),
     );
 
-    let addr = SocketAddr::new(bind_addr, port);
-    tracing::info!(
-        "HTTP API server starting on http://{}:{}",
-        addr.ip(),
-        addr.port()
-    );
-
-    let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
-    axum::serve(listener, app).await.unwrap();
+    app
 }
 
 #[cfg(test)]
 mod edit_tests;
+
+#[cfg(test)]
+mod ui_contract_tests;

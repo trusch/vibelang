@@ -30,8 +30,8 @@ use vibelang_core::{
 };
 
 #[derive(Clone, Default)]
-struct EditBackend {
-    fail_sync: Arc<AtomicBool>,
+pub(super) struct EditBackend {
+    pub(super) fail_sync: Arc<AtomicBool>,
     fail_gate: Arc<AtomicBool>,
     triggers: Arc<Mutex<Vec<ParamMap>>>,
 }
@@ -170,7 +170,7 @@ fn router(runtime: &Runtime<EditBackend>) -> Router {
         .with_state(state)
 }
 
-async fn fixture() -> (Runtime<EditBackend>, Router, EditBackend) {
+pub(super) async fn fixture() -> (Runtime<EditBackend>, Router, EditBackend) {
     let backend = EditBackend::default();
     let mut runtime = Runtime::new(backend.clone());
     runtime
