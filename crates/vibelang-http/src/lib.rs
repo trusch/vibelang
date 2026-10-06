@@ -351,3 +351,6 @@ mod fade_receipt_tests;
 
 #[cfg(test)]
 mod melody_fade_tests;
+
+#[cfg(test)]
+mod melody_application_integration_tests;
