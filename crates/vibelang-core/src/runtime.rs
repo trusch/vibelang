@@ -570,7 +570,7 @@ impl<B: Backend> Runtime<B> {
 
         // Tick voices/groups to process deferred teardown: fallback frees,
         // node-ID recycling, and bus reclaim for gate-released nodes.
-        self.voices.tick().await;
+        self.tick_voice_retirements().await;
         self.tick_group_retirements().await;
 
         // Tick sample/SFZ buffer frees deferred past their grace period
@@ -607,6 +607,18 @@ impl<B: Backend> Runtime<B> {
             tracing::warn!("Deferred effect retirement failed: {}", error);
             // Repeated ticks must keep the failure visible without retaining
             // another copy of the same diagnostic until the caller collects it.
+            let recorded = self.pending_errors.iter().any(|pending| {
+                matches!((pending, &error), (Error::Backend(old), Error::Backend(new)) if old == new)
+            });
+            if !recorded {
+                self.pending_errors.push(error);
+            }
+        }
+    }
+
+    async fn tick_voice_retirements(&mut self) {
+        if let Err(error) = self.voices.tick().await {
+            tracing::warn!("Deferred voice retirement failed: {}", error);
             let recorded = self.pending_errors.iter().any(|pending| {
                 matches!((pending, &error), (Error::Backend(old), Error::Backend(new)) if old == new)
             });
@@ -884,7 +896,7 @@ impl<B: Backend> Runtime<B> {
                             return Ok(());
                         }
                         self.tick_effect_retirements().await;
-                        self.voices.tick().await;
+                        self.tick_voice_retirements().await;
                         self.tick_group_retirements().await;
                         let backend = self.backend.clone();
                         let failures = std::mem::take(&mut self.pending_errors);
@@ -900,7 +912,7 @@ impl<B: Backend> Runtime<B> {
                     #[cfg(target_arch = "wasm32")]
                     {
                         self.tick_effect_retirements().await;
-                        self.voices.tick().await;
+                        self.tick_voice_retirements().await;
                         self.tick_group_retirements().await;
                         let failures = std::mem::take(&mut self.pending_errors);
                         let result = Self::barrier_result(
@@ -1670,7 +1682,7 @@ impl<B: Backend> Runtime<B> {
             return;
         }
         self.tick_effect_retirements().await;
-        self.voices.tick().await;
+        self.tick_voice_retirements().await;
         self.tick_group_retirements().await;
         let notifies = std::mem::take(&mut self.deferred_sync_notifies);
         let backend = self.backend.clone();
@@ -6802,7 +6814,7 @@ mod tests {
     async fn settle_reload_shape_teardown(runtime: &mut Runtime<RecordingBackend>) {
         tokio::time::sleep(std::time::Duration::from_millis(110)).await;
         runtime.effects.tick().await.unwrap();
-        runtime.voices.tick().await;
+        runtime.voices.tick().await.unwrap();
         runtime.groups.tick().await.unwrap();
         runtime.backend.sync().await.unwrap();
     }
@@ -6890,7 +6902,7 @@ mod tests {
         runtime.voices.stop(voice).await.unwrap();
         runtime.backend.self_end(node);
         tokio::time::sleep(std::time::Duration::from_millis(110)).await;
-        runtime.voices.tick().await;
+        runtime.voices.tick().await.unwrap();
 
         assert!(runtime.backend.free_node_log.lock().unwrap().is_empty());
         let (violations, _, _, _) = runtime.backend.faithful_snapshot();

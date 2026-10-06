@@ -25,14 +25,14 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use vibelang_core::handlers::{
-    EffectsHandler, GroupsHandler, ParamRoute, ParamRouteDiff, ParamRouteTarget, Route, RouteDest,
-    RouteDiff, RoutesHandler,
+    EffectsHandler, GroupsHandler, InputRouteSrc, ParamRoute, ParamRouteDiff, ParamRouteTarget,
+    Route, RouteDest, RouteDiff, RoutesHandler, VoicesHandler,
 };
 use vibelang_core::reload::{EffectConfig, GroupConfig, ScriptState};
 use vibelang_core::{
     AddAction, Backend, BufferId, BufferInfo, EffectId, EffectMessage, GroupId, GroupMessage,
     GroupState, NodeId, ParamMap, ReloadMessage, Runtime, SyncMessage, SynthDefMessage,
-    VoiceConfig, VoiceId, VoiceMessage,
+    VoiceConfig, VoiceId, VoiceMessage, Voices,
 };
 
 // =========================================================================
@@ -193,6 +193,11 @@ struct BackendState {
     hold_free: Mutex<HashSet<NodeId>>,
     hold_barrier: Mutex<HashSet<NodeId>>,
     hold_fade: Mutex<HashSet<NodeId>>,
+    hold_gate: Mutex<HashSet<NodeId>>,
+    fail_gate: Mutex<HashSet<NodeId>>,
+    gate_deadlines: Mutex<Vec<(NodeId, Option<std::time::Instant>)>>,
+    create_deadlines: Mutex<Vec<(NodeId, Option<std::time::Instant>)>>,
+    create_params: Mutex<Vec<(NodeId, ParamMap)>>,
     hold_group_create: Mutex<bool>,
 }
 
@@ -278,8 +283,13 @@ impl Backend for MockBackend {
         node: NodeId,
         target: NodeId,
         action: AddAction,
-        _params: &ParamMap,
+        params: &ParamMap,
     ) -> Result<(), Self::Error> {
+        self.state
+            .create_params
+            .lock()
+            .unwrap()
+            .push((node, params.clone()));
         self.state.ended.lock().unwrap().remove(&node);
         let mut tree = self.state.tree.lock().unwrap();
         tree.insert(node, target, action)?;
@@ -289,6 +299,24 @@ impl Backend for MockBackend {
             def: def.to_string(),
             node,
         });
+        Ok(())
+    }
+
+    async fn create_synth_at(
+        &self,
+        def: &str,
+        node: NodeId,
+        target: NodeId,
+        action: AddAction,
+        params: &ParamMap,
+        param_buses: &[(String, u32)],
+        at: Option<std::time::Instant>,
+    ) -> Result<(), Self::Error> {
+        self.state.create_deadlines.lock().unwrap().push((node, at));
+        self.create_synth(def, node, target, action, params).await?;
+        for (param, bus) in param_buses {
+            self.map_param_to_bus(node, param, *bus).await?;
+        }
         Ok(())
     }
 
@@ -381,11 +409,29 @@ impl Backend for MockBackend {
             param: param.to_string(),
             value,
         });
-        let hold = param == "mix" && self.state.hold_fade.lock().unwrap().contains(&node);
+        let releasing = param == "gate" && value == 0.0;
+        let hold = (param == "mix" && self.state.hold_fade.lock().unwrap().contains(&node))
+            || (releasing && self.state.hold_gate.lock().unwrap().contains(&node));
         if hold {
             std::future::pending::<()>().await;
         }
+        if releasing && self.state.fail_gate.lock().unwrap().contains(&node) {
+            return Err(MockError(format!("gate failure for {}", node.raw())));
+        }
         Ok(())
+    }
+
+    async fn set_param_at(
+        &self,
+        node: NodeId,
+        param: &str,
+        value: f32,
+        at: Option<std::time::Instant>,
+    ) -> Result<(), Self::Error> {
+        if param == "gate" && value == 0.0 {
+            self.state.gate_deadlines.lock().unwrap().push((node, at));
+        }
+        self.set_param(node, param, value).await
     }
 
     async fn map_param_to_bus(
@@ -2090,4 +2136,924 @@ async fn public_group_healthy_due_receipt_retires_child_dependencies_before_grou
     assert_group_proof(&backend, &groups[0]);
     assert_eq!(group_stage_attempts(&backend, groups[0].node_id), 1);
     assert_groups_returned_once(&runtime, &groups).await;
+}
+
+async fn boot_voice_cancellation(
+    count: u32,
+    gated: bool,
+) -> (Runtime<MockBackend>, MockBackend, Vec<VoiceId>) {
+    let (mut runtime, backend, groups) = boot_group_messages(1).await;
+    let def = if gated {
+        "voice_cancel_gated"
+    } else {
+        "voice_cancel_gateless"
+    };
+    let mut params = vec![("cutoff", 100.0), ("out0", 0.0), ("out1", 0.0)];
+    if gated {
+        params.extend([("gate", 1.0), ("release", 0.01)]);
+    }
+    vibelang_dsp::register_synthdef_ir(
+        def.into(),
+        vibelang_dsp::GraphIR {
+            name: def.into(),
+            constants: Vec::new(),
+            nodes: Vec::new(),
+            out_bus: 0,
+            params: params
+                .into_iter()
+                .enumerate()
+                .map(|(index, (name, value))| vibelang_dsp::ParamSpec {
+                    name: name.into(),
+                    default: vec![value],
+                    index,
+                    lag_ms: None,
+                })
+                .collect(),
+        },
+    );
+    vibelang_dsp::register_synthdef_outputs(
+        def.into(),
+        vec![
+            vibelang_dsp::OutputPort {
+                name: "mix".into(),
+                channels: 2,
+                rate: vibelang_dsp::PortRate::Ar,
+            },
+            vibelang_dsp::OutputPort {
+                name: "cv".into(),
+                channels: 1,
+                rate: vibelang_dsp::PortRate::Kr,
+            },
+        ],
+    );
+    vibelang_dsp::register_synthdef_inputs(
+        def.into(),
+        vec![vibelang_dsp::InputPort {
+            name: "in".into(),
+            channels: 2,
+            rate: vibelang_dsp::PortRate::Ar,
+        }],
+    );
+    load_synthdef(&mut runtime, def).await;
+    let voices: Vec<_> = (0..count).map(|index| VoiceId(11000 + index)).collect();
+    for id in &voices {
+        let mut config = VoiceConfig::new("same-name", def, groups[0].id);
+        config.polyphony = 8;
+        runtime
+            .send(
+                VoiceMessage::Create {
+                    id: *id,
+                    config: Box::new(config),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+    }
+    runtime.tick().await;
+    let routes = RoutesHandler::new(Arc::new(backend.clone()), runtime.state().clone());
+    for id in &voices {
+        routes
+            .finalize(&RouteDiff {
+                additions: vec![Route {
+                    voice_id: *id,
+                    port_name: "mix".into(),
+                    dest: RouteDest::Group(groups[0].id),
+                }],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+    }
+    for id in &voices {
+        runtime
+            .send(
+                VoiceMessage::NoteOn {
+                    voice: *id,
+                    note: 60,
+                    velocity: 0.8,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+    }
+    runtime.tick().await;
+    receipt(&mut runtime).await.unwrap();
+    {
+        let state = runtime.state().read().await;
+        let creates = backend.state.create_params.lock().unwrap();
+        for id in &voices {
+            let voice = &state.voices[id];
+            let params = &creates
+                .iter()
+                .find(|(node, _)| *node == voice.note_nodes[&60])
+                .unwrap()
+                .1;
+            assert_eq!(params["out0"], voice.output_buses[0].1.raw() as f32);
+            assert_eq!(params["out1"], voice.output_buses[1].1.raw() as f32);
+        }
+    }
+    (runtime, backend, voices)
+}
+
+async fn detach_voice_messages(
+    runtime: &mut Runtime<MockBackend>,
+    voices: &[VoiceId],
+) -> Vec<vibelang_core::VoiceRetirement> {
+    for id in voices {
+        runtime
+            .send(VoiceMessage::Delete { id: *id }.into())
+            .await
+            .unwrap();
+    }
+    runtime.tick().await;
+    let entries = runtime.state().read().await.retiring_voices.clone();
+    assert_eq!(entries.len(), voices.len());
+    entries
+}
+
+async fn voice_release_due() {
+    tokio::time::sleep(std::time::Duration::from_millis(140)).await;
+}
+
+async fn assert_voice_returns_once(
+    runtime: &Runtime<MockBackend>,
+    entries: &[vibelang_core::VoiceRetirement],
+) {
+    let mut state = runtime.state().write().await;
+    let nodes: Vec<_> = (0..64).map(|_| state.alloc_node_id().unwrap()).collect();
+    let audio: Vec<_> = (0..64).map(|_| state.alloc_audio_bus(2).unwrap()).collect();
+    let control: Vec<_> = (0..64)
+        .map(|_| state.alloc_control_bus().unwrap())
+        .collect();
+    for entry in entries {
+        for node in entry.released_nodes.iter().chain(&entry.route_nodes) {
+            assert_eq!(nodes.iter().filter(|actual| *actual == node).count(), 1);
+        }
+        for (bus, width) in &entry.audio_buses {
+            assert_eq!(*width, 2);
+            assert_eq!(audio.iter().filter(|actual| *actual == bus).count(), 1);
+        }
+        for bus in &entry.control_buses {
+            assert_eq!(control.iter().filter(|actual| *actual == bus).count(), 1);
+        }
+    }
+}
+
+async fn voice_tick_cancelled(at_barrier: bool, failed_first: bool) {
+    let (mut runtime, backend, voices) =
+        boot_voice_cancellation(if failed_first { 3 } else { 2 }, true).await;
+    let entries = detach_voice_messages(&mut runtime, &voices).await;
+    assert!(entries
+        .iter()
+        .all(|entry| !entry.route_nodes.is_empty() && !entry.control_buses.is_empty()));
+    assert!(backend.frees().is_empty(), "real nonzero release grace");
+    voice_release_due().await;
+    backend.state.ops.lock().unwrap().clear();
+    if failed_first {
+        backend
+            .state
+            .fail_frees
+            .lock()
+            .unwrap()
+            .insert(entries[0].released_nodes[0]);
+    }
+    let suspended = entries[1].route_nodes[0];
+    if at_barrier {
+        backend.state.hold_barrier.lock().unwrap().insert(suspended);
+    } else {
+        backend.state.hold_free.lock().unwrap().insert(suspended);
+    }
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
+            .await
+            .is_err()
+    );
+    assert!(
+        backend.frees().contains(&suspended),
+        "public tick reached actual free/proof boundary"
+    );
+    let retained = runtime.state().read().await.retiring_voices.clone();
+    assert_eq!(retained.len(), if failed_first { 3 } else { 1 });
+    let second = retained
+        .iter()
+        .find(|entry| entry.route_nodes.contains(&suspended))
+        .unwrap();
+    assert!(second.retired_nodes.contains(&entries[1].released_nodes[0]));
+    assert!(!second.retired_nodes.contains(&suspended));
+    assert!(backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .parent
+        .contains_key(&suspended));
+    if failed_first {
+        assert!(
+            !backend.frees().contains(&entries[2].released_nodes[0]),
+            "third owner is unattempted"
+        );
+    } else {
+        assert!(backend
+            .ops()
+            .contains(&Op::Proof(entries[0].released_nodes[0])));
+    }
+    {
+        let mut state = runtime.state().write().await;
+        let mut nodes = Vec::new();
+        let mut audio = Vec::new();
+        let mut control = Vec::new();
+        for entry in &retained {
+            for node in entry.released_nodes.iter().chain(&entry.route_nodes) {
+                let probe = state.alloc_node_id().unwrap();
+                assert_ne!(probe, *node);
+                nodes.push(probe);
+            }
+            for (bus, width) in &entry.audio_buses {
+                let probe = state.alloc_audio_bus(*width).unwrap();
+                assert_ne!(probe, *bus);
+                audio.push((probe, *width));
+            }
+            for bus in &entry.control_buses {
+                let probe = state.alloc_control_bus().unwrap();
+                assert_ne!(probe, *bus);
+                control.push(probe);
+            }
+        }
+        // These allocator probes were never submitted to the backend.
+        for node in nodes {
+            state.free_node_id(node);
+        }
+        for (bus, width) in audio {
+            state.free_audio_bus(bus, width);
+        }
+        for bus in control {
+            state.free_control_bus(bus);
+        }
+    }
+    let proven = entries[1].released_nodes[0];
+    let attempts = group_stage_attempts(&backend, proven);
+    backend.state.fail_frees.lock().unwrap().clear();
+    backend.state.hold_free.lock().unwrap().clear();
+    backend.state.hold_barrier.lock().unwrap().clear();
+    if failed_first {
+        let error = receipt(&mut runtime).await.unwrap_err().to_string();
+        assert!(
+            error.contains("free failure"),
+            "failure before cancellation reaches public receipt: {error}"
+        );
+    } else {
+        // A fresh production handler shares the original retirement owner.
+        let later = VoicesHandler::new(Arc::new(backend.clone()), runtime.state().clone());
+        later.tick().await.unwrap();
+    }
+    receipt(&mut runtime).await.unwrap();
+    assert!(runtime.state().read().await.retiring_voices.is_empty());
+    assert_eq!(group_stage_attempts(&backend, proven), attempts);
+    if !failed_first {
+        for node in entries[0]
+            .released_nodes
+            .iter()
+            .chain(&entries[0].route_nodes)
+        {
+            assert_eq!(
+                group_stage_attempts(&backend, *node),
+                1,
+                "earlier proof never repeated"
+            );
+            assert_eq!(
+                backend
+                    .frees()
+                    .iter()
+                    .filter(|actual| *actual == node)
+                    .count(),
+                1
+            );
+        }
+    }
+    for entry in &entries {
+        for node in entry.released_nodes.iter().chain(&entry.route_nodes) {
+            assert!(backend.ops().contains(&Op::Proof(*node)));
+            assert!(!backend.state.tree.lock().unwrap().parent.contains_key(node));
+        }
+    }
+    assert_voice_returns_once(&runtime, &entries).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_voice_tick_cancelled_second_free_keeps_proven_prefix_and_all_owners() {
+    voice_tick_cancelled(false, false).await;
+}
+#[tokio::test(flavor = "current_thread")]
+async fn public_voice_tick_cancelled_second_proof_keeps_proven_prefix_and_all_owners() {
+    voice_tick_cancelled(true, false).await;
+}
+#[tokio::test(flavor = "current_thread")]
+async fn public_voice_failed_first_cancelled_second_free_keeps_unattempted_third() {
+    voice_tick_cancelled(false, true).await;
+}
+#[tokio::test(flavor = "current_thread")]
+async fn public_voice_failed_first_cancelled_second_proof_keeps_unattempted_third() {
+    voice_tick_cancelled(true, true).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_voice_delete_cancelled_at_gate_is_owned_before_detached_cleanup() {
+    let (mut runtime, backend, voices) = boot_voice_cancellation(1, true).await;
+    let node = runtime.state().read().await.voices[&voices[0]].note_nodes[&60];
+    backend.state.hold_gate.lock().unwrap().insert(node);
+    runtime
+        .send(VoiceMessage::Delete { id: voices[0] }.into())
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
+            .await
+            .is_err()
+    );
+    assert!(!runtime.state().read().await.voices.contains_key(&voices[0]));
+    let entries = runtime.state().read().await.retiring_voices.clone();
+    assert_eq!(entries.len(), 1);
+    assert!(entries[0]
+        .pending_gates
+        .iter()
+        .any(|(pending, _)| *pending == node));
+    assert!(!entries[0].route_nodes.is_empty());
+    assert!(backend.sets_of("gate").contains(&(node, 0.0)));
+    assert!(backend.frees().is_empty());
+    voice_release_due().await; // Waiting on a stalled gate is not release grace.
+    backend.state.hold_gate.lock().unwrap().clear();
+    receipt(&mut runtime).await.unwrap();
+    assert!(
+        backend.frees().is_empty(),
+        "retry starts a complete release tail"
+    );
+    voice_release_due().await;
+    receipt(&mut runtime).await.unwrap();
+    assert_voice_returns_once(&runtime, &entries).await;
+}
+
+async fn voice_immediate_cancelled(at_barrier: bool) {
+    let (mut runtime, backend, voices) = boot_voice_cancellation(1, false).await;
+    let node = runtime.state().read().await.voices[&voices[0]].note_nodes[&60];
+    if at_barrier {
+        backend.state.hold_barrier.lock().unwrap().insert(node);
+    } else {
+        backend.state.hold_free.lock().unwrap().insert(node);
+    }
+    runtime
+        .send(VoiceMessage::Delete { id: voices[0] }.into())
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
+            .await
+            .is_err()
+    );
+    let entries = runtime.state().read().await.retiring_voices.clone();
+    assert_eq!(entries.len(), 1);
+    assert!(backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .parent
+        .contains_key(&node));
+    backend.state.hold_free.lock().unwrap().clear();
+    backend.state.hold_barrier.lock().unwrap().clear();
+    receipt(&mut runtime).await.unwrap();
+    assert_voice_returns_once(&runtime, &entries).await;
+}
+#[tokio::test(flavor = "current_thread")]
+async fn public_voice_immediate_delete_cancelled_at_actual_free_keeps_complete_owner() {
+    voice_immediate_cancelled(false).await;
+}
+#[tokio::test(flavor = "current_thread")]
+async fn public_voice_immediate_delete_cancelled_at_actual_proof_keeps_complete_owner() {
+    voice_immediate_cancelled(true).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_voice_tick_cancelled_waiting_for_state_can_be_retried_by_shared_handler() {
+    let (mut runtime, backend, voices) = boot_voice_cancellation(1, true).await;
+    let entries = detach_voice_messages(&mut runtime, &voices).await;
+    voice_release_due().await;
+    let state = runtime.state().clone();
+    let guard = state.write().await;
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
+            .await
+            .is_err()
+    );
+    assert_eq!(guard.retiring_voices.len(), 1);
+    assert!(backend.frees().is_empty());
+    drop(guard);
+    let later = VoicesHandler::new(Arc::new(backend.clone()), state);
+    later.tick().await.unwrap();
+    receipt(&mut runtime).await.unwrap();
+    assert_voice_returns_once(&runtime, &entries).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_voice_gate_failure_and_due_free_barrier_timeout_reach_runtime_receipts() {
+    for fault in 0..4 {
+        let (mut runtime, backend, voices) = boot_voice_cancellation(1, true).await;
+        let node = runtime.state().read().await.voices[&voices[0]].note_nodes[&60];
+        if fault == 0 {
+            backend.state.fail_gate.lock().unwrap().insert(node);
+        }
+        runtime
+            .send(VoiceMessage::Delete { id: voices[0] }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+        if fault == 0 {
+            assert!(receipt(&mut runtime)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("gate failure"));
+            backend.state.fail_gate.lock().unwrap().clear();
+            assert!(receipt(&mut runtime).await.is_err());
+            receipt(&mut runtime).await.unwrap();
+        }
+        voice_release_due().await;
+        match fault {
+            1 => {
+                backend.state.fail_frees.lock().unwrap().insert(node);
+            }
+            2 => {
+                backend.state.fail_barriers.lock().unwrap().insert(node);
+            }
+            3 => {
+                backend.state.timeout_barriers.lock().unwrap().insert(node);
+            }
+            _ => {}
+        }
+        if fault != 0 {
+            let error = receipt(&mut runtime).await.unwrap_err().to_string();
+            assert!(error.contains("retained for retry"), "{error}");
+            assert_eq!(runtime.state().read().await.retiring_voices.len(), 1);
+            assert!(backend
+                .state
+                .tree
+                .lock()
+                .unwrap()
+                .parent
+                .contains_key(&node));
+        }
+        backend.state.fail_frees.lock().unwrap().clear();
+        backend.state.fail_barriers.lock().unwrap().clear();
+        backend.state.timeout_barriers.lock().unwrap().clear();
+        // A prior tick's failure is still reported even if this tick succeeds.
+        let _ = receipt(&mut runtime).await;
+        receipt(&mut runtime).await.unwrap();
+        assert!(runtime.state().read().await.retiring_voices.is_empty());
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_voice_cancelled_delete_retains_input_and_mapped_readers_and_same_name_replacement()
+{
+    let (mut runtime, backend, voices) = boot_voice_cancellation(2, true).await;
+    let (source, target) = (voices[0], voices[1]);
+    let routes = RoutesHandler::new(Arc::new(backend.clone()), runtime.state().clone());
+    routes
+        .finalize_input_routes(&HashMap::from([(
+            (target, "in".into()),
+            vec![InputRouteSrc::Voice(source, "mix".into())],
+        )]))
+        .await
+        .unwrap();
+    routes
+        .finalize_params(
+            &ParamRouteDiff {
+                additions: vec![ParamRoute {
+                    source_voice: source,
+                    source_port: "cv".into(),
+                    target: ParamRouteTarget::Voice(target),
+                    target_param: "cutoff".into(),
+                }],
+                ..Default::default()
+            },
+            &Default::default(),
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+    let (old_source, old_config, old_audio, old_control, target_input, input_router) = {
+        let state = runtime.state().read().await;
+        let voice = &state.voices[&source];
+        (
+            voice.note_nodes[&60],
+            voice.config.clone(),
+            voice.output_buses[0].1,
+            voice.output_buses[1].1,
+            state.voices[&target].input_buses[0].1,
+            *state.input_route_synths.values().next().unwrap(),
+        )
+    };
+    let target_node = runtime.state().read().await.voices[&target].note_nodes[&60];
+    assert!(backend.ops().contains(&Op::Map {
+        node: target_node,
+        param: "cutoff".into(),
+        bus: old_control.raw()
+    }));
+    backend.state.hold_gate.lock().unwrap().insert(old_source);
+    runtime
+        .send(VoiceMessage::Delete { id: source }.into())
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
+            .await
+            .is_err()
+    );
+    let source_owner = runtime.state().read().await.retiring_voices[0].clone();
+    assert!(source_owner.route_nodes.contains(&input_router));
+    assert!(source_owner
+        .control_buses
+        .iter()
+        .any(|bus| bus.raw() == old_control.raw()));
+    backend.state.hold_gate.lock().unwrap().clear();
+    runtime
+        .send(
+            VoiceMessage::Create {
+                id: source,
+                config: Box::new(old_config),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime
+        .send(
+            VoiceMessage::NoteOn {
+                voice: source,
+                note: 62,
+                velocity: 0.7,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    let replacement = runtime.state().read().await.voices[&source].clone();
+    assert_ne!(replacement.note_nodes[&62], old_source);
+    assert_ne!(replacement.output_buses[0].1, old_audio);
+    assert_ne!(replacement.output_buses[1].1, old_control);
+    voice_release_due().await;
+    receipt(&mut runtime).await.unwrap();
+    assert!(backend.ops().contains(&Op::Proof(old_source)));
+    assert!(backend.ops().contains(&Op::Proof(input_router)));
+    assert_ne!(
+        runtime
+            .state()
+            .write()
+            .await
+            .alloc_control_bus()
+            .unwrap()
+            .raw(),
+        old_control.raw(),
+        "still-sounding target retains the old mapped source bus"
+    );
+    runtime
+        .send(
+            VoiceMessage::NoteOff {
+                voice: target,
+                note: 60,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    runtime
+        .send(VoiceMessage::Delete { id: target }.into())
+        .await
+        .unwrap();
+    runtime.tick().await;
+    let target_owner = runtime.state().read().await.retiring_voices[0].clone();
+    assert!(target_owner
+        .audio_buses
+        .iter()
+        .any(|(bus, _)| *bus == target_input));
+    let target_node = target_owner.released_nodes[0];
+    backend
+        .state
+        .hold_barrier
+        .lock()
+        .unwrap()
+        .insert(target_node);
+    voice_release_due().await;
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
+            .await
+            .is_err()
+    );
+    assert_ne!(
+        runtime.state().write().await.alloc_audio_bus(2).unwrap(),
+        target_input
+    );
+    assert_ne!(
+        runtime
+            .state()
+            .write()
+            .await
+            .alloc_control_bus()
+            .unwrap()
+            .raw(),
+        old_control.raw()
+    );
+    backend.state.hold_barrier.lock().unwrap().clear();
+    receipt(&mut runtime).await.unwrap();
+    let old_attempts = backend
+        .frees()
+        .iter()
+        .filter(|node| **node == old_source)
+        .count();
+    runtime.tick().await;
+    assert_eq!(
+        backend
+            .frees()
+            .iter()
+            .filter(|node| **node == old_source)
+            .count(),
+        old_attempts
+    );
+    assert!(backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .parent
+        .contains_key(&replacement.note_nodes[&62]));
+    assert_eq!(
+        runtime.state().read().await.voices[&source].output_buses,
+        replacement.output_buses
+    );
+    let mut state = runtime.state().write().await;
+    let buses: Vec<_> = (0..32).map(|_| state.alloc_audio_bus(2).unwrap()).collect();
+    let control: Vec<_> = (0..32)
+        .map(|_| state.alloc_control_bus().unwrap().raw())
+        .collect();
+    assert_eq!(buses.iter().filter(|bus| **bus == target_input).count(), 1);
+    assert_eq!(
+        control
+            .iter()
+            .filter(|bus| **bus == old_control.raw())
+            .count(),
+        1
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_voice_cancelled_gate_preserves_future_onset_and_existing_released_tail() {
+    let (mut runtime, backend, voices) = boot_voice_cancellation(1, true).await;
+    let voice = voices[0];
+    let released = runtime.state().read().await.voices[&voice].note_nodes[&60];
+    runtime
+        .send(VoiceMessage::NoteOff { voice, note: 60 }.into())
+        .await
+        .unwrap();
+    runtime.tick().await;
+    let gates_before = backend
+        .sets_of("gate")
+        .iter()
+        .filter(|(node, value)| *node == released && *value == 0.0)
+        .count();
+    let handler = VoicesHandler::new(Arc::new(backend.clone()), runtime.state().clone());
+    let onset = std::time::Instant::now() + std::time::Duration::from_millis(300);
+    handler
+        .trigger_at(voice, &ParamMap::new(), Some(onset))
+        .await
+        .unwrap();
+    let future = runtime.state().read().await.voices[&voice].active_nodes[0];
+    assert!(backend
+        .state
+        .create_deadlines
+        .lock()
+        .unwrap()
+        .contains(&(future, Some(onset))));
+    backend.state.hold_gate.lock().unwrap().insert(future);
+    runtime
+        .send(VoiceMessage::Delete { id: voice }.into())
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
+            .await
+            .is_err()
+    );
+    let entries = runtime.state().read().await.retiring_voices.clone();
+    assert_eq!(entries.len(), 1);
+    assert!(entries[0].released_nodes.contains(&released));
+    assert!(entries[0].released_nodes.contains(&future));
+    assert!(entries[0].gate_released_nodes.contains(&released));
+    assert!(backend
+        .state
+        .gate_deadlines
+        .lock()
+        .unwrap()
+        .contains(&(future, Some(onset))));
+    backend.state.hold_gate.lock().unwrap().clear();
+    receipt(&mut runtime).await.unwrap();
+    voice_release_due().await;
+    runtime.tick().await;
+    assert!(
+        backend.frees().is_empty(),
+        "a submitted future node remains owned through onset and grace"
+    );
+    assert_eq!(
+        backend
+            .sets_of("gate")
+            .iter()
+            .filter(|(node, value)| *node == released && *value == 0.0)
+            .count(),
+        gates_before
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(320)).await;
+    receipt(&mut runtime).await.unwrap();
+    assert_voice_returns_once(&runtime, &entries).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_voice_same_id_and_reused_node_survive_old_cancelled_retirement() {
+    let (mut runtime, backend, voices) = boot_voice_cancellation(1, true).await;
+    let voice = voices[0];
+    let old = runtime.state().read().await.voices[&voice].clone();
+    let entries = detach_voice_messages(&mut runtime, &voices).await;
+    let suspended = entries[0].route_nodes[0];
+    backend.state.hold_free.lock().unwrap().insert(suspended);
+    voice_release_due().await;
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
+            .await
+            .is_err()
+    );
+    runtime
+        .send(
+            VoiceMessage::Create {
+                id: voice,
+                config: Box::new(old.config.clone()),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    backend.state.hold_free.lock().unwrap().clear();
+    receipt(&mut runtime).await.unwrap();
+    let new_bus = runtime.state().read().await.voices[&voice].output_buses[0].1;
+    assert_ne!(new_bus, old.output_buses[0].1);
+    runtime
+        .send(
+            VoiceMessage::NoteOn {
+                voice,
+                note: 62,
+                velocity: 0.9,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    let reused = runtime.state().read().await.voices[&voice].note_nodes[&62];
+    assert_eq!(
+        reused, old.note_nodes[&60],
+        "matching proof allows reuse for the new allocation"
+    );
+    let before = backend.frees();
+    runtime.tick().await;
+    receipt(&mut runtime).await.unwrap();
+    assert_eq!(backend.frees(), before);
+    assert!(backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .parent
+        .contains_key(&reused));
+    assert_eq!(
+        runtime.state().read().await.voices[&voice].output_buses[0].1,
+        new_bus
+    );
+    runtime
+        .send(VoiceMessage::Delete { id: voice }.into())
+        .await
+        .unwrap();
+    runtime.tick().await;
+    voice_release_due().await;
+    receipt(&mut runtime).await.unwrap();
+    assert_eq!(
+        backend
+            .frees()
+            .iter()
+            .filter(|node| **node == reused)
+            .count(),
+        2,
+        "the new allocation requires a separate matching proof"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_voice_deferred_reload_sync_receipt_keeps_due_retirement_failure() {
+    let (mut runtime, backend, voices) = boot_voice_cancellation(1, true).await;
+    let entries = detach_voice_messages(&mut runtime, &voices).await;
+    voice_release_due().await;
+    let node = entries[0].released_nodes[0];
+    backend.state.fail_frees.lock().unwrap().insert(node);
+    let group = runtime
+        .state()
+        .read()
+        .await
+        .groups
+        .values()
+        .next()
+        .unwrap()
+        .clone();
+    let mut desired = ScriptState::new();
+    desired.add_group(
+        group.id,
+        GroupConfig {
+            name: group.name.clone(),
+            ..Default::default()
+        },
+    );
+    runtime
+        .send(ReloadMessage::Apply { state: desired }.into())
+        .await
+        .unwrap();
+    let (notify, result) = tokio::sync::oneshot::channel();
+    runtime
+        .send(SyncMessage::SyncAndNotify { notify }.into())
+        .await
+        .unwrap();
+    // Apply stages off-task, so this receipt exercises deferred barrier drain.
+    let error = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        let mut result = Box::pin(result);
+        loop {
+            runtime.tick().await;
+            tokio::select! {
+                value = &mut result => break value.unwrap().unwrap_err(),
+                _ = tokio::time::sleep(std::time::Duration::from_millis(1)) => {}
+            }
+        }
+    })
+    .await
+    .unwrap()
+    .to_string();
+    assert!(
+        error.contains("voice retirement") && error.contains("free failure"),
+        "{error}"
+    );
+    assert_eq!(runtime.state().read().await.retiring_voices.len(), 1);
+    assert!(backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .parent
+        .contains_key(&node));
+    backend.state.fail_frees.lock().unwrap().clear();
+    let _ = receipt(&mut runtime).await;
+    receipt(&mut runtime).await.unwrap();
+    assert_voice_returns_once(&runtime, &entries).await;
+}
+
+#[cfg(feature = "midi")]
+#[tokio::test(flavor = "current_thread")]
+async fn public_voice_tracked_audio_noteoff_cancelled_waiting_for_state_preserves_owner() {
+    let (mut runtime, backend, voices) = boot_voice_cancellation(1, true).await;
+    let voice = voices[0];
+    let handler = VoicesHandler::new(Arc::new(backend.clone()), runtime.state().clone());
+    handler.note_on(voice, 64, 0.6).await.unwrap();
+    let node = runtime.state().read().await.voices[&voice].note_nodes[&64];
+    let state = runtime.state().clone();
+    let guard = state.write().await;
+    assert!(tokio::time::timeout(
+        std::time::Duration::from_millis(10),
+        handler.note_off(voice, 64)
+    )
+    .await
+    .is_err());
+    assert_eq!(guard.voices[&voice].note_nodes[&64], node);
+    assert!(!backend.sets_of("gate").contains(&(node, 0.0)));
+    drop(guard);
+    handler.note_off(voice, 64).await.unwrap();
+    assert!(
+        backend.sets_of("gate").contains(&(node, 0.0)),
+        "cancellation must preserve the tracked owner for the next public note-off"
+    );
+    assert!(state
+        .read()
+        .await
+        .retiring_voices
+        .iter()
+        .any(|entry| entry.released_nodes.contains(&node)));
+    let entries = detach_voice_messages(&mut runtime, &voices).await;
+    assert!(entries[0].released_nodes.contains(&node));
+    voice_release_due().await;
+    receipt(&mut runtime).await.unwrap();
+    assert_voice_returns_once(&runtime, &entries).await;
 }

@@ -5,7 +5,7 @@ use crate::compat::{Duration, Instant, RwLock};
 use crate::handlers::default_routes_for_voice;
 #[cfg(feature = "midi")]
 use crate::state::{MidiPoolNote, MidiVoicePool, NoteOwner};
-use crate::state::{State, VoiceRole, VoiceState};
+use crate::state::{State, VoiceRetirement as PendingVoiceReclaim, VoiceRole, VoiceState};
 use crate::traits::{VoiceConfig, Voices};
 use crate::types::{BusId, ControlBusId, NodeId, ParamMap, VoiceId};
 use crate::validation::Validate;
@@ -146,34 +146,10 @@ pub(crate) fn voice_release_grace(config: &VoiceConfig) -> Duration {
     Duration::from_secs_f32(release) + Duration::from_millis(VOICE_RECLAIM_MARGIN_MS)
 }
 
-/// Deferred teardown ownership. Release grace only delays the retirement
-/// attempt; it never proves destruction. IDs and buses are returned together
-/// only after every node has been retired successfully. Failed entries retry.
-struct PendingVoiceReclaim {
-    /// Present while the voice still owns the buses used by these nodes.
-    voice: Option<VoiceId>,
-    /// When the release was requested (or, for scheduled note steals, the
-    /// scheduled sounding time).
-    requested_at: Instant,
-    /// Per-entry grace derived from the owning voice's release time.
-    grace: Duration,
-    /// Gate-released synth nodes: fallback-freed and ID-recycled at deadline.
-    released_nodes: Vec<NodeId>,
-    /// Route mixer / input router nodes kept alive through the release so
-    /// the tail keeps flowing to its destination; freed at deadline.
-    route_nodes: Vec<NodeId>,
-    /// Audio buses (with allocation width) returned to the pool at deadline.
-    audio_buses: Vec<(BusId, u8)>,
-    /// Control buses returned to the pool at deadline.
-    control_buses: Vec<ControlBusId>,
-}
-
 /// Handler for voice operations.
 pub struct VoicesHandler<B: Backend> {
     backend: Arc<B>,
     state: Arc<RwLock<State>>,
-    /// Deferred reclaims for gate-released nodes, drained by [`Self::tick`].
-    pending_reclaims: Arc<RwLock<Vec<PendingVoiceReclaim>>>,
     /// Optional MIDI output channels for sending CC on MIDI voices.
     #[cfg(feature = "midi")]
     midi_outputs: Option<MidiOutputChannels>,
@@ -186,7 +162,6 @@ impl<B: Backend> Clone for VoicesHandler<B> {
         Self {
             backend: Arc::clone(&self.backend),
             state: Arc::clone(&self.state),
-            pending_reclaims: Arc::clone(&self.pending_reclaims),
             #[cfg(feature = "midi")]
             midi_outputs: self.midi_outputs.clone(),
             #[cfg(feature = "midi")]
@@ -228,7 +203,6 @@ impl<B: Backend> VoicesHandler<B> {
         Self {
             backend,
             state,
-            pending_reclaims: Arc::new(RwLock::new(Vec::new())),
             #[cfg(feature = "midi")]
             midi_outputs: None,
             #[cfg(feature = "midi")]
@@ -236,69 +210,150 @@ impl<B: Backend> VoicesHandler<B> {
         }
     }
 
-    async fn reclaim(&self, entry: &PendingVoiceReclaim) -> Result<()> {
-        for node in entry.released_nodes.iter().chain(entry.route_nodes.iter()) {
+    fn stage_reclaim(state: &mut State, mut entry: PendingVoiceReclaim) -> u64 {
+        state.next_voice_retirement += 1;
+        entry.key = state.next_voice_retirement;
+        let key = entry.key;
+        state.retiring_voices.push(entry);
+        key
+    }
+
+    fn stage_nodes(
+        state: &mut State,
+        voice: VoiceId,
+        nodes: Vec<NodeId>,
+        gated: bool,
+        grace: Duration,
+        at: Option<Instant>,
+    ) -> Option<u64> {
+        if nodes.is_empty() {
+            return None;
+        }
+        let now = Instant::now();
+        let onset = nodes
+            .iter()
+            .filter_map(|node| state.voice_node_onsets.get(node))
+            .copied()
+            .max();
+        let requested_at = if gated { at.unwrap_or(now) } else { now }.max(onset.unwrap_or(now));
+        let pending_gates = if gated {
+            nodes
+                .iter()
+                .map(|node| {
+                    let deadline = at
+                        .into_iter()
+                        .chain(state.voice_node_onsets.get(node).copied())
+                        .max()
+                        .filter(|deadline| *deadline > now);
+                    (*node, deadline)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Some(Self::stage_reclaim(
+            state,
+            PendingVoiceReclaim {
+                key: 0,
+                retired_nodes: Vec::new(),
+                pending_gates,
+                gate_released_nodes: Vec::new(),
+                voice: Some(voice),
+                requested_at,
+                grace: if gated { grace } else { Duration::ZERO },
+                released_nodes: nodes,
+                route_nodes: Vec::new(),
+                audio_buses: Vec::new(),
+                control_buses: Vec::new(),
+            },
+        ))
+    }
+
+    async fn reclaim(&self, state: &mut State, key: u64) -> Result<()> {
+        let Some(index) = state
+            .retiring_voices
+            .iter()
+            .position(|entry| entry.key == key)
+        else {
+            return Ok(());
+        };
+        while let Some((node, at)) = state.retiring_voices[index].pending_gates.first().copied() {
             self.backend
-                .retire_node(*node)
+                .set_param_at(node, "gate", 0.0, at)
                 .await
                 .map_err(Error::backend)?;
+            let entry = &mut state.retiring_voices[index];
+            entry.pending_gates.remove(0);
+            entry.gate_released_nodes.push(node);
+            // Delayed/cancelled gate submission must still get a full tail.
+            entry.requested_at = entry.requested_at.max(at.unwrap_or_else(Instant::now));
         }
-        let mut state = self.state.write().await;
-        for node in entry.released_nodes.iter().chain(entry.route_nodes.iter()) {
+        let entry = &state.retiring_voices[index];
+        if !cfg!(target_arch = "wasm32")
+            && Instant::now().saturating_duration_since(entry.requested_at) < entry.grace
+        {
+            return Ok(());
+        }
+        loop {
+            let entry = &state.retiring_voices[index];
+            let next = entry
+                .released_nodes
+                .iter()
+                .chain(&entry.route_nodes)
+                .find(|node| !entry.retired_nodes.contains(node))
+                .copied();
+            let Some(node) = next else {
+                break;
+            };
+            self.backend
+                .retire_node(node)
+                .await
+                .map_err(Error::backend)?;
+            state.retiring_voices[index].retired_nodes.push(node);
+        }
+        // No further await between proof, allocator return, and owner removal.
+        let entry = state.retiring_voices.remove(index);
+        for node in entry.released_nodes.iter().chain(&entry.route_nodes) {
             #[cfg(feature = "midi")]
             self.mark_audio_node_retired(*node);
             state.free_node_id(*node);
         }
-        for (bus, channels) in &entry.audio_buses {
-            state.free_audio_bus(*bus, *channels);
+        for (bus, channels) in entry.audio_buses {
+            state.free_audio_bus(bus, channels);
         }
-        for bus in &entry.control_buses {
-            state.free_control_bus(*bus);
+        for bus in entry.control_buses {
+            state.free_control_bus(bus);
         }
         Ok(())
     }
 
-    async fn retire_or_defer(&self, mut entry: PendingVoiceReclaim) -> Result<()> {
-        // Keep ownership visible to detach/tick while awaiting retirement;
-        // a failed entry must remain attached to the buses it may still use.
-        let mut pending = self.pending_reclaims.write().await;
-        let result = self.reclaim(&entry).await;
-        if let Err(ref err) = result {
-            tracing::warn!("Voice reclaim retained resources: {}", err);
-            entry.requested_at = Instant::now();
-            entry.grace = Duration::from_millis(VOICE_RECLAIM_MARGIN_MS);
-            pending.push(entry);
-        }
-        result
+    async fn process_retirement(&self, key: u64) -> Result<()> {
+        let mut state = self.state.write().await;
+        self.reclaim(&mut state, key).await
     }
 
-    async fn retire_nodes(&self, voice: VoiceId, nodes: Vec<NodeId>) -> Result<()> {
-        if nodes.is_empty() {
-            return Ok(());
-        }
-        self.retire_or_defer(PendingVoiceReclaim {
-            voice: Some(voice),
-            requested_at: Instant::now(),
-            grace: Duration::ZERO,
-            released_nodes: nodes,
-            route_nodes: Vec::new(),
-            audio_buses: Vec::new(),
-            control_buses: Vec::new(),
-        })
-        .await
+    #[cfg(test)]
+    async fn retire_or_defer(&self, entry: PendingVoiceReclaim) -> Result<()> {
+        let mut state = self.state.write().await;
+        let key = Self::stage_reclaim(&mut state, entry);
+        self.reclaim(&mut state, key).await
     }
 
-    async fn detach(&self, id: VoiceId) -> Result<DetachedVoice> {
-        let mut pending = self.pending_reclaims.write().await;
+    async fn detach(&self, id: VoiceId, graceful: bool) -> Result<DetachedVoice> {
         let mut state = self.state.write().await;
         let mut detached = detach_voice(&mut state, id)?;
         let now = Instant::now();
         let mut remaining = Vec::new();
-        for entry in pending.drain(..) {
+        for entry in state.retiring_voices.drain(..) {
             if entry.voice == Some(id) {
                 detached.has_releasing_nodes |= entry.requested_at + entry.grace > now;
                 detached.nodes.extend(entry.released_nodes);
                 detached.route_nodes.extend(entry.route_nodes);
+                detached.retired_nodes.extend(entry.retired_nodes);
+                detached.pending_gates.extend(entry.pending_gates);
+                detached
+                    .gate_released_nodes
+                    .extend(entry.gate_released_nodes);
                 detached.grace = detached
                     .grace
                     .max((entry.requested_at + entry.grace).saturating_duration_since(now));
@@ -306,36 +361,87 @@ impl<B: Backend> VoicesHandler<B> {
                 remaining.push(entry);
             }
         }
-        *pending = remaining;
+        state.retiring_voices = remaining;
         detached.nodes.sort_unstable_by_key(|node| node.raw());
         detached.nodes.dedup();
         detached.route_nodes.sort_unstable_by_key(|node| node.raw());
         detached.route_nodes.dedup();
+        let defer = graceful
+            && !detached.nodes.is_empty()
+            && (detached.gated || detached.has_releasing_nodes);
+        if defer {
+            for node in &detached.nodes {
+                if !detached.retired_nodes.contains(node)
+                    && !detached.gate_released_nodes.contains(node)
+                    && !detached
+                        .pending_gates
+                        .iter()
+                        .any(|(pending, _)| pending == node)
+                {
+                    let at = state
+                        .voice_node_onsets
+                        .get(node)
+                        .copied()
+                        .filter(|at| *at > now);
+                    detached.pending_gates.push((*node, at));
+                }
+            }
+        }
+        let requested_at = detached
+            .nodes
+            .iter()
+            .filter_map(|node| state.voice_node_onsets.get(node))
+            .copied()
+            .max()
+            .unwrap_or(now)
+            .max(now);
+        if !graceful {
+            detached.pending_gates.clear();
+        }
+        detached.key = Self::stage_reclaim(
+            &mut state,
+            PendingVoiceReclaim {
+                key: 0,
+                voice: None,
+                requested_at,
+                grace: if defer {
+                    detached.grace
+                } else {
+                    Duration::ZERO
+                },
+                released_nodes: detached.nodes.clone(),
+                route_nodes: detached.route_nodes.clone(),
+                audio_buses: std::mem::take(&mut detached.audio_buses),
+                control_buses: std::mem::take(&mut detached.control_buses),
+                retired_nodes: std::mem::take(&mut detached.retired_nodes),
+                pending_gates: std::mem::take(&mut detached.pending_gates),
+                gate_released_nodes: std::mem::take(&mut detached.gate_released_nodes),
+            },
+        );
         Ok(detached)
     }
 
-    /// Retry due retirements; failed frees/barriers keep IDs and buses owned.
-    pub async fn tick(&self) {
-        // Recover self-end notifications whose State callback was contended.
-        {
-            let mut state = self.state.write().await;
-            let mut ended: Vec<NodeId> = state
-                .voices
-                .values()
-                .flat_map(|voice| {
-                    voice
-                        .active_nodes
-                        .iter()
-                        .chain(voice.note_nodes.values())
-                        .copied()
-                })
-                .filter(|node| self.backend.node_has_ended(*node))
-                .collect();
-            ended.sort_unstable_by_key(|node| node.raw());
-            ended.dedup();
-            for node in ended {
-                // Close the notification fence before the ID reaches its pool.
-                if self.backend.retire_node(node).await.is_ok() {
+    /// Retry shared owners, preserving gate/proof progress across cancellation.
+    pub async fn tick(&self) -> Result<()> {
+        let mut state = self.state.write().await;
+        let mut ended: Vec<NodeId> = state
+            .voices
+            .values()
+            .flat_map(|voice| {
+                voice
+                    .active_nodes
+                    .iter()
+                    .chain(voice.note_nodes.values())
+                    .copied()
+            })
+            .filter(|node| self.backend.node_has_ended(*node))
+            .collect();
+        ended.sort_unstable_by_key(|node| node.raw());
+        ended.dedup();
+        for node in ended {
+            // Keep live ownership until matching proof completes.
+            match self.backend.retire_node(node).await {
+                Ok(()) => {
                     #[cfg(feature = "midi")]
                     self.mark_audio_node_retired(node);
                     for voice in state.voices.values_mut() {
@@ -344,29 +450,34 @@ impl<B: Backend> VoicesHandler<B> {
                     }
                     state.free_node_id(node);
                 }
+                Err(error) => state.voice_retirement_errors.push(format!(
+                    "voice node {} self-end retirement retained: {}",
+                    node.raw(),
+                    error
+                )),
             }
         }
-        let now = Instant::now();
-        let mut pending = self.pending_reclaims.write().await;
-        let mut remaining = Vec::new();
-        for mut entry in pending.drain(..) {
-            let elapsed = cfg!(target_arch = "wasm32")
-                || now.saturating_duration_since(entry.requested_at) >= entry.grace;
-            if !elapsed {
-                remaining.push(entry);
-            } else if let Err(err) = self.reclaim(&entry).await {
-                tracing::warn!("Voice reclaim retained resources: {}", err);
-                entry.requested_at = Instant::now();
-                entry.grace = Duration::from_millis(VOICE_RECLAIM_MARGIN_MS);
-                remaining.push(entry);
+        let keys: Vec<_> = state
+            .retiring_voices
+            .iter()
+            .map(|entry| entry.key)
+            .collect();
+        for key in keys {
+            if let Err(error) = self.reclaim(&mut state, key).await {
+                // Persist a prior failure before attempting another owner; a
+                // cancelled tick must not erase its caller-visible receipt.
+                let message = format!("voice retirement {} retained for retry: {}", key, error);
+                if !state.voice_retirement_errors.contains(&message) {
+                    state.voice_retirement_errors.push(message);
+                }
             }
         }
-        *pending = remaining;
-    }
-
-    /// Queue a deferred reclaim entry.
-    async fn push_reclaim(&self, entry: PendingVoiceReclaim) {
-        self.pending_reclaims.write().await.push(entry);
+        let failures = std::mem::take(&mut state.voice_retirement_errors);
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::backend_msg(failures.join("; ")))
+        }
     }
 
     /// Flush still-sounding MIDI pool notes for a detached voice as
@@ -412,7 +523,7 @@ impl<B: Backend> VoicesHandler<B> {
             Some(true) => {}
         }
 
-        let detached = self.detach(id).await?;
+        let detached = self.detach(id, true).await?;
 
         #[cfg(feature = "midi")]
         self.flush_pool_cleanup(detached.pool_cleanup).await;
@@ -421,26 +532,8 @@ impl<B: Backend> VoicesHandler<B> {
         // release tail overlaps the new sound instead of leaving a gap.
         let create_result = self.create(id, config).await;
 
-        for node_id in &detached.nodes {
-            tracing::debug!(
-                "Voice {:?}: recreate - gate-releasing old node {:?}",
-                id,
-                node_id
-            );
-            let _ = self.backend.set_param(*node_id, "gate", 0.0).await;
-        }
-        self.push_reclaim(PendingVoiceReclaim {
-            voice: None,
-            requested_at: Instant::now(),
-            grace: detached.grace,
-            released_nodes: detached.nodes,
-            route_nodes: detached.route_nodes,
-            audio_buses: detached.audio_buses,
-            control_buses: detached.control_buses,
-        })
-        .await;
-
-        create_result
+        let release_result = self.process_retirement(detached.key).await;
+        create_result.and(release_result)
     }
 
     /// Set the MIDI output channels for sending CC on MIDI voices.
@@ -729,6 +822,7 @@ impl<B: Backend> VoicesHandler<B> {
         let (generation, transition) = {
             let mut state = self.state.write().await;
             let generation = bump_note_generation(&mut state, id, note);
+            state.voice_node_generations.insert(node_id, generation);
             if let Some(deadline) = at {
                 state
                     .midi_note_on_deadlines
@@ -1135,8 +1229,7 @@ impl<B: Backend> VoicesHandler<B> {
             synthdef,
             params,
             old_node,
-            steal_gated,
-            steal_grace,
+            old_retirement,
             param_bindings,
             bend_baseline_updates,
         ) = {
@@ -1243,6 +1336,10 @@ impl<B: Backend> VoicesHandler<B> {
 
             let node_id = state.alloc_node_id()?;
             state.retain_voice_input_buses(id, node_id);
+            retain_voice_output_buses(&mut state, id, node_id);
+            if let Some(onset) = at {
+                state.voice_node_onsets.insert(node_id, onset);
+            }
             let generation = bump_note_generation(&mut state, id, note);
 
             let voice = state.voices.get_mut(&id).ok_or(Error::VoiceNotFound(id))?;
@@ -1255,6 +1352,9 @@ impl<B: Backend> VoicesHandler<B> {
                 Self::bend_baseline_updates_for_spawn(&state, id, &params, &param_bindings);
             let (add_target, add_action) = voice_add_target(&state, id, group_node_id);
 
+            let old_retirement = old_node.and_then(|old| {
+                Self::stage_nodes(&mut state, id, vec![old], steal_gated, steal_grace, at)
+            });
             (
                 node_id,
                 generation,
@@ -1263,40 +1363,23 @@ impl<B: Backend> VoicesHandler<B> {
                 synthdef,
                 params,
                 old_node,
-                steal_gated,
-                steal_grace,
+                old_retirement,
                 param_bindings,
                 bend_baseline_updates,
             )
         };
 
-        // Retire the replaced same-pitch node (lock released). Gated synths
-        // get gate=0 scheduled at the retrigger time so the old envelope
-        // releases exactly when the new note sounds — no click; the node's
-        // ID and fallback /n_free are deferred past the release tail (see
-        // [`PendingVoiceReclaim`]). Gateless synths retire immediately;
-        // their IDs remain reserved until the backend confirms destruction.
         if let Some(old) = old_node {
-            if steal_gated {
-                let _ = self.backend.set_param_at(old, "gate", 0.0, at).await;
-                #[cfg(feature = "midi")]
-                self.mark_audio_node_recovered(old, at);
-                self.push_reclaim(PendingVoiceReclaim {
-                    voice: Some(id),
-                    requested_at: at.unwrap_or_else(Instant::now),
-                    grace: steal_grace,
-                    released_nodes: vec![old],
-                    route_nodes: Vec::new(),
-                    audio_buses: Vec::new(),
-                    control_buses: Vec::new(),
-                })
-                .await;
-            } else {
-                let _ = self.retire_nodes(id, vec![old]).await;
-                #[cfg(feature = "midi")]
-                self.mark_audio_node_recovered(old, at);
-            }
+            #[cfg(feature = "midi")]
+            self.mark_audio_node_recovered(old, at);
+            #[cfg(not(feature = "midi"))]
+            let _ = old;
         }
+        let retirement_result = if let Some(key) = old_retirement {
+            self.process_retirement(key).await
+        } else {
+            Ok(())
+        };
 
         // Create synth — scheduled sample-accurately when `at` is set. The
         // modulation /n_map bindings ride in the same scheduling unit since
@@ -1317,6 +1400,7 @@ impl<B: Backend> VoicesHandler<B> {
             )
             .await
             .map_err(Error::backend)?;
+        retirement_result?;
         self.forward_bend_baselines(&bend_baseline_updates).await;
 
         #[cfg(feature = "midi")]
@@ -1338,41 +1422,25 @@ impl<B: Backend> VoicesHandler<B> {
         Ok(())
     }
 
-    async fn release_audio_node(
-        &self,
+    fn stage_audio_release(
+        state: &mut State,
         id: VoiceId,
         node: NodeId,
         at: Option<Instant>,
-    ) -> Result<()> {
-        let grace = self
-            .state
-            .read()
-            .await
+    ) -> u64 {
+        if let Some(entry) = state
+            .retiring_voices
+            .iter()
+            .find(|entry| entry.released_nodes.contains(&node))
+        {
+            return entry.key;
+        }
+        let grace = state
             .voices
             .get(&id)
             .map(|voice| voice_release_grace(&voice.config))
             .unwrap_or_else(|| Duration::from_millis(VOICE_RECLAIM_MARGIN_MS));
-        {
-            let mut pending = self.pending_reclaims.write().await;
-            if !pending
-                .iter()
-                .any(|entry| entry.released_nodes.contains(&node))
-            {
-                pending.push(PendingVoiceReclaim {
-                    voice: Some(id),
-                    requested_at: at.unwrap_or_else(Instant::now),
-                    grace,
-                    released_nodes: vec![node],
-                    route_nodes: Vec::new(),
-                    audio_buses: Vec::new(),
-                    control_buses: Vec::new(),
-                });
-            }
-        }
-        self.backend
-            .set_param_at(node, "gate", 0.0, at)
-            .await
-            .map_err(Error::backend)
+        Self::stage_nodes(state, id, vec![node], true, grace, at).unwrap()
     }
 
     /// Send a note-off scheduled for a specific time.
@@ -1422,12 +1490,13 @@ impl<B: Backend> VoicesHandler<B> {
             let mut state = self.state.write().await;
             clear_note_generation(&mut state, id, note);
             let voice = state.voices.get_mut(&id).ok_or(Error::VoiceNotFound(id))?;
-            voice.note_nodes.remove(&note)
+            let node = voice.note_nodes.remove(&note);
+            node.map(|node| Self::stage_audio_release(&mut state, id, node, at))
         };
 
         // Release the note (lock released)
         if let Some(node_id) = node_to_release {
-            self.release_audio_node(id, node_id, at).await?;
+            self.process_retirement(node_id).await?;
         }
 
         Ok(())
@@ -1470,7 +1539,7 @@ impl<B: Backend> VoicesHandler<B> {
         }
 
         enum Release {
-            Audio(Option<NodeId>),
+            Audio(Option<u64>),
             #[cfg(feature = "midi")]
             Midi(MidiDeviceId, Vec<QueuedMidiEvent>),
         }
@@ -1499,13 +1568,15 @@ impl<B: Backend> VoicesHandler<B> {
                     .voices
                     .get_mut(&id)
                     .and_then(|voice| voice.note_nodes.remove(&note));
-                Release::Audio(node)
+                Release::Audio(
+                    node.map(|node| Self::stage_audio_release(&mut state, id, node, timestamp)),
+                )
             }
         };
 
         match release {
             Release::Audio(Some(node_id)) => {
-                self.release_audio_node(id, node_id, timestamp).await?;
+                self.process_retirement(node_id).await?;
             }
             Release::Audio(None) => {}
             #[cfg(feature = "midi")]
@@ -1536,6 +1607,10 @@ impl<B: Backend> VoicesHandler<B> {
             return Ok(());
         }
         if let TrackedNoteDelivery::Audio { node_id, .. } = tracked.delivery {
+            let state = self.state.read().await;
+            if state.voice_node_generations.get(&node_id) != Some(&tracked.generation) {
+                return Ok(());
+            }
             self.backend
                 .set_param_at(node_id, "gate", 0.0, Some(deadline))
                 .await
@@ -1563,12 +1638,22 @@ impl<B: Backend> VoicesHandler<B> {
         tracked: TrackedNoteOn,
         requested_at: Option<Instant>,
     ) -> Result<()> {
-        let owned = self
-            .tracked_notes
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .notes
-            .remove(&tracked.token_id);
+        let owned = {
+            let mut registry = self
+                .tracked_notes
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let owned = registry.notes.get(&tracked.token_id).copied();
+            // Audio token removal shares the State critical section with its
+            // ownership transfer. Keep MIDI delivery's existing sequencing.
+            if owned.is_some_and(|note| {
+                matches!(note.tracked.delivery, TrackedNoteDelivery::Midi { .. })
+            }) {
+                registry.notes.remove(&tracked.token_id)
+            } else {
+                owned
+            }
+        };
         let Some(owned) = owned else {
             return Ok(());
         };
@@ -1577,8 +1662,21 @@ impl<B: Backend> VoicesHandler<B> {
 
         match owned.tracked.delivery {
             TrackedNoteDelivery::Audio { node_id, onset_at } => {
-                {
+                let retirement = {
                     let mut state = self.state.write().await;
+                    let owned = self
+                        .tracked_notes
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .notes
+                        .remove(&tracked.token_id);
+                    let Some(owned) = owned else {
+                        return Ok(());
+                    };
+                    if state.voice_node_generations.get(&node_id) != Some(&owned.tracked.generation)
+                    {
+                        return Ok(());
+                    }
                     if state.voice_note_generations.get(&(id, note)).copied()
                         == Some(owned.tracked.generation)
                     {
@@ -1589,12 +1687,22 @@ impl<B: Backend> VoicesHandler<B> {
                             }
                         }
                     }
-                }
-                if owned.recovery_pending {
-                    let now = Instant::now();
-                    let recovery_at =
-                        requested_at.or_else(|| onset_at.filter(|onset| *onset > now));
-                    self.release_audio_node(id, node_id, recovery_at).await?;
+                    if owned.recovery_pending {
+                        let now = Instant::now();
+                        let recovery_at =
+                            requested_at.or_else(|| onset_at.filter(|onset| *onset > now));
+                        Some(Self::stage_audio_release(
+                            &mut state,
+                            id,
+                            node_id,
+                            recovery_at,
+                        ))
+                    } else {
+                        None
+                    }
+                };
+                if let Some(key) = retirement {
+                    self.process_retirement(key).await?;
                 }
             }
             TrackedNoteDelivery::Midi {
@@ -1997,69 +2105,17 @@ impl<B: Backend> Voices for VoicesHandler<B> {
     }
 
     async fn delete(&self, id: VoiceId) -> Result<()> {
-        let detached = self.detach(id).await?;
+        let detached = self.detach(id, false).await?;
         #[cfg(feature = "midi")]
         self.flush_pool_cleanup(detached.pool_cleanup).await;
-        self.retire_or_defer(PendingVoiceReclaim {
-            voice: None,
-            requested_at: Instant::now(),
-            grace: Duration::ZERO,
-            released_nodes: detached.nodes,
-            route_nodes: detached.route_nodes,
-            audio_buses: detached.audio_buses,
-            control_buses: detached.control_buses,
-        })
-        .await
+        self.process_retirement(detached.key).await
     }
 
     async fn graceful_delete(&self, id: VoiceId) -> Result<()> {
-        let detached = self.detach(id).await?;
-        let defer = !detached.nodes.is_empty() && (detached.gated || detached.has_releasing_nodes);
-        if !defer {
-            #[cfg(feature = "midi")]
-            self.flush_pool_cleanup(detached.pool_cleanup).await;
-            return self
-                .retire_or_defer(PendingVoiceReclaim {
-                    voice: None,
-                    requested_at: Instant::now(),
-                    grace: Duration::ZERO,
-                    released_nodes: detached.nodes,
-                    route_nodes: detached.route_nodes,
-                    audio_buses: detached.audio_buses,
-                    control_buses: detached.control_buses,
-                })
-                .await;
-        }
-
-        // Release any still-sounding pool notes on the external device.
+        let detached = self.detach(id, true).await?;
         #[cfg(feature = "midi")]
         self.flush_pool_cleanup(detached.pool_cleanup).await;
-
-        // Set gate=0 on all active synth nodes to trigger release envelopes.
-        // The synths free themselves via doneAction=2 when the envelope
-        // completes — no immediate /n_free, no click. Route mixers and buses
-        // stay alive through the release so the tail keeps flowing to its
-        // destination; `tick` reclaims them after the grace period.
-        for node_id in &detached.nodes {
-            tracing::debug!(
-                "Voice {:?}: graceful release - setting gate=0 on node {:?}",
-                id,
-                node_id
-            );
-            let _ = self.backend.set_param(*node_id, "gate", 0.0).await;
-        }
-        self.push_reclaim(PendingVoiceReclaim {
-            voice: None,
-            requested_at: Instant::now(),
-            grace: detached.grace,
-            released_nodes: detached.nodes,
-            route_nodes: detached.route_nodes,
-            audio_buses: detached.audio_buses,
-            control_buses: detached.control_buses,
-        })
-        .await;
-
-        Ok(())
+        self.process_retirement(detached.key).await
     }
 
     async fn trigger(&self, id: VoiceId, params: &ParamMap) -> Result<()> {
@@ -2075,8 +2131,6 @@ impl<B: Backend> Voices for VoicesHandler<B> {
             synthdef,
             merged_params,
             old_nodes,
-            trig_gated,
-            trig_grace,
             choke_free,
             choke_release,
             param_bindings,
@@ -2173,6 +2227,10 @@ impl<B: Backend> Voices for VoicesHandler<B> {
 
             let node_id = state.alloc_node_id()?;
             state.retain_voice_input_buses(id, node_id);
+            retain_voice_output_buses(&mut state, id, node_id);
+            if let Some(onset) = at {
+                state.voice_node_onsets.insert(node_id, onset);
+            }
 
             // Handle choke groups: collect nodes to choke from other voices
             // in the same choke group. Gated voices are choked via gate=0 so
@@ -2232,6 +2290,20 @@ impl<B: Backend> Voices for VoicesHandler<B> {
                 Self::bend_baseline_updates_for_spawn(&state, id, &merged_params, &param_bindings);
             let (add_target, add_action) = voice_add_target(&state, id, group_node_id);
 
+            let choke_free: Vec<_> = choke_free
+                .into_iter()
+                .filter_map(|(voice, nodes)| {
+                    Self::stage_nodes(&mut state, voice, nodes, false, Duration::ZERO, at)
+                })
+                .collect();
+            let choke_release: Vec<_> = choke_release
+                .into_iter()
+                .filter_map(|(voice, grace, nodes)| {
+                    Self::stage_nodes(&mut state, voice, nodes, true, grace, at)
+                })
+                .collect();
+            let old_nodes =
+                Self::stage_nodes(&mut state, id, old_nodes, trig_gated, trig_grace, at);
             (
                 node_id,
                 add_target,
@@ -2239,8 +2311,6 @@ impl<B: Backend> Voices for VoicesHandler<B> {
                 synthdef,
                 merged_params,
                 old_nodes,
-                trig_gated,
-                trig_grace,
                 choke_free,
                 choke_release,
                 param_bindings,
@@ -2248,28 +2318,10 @@ impl<B: Backend> Voices for VoicesHandler<B> {
             )
         };
 
-        // Choke nodes from other voices in the same choke group (lock
-        // released). Gateless retirements stay immediate even for scheduled
-        // triggers, with IDs reserved until confirmation. Gated chokes are
-        // scheduled at the trigger time so the choke
-        // lands exactly when the new note sounds.
-        for (voice_id, nodes) in choke_free {
-            let _ = self.retire_nodes(voice_id, nodes).await;
-        }
-        for (voice_id, grace, nodes) in choke_release {
-            for node in &nodes {
-                let _ = self.backend.set_param_at(*node, "gate", 0.0, at).await;
-            }
-            self.push_reclaim(PendingVoiceReclaim {
-                voice: Some(voice_id),
-                requested_at: at.unwrap_or_else(Instant::now),
-                grace,
-                released_nodes: nodes,
-                route_nodes: Vec::new(),
-                audio_buses: Vec::new(),
-                control_buses: Vec::new(),
-            })
-            .await;
+        let mut retirement_result = Ok(());
+        for key in choke_free.into_iter().chain(choke_release) {
+            let result = self.process_retirement(key).await;
+            retirement_result = retirement_result.and(result);
         }
 
         // Create synth in backend — scheduled sample-accurately when `at`
@@ -2296,94 +2348,43 @@ impl<B: Backend> Voices for VoicesHandler<B> {
             self.forward_bend_baselines(&bend_baseline_updates).await;
         }
 
-        // Retire nodes displaced by the polyphony limit — gate-released for
-        // gated synths (the stolen note tails out under the new one),
-        // immediate /n_free otherwise (see choke note above).
-        if trig_gated {
-            if !old_nodes.is_empty() {
-                for node in &old_nodes {
-                    let _ = self.backend.set_param_at(*node, "gate", 0.0, at).await;
-                }
-                self.push_reclaim(PendingVoiceReclaim {
-                    voice: Some(id),
-                    requested_at: at.unwrap_or_else(Instant::now),
-                    grace: trig_grace,
-                    released_nodes: old_nodes,
-                    route_nodes: Vec::new(),
-                    audio_buses: Vec::new(),
-                    control_buses: Vec::new(),
-                })
-                .await;
-            }
-        } else {
-            let _ = self.retire_nodes(id, old_nodes).await;
+        if let Some(key) = old_nodes {
+            let result = self.process_retirement(key).await;
+            retirement_result = retirement_result.and(result);
         }
-
-        create_result
+        create_result.and(retirement_result)
     }
 
     async fn stop(&self, id: VoiceId) -> Result<()> {
-        #[cfg(feature = "midi")]
-        let (nodes, gated, grace, pool_cleanup) = {
+        let (retirement, pool_cleanup) = {
             let mut state = self.state.write().await;
-
-            let (midi_output, midi_channel) = {
+            #[cfg(feature = "midi")]
+            let pool_cleanup = {
                 let voice = state.voices.get(&id).ok_or(Error::VoiceNotFound(id))?;
-                (voice.config.midi_output, voice.config.midi_channel)
+                let (output, channel) = (voice.config.midi_output, voice.config.midi_channel);
+                clear_voice_note_generations(&mut state, id);
+                let events = midi_pool_clear(&mut state, id, channel);
+                output.map(|device| (device, events))
             };
-            clear_voice_note_generations(&mut state, id);
-            let pool_events = midi_pool_clear(&mut state, id, midi_channel);
-            let pool_cleanup = midi_output.map(|dev| (dev, pool_events));
-
+            #[cfg(not(feature = "midi"))]
+            let pool_cleanup = ();
             let voice = state.voices.get_mut(&id).ok_or(Error::VoiceNotFound(id))?;
             let gated = voice_is_gated(&voice.config);
             let grace = voice_release_grace(&voice.config);
-            let mut nodes: Vec<NodeId> = voice.active_nodes.drain(..).collect();
+            let mut nodes: Vec<_> = voice.active_nodes.drain(..).collect();
             nodes.extend(voice.note_nodes.drain().map(|(_, node)| node));
-            (nodes, gated, grace, pool_cleanup)
+            let retirement = Self::stage_nodes(&mut state, id, nodes, gated, grace, None);
+            (retirement, pool_cleanup)
         };
-        #[cfg(not(feature = "midi"))]
-        let (nodes, gated, grace) = {
-            let mut state = self.state.write().await;
-
-            let voice = state.voices.get_mut(&id).ok_or(Error::VoiceNotFound(id))?;
-            let gated = voice_is_gated(&voice.config);
-            let grace = voice_release_grace(&voice.config);
-            let mut nodes: Vec<NodeId> = voice.active_nodes.drain(..).collect();
-            nodes.extend(voice.note_nodes.drain().map(|(_, node)| node));
-            (nodes, gated, grace)
-        };
-
-        // Release any still-sounding pool notes on the external device.
         #[cfg(feature = "midi")]
         self.flush_pool_cleanup(pool_cleanup).await;
-
-        if nodes.is_empty() {
-            return Ok(());
-        }
-
-        // Stop via gate-release where the synthdef supports it: the release
-        // envelope tails out and the node frees itself (doneAction=2); the
-        // fallback /n_free and ID recycle happen after the grace period.
-        if gated {
-            for node_id in &nodes {
-                let _ = self.backend.set_param(*node_id, "gate", 0.0).await;
-            }
-            self.push_reclaim(PendingVoiceReclaim {
-                voice: Some(id),
-                requested_at: Instant::now(),
-                grace,
-                released_nodes: nodes,
-                route_nodes: Vec::new(),
-                audio_buses: Vec::new(),
-                control_buses: Vec::new(),
-            })
-            .await;
+        #[cfg(not(feature = "midi"))]
+        let _ = pool_cleanup;
+        if let Some(key) = retirement {
+            self.process_retirement(key).await
         } else {
-            return self.retire_nodes(id, nodes).await;
+            Ok(())
         }
-
-        Ok(())
     }
 
     async fn note_on(&self, id: VoiceId, note: u8, velocity: f32) -> Result<()> {
@@ -2974,6 +2975,10 @@ fn voice_bus_reclaims(state: &State, voice: &VoiceState) -> (Vec<(BusId, u8)>, V
 /// backend traffic yet. Produced by [`detach_voice`]; the caller decides
 /// whether teardown is immediate (gateless) or gate-released + deferred.
 struct DetachedVoice {
+    key: u64,
+    retired_nodes: Vec<NodeId>,
+    pending_gates: Vec<(NodeId, Option<Instant>)>,
+    gate_released_nodes: Vec<NodeId>,
     /// Sounding synth nodes (`active_nodes` + `note_nodes`).
     nodes: Vec<NodeId>,
     /// Route mixer and input router nodes owned by the voice.
@@ -3016,6 +3021,10 @@ fn detach_voice(state: &mut State, id: VoiceId) -> Result<DetachedVoice> {
     let mut nodes = voice.active_nodes;
     nodes.extend(voice.note_nodes.into_values());
     Ok(DetachedVoice {
+        key: 0,
+        retired_nodes: Vec::new(),
+        pending_gates: Vec::new(),
+        gate_released_nodes: Vec::new(),
         nodes,
         route_nodes,
         audio_buses,
@@ -3026,6 +3035,16 @@ fn detach_voice(state: &mut State, id: VoiceId) -> Result<DetachedVoice> {
         #[cfg(feature = "midi")]
         pool_cleanup,
     })
+}
+
+fn retain_voice_output_buses(state: &mut State, id: VoiceId, node: NodeId) {
+    let voice = &state.voices[&id];
+    let (audio, control) = voice_bus_reclaims(state, voice);
+    let mut audio: Vec<_> = audio.into_iter().map(|(bus, _)| bus).collect();
+    if let Some(group) = state.groups.get(&voice.config.group) {
+        audio.push(group.audio_bus);
+    }
+    state.retain_node_buses(node, audio, control);
 }
 
 fn apply_owned_output_bus_params(voice: &VoiceState, params: &mut ParamMap) {
@@ -3360,6 +3379,10 @@ mod tests {
     async fn make_reclaim_entry(state: &Arc<RwLock<State>>) -> PendingVoiceReclaim {
         let mut state = state.write().await;
         PendingVoiceReclaim {
+            key: 0,
+            retired_nodes: Vec::new(),
+            pending_gates: Vec::new(),
+            gate_released_nodes: Vec::new(),
             voice: None,
             requested_at: Instant::now(),
             grace: Duration::ZERO,
@@ -3383,7 +3406,7 @@ mod tests {
             backend.fail_free.store(true, Ordering::Relaxed);
         }
         assert!(handler.retire_or_defer(entry).await.is_err());
-        assert_eq!(handler.pending_reclaims.read().await.len(), 1);
+        assert_eq!(handler.state.read().await.retiring_voices.len(), 1);
         {
             let mut state = state.write().await;
             assert_ne!(state.alloc_node_id().unwrap(), node);
@@ -3393,10 +3416,10 @@ mod tests {
         }
         backend.fail_free.store(false, Ordering::Relaxed);
         backend.fail_sync.store(false, Ordering::Relaxed);
-        handler.pending_reclaims.write().await[0].grace = Duration::ZERO;
-        handler.tick().await;
-        assert!(handler.pending_reclaims.read().await.is_empty());
-        handler.tick().await;
+        handler.state.write().await.retiring_voices[0].grace = Duration::ZERO;
+        handler.tick().await.unwrap();
+        assert!(handler.state.read().await.retiring_voices.is_empty());
+        handler.tick().await.unwrap();
         let mut state = state.write().await;
         let mut reclaimed = vec![
             state.alloc_node_id().unwrap(),
@@ -3442,8 +3465,8 @@ mod tests {
         }
         backend.ended.lock().unwrap().insert(node);
         backend.failing_nodes.lock().unwrap().clear();
-        handler.pending_reclaims.write().await[0].grace = Duration::ZERO;
-        handler.tick().await;
+        handler.state.write().await.retiring_voices[0].grace = Duration::ZERO;
+        handler.tick().await.unwrap();
         assert_eq!(
             backend.nodes_freed(),
             2,
@@ -3473,7 +3496,7 @@ mod tests {
         backend.fail_free.store(true, Ordering::Relaxed);
         assert!(handler.trigger(voice, &ParamMap::new()).await.is_err());
         assert!(handler.delete(voice).await.is_err());
-        assert!(handler.pending_reclaims.read().await[0]
+        assert!(handler.state.read().await.retiring_voices[0]
             .released_nodes
             .contains(&node));
         let mut state = state.write().await;
@@ -3489,7 +3512,7 @@ mod tests {
         let audio = entry.audio_buses[0].0;
         let control = entry.control_buses[0];
         handler.retire_or_defer(entry).await.unwrap();
-        handler.tick().await;
+        handler.tick().await.unwrap();
         let mut state = state.write().await;
         assert_eq!(state.alloc_node_id().unwrap(), node);
         assert_eq!(state.alloc_node_id().unwrap(), route);
@@ -3512,8 +3535,8 @@ mod tests {
         handler.trigger(voice, &ParamMap::new()).await.unwrap();
         let node = state.read().await.voices[&voice].active_nodes[0];
         backend.ended.lock().unwrap().insert(node);
-        handler.tick().await;
-        handler.tick().await;
+        handler.tick().await.unwrap();
+        handler.tick().await.unwrap();
         assert_eq!(backend.nodes_freed(), 0, "self-end needs no fallback free");
         let mut state = state.write().await;
         assert!(state.voices[&voice].active_nodes.is_empty());
@@ -3537,7 +3560,7 @@ mod tests {
             .unwrap();
         let node = state.read().await.voices[&old_voice].note_nodes[&60];
         backend.ended.lock().unwrap().insert(node);
-        handler.tick().await;
+        handler.tick().await.unwrap();
         let new_voice = VoiceId(85);
         handler
             .create(new_voice, VoiceConfig::new("new", "test_synth", GroupId(1)))
@@ -3562,6 +3585,51 @@ mod tests {
         assert_eq!(state.read().await.voices[&new_voice].note_nodes[&62], node);
     }
 
+    #[cfg(feature = "midi")]
+    #[tokio::test]
+    async fn shared_retirement_fences_original_handlers_tracked_audio_after_node_reuse() {
+        let (original, backend, state) = create_handler_with_group();
+        setup_state_with_group(&state).await;
+        let old_voice = VoiceId(87);
+        original
+            .create(old_voice, VoiceConfig::new("old", "test_synth", GroupId(1)))
+            .await
+            .unwrap();
+        let old = original
+            .note_on_at_owned(old_voice, 60, 1.0, None)
+            .await
+            .unwrap();
+        let node = state.read().await.voices[&old_voice].note_nodes[&60];
+        backend.fail_free.store(true, Ordering::Relaxed);
+        assert!(original.delete(old_voice).await.is_err());
+        backend.fail_free.store(false, Ordering::Relaxed);
+        let later = VoicesHandler::new(backend.clone(), state.clone());
+        later.tick().await.unwrap();
+        let new_voice = VoiceId(88);
+        later
+            .create(new_voice, VoiceConfig::new("new", "test_synth", GroupId(1)))
+            .await
+            .unwrap();
+        later.note_on(new_voice, 62, 1.0).await.unwrap();
+        assert_eq!(state.read().await.voices[&new_voice].note_nodes[&62], node);
+        let before = backend.params_set();
+        original
+            .arm_tracked_audio_note_off(old, Instant::now())
+            .await
+            .unwrap();
+        original
+            .finish_tracked_note_on(old_voice, 60, old)
+            .await
+            .unwrap();
+        assert_eq!(
+            backend.params_set(),
+            before,
+            "original token cannot gate a reused allocation retired by another handler"
+        );
+        assert!(state.read().await.retiring_voices.is_empty());
+        assert_eq!(state.read().await.voices[&new_voice].note_nodes[&62], node);
+    }
+
     #[tokio::test]
     async fn normal_note_off_queues_matching_retirement_and_reclaims_once() {
         let (handler, backend, state) = create_handler_with_group();
@@ -3574,11 +3642,11 @@ mod tests {
         handler.note_on(voice, 60, 1.0).await.unwrap();
         let node = state.read().await.voices[&voice].note_nodes[&60];
         handler.note_off(voice, 60).await.unwrap();
-        assert_eq!(handler.pending_reclaims.read().await.len(), 1);
+        assert_eq!(handler.state.read().await.retiring_voices.len(), 1);
         backend.ended.lock().unwrap().insert(node);
-        handler.pending_reclaims.write().await[0].grace = Duration::ZERO;
-        handler.tick().await;
-        handler.tick().await;
+        handler.state.write().await.retiring_voices[0].grace = Duration::ZERO;
+        handler.tick().await.unwrap();
+        handler.tick().await.unwrap();
         assert_eq!(backend.nodes_freed(), 0);
         let mut state = state.write().await;
         assert_eq!(state.alloc_node_id().unwrap(), node);
@@ -3603,15 +3671,15 @@ mod tests {
         backend.fail_free.store(true, Ordering::Relaxed);
         assert!(handler.stop(voice).await.is_err());
         assert!(handler.delete(voice).await.is_err());
-        assert_eq!(handler.pending_reclaims.read().await.len(), 1);
+        assert_eq!(handler.state.read().await.retiring_voices.len(), 1);
         {
             let mut state = state.write().await;
             assert_ne!(state.alloc_node_id().unwrap(), node);
             assert_ne!(state.alloc_audio_bus(2).unwrap(), bus);
         }
         backend.fail_free.store(false, Ordering::Relaxed);
-        handler.pending_reclaims.write().await[0].grace = Duration::ZERO;
-        handler.tick().await;
+        handler.state.write().await.retiring_voices[0].grace = Duration::ZERO;
+        handler.tick().await.unwrap();
         let mut state = state.write().await;
         assert_eq!(state.alloc_node_id().unwrap(), node);
         assert_eq!(state.alloc_audio_bus(2).unwrap(), bus);

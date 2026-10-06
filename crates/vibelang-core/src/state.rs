@@ -178,6 +178,35 @@ pub struct VoiceState {
     pub input_buses: Vec<(String, BusId)>,
 }
 
+/// Deferred teardown ownership. Release grace only delays the retirement
+/// attempt; it never proves destruction. IDs and buses are returned together
+/// only after every node has been retired successfully. Failed entries retry.
+#[derive(Clone, Debug)]
+pub struct VoiceRetirement {
+    pub(crate) key: u64,
+    /// Matching retirement proofs, persisted before the next await.
+    pub retired_nodes: Vec<NodeId>,
+    /// Gate requests that still need to complete before release grace starts.
+    pub pending_gates: Vec<(NodeId, Option<Instant>)>,
+    pub gate_released_nodes: Vec<NodeId>,
+    /// Present while the voice still owns the buses used by these nodes.
+    pub voice: Option<VoiceId>,
+    /// When the release was requested (or, for scheduled note steals, the
+    /// scheduled sounding time).
+    pub(crate) requested_at: Instant,
+    /// Per-entry grace derived from the owning voice's release time.
+    pub(crate) grace: Duration,
+    /// Gate-released synth nodes: fallback-freed and ID-recycled at deadline.
+    pub released_nodes: Vec<NodeId>,
+    /// Route mixer / input router nodes kept alive through the release so
+    /// the tail keeps flowing to its destination; freed at deadline.
+    pub route_nodes: Vec<NodeId>,
+    /// Audio buses (with allocation width) returned to the pool at deadline.
+    pub audio_buses: Vec<(BusId, u8)>,
+    /// Control buses returned to the pool at deadline.
+    pub control_buses: Vec<ControlBusId>,
+}
+
 impl VoiceState {
     /// True when this live voice's config equals `config`, without cloning.
     ///
@@ -1087,6 +1116,13 @@ pub struct State {
     /// Voices.
     pub voices: HashMap<VoiceId, VoiceState>,
 
+    /// Complete detached voice/note allocations in staging order.
+    pub retiring_voices: Vec<VoiceRetirement>,
+    pub(crate) next_voice_retirement: u64,
+    pub(crate) voice_node_onsets: HashMap<NodeId, Instant>,
+    pub(crate) voice_node_generations: HashMap<NodeId, u64>,
+    pub(crate) voice_retirement_errors: Vec<String>,
+
     /// Patterns.
     pub patterns: HashMap<PatternId, PatternState>,
 
@@ -1579,6 +1615,11 @@ impl Default for State {
             groups: HashMap::new(),
             retiring_groups: Vec::new(),
             voices: HashMap::new(),
+            retiring_voices: Vec::new(),
+            next_voice_retirement: 0,
+            voice_node_onsets: HashMap::new(),
+            voice_node_generations: HashMap::new(),
+            voice_retirement_errors: Vec::new(),
             patterns: HashMap::new(),
             melodies: HashMap::new(),
             sequences: HashMap::new(),
@@ -1676,6 +1717,8 @@ impl State {
 
     /// Return a node ID to the pool for reuse.
     pub fn free_node_id(&mut self, id: NodeId) {
+        self.voice_node_onsets.remove(&id);
+        self.voice_node_generations.remove(&id);
         self.node_bus_dependencies.remove(&id);
         self.node_input_bus_dependencies.remove(&id);
         self.node_input_ports.remove(&id);
