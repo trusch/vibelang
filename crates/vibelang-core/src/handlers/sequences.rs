@@ -124,24 +124,7 @@ impl<B: Backend> SequencesHandler<B> {
                             .get(id)
                             .and_then(|p| p.content.steps.first())
                             .and_then(|s| s.params.get(&config.param).copied()),
-                        FadeTarget::Melody(id) => state.melodies.get(id).and_then(|melody| {
-                            // Match ordinary fades: last applied overlay, first
-                            // note's parameter, then the referenced voice default.
-                            melody.fade_overlay.get(&config.param).copied().or_else(|| {
-                                melody
-                                    .content
-                                    .notes
-                                    .first()
-                                    .and_then(|note| note.params.get(&config.param).copied())
-                                    .or_else(|| {
-                                        melody.content.voice.and_then(|voice| {
-                                            state.voices.get(&voice).and_then(|voice| {
-                                                voice.config.params.get(&config.param).copied()
-                                            })
-                                        })
-                                    })
-                            })
-                        }),
+                        FadeTarget::Melody(id) => state.melody_param_value(*id, &config.param),
                     };
 
                     // Get starting value - use explicit `from` or look up current value from state

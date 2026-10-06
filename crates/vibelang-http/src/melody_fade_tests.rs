@@ -790,3 +790,137 @@ mod midi {
         runtime.tick().await;
     }
 }
+
+// Sequence fade clips have their original Instant::now start clock. These
+// regressions drive the public SequenceMessage path without replacing that
+// clock or changing any inherited scheduler/sequence oracle.
+async fn sequence(runtime: &TestRuntime, raw: u32, param: &str, from: Option<f32>, to: f32) {
+    use vibelang_core::{
+        traits::{Clip, SequenceConfig},
+        SequenceId, SequenceMessage,
+    };
+    let mut config = FadeConfig::new(
+        FadeTarget::Melody(MELODY),
+        param,
+        to,
+        vibelang_core::types::Duration::from_beats(4.0),
+    );
+    config.from = from;
+    runtime
+        .send(
+            SequenceMessage::Create {
+                id: SequenceId::new(raw),
+                config: SequenceConfig::new(format!("arrangement {raw}"), Beat::from_f64(8.0))
+                    .with_clip(Clip::fade(config, 0.0))
+                    .with_clip(Clip::melody(MELODY, 0.0, 8.0)),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime
+        .send(
+            SequenceMessage::Start {
+                id: SequenceId::new(raw),
+                looping: false,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn sequence_melody_fade_uses_original_or_explicit_start_and_reaches_real_notes_to_completion()
+{
+    for (from, initial, midpoint, final_value) in
+        [(None, 101.0, 117.0, 133.0), (Some(29.0), 29.0, 45.0, 61.0)]
+    {
+        let (mut runtime, _) = fixture().await;
+        let original = runtime.state().read().await.melodies[&MELODY]
+            .content
+            .clone();
+        sequence(&runtime, 501, "detune", from, final_value).await;
+        assert!(owners(&runtime).await.is_empty());
+        assert!(runtime.backend().notes().is_empty());
+        assert!(!runtime.state().read().await.melodies[&MELODY].playing);
+        runtime.tick().await;
+        let fades = owners(&runtime).await;
+        assert_eq!(fades.len(), 1);
+        assert_eq!(fades[0].0.target, FadeTarget::Melody(MELODY));
+        assert_eq!(fades[0].0.from, from);
+        assert_eq!(fades[0].2, initial);
+        assert_note(&runtime.backend().notes()[0], initial, 440.0);
+        assert_eq!(
+            runtime.state().read().await.melodies[&MELODY].content,
+            original
+        );
+        // Anchor only the recording backend to the actual production-created
+        // owner start before literal elapsed advances; sequence clock stays intact.
+        *runtime.backend().clock.lock().unwrap() = Some(fades[0].1);
+        phase(&mut runtime, 2.0, Duration::from_secs(1)).await;
+        assert_note(&runtime.backend().notes()[1], midpoint, 523.2511);
+        phase(&mut runtime, 4.0, Duration::from_secs(1)).await;
+        assert_note(&runtime.backend().notes()[2], final_value, 659.2551);
+        assert!(owners(&runtime).await.is_empty());
+        phase(&mut runtime, 6.0, Duration::from_secs(1)).await;
+        assert_note(&runtime.backend().notes()[3], final_value, 880.0);
+        assert_eq!(
+            runtime.state().read().await.melodies[&MELODY].content.notes[0].duration,
+            Beat::from_f64(0.5)
+        );
+        assert_eq!(
+            runtime.state().read().await.voices[&VOICE].config.params["detune"],
+            11.0
+        );
+    }
+}
+
+#[tokio::test]
+async fn sequence_melody_fade_restart_reads_last_applied_overlay_instead_of_original_note() {
+    let (mut runtime, app) = fixture().await;
+    start_fade(&app, false, None, 133.0).await;
+    start(&mut runtime, &app, "/melodies/held%20tune/start").await;
+    phase(&mut runtime, 2.0, Duration::from_secs(1)).await;
+    assert_note(&runtime.backend().notes()[1], 117.0, 523.2511);
+    let old = owners(&runtime).await;
+    sequence(&runtime, 502, "detune", None, 117.0).await;
+    assert_eq!(owners(&runtime).await, old);
+    runtime.state().write().await.current_beat = Beat::from_f64(4.0);
+    runtime.tick().await;
+    let fades = owners(&runtime).await;
+    assert_eq!(fades.len(), 1);
+    assert_eq!(fades[0].0.from, None);
+    assert_eq!(fades[0].2, 117.0);
+    assert_eq!(fades[0].0.to, 117.0);
+    assert_note(&runtime.backend().notes()[2], 117.0, 659.2551);
+    assert_eq!(
+        runtime.state().read().await.melodies[&MELODY].content.notes[0].params["detune"],
+        101.0
+    );
+}
+
+#[tokio::test]
+async fn sequence_melody_fade_uses_voice_default_or_absent_zero_and_preserves_unrelated_note_fields(
+) {
+    for (param, expected) in [("detune", 11.0), ("absent", 0.0)] {
+        let (mut runtime, _) = fixture().await;
+        {
+            let mut state = runtime.state().write().await;
+            let content = Arc::make_mut(&mut state.melodies.get_mut(&MELODY).unwrap().content);
+            for note in &mut content.notes {
+                note.params.remove("detune");
+            }
+        }
+        sequence(&runtime, 503, param, None, expected).await;
+        runtime.tick().await;
+        assert_eq!(owners(&runtime).await[0].2, expected);
+        let notes = runtime.backend().notes();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].params[param], expected);
+        assert_eq!(notes[0].params["detune"], 11.0);
+        assert_eq!(notes[0].params["resonance"], 0.25);
+        assert_eq!(notes[0].params["amp"], 0.4);
+        assert_eq!(notes[0].params["freq"], 440.0);
+    }
+}

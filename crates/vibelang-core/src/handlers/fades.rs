@@ -268,30 +268,9 @@ impl<B: Backend> Fades for FadesHandler<B> {
                         })
                     })
                     .unwrap_or(0.0),
-                FadeTarget::Melody(id) => state
-                    .melodies
-                    .get(id)
-                    .and_then(|melody| {
-                        // Restarts use the last applied value. Before any fade,
-                        // use the first note's parameter, then its voice default.
-                        // Heterogeneous note content has no single shared value;
-                        // the first-note convention matches pattern fades.
-                        melody.fade_overlay.get(&config.param).copied().or_else(|| {
-                            melody
-                                .content
-                                .notes
-                                .first()
-                                .and_then(|note| note.params.get(&config.param).copied())
-                                .or_else(|| {
-                                    melody.content.voice.and_then(|voice| {
-                                        state.voices.get(&voice).and_then(|voice| {
-                                            voice.config.params.get(&config.param).copied()
-                                        })
-                                    })
-                                })
-                        })
-                    })
-                    .unwrap_or(0.0),
+                FadeTarget::Melody(id) => {
+                    state.melody_param_value(*id, &config.param).unwrap_or(0.0)
+                }
                 FadeTarget::Effect(id) => state
                     .effects
                     .get(id)

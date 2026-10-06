@@ -1738,6 +1738,26 @@ impl Default for State {
 }
 
 impl State {
+    /// Shared current-value convention for melody fade starts: last applied
+    /// overlay, first note's parameter, then the referenced voice default.
+    pub(crate) fn melody_param_value(&self, id: MelodyId, param: &str) -> Option<f32> {
+        let melody = self.melodies.get(&id)?;
+        melody.fade_overlay.get(param).copied().or_else(|| {
+            melody
+                .content
+                .notes
+                .first()
+                .and_then(|note| note.params.get(param).copied())
+                .or_else(|| {
+                    melody.content.voice.and_then(|voice| {
+                        self.voices
+                            .get(&voice)
+                            .and_then(|voice| voice.config.params.get(param).copied())
+                    })
+                })
+        })
+    }
+
     /// Create a new empty state.
     pub fn new() -> Self {
         Self::default()
