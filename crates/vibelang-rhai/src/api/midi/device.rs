@@ -154,6 +154,8 @@ impl MidiDevice {
     ///
     /// When a voice is configured with `.on(midi_device)` and this device has
     /// a default note set, pattern triggers will send this note to the MIDI device.
+    /// Explicit pattern, melody and live notes override this default.
+    /// Invalid note numbers, names and types return an error.
     ///
     /// # Arguments
     /// * `note` - Note name (e.g., "A3", "C#4") or MIDI note number (0-127)
@@ -168,6 +170,20 @@ impl MidiDevice {
         let note_num = if note.is_int() {
             Self::output_value("MidiDevice.note", "note", note.as_int().unwrap(), 0, 127)? as u8
         } else {
+            if note.is_string() {
+                let name = note.clone().into_string().unwrap();
+                let octave: String = name
+                    .trim()
+                    .chars()
+                    .skip(1)
+                    .skip_while(|c| matches!(*c, '#' | '♯' | 'b' | '♭'))
+                    .collect();
+                // The shared parser defaults unparseable octave text to 4.
+                // Device defaults must reject that text before conversion.
+                if !octave.is_empty() && octave.parse::<i8>().is_err() {
+                    return Err(format!("MidiDevice.note(): invalid note name {name:?}").into());
+                }
+            }
             note_number(note, "MidiDevice.note()")?
         };
         self.default_note = Some(note_num);

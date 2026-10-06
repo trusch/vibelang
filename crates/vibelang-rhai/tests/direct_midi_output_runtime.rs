@@ -1876,7 +1876,14 @@ async fn scheduled_device_default_note_without_explicit_step_note_reaches_actual
 
 #[tokio::test]
 async fn device_default_note_names_and_numbers_preserve_channel_velocity_gate_and_cc() {
-    for (value, note) in [("\"G4\"", 67), ("0", 0), ("127", 127)] {
+    for (value, note) in [
+        ("\"G4\"", 67),
+        ("\"C\"", 60),
+        ("\"g♯+4\"", 68),
+        ("\"Bb3\"", 58),
+        ("0", 0),
+        ("127", 127),
+    ] {
         let state = discovered_engine(discovery(&["Synth"], &["Other", "Synth"]))
             .execute(&format!(
                 r#"
@@ -2260,7 +2267,21 @@ fn current_voice_default_note_survives_stale_handles_and_clears_on_source_replac
 #[tokio::test]
 async fn invalid_device_default_notes_error_without_replacing_a_good_scheduled_default() {
     for value in [
-        "-1", "128", "\"H4\"", "\"G#9\"", "\"C-2\"", "\"\"", "true", "67.0", "[]", "#{}",
+        "-1",
+        "128",
+        "\"H4\"",
+        "\"G#9\"",
+        "\"C-2\"",
+        "\"\"",
+        "true",
+        "67.0",
+        "[]",
+        "#{}",
+        "\"Cgarbage\"",
+        "\"G4trailing\"",
+        "\"C+\"",
+        "\"CB4\"",
+        "\"C999\"",
     ] {
         let mut engine = discovered_engine(discovery(&["Synth"], &["Other", "Synth"]));
         let error = engine
