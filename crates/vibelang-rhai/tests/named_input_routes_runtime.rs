@@ -5,6 +5,7 @@
 //! committed core runtime state. Unit coverage already proves the Rhai surface
 //! and dispatcher in isolation; this pins the seam between them.
 
+use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -30,9 +31,12 @@ impl std::fmt::Display for MockError {
 
 impl std::error::Error for MockError {}
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct SynthCreate {
+    node: NodeId,
     def: String,
+    target: NodeId,
+    action: AddAction,
     params: ParamMap,
 }
 
@@ -43,15 +47,47 @@ struct ParamMapCall {
     bus: u32,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+enum BackendEvent {
+    CreateSynth(SynthCreate),
+    CreateGroup(NodeId, NodeId, AddAction),
+    Map(ParamMapCall),
+    Unmap(ParamMapCall),
+    Free(NodeId),
+    Sync,
+}
+
+impl BackendEvent {
+    fn identity_node(&self) -> Option<NodeId> {
+        match self {
+            Self::CreateSynth(create) => Some(create.node),
+            Self::CreateGroup(node, _, _) | Self::Free(node) => Some(*node),
+            _ => None,
+        }
+    }
+
+    fn mapping(&self) -> Option<&ParamMapCall> {
+        match self {
+            Self::Map(call) | Self::Unmap(call) => Some(call),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 struct RecordingBackend {
     creates: Mutex<Vec<SynthCreate>>,
     frees: Mutex<Vec<NodeId>>,
     maps: Mutex<Vec<ParamMapCall>>,
+    events: Mutex<Vec<BackendEvent>>,
     fail_next_input_link_create: AtomicBool,
 }
 
 impl RecordingBackend {
+    fn events(&self) -> Vec<BackendEvent> {
+        self.events.lock().unwrap().clone()
+    }
+
     fn synth_creates(&self) -> Vec<SynthCreate> {
         self.creates.lock().unwrap().clone()
     }
@@ -81,9 +117,9 @@ impl Backend for RecordingBackend {
     async fn create_synth(
         &self,
         def: &str,
-        _node: NodeId,
-        _target: NodeId,
-        _action: AddAction,
+        node: NodeId,
+        target: NodeId,
+        action: AddAction,
         params: &ParamMap,
     ) -> Result<(), Self::Error> {
         if def.starts_with("input_link_")
@@ -93,24 +129,42 @@ impl Backend for RecordingBackend {
         {
             return Err(MockError);
         }
-        self.creates.lock().unwrap().push(SynthCreate {
+        let create = SynthCreate {
+            node,
             def: def.to_string(),
+            target,
+            action,
             params: params.clone(),
-        });
+        };
+        self.events
+            .lock()
+            .unwrap()
+            .push(BackendEvent::CreateSynth(create.clone()));
+        self.creates.lock().unwrap().push(create);
         Ok(())
     }
 
     async fn create_group(
         &self,
-        _node: NodeId,
-        _target: NodeId,
-        _action: AddAction,
+        node: NodeId,
+        target: NodeId,
+        action: AddAction,
     ) -> Result<(), Self::Error> {
+        self.events
+            .lock()
+            .unwrap()
+            .push(BackendEvent::CreateGroup(node, target, action));
         Ok(())
     }
 
     async fn free_node(&self, node: NodeId) -> Result<(), Self::Error> {
+        self.events.lock().unwrap().push(BackendEvent::Free(node));
         self.frees.lock().unwrap().push(node);
+        Ok(())
+    }
+
+    async fn sync(&self) -> Result<(), Self::Error> {
+        self.events.lock().unwrap().push(BackendEvent::Sync);
         Ok(())
     }
 
@@ -128,11 +182,17 @@ impl Backend for RecordingBackend {
         param: &str,
         bus: u32,
     ) -> Result<(), Self::Error> {
-        self.maps.lock().unwrap().push(ParamMapCall {
+        let call = ParamMapCall {
             node,
             param: param.to_string(),
             bus,
+        };
+        self.events.lock().unwrap().push(if bus == u32::MAX {
+            BackendEvent::Unmap(call.clone())
+        } else {
+            BackendEvent::Map(call.clone())
         });
+        self.maps.lock().unwrap().push(call);
         Ok(())
     }
 
@@ -168,6 +228,150 @@ impl Backend for RecordingBackend {
     fn current_time(&self) -> Instant {
         Instant::now()
     }
+}
+
+fn expected_fan_in_summer(
+    node: NodeId,
+    target: NodeId,
+    out_bus: u32,
+    sources: &[(u32, f32, f32)],
+) -> SynthCreate {
+    let mut params = ParamMap::new();
+    params.insert("baseline".to_string(), 220.0);
+    params.insert("out_bus".to_string(), out_bus as f32);
+    for (letter, (bus, scale, offset)) in ['a', 'b'].into_iter().zip(sources) {
+        params.insert(format!("in_{letter}"), *bus as f32);
+        params.insert(format!("scale_{letter}"), *scale);
+        params.insert(format!("offset_{letter}"), *offset);
+    }
+    SynthCreate {
+        node,
+        def: format!("param_kr_modulate_{}", sources.len()),
+        target,
+        action: AddAction::Tail,
+        params,
+    }
+}
+
+fn verify_fan_in_replacement(
+    events: &[BackendEvent],
+    checkpoint: usize,
+    initial: &SynthCreate,
+    current: &SynthCreate,
+    old_map: &ParamMapCall,
+    new_map: &ParamMapCall,
+) -> Result<usize, &'static str> {
+    let before = events.get(..checkpoint).ok_or("invalid checkpoint")?;
+    if initial.def != "param_kr_modulate_2" || current.def != "param_kr_modulate_1" {
+        return Err("replacement must shrink arity 2 to 1");
+    }
+    if old_map.node != new_map.node || old_map.param != new_map.param {
+        return Err("replacement changed target reader");
+    }
+    let initial_event = before
+        .iter()
+        .enumerate()
+        .rfind(|(_, event)| event.identity_node() == Some(initial.node));
+    let Some((initial_creation, BackendEvent::CreateSynth(actual_initial))) = initial_event else {
+        return Err("initial summer is not the latest live incarnation");
+    };
+    if actual_initial != initial {
+        return Err("initial summer is not the latest live incarnation");
+    }
+    let reader_mapping = |event: &BackendEvent| {
+        event
+            .mapping()
+            .is_some_and(|call| call.node == old_map.node && call.param == old_map.param)
+    };
+    let initial_mapping = before
+        .iter()
+        .enumerate()
+        .rfind(|(_, event)| reader_mapping(event));
+    if !initial_mapping.is_some_and(|(index, event)| {
+        index > initial_creation && *event == BackendEvent::Map(old_map.clone())
+    }) {
+        return Err("initial reader mapping mismatch");
+    }
+    let frees: Vec<_> = events
+        .iter()
+        .enumerate()
+        .skip(checkpoint)
+        .filter(|(_, event)| **event == BackendEvent::Free(initial.node))
+        .map(|(index, _)| index)
+        .collect();
+    if frees.len() != 1 {
+        return Err("old summer must be freed exactly once after checkpoint");
+    }
+    let free = frees[0];
+    if events[checkpoint..free]
+        .iter()
+        .any(|event| event.identity_node() == Some(initial.node))
+    {
+        return Err("old incarnation replaced before retirement");
+    }
+    let unmap = events[checkpoint..free]
+        .iter()
+        .rposition(|event| reader_mapping(event))
+        .map(|index| checkpoint + index)
+        .ok_or("missing old reader unmap before free")?;
+    if events[unmap]
+        != BackendEvent::Unmap(ParamMapCall {
+            bus: u32::MAX,
+            ..old_map.clone()
+        })
+    {
+        return Err("old reader was not unmapped before free");
+    }
+    if !events[unmap + 1..free].contains(&BackendEvent::Sync) {
+        return Err("missing pre-free fence after unmap");
+    }
+    let (creation, event) = events
+        .iter()
+        .enumerate()
+        .rfind(|(_, event)| event.identity_node() == Some(current.node))
+        .ok_or("current registry node has no identity event")?;
+    let BackendEvent::CreateSynth(actual) = event else {
+        return Err("current registry node is not a live synth");
+    };
+    if creation < checkpoint {
+        return Err("current registry points to stale creation before checkpoint");
+    }
+    if actual.def != current.def {
+        return Err("current summer definition mismatch");
+    }
+    if actual.target != current.target || actual.action != current.action {
+        return Err("current summer placement mismatch");
+    }
+    if actual.params != current.params {
+        return Err("current summer params mismatch");
+    }
+    if creation <= free {
+        return Err("replacement created before old retirement");
+    }
+    if !events[free + 1..creation].contains(&BackendEvent::Sync) {
+        return Err("missing post-free fence before replacement creation");
+    }
+    if events[checkpoint..creation].iter().any(|event| {
+        event.identity_node() == Some(current.node) && *event != BackendEvent::Free(initial.node)
+    }) {
+        return Err("ambiguous intervening current-node incarnation");
+    }
+    if current.node != initial.node
+        && events[free + 1..]
+            .iter()
+            .any(|event| event.identity_node() == Some(initial.node))
+    {
+        return Err("old summer is live again under another incarnation");
+    }
+    let (mapping, event) = events
+        .iter()
+        .enumerate()
+        .rfind(|(_, event)| reader_mapping(event))
+        .ok_or("missing current reader mapping")?;
+    if mapping <= creation || *event != BackendEvent::Map(new_map.clone()) {
+        return Err("current reader mapping must follow replacement creation");
+    }
+    Ok(creation)
 }
 
 fn fnv1a_id(name: &str) -> u32 {
@@ -954,6 +1158,65 @@ async fn script_target_first_fan_in_shrinks_without_entity_changes() {
     assert_eq!(fan_in_create.params.get("scale_a"), Some(&30.0));
     assert_eq!(fan_in_create.params.get("scale_b"), Some(&40.0));
 
+    let (summer_group, target_node, source_nodes, source_buses, old_bus, voice_count) = {
+        let state = runtime.state().read().await;
+        let target = VoiceId::new(fnv1a_id("cv_param_fanin_sine"));
+        let summer = &state.param_summers[&(ParamRouteTarget::Voice(target), "freq".to_string())];
+        let source_buses: Vec<_> = ["cv_param_fanin_a", "cv_param_fanin_b"]
+            .iter()
+            .map(|name| {
+                state.voices[&VoiceId::new(fnv1a_id(name))]
+                    .output_buses
+                    .iter()
+                    .find(|(port, _)| port == "out")
+                    .expect("fan-in source must have its authored kr output")
+                    .1
+                    .raw()
+            })
+            .collect();
+        assert_eq!(summer.sources[0].bus.raw(), source_buses[0]);
+        assert_eq!(summer.sources[1].bus.raw(), source_buses[1]);
+        assert_eq!(summer.sources[0].scale, 30.0);
+        assert_eq!(summer.sources[1].scale, 40.0);
+        assert_eq!(summer.sources[0].offset, 0.0);
+        assert_eq!(summer.sources[1].offset, 0.0);
+        (
+            state.param_summer_group.expect("summer group must exist"),
+            active_voice_node(&state, "cv_param_fanin_sine"),
+            [
+                active_voice_node(&state, "cv_param_fanin_a"),
+                active_voice_node(&state, "cv_param_fanin_b"),
+            ],
+            source_buses,
+            summer.bus.raw(),
+            state.voices.len(),
+        )
+    };
+    let initial_create = expected_fan_in_summer(
+        first_summer,
+        summer_group,
+        old_bus,
+        &[(source_buses[0], 30.0, 0.0), (source_buses[1], 40.0, 0.0)],
+    );
+    assert_eq!(fan_in_create, initial_create);
+    let old_map = ParamMapCall {
+        node: target_node,
+        param: "freq".to_string(),
+        bus: old_bus,
+    };
+    let initial_events = runtime.backend().events();
+    assert_eq!(
+        initial_events
+            .iter()
+            .rfind(|event| event.identity_node() == Some(summer_group)),
+        Some(&BackendEvent::CreateGroup(
+            summer_group,
+            NodeId::new(0),
+            AddAction::Head,
+        )),
+    );
+    let checkpoint = initial_events.len();
+
     let one_source = r#"
         let a = voice("cv_param_fanin_a")
             .synth("cv_param_fanin_source")
@@ -972,6 +1235,13 @@ async fn script_target_first_fan_in_shrinks_without_entity_changes() {
     "#;
     apply_script(&mut runtime, one_source).await;
 
+    let events = runtime.backend().events();
+    // Direct writes retain the actual trace even for a passing unfiltered run.
+    writeln!(
+        std::io::stderr().lock(),
+        "FAN_IN_SUMMER_LIFETIME checkpoint={checkpoint} initial={initial_create:?} old_map={old_map:?} events={events:#?}"
+    )
+    .expect("actual fan-in lifetime trace must be recorded");
     {
         let state = runtime.state().read().await;
         let target = VoiceId::new(fnv1a_id("cv_param_fanin_sine"));
@@ -980,10 +1250,55 @@ async fn script_target_first_fan_in_shrinks_without_entity_changes() {
             .get(&(ParamRouteTarget::Voice(target), "freq".to_string()))
             .expect("shrunk BEND route should still have one summer");
         assert_eq!(summer.sources.len(), 1);
-        assert_ne!(
-            summer.node, first_summer,
-            "route-only shrink should respawn arity-1 summer"
+        assert_eq!(state.voices.len(), voice_count);
+        assert_eq!(state.param_summer_group, Some(summer_group));
+        assert_eq!(
+            active_voice_node(&state, "cv_param_fanin_sine"),
+            target_node
         );
+        assert_eq!(
+            active_voice_node(&state, "cv_param_fanin_a"),
+            source_nodes[0]
+        );
+        assert_eq!(
+            active_voice_node(&state, "cv_param_fanin_b"),
+            source_nodes[1]
+        );
+        assert!(events[checkpoint..].iter().all(|event| {
+            event.identity_node().is_none_or(|node| {
+                ![summer_group, target_node, source_nodes[0], source_nodes[1]].contains(&node)
+            })
+        }));
+        assert_eq!(summer.sources[0].bus.raw(), source_buses[0]);
+        assert_eq!(summer.sources[0].scale, 30.0);
+        assert_eq!(summer.sources[0].offset, 0.0);
+        let current_create = expected_fan_in_summer(
+            summer.node,
+            summer_group,
+            summer.bus.raw(),
+            &[(source_buses[0], 30.0, 0.0)],
+        );
+        let new_map = ParamMapCall {
+            node: target_node,
+            param: "freq".to_string(),
+            bus: summer.bus.raw(),
+        };
+        let replacement = verify_fan_in_replacement(
+            &events,
+            checkpoint,
+            &initial_create,
+            &current_create,
+            &old_map,
+            &new_map,
+        );
+        writeln!(
+            std::io::stderr().lock(),
+            "FAN_IN_SUMMER_CURRENT registry={summer:?} current={current_create:?} map={new_map:?} reused_numeric_id={} replacement_event={replacement:?}",
+            summer.node == first_summer,
+        )
+        .expect("actual current summer association must be recorded");
+        replacement
+            .expect("route-only shrink must retire and recreate the actual summer incarnation");
     }
     assert!(
         runtime.backend().freed_nodes().contains(&first_summer),
@@ -1714,4 +2029,317 @@ async fn script_named_input_route_create_failure_retries_on_no_change_reload() {
         1,
         "no-change reload should retry and eventually create the missing input link"
     );
+}
+
+mod fan_in_lifetime_regressions {
+    use super::*;
+
+    struct Fixture {
+        events: Vec<BackendEvent>,
+        checkpoint: usize,
+        initial: SynthCreate,
+        current: SynthCreate,
+        old_map: ParamMapCall,
+        new_map: ParamMapCall,
+    }
+
+    impl Fixture {
+        fn new(current_node: u32) -> Self {
+            let initial = expected_fan_in_summer(
+                NodeId::new(1009),
+                NodeId::new(1002),
+                160,
+                &[(150, 30.0, 0.0), (151, 40.0, 0.0)],
+            );
+            let current = expected_fan_in_summer(
+                NodeId::new(current_node),
+                initial.target,
+                161,
+                &[(150, 30.0, 0.0)],
+            );
+            let old_map = ParamMapCall {
+                node: NodeId::new(1008),
+                param: "freq".to_string(),
+                bus: 160,
+            };
+            let new_map = ParamMapCall {
+                bus: 161,
+                ..old_map.clone()
+            };
+            Self {
+                events: vec![
+                    BackendEvent::CreateSynth(initial.clone()),
+                    BackendEvent::Map(old_map.clone()),
+                    BackendEvent::Unmap(ParamMapCall {
+                        bus: u32::MAX,
+                        ..old_map.clone()
+                    }),
+                    BackendEvent::Sync,
+                    BackendEvent::Free(initial.node),
+                    BackendEvent::Sync,
+                    BackendEvent::CreateSynth(current.clone()),
+                    BackendEvent::Map(new_map.clone()),
+                ],
+                checkpoint: 2,
+                initial,
+                current,
+                old_map,
+                new_map,
+            }
+        }
+
+        fn verify(&self) -> Result<usize, &'static str> {
+            verify_fan_in_replacement(
+                &self.events,
+                self.checkpoint,
+                &self.initial,
+                &self.current,
+                &self.old_map,
+                &self.new_map,
+            )
+        }
+    }
+
+    #[test]
+    fn accepts_ordered_recreation_with_reused_or_distinct_numeric_ids() {
+        for node in [1009, 1010] {
+            assert_eq!(Fixture::new(node).verify(), Ok(6));
+        }
+    }
+
+    #[test]
+    fn rejects_missing_duplicate_or_premature_old_free() {
+        let mut fixture = Fixture::new(1009);
+        fixture.events.remove(4);
+        assert_eq!(
+            fixture.verify(),
+            Err("old summer must be freed exactly once after checkpoint")
+        );
+        let mut fixture = Fixture::new(1009);
+        fixture
+            .events
+            .insert(5, BackendEvent::Free(fixture.initial.node));
+        assert_eq!(
+            fixture.verify(),
+            Err("old summer must be freed exactly once after checkpoint")
+        );
+        let mut fixture = Fixture::new(1009);
+        fixture.events.swap(2, 4);
+        assert_eq!(
+            fixture.verify(),
+            Err("missing old reader unmap before free")
+        );
+    }
+
+    #[test]
+    fn rejects_missing_or_misordered_unmap_and_fences() {
+        let mut fixture = Fixture::new(1009);
+        fixture.events.remove(2);
+        assert_eq!(
+            fixture.verify(),
+            Err("missing old reader unmap before free")
+        );
+        for index in [3, 5] {
+            let mut fixture = Fixture::new(1009);
+            fixture.events.remove(index);
+            assert_eq!(
+                fixture.verify(),
+                Err(if index == 3 {
+                    "missing pre-free fence after unmap"
+                } else {
+                    "missing post-free fence before replacement creation"
+                })
+            );
+        }
+        let mut fixture = Fixture::new(1009);
+        fixture.events.swap(2, 3);
+        assert_eq!(fixture.verify(), Err("missing pre-free fence after unmap"));
+        let mut fixture = Fixture::new(1009);
+        fixture.events.swap(5, 6);
+        assert_eq!(
+            fixture.verify(),
+            Err("missing post-free fence before replacement creation")
+        );
+        let mut fixture = Fixture::new(1010);
+        fixture.events.swap(4, 6);
+        assert_eq!(
+            fixture.verify(),
+            Err("replacement created before old retirement")
+        );
+    }
+
+    #[test]
+    fn rejects_wrong_current_identity_definition_placement_or_params() {
+        let mut fixture = Fixture::new(1009);
+        fixture.current.node = NodeId::new(1999);
+        assert_eq!(
+            fixture.verify(),
+            Err("current registry node has no identity event")
+        );
+        for (field, error) in [
+            ("definition", "current summer definition mismatch"),
+            ("target", "current summer placement mismatch"),
+            ("action", "current summer placement mismatch"),
+            ("baseline", "current summer params mismatch"),
+            ("scale_a", "current summer params mismatch"),
+            ("offset_a", "current summer params mismatch"),
+            ("in_a", "current summer params mismatch"),
+            ("out_bus", "current summer params mismatch"),
+            ("in_b", "current summer params mismatch"),
+        ] {
+            let mut fixture = Fixture::new(1009);
+            let BackendEvent::CreateSynth(create) = &mut fixture.events[6] else {
+                unreachable!();
+            };
+            match field {
+                "definition" => create.def = "param_kr_modulate_2".to_string(),
+                "target" => create.target = NodeId::new(9999),
+                "action" => create.action = AddAction::Head,
+                param => {
+                    create.params.insert(param.to_string(), -1.0);
+                }
+            }
+            assert_eq!(fixture.verify(), Err(error), "{field}");
+        }
+    }
+
+    #[test]
+    fn rejects_stale_creation_and_newer_incompatible_identity_events() {
+        let mut fixture = Fixture::new(1010);
+        let creation = fixture.events.remove(6);
+        fixture.events.insert(0, creation);
+        fixture.checkpoint += 1;
+        assert_eq!(
+            fixture.verify(),
+            Err("current registry points to stale creation before checkpoint")
+        );
+        for ending in [
+            BackendEvent::Free(NodeId::new(1010)),
+            BackendEvent::CreateGroup(NodeId::new(1010), NodeId::new(0), AddAction::Tail),
+        ] {
+            let mut fixture = Fixture::new(1010);
+            fixture.events.push(ending);
+            assert_eq!(
+                fixture.verify(),
+                Err("current registry node is not a live synth")
+            );
+        }
+        let mut fixture = Fixture::new(1009);
+        let mut wrong = fixture.current.clone();
+        wrong.def = "param_kr_modulate_2".to_string();
+        fixture.events.push(BackendEvent::CreateSynth(wrong));
+        assert_eq!(fixture.verify(), Err("current summer definition mismatch"));
+        let mut fixture = Fixture::new(1009);
+        fixture
+            .events
+            .push(BackendEvent::CreateSynth(fixture.current.clone()));
+        assert_eq!(
+            fixture.verify(),
+            Err("ambiguous intervening current-node incarnation")
+        );
+    }
+
+    #[test]
+    fn rejects_stale_or_wrong_reader_mapping() {
+        let mut fixture = Fixture::new(1009);
+        fixture.events.swap(6, 7);
+        assert_eq!(
+            fixture.verify(),
+            Err("current reader mapping must follow replacement creation")
+        );
+        for field in ["node", "param", "bus", "unmap"] {
+            let mut fixture = Fixture::new(1009);
+            let mut wrong = fixture.new_map.clone();
+            match field {
+                "node" => wrong.node = NodeId::new(9999),
+                "param" => wrong.param = "amp".to_string(),
+                "bus" => wrong.bus = fixture.old_map.bus,
+                _ => wrong.bus = u32::MAX,
+            }
+            fixture.events[7] = if field == "unmap" {
+                BackendEvent::Unmap(wrong)
+            } else {
+                BackendEvent::Map(wrong)
+            };
+            assert_eq!(
+                fixture.verify(),
+                Err("current reader mapping must follow replacement creation"),
+                "{field}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_stale_initial_incarnation_or_mapping() {
+        let mut fixture = Fixture::new(1010);
+        fixture
+            .events
+            .insert(1, BackendEvent::Free(fixture.initial.node));
+        fixture.checkpoint += 1;
+        assert_eq!(
+            fixture.verify(),
+            Err("initial summer is not the latest live incarnation")
+        );
+        let mut fixture = Fixture::new(1010);
+        fixture.events.swap(0, 1);
+        assert_eq!(fixture.verify(), Err("initial reader mapping mismatch"));
+    }
+
+    #[tokio::test]
+    async fn backend_records_successful_calls_in_order_without_changing_legacy_capture() {
+        let backend = RecordingBackend::default();
+        let fixture = Fixture::new(1009);
+        backend
+            .create_synth(
+                &fixture.initial.def,
+                fixture.initial.node,
+                fixture.initial.target,
+                fixture.initial.action,
+                &fixture.initial.params,
+            )
+            .await
+            .unwrap();
+        for call in [
+            &fixture.old_map,
+            &ParamMapCall {
+                bus: u32::MAX,
+                ..fixture.old_map.clone()
+            },
+        ] {
+            backend
+                .map_param_to_bus(call.node, &call.param, call.bus)
+                .await
+                .unwrap();
+        }
+        backend.sync().await.unwrap();
+        backend.retire_node(fixture.initial.node).await.unwrap();
+        assert_eq!(backend.events(), fixture.events[..6]);
+        assert_eq!(backend.synth_creates(), vec![fixture.initial.clone()]);
+        assert_eq!(backend.freed_nodes(), vec![fixture.initial.node]);
+        assert_eq!(backend.param_maps().len(), 2);
+        backend.fail_next_input_link_create();
+        assert!(backend
+            .create_synth(
+                "input_link_1",
+                NodeId::new(1999),
+                NodeId::new(0),
+                AddAction::Tail,
+                &ParamMap::new()
+            )
+            .await
+            .is_err());
+        assert_eq!(backend.events(), fixture.events[..6]);
+        backend
+            .create_group(NodeId::new(2000), NodeId::new(0), AddAction::Head)
+            .await
+            .unwrap();
+        assert_eq!(
+            backend.events().last(),
+            Some(&BackendEvent::CreateGroup(
+                NodeId::new(2000),
+                NodeId::new(0),
+                AddAction::Head
+            ))
+        );
+    }
 }
