@@ -544,6 +544,59 @@ async fn website_arrangement_explicit_extent_preserves_strict_apply_validation()
                     .iter()
                     .map(|(id, m)| (*id, m.config()))
                     .collect::<std::collections::HashMap<_, _>>(),
+                // Reload-oriented config equality tolerates small float changes.
+                // Snapshot content leaves exactly, preserving entity keys and order.
+                live.patterns
+                    .iter()
+                    .map(|(id, p)| {
+                        (
+                            *id,
+                            (
+                                p.content.swing.to_bits(),
+                                p.content
+                                    .steps
+                                    .iter()
+                                    .map(|step| {
+                                        (
+                                            step.beat.raw(),
+                                            step.params
+                                                .iter()
+                                                .map(|(key, value)| (key.clone(), value.to_bits()))
+                                                .collect::<std::collections::HashMap<_, _>>(),
+                                        )
+                                    })
+                                    .collect::<Vec<_>>(),
+                            ),
+                        )
+                    })
+                    .collect::<std::collections::HashMap<_, _>>(),
+                live.melodies
+                    .iter()
+                    .map(|(id, m)| {
+                        (
+                            *id,
+                            (
+                                m.content.swing.to_bits(),
+                                m.content
+                                    .notes
+                                    .iter()
+                                    .map(|note| {
+                                        (
+                                            note.beat.raw(),
+                                            note.note,
+                                            note.velocity.to_bits(),
+                                            note.duration.raw(),
+                                            note.params
+                                                .iter()
+                                                .map(|(key, value)| (key.clone(), value.to_bits()))
+                                                .collect::<std::collections::HashMap<_, _>>(),
+                                        )
+                                    })
+                                    .collect::<Vec<_>>(),
+                            ),
+                        )
+                    })
+                    .collect::<std::collections::HashMap<_, _>>(),
             ),
             (
                 live.current_routes.clone(),
