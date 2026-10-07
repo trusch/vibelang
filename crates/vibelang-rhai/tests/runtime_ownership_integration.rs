@@ -1258,7 +1258,7 @@ async fn schema_advance_and_late_readers_pin_original_input_and_param_buses_unti
     let old_config = runtime.state().read().await.voices[&reader].config.clone();
     let old_node = runtime.state().read().await.voices[&reader].active_nodes[0];
     let old_input = runtime.state().read().await.voices[&reader].input_buses[0].1;
-    let input_param = vibelang_dsp::input_bus_param_name(0);
+    let input_param = vibelang_dsp::builder::input_bus_param_name(0);
     assert_eq!(
         backend.nodes()[&old_node].params[&input_param],
         old_input.raw() as f32
