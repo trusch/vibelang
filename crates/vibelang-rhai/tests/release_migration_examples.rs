@@ -13,6 +13,20 @@ use std::time::Duration;
 use vibelang_core::handlers::{InputRouteSrc, ParamRouteTarget, RouteDest};
 use vibelang_core::reload::ScriptState;
 
+async fn wait_for_synth(f: &mut Fixture, name: &str) {
+    tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            f.runtime.tick().await;
+            if !f.synths(name).is_empty() {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("production scheduler did not create {name}"));
+}
+
 #[tokio::test]
 async fn historical_before_rejects_and_import_migrations_match_actual_v040_tag() {
     let _serial = SERIAL.lock().await;
@@ -284,6 +298,9 @@ async fn tutorial22_file_handles_materialize_and_raw_sample_getters_still_reject
     );
     f.backend.clear();
     f.play(0.0).await;
+    // Apply already schedules the downbeat. Observe the next real event after
+    // clearing those calls, rather than assuming play resets its watermark.
+    wait_for_synth(&mut f, "sample_voice").await;
     assert!(f.backend.calls().iter().any(|c| matches!(c, Call::Synth(name, _, _, p, _) if name.starts_with("sample_voice") && p.contains_key("bufnum"))));
     for getter in ["bufnum", "buffer_id"] {
         let path = f.assets.write(
@@ -350,6 +367,214 @@ async fn corrected_morphagene_whole_example_uses_one_shared_scratch_buffer_and_m
         .iter()
         .any(|c| matches!(c, Call::Alloc(..))
             || matches!(c, Call::Synth(name, ..) if name == "morphagene_reel_fill")));
+}
+
+#[tokio::test]
+async fn morphagene_loop_effect_requires_explicit_apply_and_uses_its_group_bus() {
+    let _serial = SERIAL.lock().await;
+    let script = source("examples/morphagene_loop.vibe");
+    let terminal = ".param(\"mix\", 0.35)\n        .apply();";
+    assert_eq!(script.matches(terminal).count(), 1);
+    // Reconstruct the R10 chain from the exact shipped file as a negative.
+    let before = script.replace(terminal, ".param(\"mix\", 0.35);");
+    let mut f = Fixture::new().await;
+    let unregistered = f.evaluate(&before);
+    assert!(unregistered.effects.is_empty());
+    f.apply(unregistered).await;
+    assert!(f.synths("hall_reverb").is_empty());
+
+    let registered = f.evaluate(&script);
+    assert_eq!(registered.effects.len(), 1);
+    let (id, effect) = registered.effects.iter().next().unwrap();
+    let (id, group) = (*id, effect.group);
+    assert_eq!(effect.name, "morph_verb");
+    assert_eq!(registered.groups[&group].effects, [id]);
+    f.backend.clear();
+    f.apply(registered).await;
+    let creations = f.synths("hall_reverb");
+    assert_eq!(creations.len(), 1);
+    let live = f.runtime.state().read().await;
+    let (node, params, _) = &creations[0];
+    assert_eq!(*node, live.effects[&id].node_id);
+    let bus = live.groups[&group].audio_bus.raw() as f32;
+    for (key, expected) in [
+        ("size", 0.7),
+        ("decay", 0.6),
+        ("damping", 0.4),
+        ("mix", 0.35),
+        ("__fx_bus_in", bus),
+        ("__fx_bus_out", bus),
+    ] {
+        assert_eq!(params[key], expected, "{key}");
+    }
+}
+
+#[tokio::test]
+async fn selected_mono_input_rejects_array_indexing_and_accepts_scalar_signal() {
+    let _serial = SERIAL.lock().await;
+    let script = fence(
+        "RELEASE_NOTES.md",
+        "### Selected inputs and additive group sends",
+        0,
+    );
+    let body = "rlpf_ar(p.inputs[\"in\"], p.cutoff, 0.4)";
+    assert_eq!(script.matches(body).count(), 1);
+    let before = script.replace(body, "[rlpf_ar(p.inputs[\"in\"][0], p.cutoff, 0.4)]");
+    let mut f = Fixture::new().await;
+    f.engine.compile(&before).unwrap();
+    let path = f.assets.write("indexed-mono.vibe", &before);
+    let error = f.engine.execute_file(path).unwrap_err().to_string();
+    assert!(
+        error.contains("Indexer unavailable") && error.contains("NodeRef [i64]"),
+        "{error}"
+    );
+    assert!(f.backend.calls().is_empty());
+    check_input(&script, "target", "left", 1).await;
+}
+
+#[tokio::test]
+async fn website_arrangement_explicit_extent_preserves_strict_apply_validation() {
+    use vibelang_core::{Error, ReloadMessage, SyncMessage};
+    let _serial = SERIAL.lock().await;
+    let script = extracted("web")
+        .into_iter()
+        .find(|(id, _)| id == "CodeDemo.jsx/arrangement")
+        .unwrap()
+        .1;
+    let extent = "    .loop_bars(8)\n";
+    assert_eq!(script.matches(extent).count(), 1);
+    let mut f = Fixture::new().await;
+    let valid = f.evaluate(&script);
+    let sequence = *valid.sequences.keys().next().unwrap();
+    f.apply(valid).await;
+    assert_eq!(
+        f.runtime.state().read().await.sequences[&sequence]
+            .config
+            .length
+            .to_f64(),
+        32.0
+    );
+
+    let before = f.evaluate(&script.replace(extent, ""));
+    assert_eq!(before.sequences[&sequence].length.to_f64(), 16.0);
+    assert_eq!(before.sequences[&sequence].clips.len(), 3);
+    f.runtime
+        .send(ReloadMessage::Apply { state: before }.into())
+        .await
+        .unwrap();
+    let (notify, mut result) = tokio::sync::oneshot::channel();
+    f.runtime
+        .send(SyncMessage::SyncAndNotify { notify }.into())
+        .await
+        .unwrap();
+    let error = tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            f.runtime.tick().await;
+            match result.try_recv() {
+                Ok(result) => return result.unwrap_err(),
+                Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {
+                    tokio::task::yield_now().await
+                }
+                Err(error) => panic!("public receipt dropped: {error}"),
+            }
+        }
+    })
+    .await
+    .expect("bounded actual validation failure receipt");
+    let Error::OperationsFailed { failures } = error else {
+        panic!("expected public operation failure, got {error:?}");
+    };
+    assert_eq!(failures.len(), 1);
+    let Error::ReloadFailed {
+        phase,
+        live_graph_may_have_changed,
+        completed_phases,
+        source,
+    } = &failures[0]
+    else {
+        panic!("expected reload failure, got {failures:?}");
+    };
+    assert_eq!(*phase, "validation");
+    assert!(!live_graph_may_have_changed);
+    assert!(completed_phases.is_empty());
+    let Error::InvalidParam { param, reason } = source.as_ref() else {
+        panic!("expected invalid clip, got {source:?}");
+    };
+    assert_eq!(param, "clip");
+    assert_eq!(reason, "clip 0 end position 32 exceeds sequence length 16");
+    assert_eq!(
+        f.runtime.state().read().await.sequences[&sequence]
+            .config
+            .length
+            .to_f64(),
+        32.0
+    );
+}
+
+#[tokio::test]
+async fn tutorial22_apply_downbeat_and_later_playback_use_real_loaded_buffers() {
+    let _serial = SERIAL.lock().await;
+    let mut f = Fixture::new().await;
+    let authored = f.evaluate(&source("examples/tutorials/22_sample_playback.vibe"));
+    let hit = voice(&authored, "hit");
+    let tick = voice(&authored, "tick");
+    let ticks = *authored
+        .patterns
+        .iter()
+        .find(|(_, p)| p.name == "ticks")
+        .unwrap()
+        .0;
+    assert_eq!(authored.patterns[&ticks].steps[0].beat.to_f64(), 0.5);
+    f.apply(authored).await;
+    let (hit_buffer, tick_buffer, watermark) = {
+        let live = f.runtime.state().read().await;
+        assert!(!live.playing);
+        assert_eq!(live.current_beat, vibelang_core::Beat::ZERO);
+        assert_eq!(live.samples.len(), 5);
+        let loaded = |id| {
+            let sample = live.voices[&id].config.sample_id.unwrap();
+            let info = &live.samples[&sample];
+            assert!(f.backend.calls().iter().any(|c| matches!(c,
+                Call::Read(buffer, path) if *buffer == info.buffer_id && path == &info.path)));
+            info.buffer_id.raw() as f32
+        };
+        let watermark = live.patterns[&ticks].scheduled_until.unwrap();
+        assert!(watermark > live.current_beat && watermark.to_f64() < 0.5);
+        (loaded(hit), loaded(tick), watermark)
+    };
+    let initial = f.synths("sample_voice");
+    assert_eq!(initial.len(), 1, "Apply dispatched the hit downbeat");
+    assert_eq!(initial[0].1["bufnum"], hit_buffer);
+    assert!(initial[0].2.is_some());
+    assert_eq!(f.synths("warp_voice").len(), 1);
+    f.receipt().await;
+    assert_eq!(
+        f.synths("sample_voice").len(),
+        1,
+        "covered window does not replay"
+    );
+    assert_eq!(
+        f.runtime.state().read().await.patterns[&ticks].scheduled_until,
+        Some(watermark)
+    );
+
+    f.backend.clear();
+    f.play(0.0).await;
+    wait_for_synth(&mut f, "sample_voice").await;
+    assert!(f
+        .synths("sample_voice")
+        .iter()
+        .any(|(_, params, at)| params["bufnum"] == tick_buffer
+            && params["one_shot"] == 1.0
+            && at.is_some()));
+    let live = f.runtime.state().read().await;
+    assert!(live.playing && live.current_beat > vibelang_core::Beat::ZERO);
+    assert!(live.patterns[&ticks].scheduled_until.unwrap().to_f64() > 0.5);
+    assert!(!f
+        .backend
+        .calls()
+        .iter()
+        .any(|c| matches!(c, Call::Read(..) | Call::Alloc(..))));
 }
 
 async fn wait_for_gate_release(f: &mut Fixture, synth: &str) {
@@ -533,7 +758,9 @@ async fn every_selectable_audio_website_literal_compiles_evaluates_and_reaches_r
         assert!(sounds.iter().all(|name| !name.is_empty()));
         if id == "CodeDemo.jsx/arrangement" {
             use vibelang_core::traits::Clip;
-            let clips = &state.sequences.values().next().unwrap().clips;
+            let sequence = state.sequences.values().next().unwrap();
+            assert_eq!(sequence.length.to_f64(), 32.0);
+            let clips = &sequence.clips;
             assert_eq!(clips.len(), 3);
             let starts: Vec<_> = clips
                 .iter()
@@ -567,9 +794,12 @@ async fn every_selectable_audio_website_literal_compiles_evaluates_and_reaches_r
         if id == "CodeDemo.jsx/arrangement" {
             f.backend.clear();
             f.play(8.0).await;
+            // The authored snare starts at beat 9; the clip starts at beat 8.
+            wait_for_synth(&mut f, "snare_808").await;
             assert!(!f.synths("snare_808").is_empty());
             f.backend.clear();
             f.play(16.0).await;
+            wait_for_synth(&mut f, "lead_saw").await;
             assert!(!f.synths("lead_saw").is_empty());
         }
     }

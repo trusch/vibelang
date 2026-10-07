@@ -124,7 +124,7 @@ define_synthdef("split")
 define_synthdef("filter_box")
     .input("in")
     .param("cutoff", 1200.0)
-    .body_map(|p| [rlpf_ar(p.inputs["in"][0], p.cutoff, 0.4)]);
+    .body_map(|p| rlpf_ar(p.inputs["in"], p.cutoff, 0.4));
 let source = voice("source").synth("split");
 let target = voice("target").synth("filter_box");
 target.input("in").from(source, "left");
@@ -134,6 +134,9 @@ source.output("right").to(group("Dry")).to(group("Send"));
 source.run();
 target.run();
 ```
+
+Mono input values are scalar signals (`p.inputs["in"]`); stereo inputs use
+channel arrays (`p.inputs["in"][0]`, `p.inputs["in"][1]`).
 
 Repeated `.to(group)` is additive and deduplicates the same group. This differs
 from earlier unreleased single-destination routing assumptions: two sends can

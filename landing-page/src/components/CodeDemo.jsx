@@ -141,6 +141,7 @@ let verse_lead = melody("verse_lead").on(lead)
 
 // Arrange them on a timeline
 sequence("song")
+    .loop_bars(8)
     .clip(bars(0)..bars(8), verse_kick)
     .clip(bars(2)..bars(8), verse_snare)
     .clip(bars(4)..bars(8), verse_lead)

@@ -49,7 +49,8 @@ let morph = define_group("Morphagene", || {
         .param("size", 0.7)
         .param("decay", 0.6)
         .param("damping", 0.4)
-        .param("mix", 0.35);
+        .param("mix", 0.35)
+        .apply();
 });
 
 sequence("main")
