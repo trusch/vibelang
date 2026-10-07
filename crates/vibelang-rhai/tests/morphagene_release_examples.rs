@@ -13,10 +13,372 @@ mod morphagene_release_backend;
 
 use migration_fixture::{group, source, voice, SERIAL};
 use morphagene_release_backend::{Call, Fixture};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::io::Write;
 use vibelang_core::handlers::{InputRouteSrc, ParamRouteMap, ParamRouteTarget, RouteDest};
 use vibelang_core::reload::ScriptState;
 use vibelang_core::{AddAction, BufferId, Clip, ParamMap, TransportMessage};
+
+const TRACE_BYTE_LIMIT: usize = 8 * 1024 * 1024;
+const TRACE_CALL_LIMIT: usize = 8192;
+
+fn trace_quote(value: &str) -> String {
+    let mut quoted = String::from("\"");
+    for ch in value.chars() {
+        match ch {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            '\t' => quoted.push_str("\\t"),
+            ch if ch < ' ' => quoted.push_str(&format!("\\u{:04x}", ch as u32)),
+            ch => quoted.push(ch),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+fn trace_params(values: &ParamMap) -> String {
+    let mut entries: Vec<_> = values.iter().collect();
+    entries.sort_by_key(|(key, _)| *key);
+    format!(
+        "{{{}}}",
+        entries
+            .into_iter()
+            .map(|(key, value)| {
+                assert!(value.is_finite(), "nonfinite recorded parameter {key}");
+                format!("{}:{value}", trace_quote(key))
+            })
+            .collect::<Vec<_>>()
+            .join(",")
+    )
+}
+
+fn trace_config(config: &vibelang_core::VoiceConfig) -> String {
+    format!(
+        "{{\"name\":{},\"synthdef\":{},\"group\":{},\"params\":{},\"full_debug\":{}}}",
+        trace_quote(&config.name),
+        trace_quote(&config.synthdef),
+        config.group.raw(),
+        trace_params(&config.params),
+        trace_quote(&format!("{config:?}")),
+    )
+}
+
+fn trace_identity(call: &Call) -> Option<vibelang_core::NodeId> {
+    match call {
+        Call::Synth(_, node, _, _, _, _) | Call::Group(node, _) | Call::Free(node) => Some(*node),
+        _ => None,
+    }
+}
+
+fn trace_current_creation(
+    calls: &[Call],
+    node: vibelang_core::NodeId,
+    definition: &str,
+) -> (usize, Option<usize>) {
+    let current = synth(calls, node, definition);
+    let index = calls
+        .iter()
+        .rposition(|call| matches!(call, Call::Synth(_, _, _, _, p, _) if std::ptr::eq(p, current)))
+        .unwrap();
+    let previous = calls[..index]
+        .iter()
+        .rposition(|call| trace_identity(call) == Some(node));
+    (index, previous)
+}
+
+fn trace_index(index: Option<usize>) -> String {
+    index.map_or_else(|| "null".into(), |index| index.to_string())
+}
+
+fn trace_call(index: usize, call: &Call) -> String {
+    let fields = match call {
+        Call::Definition(name) => format!("\"kind\":\"definition\",\"name\":{}", trace_quote(name)),
+        Call::Group(node, parent) => format!(
+            "\"kind\":\"group\",\"node\":{},\"parent\":{}",
+            node.raw(), parent.raw()
+        ),
+        Call::Synth(name, node, target, action, params, at) => format!(
+            "\"kind\":\"synth\",\"definition\":{},\"node\":{},\"target\":{},\"action\":{},\"params\":{},\"at_debug\":{}",
+            trace_quote(name), node.raw(), target.raw(), trace_quote(&format!("{action:?}")),
+            trace_params(params), at.map_or_else(|| "null".into(), |at| trace_quote(&format!("{at:?}")))
+        ),
+        Call::Map(node, param, bus) => format!(
+            "\"kind\":\"map\",\"node\":{},\"param\":{},\"bus\":{}",
+            node.raw(), trace_quote(param), bus
+        ),
+        Call::Set(node, param, value, at) => {
+            assert!(value.is_finite(), "nonfinite recorded set {param}");
+            format!(
+                "\"kind\":\"set\",\"node\":{},\"param\":{},\"value\":{},\"at_debug\":{}",
+                node.raw(), trace_quote(param), value,
+                at.map_or_else(|| "null".into(), |at| trace_quote(&format!("{at:?}")))
+            )
+        }
+        Call::Alloc(buffer, frames, channels) => format!(
+            "\"kind\":\"alloc\",\"buffer\":{},\"frames\":{},\"channels\":{}",
+            buffer.raw(), frames, channels
+        ),
+        Call::Read(buffer) => format!("\"kind\":\"read\",\"buffer\":{}", buffer.raw()),
+        Call::Write(buffer) => format!("\"kind\":\"write\",\"buffer\":{}", buffer.raw()),
+        Call::FreeBuffer(buffer) => format!("\"kind\":\"free_buffer\",\"buffer\":{}", buffer.raw()),
+        Call::Free(node) => format!("\"kind\":\"free\",\"node\":{}", node.raw()),
+        Call::Sync => "\"kind\":\"sync\"".into(),
+    };
+    format!("{{\"record\":\"call\",\"index\":{index},{fields}}}")
+}
+
+fn trace_write(output: &mut impl Write, bytes: &mut usize, record: &str) {
+    let size = record.len().checked_add(1).unwrap();
+    assert!(
+        size <= TRACE_BYTE_LIMIT.saturating_sub(*bytes),
+        "trace exceeds byte bound"
+    );
+    output.write_all(record.as_bytes()).unwrap();
+    output.write_all(b"\n").unwrap();
+    output.flush().unwrap();
+    *bytes += size;
+}
+
+struct RuntimeTrace {
+    output: Option<std::fs::File>,
+    bytes: usize,
+    calls: usize,
+    checkpoints: usize,
+    observed_cuts: HashMap<vibelang_core::VoiceId, (u64, usize)>,
+}
+
+impl RuntimeTrace {
+    fn new(path: &str, text: &str) -> Self {
+        let mut trace = Self {
+            output: None,
+            bytes: 0,
+            calls: 0,
+            checkpoints: 0,
+            observed_cuts: HashMap::new(),
+        };
+        let Some(directory) = std::env::var_os("VIBELANG_MORPHAGENE_TRACE_DIR") else {
+            return trace;
+        };
+        let directory = std::path::PathBuf::from(directory);
+        assert!(
+            directory.is_absolute(),
+            "verifier trace directory must be absolute"
+        );
+        let metadata = std::fs::symlink_metadata(&directory).unwrap();
+        assert!(
+            metadata.is_dir() && !metadata.file_type().is_symlink(),
+            "verifier owns a real trace directory"
+        );
+        let profile =
+            std::env::var("VIBELANG_MORPHAGENE_TRACE_PROFILE").expect("verifier profile label");
+        let sha =
+            std::env::var("VIBELANG_PACKAGE_VERIFIER_SHA").expect("verifier source SHA label");
+        let name = std::path::Path::new(path)
+            .file_stem()
+            .unwrap()
+            .to_str()
+            .unwrap();
+        trace.output = Some(
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(directory.join(format!("{name}.jsonl")))
+                .expect("fresh verifier-owned trace file"),
+        );
+        let args = std::env::args()
+            .map(|arg| trace_quote(&arg))
+            .collect::<Vec<_>>()
+            .join(",");
+        trace.emit(format!(
+            "{{\"record\":\"header\",\"schema\":1,\"source_path\":{},\"source_text\":{},\"manifest_dir\":{},\"cwd\":{},\"pid\":{},\"argv\":[{}],\"verifier_profile\":{},\"verifier_sha\":{},\"rhai_native\":{},\"rhai_midi\":{},\"byte_limit\":{},\"call_limit\":{},\"generation_source\":\"State.voice_note_generations[(VoiceId,note)]\",\"backend_generation\":null}}",
+            trace_quote(path), trace_quote(text), trace_quote(env!("CARGO_MANIFEST_DIR")),
+            trace_quote(std::env::current_dir().unwrap().to_str().unwrap()), std::process::id(), args,
+            trace_quote(&profile), trace_quote(&sha), cfg!(feature = "native"), cfg!(feature = "midi"),
+            TRACE_BYTE_LIMIT, TRACE_CALL_LIMIT
+        ));
+        trace
+    }
+
+    fn emit(&mut self, record: String) {
+        if let Some(output) = &mut self.output {
+            trace_write(output, &mut self.bytes, &record);
+        }
+    }
+
+    fn snapshot(
+        &mut self,
+        phase: &str,
+        bake: bool,
+        authored: &ScriptState,
+        state: &vibelang_core::State,
+        calls: &[Call],
+    ) {
+        if self.output.is_none() {
+            return;
+        }
+        assert!(
+            calls.len() >= self.calls && calls.len() <= TRACE_CALL_LIMIT,
+            "bounded append-only backend trace"
+        );
+        for (index, call) in calls.iter().enumerate().skip(self.calls) {
+            self.emit(trace_call(index, call));
+        }
+        self.calls = calls.len();
+        let mut authored_voices: Vec<_> = authored.voices.iter().collect();
+        authored_voices.sort_by_key(|(id, _)| id.raw());
+        let authored_voices = authored_voices
+            .into_iter()
+            .map(|(id, config)| {
+                format!(
+                    "{{\"voice\":{},\"config\":{}}}",
+                    id.raw(),
+                    trace_config(config)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let mut voices: Vec<_> = state.voices.iter().collect();
+        voices.sort_by_key(|(id, _)| id.raw());
+        let voices = voices
+            .into_iter()
+            .map(|(id, live)| {
+                let mut notes: Vec<_> = live.note_nodes.iter().collect();
+                notes.sort_by_key(|(note, _)| **note);
+                let notes = notes
+                    .into_iter()
+                    .map(|(note, node)| {
+                        let generation = state.voice_note_generations.get(&(*id, *note));
+                        format!(
+                            "{{\"note\":{},\"node\":{},\"generation\":{},\"identity_event\":{}}}",
+                            note,
+                            node.raw(),
+                            generation.map_or_else(|| "null".into(), |value| value.to_string()),
+                            trace_index(
+                                calls
+                                    .iter()
+                                    .rposition(|call| trace_identity(call) == Some(*node))
+                            )
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let active = live
+                    .active_nodes
+                    .iter()
+                    .map(|node| node.raw().to_string())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                format!(
+                    "{{\"voice\":{},\"config\":{},\"active_nodes\":[{}],\"notes\":[{}]}}",
+                    id.raw(),
+                    trace_config(&live.config),
+                    active,
+                    notes
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        self.emit(format!(
+            "{{\"record\":\"snapshot\",\"checkpoint\":{},\"phase\":{},\"bake\":{},\"calls_end\":{},\"authored_voices\":[{}],\"runtime_voices\":[{}],\"next_voice_note_generation\":{},\"groups_debug\":{},\"retiring_voices_debug\":{},\"retiring_groups_debug\":{}}}",
+            self.checkpoints, trace_quote(phase), bake, calls.len(), authored_voices, voices,
+            state.next_voice_note_generation, trace_quote(&format!("{:?}", state.groups)),
+            trace_quote(&format!("{:?}", state.retiring_voices)), trace_quote(&format!("{:?}", state.retiring_groups))
+        ));
+        self.checkpoints += 1;
+    }
+
+    async fn observe(&mut self, phase: &str, bake: bool, f: &Fixture, authored: &ScriptState) {
+        if self.output.is_none() {
+            return;
+        }
+        let state = f.runtime.state().read().await;
+        self.snapshot(phase, bake, authored, &state, &f.backend.calls());
+    }
+
+    fn cut(
+        &mut self,
+        case: &Case,
+        bake: bool,
+        start: f64,
+        melody: &str,
+        authored: &ScriptState,
+        state: &vibelang_core::State,
+        calls: &[Call],
+    ) {
+        let (&sequence_id, sequence) = state
+            .sequences
+            .iter()
+            .find(|(_, sequence)| sequence.config.name == case.sequence)
+            .unwrap();
+        let (cut_index, clip) = sequence.config.clips.iter().enumerate().find(|(_, clip)| {
+            matches!(clip, Clip::Melody { id, start: at, .. } if authored.melodies[id].name == melody && at.to_f64() == start)
+        }).unwrap();
+        let Clip::Melody {
+            id: melody_id,
+            start,
+            end,
+        } = clip
+        else {
+            unreachable!()
+        };
+        let voice_id = state.melodies[melody_id]
+            .content
+            .voice
+            .expect("current runtime melody voice");
+        let live = &state.voices[&voice_id];
+        let node = live.note_nodes[&48];
+        let generation = state.voice_note_generations[&(voice_id, 48)];
+        assert!(
+            generation > 0 && generation < state.next_voice_note_generation,
+            "actual current C3 generation"
+        );
+        assert_eq!(
+            live.config, authored.voices[&voice_id],
+            "current cut configuration"
+        );
+        assert_eq!(
+            state
+                .voices
+                .values()
+                .filter(|voice| voice.note_nodes.values().any(|other| *other == node))
+                .count(),
+            1,
+            "current C3 node has one voice owner"
+        );
+        let (creation, previous) = trace_current_creation(calls, node, &live.config.synthdef);
+        let prior_cut = self.observed_cuts.insert(voice_id, (generation, creation));
+        if let Some((prior_generation, prior_creation)) = prior_cut {
+            assert!(
+                generation > prior_generation,
+                "repeated cut owns a fresh logical note generation"
+            );
+            assert!(
+                creation > prior_creation,
+                "repeated cut selects a newer backend creation"
+            );
+        }
+        let Call::Synth(_, _, target, action, _, _) = &calls[creation] else {
+            unreachable!()
+        };
+        assert_eq!(
+            *target,
+            state.input_route_synths[&(voice_id, "sos".into(), InputRouteSrc::Silent)],
+            "current creation target belongs to this reader"
+        );
+        assert_eq!(*action, AddAction::After);
+        self.emit(format!(
+            "{{\"record\":\"cut\",\"checkpoint\":{},\"bake\":{},\"sequence\":{},\"sequence_name\":{},\"cut_index\":{},\"start\":{},\"end\":{},\"melody\":{},\"melody_name\":{},\"voice\":{},\"voice_name\":{},\"note\":48,\"node\":{},\"generation\":{},\"creation\":{},\"previous_identity\":{},\"previous_cut_generation\":{},\"previous_cut_creation\":{},\"group\":{},\"group_node\":{}}}",
+            self.checkpoints - usize::from(self.output.is_some()), bake, sequence_id.raw(), trace_quote(&sequence.config.name),
+            cut_index, start.to_f64(), end.to_f64(), melody_id.raw(), trace_quote(&state.melodies[melody_id].content.name),
+            voice_id.raw(), trace_quote(&live.config.name), node.raw(), generation, creation, trace_index(previous),
+            prior_cut.map_or_else(|| "null".into(), |(value, _)| value.to_string()), trace_index(prior_cut.map(|(_, index)| index)),
+            live.config.group.raw(), state.groups[&live.config.group].node_id.raw()
+        ));
+    }
+}
 
 struct Voice {
     name: &'static str,
@@ -287,6 +649,12 @@ async fn assert_materialized(case: &Case, f: &Fixture, authored: &ScriptState, b
     assert_eq!(state.voices.len(), authored.voices.len());
     assert_eq!(state.param_routes_set, authored.param_routes_set);
     assert_eq!(state.param_routes_bend, authored.param_routes_bend);
+    for (&id, config) in &authored.voices {
+        assert_eq!(
+            state.voices[&id].config, *config,
+            "current runtime voice configuration"
+        );
+    }
     for (&id, config) in &authored.groups {
         let live = &state.groups[&id];
         assert_eq!(live.name, config.name);
@@ -462,7 +830,13 @@ fn assert_summer(
     }
 }
 
-async fn assert_score(case: &Case, f: &mut Fixture, authored: &ScriptState) {
+async fn assert_score(
+    case: &Case,
+    f: &mut Fixture,
+    authored: &ScriptState,
+    bake: bool,
+    trace: &mut RuntimeTrace,
+) {
     let mut starts: Vec<_> = case.clips.iter().map(|(_, start, _)| *start).collect();
     starts.sort_by(|a, b| a.partial_cmp(b).unwrap());
     starts.dedup();
@@ -470,11 +844,13 @@ async fn assert_score(case: &Case, f: &mut Fixture, authored: &ScriptState) {
         f.play(start).await;
         let calls = f.backend.calls();
         let state = f.runtime.state().read().await;
+        trace.snapshot("score", bake, authored, &state, &calls);
         for &(melody, clip_start, _) in case.clips.iter().filter(|(_, at, _)| *at == start) {
             assert_eq!(clip_start, start);
             let reader = case.readers.iter().find(|r| r.melody == melody).unwrap();
             let id = voice(authored, reader.voice.name);
             let live = &state.voices[&id];
+            trace.cut(case, bake, start, melody, authored, &state, &calls);
             let node = *live
                 .note_nodes
                 .get(&48)
@@ -525,9 +901,12 @@ async fn run(case: Case) {
     let _serial = SERIAL.lock().await;
     let mut f = Fixture::new().await;
     let text = source(case.path);
+    let mut trace = RuntimeTrace::new(case.path, &text);
     let authored = f.evaluate_file(case.path);
+    trace.observe("authored", true, &f, &authored).await;
     let buffer = assert_authored(&case, &authored, true);
     f.apply(authored.clone()).await;
+    trace.observe("applied", true, &f, &authored).await;
     let first_calls = f.backend.calls();
     assert_eq!(
         first_calls
@@ -575,7 +954,7 @@ async fn run(case: Case) {
             .any(|c| matches!(c, Call::Definition(actual) if actual == name)));
     }
     assert_materialized(&case, &f, &authored, true).await;
-    assert_score(&case, &mut f, &authored).await;
+    assert_score(&case, &mut f, &authored, true, &mut trace).await;
     let fill_id = voice(&authored, &format!("morphagene_reel_fill_{}", case.reel));
     let (removed_nodes, root_nodes) = {
         let state = f.runtime.state().read().await;
@@ -597,6 +976,11 @@ async fn run(case: Case) {
     let reload_text = text.replacen("let bake_default = true;", "let bake_default = false;", 1);
     assert_eq!(reload_text.matches("let bake_default = false;").count(), 1);
     let retained = f.evaluate_reload(&reload_text);
+    trace.emit(format!(
+        "{{\"record\":\"source\",\"bake\":false,\"text\":{}}}",
+        trace_quote(&reload_text)
+    ));
+    trace.observe("reload_authored", false, &f, &retained).await;
     assert_eq!(assert_authored(&case, &retained, false), buffer);
     assert_eq!(retained.buffers, authored.buffers);
     assert_eq!(retained.effects, authored.effects);
@@ -611,8 +995,13 @@ async fn run(case: Case) {
     let before_reload = f.backend.calls().len();
     f.runtime.send(TransportMessage::Stop.into()).await.unwrap();
     f.receipt().await;
+    trace.observe("stopped", false, &f, &retained).await;
     f.apply(retained.clone()).await;
+    trace.observe("reload_applied", false, &f, &retained).await;
     f.drain_retirements().await;
+    trace
+        .observe("retirements_drained", false, &f, &retained)
+        .await;
     let calls = f.backend.calls();
     let reload_calls = &calls[before_reload..];
     assert!(!reload_calls.iter().any(|c| matches!(
@@ -652,12 +1041,17 @@ async fn run(case: Case) {
         );
     }
     assert_materialized(&case, &f, &retained, false).await;
-    assert_score(&case, &mut f, &retained).await;
+    assert_score(&case, &mut f, &retained, false, &mut trace).await;
     assert!(!f
         .backend
         .calls()
         .iter()
         .any(|c| matches!(c, Call::Read(_) | Call::Write(_) | Call::FreeBuffer(_))));
+    trace.observe("completed", false, &f, &retained).await;
+    trace.emit(format!(
+        "{{\"record\":\"completed\",\"calls\":{},\"checkpoints\":{}}}",
+        trace.calls, trace.checkpoints
+    ));
 }
 
 #[tokio::test]
@@ -1263,5 +1657,82 @@ mod capture_lifetime_tests {
             calls.extend([Call::Free(node), creation(node, target, "morphagene", 0.62)]);
             params(synth(&calls, node, "morphagene"), &[("organize", 0.62)]);
         }
+    }
+}
+
+#[cfg(test)]
+mod runtime_trace_tests {
+    use super::*;
+    use vibelang_core::NodeId;
+
+    #[test]
+    fn trace_encodes_control_characters_and_actual_sorted_parameters() {
+        assert_eq!(
+            trace_quote("reader\"\\\n\r\t\0\u{1f}é"),
+            "\"reader\\\"\\\\\\n\\r\\t\\u0000\\u001fé\""
+        );
+        let values = ParamMap::from([("z\"".into(), 0.25), ("a".into(), 0.87)]);
+        assert_eq!(trace_params(&values), "{\"a\":0.87,\"z\\\"\":0.25}");
+        assert!(std::panic::catch_unwind(|| trace_params(&ParamMap::from([(
+            "bad".into(),
+            f32::NAN
+        )])))
+        .is_err());
+    }
+
+    #[test]
+    fn trace_associates_current_creation_and_explicit_free_by_event_index() {
+        let node = NodeId::new(2048);
+        let first_target = NodeId::new(2049);
+        let target = NodeId::new(2050);
+        let calls = [
+            Call::Synth(
+                "morphagene".into(),
+                node,
+                first_target,
+                AddAction::After,
+                ParamMap::from([("organize".into(), 0.25)]),
+                None,
+            ),
+            Call::Free(node),
+            Call::Sync,
+            Call::Synth(
+                "morphagene".into(),
+                node,
+                target,
+                AddAction::After,
+                ParamMap::from([("organize".into(), 0.87)]),
+                None,
+            ),
+            Call::Map(node, "clk".into(), 32),
+        ];
+        assert_eq!(
+            trace_current_creation(&calls, node, "morphagene"),
+            (3, Some(1))
+        );
+        assert_eq!(
+            trace_current_creation(&calls[..1], node, "morphagene"),
+            (0, None)
+        );
+        assert_eq!(trace_call(3, &calls[3]), "{\"record\":\"call\",\"index\":3,\"kind\":\"synth\",\"definition\":\"morphagene\",\"node\":2048,\"target\":2050,\"action\":\"After\",\"params\":{\"organize\":0.87},\"at_debug\":null}");
+    }
+
+    #[test]
+    fn trace_byte_bound_rejects_whole_record_before_writing() {
+        let mut output = Vec::new();
+        let mut bytes = TRACE_BYTE_LIMIT - 3;
+        trace_write(&mut output, &mut bytes, "{}");
+        assert_eq!(output, b"{}\n");
+        assert_eq!(bytes, TRACE_BYTE_LIMIT);
+        assert!(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| trace_write(
+                &mut output,
+                &mut bytes,
+                "{}"
+            )))
+            .is_err()
+        );
+        assert_eq!(output, b"{}\n");
+        assert_eq!(bytes, TRACE_BYTE_LIMIT);
     }
 }
