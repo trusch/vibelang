@@ -446,7 +446,7 @@ async fn website_arrangement_explicit_extent_preserves_strict_apply_validation()
     let mut f = Fixture::new().await;
     let valid = f.evaluate(&script);
     let sequence = *valid.sequences.keys().next().unwrap();
-    f.apply(valid).await;
+    f.apply(valid.clone()).await;
     assert_eq!(
         f.runtime.state().read().await.sequences[&sequence]
             .config
@@ -458,6 +458,121 @@ async fn website_arrangement_explicit_extent_preserves_strict_apply_validation()
     let before = f.evaluate(&script.replace(extent, ""));
     assert_eq!(before.sequences[&sequence].length.to_f64(), 16.0);
     assert_eq!(before.sequences[&sequence].clips.len(), 3);
+    let snapshot = |live: &vibelang_core::State| {
+        (
+            live.sequences
+                .iter()
+                .map(|(id, s)| {
+                    (
+                        *id,
+                        (
+                            s.id,
+                            s.config.clone(),
+                            s.playing,
+                            s.paused,
+                            s.looping,
+                            s.position,
+                            s.start_beat,
+                        ),
+                    )
+                })
+                .collect::<std::collections::HashMap<_, _>>(),
+            live.voices
+                .iter()
+                .map(|(id, v)| {
+                    (
+                        *id,
+                        (
+                            v.id,
+                            v.config.clone(),
+                            v.config.params.clone(),
+                            v.role,
+                            v.active_nodes.clone(),
+                            v.note_nodes.clone(),
+                            v.round_robin_position,
+                            v.pending_params.clone(),
+                            v.output_buses.clone(),
+                            v.input_buses.clone(),
+                        ),
+                    )
+                })
+                .collect::<std::collections::HashMap<_, _>>(),
+            live.groups
+                .iter()
+                .map(|(id, g)| {
+                    (
+                        *id,
+                        (
+                            g.id,
+                            g.name.clone(),
+                            g.parent,
+                            g.node_id,
+                            g.audio_bus,
+                            g.link_synth_node_id,
+                            g.muted,
+                            g.soloed,
+                            g.params.clone(),
+                            g.output_bus,
+                            g.output_channels,
+                        ),
+                    )
+                })
+                .collect::<std::collections::HashMap<_, _>>(),
+            live.effects
+                .iter()
+                .map(|(id, e)| {
+                    (
+                        *id,
+                        (
+                            e.id,
+                            e.name.clone(),
+                            e.group,
+                            e.synthdef.clone(),
+                            e.node_id,
+                            e.audio_bus,
+                            e.params.clone(),
+                        ),
+                    )
+                })
+                .collect::<std::collections::HashMap<_, _>>(),
+            (
+                live.patterns
+                    .iter()
+                    .map(|(id, p)| (*id, p.config()))
+                    .collect::<std::collections::HashMap<_, _>>(),
+                live.melodies
+                    .iter()
+                    .map(|(id, m)| (*id, m.config()))
+                    .collect::<std::collections::HashMap<_, _>>(),
+            ),
+            (
+                live.current_routes.clone(),
+                live.default_routes.clone(),
+                live.route_synths.clone(),
+                live.input_routes.clone(),
+                live.input_route_synths.clone(),
+                live.param_routes_set.clone(),
+                live.param_routes_bend.clone(),
+                live.param_routes_trigger.clone(),
+                live.param_route_set_shaping.clone(),
+                live.param_route_bend_shaping.clone(),
+            ),
+            (
+                live.script_group_params.clone(),
+                live.script_group_effects.clone(),
+                live.group_effect_chain.clone(),
+                live.script_voice_params.clone(),
+                live.script_effect_params.clone(),
+                live.script_synthdef_hashes.clone(),
+                live.script_tempo,
+            ),
+        )
+    };
+    let unchanged = {
+        let live = f.runtime.state().read().await;
+        snapshot(&live)
+    };
+    let calls_before_rejection = f.backend.calls().len();
     f.runtime
         .send(ReloadMessage::Apply { state: before }.into())
         .await
@@ -502,6 +617,22 @@ async fn website_arrangement_explicit_extent_preserves_strict_apply_validation()
     };
     assert_eq!(param, "clip");
     assert_eq!(reason, "clip 0 end position 32 exceeds sequence length 16");
+    {
+        let live = f.runtime.state().read().await;
+        assert_eq!(
+            snapshot(&live),
+            unchanged,
+            "validation preserves the complete sequence and stable graph"
+        );
+    }
+    let calls = f.backend.calls();
+    assert!(
+        calls[calls_before_rejection..]
+            .iter()
+            .all(|c| matches!(c, Call::Sync)),
+        "validation must not mutate the backend graph: {:?}",
+        &calls[calls_before_rejection..]
+    );
     assert_eq!(
         f.runtime.state().read().await.sequences[&sequence]
             .config
@@ -509,6 +640,28 @@ async fn website_arrangement_explicit_extent_preserves_strict_apply_validation()
             .to_f64(),
         32.0
     );
+
+    let recovered = f.evaluate(&script);
+    assert_eq!(recovered.sequences, valid.sequences);
+    let calls_before_recovery = f.backend.calls().len();
+    f.apply(recovered).await;
+    assert!(f.backend.calls()[calls_before_recovery..]
+        .iter()
+        .any(|c| matches!(c, Call::Sync)));
+    let live = f.runtime.state().read().await;
+    let config = &live.sequences[&sequence].config;
+    assert_eq!(config, &valid.sequences[&sequence]);
+    assert_eq!(config.length.to_f64(), 32.0);
+    assert_eq!(config.clips.len(), 3);
+    for (clip, expected_start) in config.clips.iter().zip([0.0, 8.0, 16.0]) {
+        let (vibelang_core::Clip::Pattern { start, end, .. }
+        | vibelang_core::Clip::Melody { start, end, .. }) = clip
+        else {
+            panic!("unexpected shipped arrangement clip: {clip:?}");
+        };
+        assert_eq!(start.to_f64(), expected_start);
+        assert_eq!(end.to_f64(), 32.0);
+    }
 }
 
 #[tokio::test]
@@ -518,6 +671,7 @@ async fn tutorial22_apply_downbeat_and_later_playback_use_real_loaded_buffers() 
     let authored = f.evaluate(&source("examples/tutorials/22_sample_playback.vibe"));
     let hit = voice(&authored, "hit");
     let tick = voice(&authored, "tick");
+    let pad = voice(&authored, "pad");
     let ticks = *authored
         .patterns
         .iter()
@@ -525,14 +679,15 @@ async fn tutorial22_apply_downbeat_and_later_playback_use_real_loaded_buffers() 
         .unwrap()
         .0;
     assert_eq!(authored.patterns[&ticks].steps[0].beat.to_f64(), 0.5);
-    f.apply(authored).await;
-    let (hit_buffer, tick_buffer, watermark) = {
+    f.apply(authored.clone()).await;
+    let (hit_buffer, tick_buffer, pad_buffer, watermark) = {
         let live = f.runtime.state().read().await;
         assert!(!live.playing);
         assert_eq!(live.current_beat, vibelang_core::Beat::ZERO);
         assert_eq!(live.samples.len(), 5);
         let loaded = |id| {
-            let sample = live.voices[&id].config.sample_id.unwrap();
+            let sample = authored.voices[&id].sample_id.unwrap();
+            assert_eq!(live.voices[&id].config.sample_id, Some(sample));
             let info = &live.samples[&sample];
             assert!(f.backend.calls().iter().any(|c| matches!(c,
                 Call::Read(buffer, path) if *buffer == info.buffer_id && path == &info.path)));
@@ -540,19 +695,72 @@ async fn tutorial22_apply_downbeat_and_later_playback_use_real_loaded_buffers() 
         };
         let watermark = live.patterns[&ticks].scheduled_until.unwrap();
         assert!(watermark > live.current_beat && watermark.to_f64() < 0.5);
-        (loaded(hit), loaded(tick), watermark)
+        (loaded(hit), loaded(tick), loaded(pad), watermark)
     };
     let initial = f.synths("sample_voice");
     assert_eq!(initial.len(), 1, "Apply dispatched the hit downbeat");
     assert_eq!(initial[0].1["bufnum"], hit_buffer);
     assert!(initial[0].2.is_some());
-    assert_eq!(f.synths("warp_voice").len(), 1);
+    let initial_warp = f.synths("warp_voice");
+    assert_eq!(initial_warp.len(), 1, "Apply dispatched the pad downbeat");
+    assert_eq!(initial_warp[0].1["bufnum"], pad_buffer);
+    assert!(initial_warp[0].2.is_some());
+    let owners = |live: &vibelang_core::State| {
+        [hit, pad]
+            .into_iter()
+            .map(|id| {
+                let v = &live.voices[&id];
+                let g = &live.groups[&v.config.group];
+                (
+                    id,
+                    (
+                        v.config.clone(),
+                        v.config.params.clone(),
+                        v.active_nodes.clone(),
+                        v.output_buses.clone(),
+                        v.input_buses.clone(),
+                        g.node_id,
+                        g.audio_bus,
+                    ),
+                )
+            })
+            .collect::<std::collections::HashMap<_, _>>()
+    };
+    let initial_owners = {
+        let live = f.runtime.state().read().await;
+        for (id, creation) in [(hit, &initial[0]), (pad, &initial_warp[0])] {
+            let v = &live.voices[&id];
+            assert_eq!(v.config, authored.voices[&id]);
+            assert_eq!(v.config.params, authored.voices[&id].params);
+            assert_eq!(v.active_nodes, [creation.0]);
+            assert!(f.backend.calls().iter().any(
+                |c| matches!(c, Call::Synth(name, node, parent, params, at)
+                if name == &v.config.synthdef && *node == creation.0
+                    && *parent == live.groups[&v.config.group].node_id
+                    && params == &creation.1 && at == &creation.2)
+            ));
+        }
+        owners(&live)
+    };
     f.receipt().await;
     assert_eq!(
         f.synths("sample_voice").len(),
         1,
         "covered window does not replay"
     );
+    assert_eq!(f.synths("sample_voice"), initial);
+    assert_eq!(
+        f.synths("warp_voice").len(),
+        1,
+        "covered window does not replay the warp"
+    );
+    assert_eq!(f.synths("warp_voice"), initial_warp);
+    {
+        let live = f.runtime.state().read().await;
+        assert!(!live.playing);
+        assert_eq!(live.current_beat, vibelang_core::Beat::ZERO);
+        assert_eq!(owners(&live), initial_owners);
+    }
     assert_eq!(
         f.runtime.state().read().await.patterns[&ticks].scheduled_until,
         Some(watermark)
@@ -560,7 +768,23 @@ async fn tutorial22_apply_downbeat_and_later_playback_use_real_loaded_buffers() 
 
     f.backend.clear();
     f.play(0.0).await;
-    wait_for_synth(&mut f, "sample_voice").await;
+    tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            f.runtime.tick().await;
+            if f.synths("sample_voice").iter().any(|(_, params, at)| {
+                params.get("bufnum") == Some(&tick_buffer)
+                    && params.get("one_shot") == Some(&1.0)
+                    && at.is_some()
+            }) {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect(
+        "production scheduler did not create the timestamped one-shot tick with its loaded buffer",
+    );
     assert!(f
         .synths("sample_voice")
         .iter()
