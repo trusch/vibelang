@@ -699,3 +699,259 @@ async fn midi_default_source_replacement_keeps_real_audio_pattern_trigger_and_ve
     assert!(!audio[0].2.contains_key("note") && !audio[0].2.contains_key("freq"));
     assert!(calls.creates.iter().all(|(def, _, _)| !def.is_empty()));
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn flag_only_named_and_anonymous_reloads_converge_without_backend_churn() {
+    let backend = CaptureBackend::default();
+    let mut runtime = Runtime::new(backend.clone());
+    load(&mut runtime, "authoring_flag_only").await;
+    let mut engine = ScriptEngine::new();
+    let script = |muted: bool, soloed: bool| {
+        let mute = if muted { "mute" } else { "unmute" };
+        let solo = if soloed { "solo" } else { "unsolo" };
+        format!(
+            r#"
+            let stale = voice("lead").synth("authoring_flag_only").gain(0.5)
+                .poly(3).round_robin(2).choke("flags").set_param("cutoff", 1000.0);
+            voice("lead").{mute}().{solo}();
+            if stale.muted != {muted} || stale.soloed != {soloed}
+                || stale.gain != 0.5 || stale.get_param("cutoff") != 1000.0 {{
+                throw "named flag-only mutation lost current configuration";
+            }}
+            stale.run();
+            let anon = voice().synth("authoring_flag_only").gain(0.25).poly(2).run();
+            anon.{mute}().{solo}().apply();
+            if anon.muted != {muted} || anon.soloed != {soloed} {{
+                throw "anonymous flag getter lost current configuration";
+            }}
+            voice("control").synth("authoring_flag_only").gain(0.125).run();
+            "#
+        )
+    };
+    let first = engine.execute(&script(false, false)).unwrap();
+    let lead = voice_named(&first, "lead").0;
+    let control = voice_named(&first, "control").0;
+    let anon = *first
+        .voices
+        .keys()
+        .find(|id| **id != lead && **id != control)
+        .unwrap();
+    apply(&mut runtime, first.clone()).await;
+    let initial_nodes = {
+        let state = runtime.state().read().await;
+        assert_eq!(state.voices.len(), 3);
+        first
+            .voices
+            .keys()
+            .map(|id| (*id, state.voices[id].active_nodes.clone()))
+            .collect::<std::collections::HashMap<_, _>>()
+    };
+    assert!(initial_nodes.values().all(|nodes| nodes.len() == 1));
+    let (creates, sets, maps) = {
+        let calls = backend.0.lock().unwrap();
+        (
+            calls.creates.clone(),
+            calls.sets.clone(),
+            calls.maps.clone(),
+        )
+    };
+    for (muted, soloed) in [(true, false), (true, true), (false, true), (false, false)] {
+        let authored = engine.execute(&script(muted, soloed)).unwrap();
+        assert_eq!(voice_named(&authored, "lead").0, lead);
+        assert!(authored.voices.contains_key(&anon));
+        {
+            let state = runtime.state().read().await;
+            let diff = calculate_diff(&state, &authored, &state.current_routes);
+            assert_eq!(diff.voices.updated.len(), 2);
+            assert!(diff.voices.updated.contains_key(&lead));
+            assert!(diff.voices.updated.contains_key(&anon));
+            assert!(diff.voices.unchanged.contains(&control));
+        }
+        apply(&mut runtime, authored.clone()).await;
+        {
+            let state = runtime.state().read().await;
+            for (id, config) in &authored.voices {
+                assert_eq!(&state.voices[id].config, config);
+                assert_eq!(state.voices[id].config.params, config.params);
+                assert_eq!(state.voices[id].active_nodes, initial_nodes[id]);
+            }
+            assert_eq!(state.voices[&lead].config.muted, muted);
+            assert_eq!(state.voices[&anon].config.soloed, soloed);
+            assert!(!state.voices[&control].config.muted);
+            assert!(!state.voices[&control].config.soloed);
+            assert!(!calculate_diff(&state, &authored, &state.current_routes).has_changes());
+        }
+        apply(&mut runtime, authored).await;
+        let calls = backend.0.lock().unwrap();
+        assert_eq!(calls.creates, creates);
+        assert_eq!(calls.sets, sets);
+        assert_eq!(calls.maps, maps);
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn flag_and_parameter_reloads_target_existing_nodes_and_preserve_live_control_edits() {
+    let backend = CaptureBackend::default();
+    let mut runtime = Runtime::new(backend.clone());
+    load(&mut runtime, "authoring_combined_flags").await;
+    let mut engine = ScriptEngine::new();
+    let script = |amp: f32, cutoff: f32, muted: bool, soloed: bool| {
+        let mute = if muted { "mute" } else { "unmute" };
+        let solo = if soloed { "solo" } else { "unsolo" };
+        format!(
+            r#"
+            let stale = voice("lead").synth("authoring_combined_flags").gain(0.5)
+                .poly(3).round_robin(2).choke("combined").mono_legato(true)
+                .set_param("resonance", 0.125).set_param("cutoff", 1000.0);
+            voice("lead").gain({amp:?}).param("cutoff", {cutoff:?}).{mute}().{solo}();
+            if stale.gain != {amp:?} || stale.get_param("cutoff") != {cutoff:?}
+                || stale.muted != {muted} || stale.soloed != {soloed} {{
+                throw "combined mutation lost current configuration";
+            }}
+            stale.apply().run();
+            voice("control").synth("authoring_combined_flags").gain(0.5).run();
+            "#
+        )
+    };
+    let first = engine.execute(&script(0.5, 1000.0, false, false)).unwrap();
+    let lead = voice_named(&first, "lead").0;
+    let control = voice_named(&first, "control").0;
+    apply(&mut runtime, first).await;
+    let (lead_node, control_nodes) = {
+        let state = runtime.state().read().await;
+        (
+            state.voices[&lead].active_nodes[0],
+            state.voices[&control].active_nodes.clone(),
+        )
+    };
+    runtime
+        .send(
+            VoiceMessage::SetParam {
+                id: control,
+                param: "amp".to_string(),
+                value: 0.875,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    let control_config = runtime.state().read().await.voices[&control].config.clone();
+    let creates = backend.0.lock().unwrap().creates.clone();
+    for (amp, cutoff, muted, soloed) in [(0.25, 500.0, true, true), (0.0625, 750.0, false, false)] {
+        let authored = engine.execute(&script(amp, cutoff, muted, soloed)).unwrap();
+        assert_eq!(voice_named(&authored, "lead").0, lead);
+        assert_eq!(voice_named(&authored, "control").1.params["amp"], 0.5);
+        let set_boundary = backend.0.lock().unwrap().sets.len();
+        apply(&mut runtime, authored.clone()).await;
+        {
+            let state = runtime.state().read().await;
+            assert_eq!(state.voices[&lead].config, authored.voices[&lead]);
+            assert_eq!(
+                state.voices[&lead].config.params,
+                authored.voices[&lead].params
+            );
+            assert_eq!(state.voices[&lead].active_nodes, vec![lead_node]);
+            assert_eq!(state.voices[&control].config, control_config);
+            assert_eq!(state.voices[&control].config.params, control_config.params);
+            assert_eq!(state.voices[&control].active_nodes, control_nodes);
+            assert!(!calculate_diff(&state, &authored, &state.current_routes).has_changes());
+        }
+        {
+            let calls = backend.0.lock().unwrap();
+            let changed = &calls.sets[set_boundary..];
+            assert_eq!(changed.len(), 2);
+            assert!(changed.contains(&(lead_node, "amp".to_string(), amp)));
+            assert!(changed.contains(&(lead_node, "cutoff".to_string(), cutoff)));
+            assert_eq!(calls.creates, creates);
+        }
+        let sets = backend.0.lock().unwrap().sets.clone();
+        apply(&mut runtime, authored).await;
+        let calls = backend.0.lock().unwrap();
+        assert_eq!(calls.sets, sets);
+        assert_eq!(calls.creates, creates);
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn source_replacement_then_flag_only_reload_preserves_current_source_and_defaults() {
+    let backend = CaptureBackend::default();
+    let mut runtime = Runtime::new(backend.clone());
+    for name in ["authoring_flag_source_old", "authoring_flag_source_new"] {
+        load(&mut runtime, name).await;
+    }
+    let mut engine = ScriptEngine::new();
+    let first = engine
+        .execute(
+            r#"
+            voice("lead").synth("authoring_flag_source_old").gain(0.125).poly(7)
+                .set_param("cutoff", 250.0).mute().solo().run();
+            "#,
+        )
+        .unwrap();
+    let lead = voice_named(&first, "lead").0;
+    apply(&mut runtime, first).await;
+    let replacement_script = r#"
+        let stale = voice("lead").synth("authoring_flag_source_old").gain(0.125).poly(7)
+            .set_param("cutoff", 250.0).mute().solo();
+        let reader = voice("lead");
+        if !reader.muted || !reader.soloed || reader.gain != 0.125 {
+            throw "incorrect replacement reader";
+        }
+        reader.synth("authoring_flag_source_new");
+        if stale.synth_name != "authoring_flag_source_new" || stale.gain != 1.0
+            || stale.polyphony != 4 || stale.muted || stale.soloed {
+            throw "fresh replacement failed to reset configuration";
+        }
+        stale.run();
+    "#;
+    let replacement = engine.execute(replacement_script).unwrap();
+    assert_eq!(voice_named(&replacement, "lead").0, lead);
+    assert!(!replacement.voices[&lead].params.contains_key("cutoff"));
+    let create_boundary = backend.0.lock().unwrap().creates.len();
+    apply(&mut runtime, replacement.clone()).await;
+    let node = {
+        let state = runtime.state().read().await;
+        assert_eq!(state.voices[&lead].config, replacement.voices[&lead]);
+        assert!(!calculate_diff(&state, &replacement, &state.current_routes).has_changes());
+        assert_eq!(state.voices[&lead].active_nodes.len(), 1);
+        state.voices[&lead].active_nodes[0]
+    };
+    {
+        let calls = backend.0.lock().unwrap();
+        let creations: Vec<_> = calls.creates[create_boundary..]
+            .iter()
+            .filter(|(def, _, _)| def == "authoring_flag_source_new")
+            .collect();
+        assert_eq!(creations.len(), 1);
+        assert_eq!(creations[0].1, node);
+        assert_eq!(creations[0].2["amp"], 1.0);
+        assert!(!creations[0].2.contains_key("cutoff"));
+    }
+    let muted = engine
+        .execute(&format!(
+            "{replacement_script}\nvoice(\"lead\").mute().solo();"
+        ))
+        .unwrap();
+    let (creates, sets) = {
+        let calls = backend.0.lock().unwrap();
+        (calls.creates.clone(), calls.sets.clone())
+    };
+    apply(&mut runtime, muted.clone()).await;
+    {
+        let state = runtime.state().read().await;
+        assert_eq!(state.voices[&lead].config, muted.voices[&lead]);
+        assert_eq!(state.voices[&lead].active_nodes, vec![node]);
+        assert!(state.voices[&lead].config.muted && state.voices[&lead].config.soloed);
+        assert!(!calculate_diff(&state, &muted, &state.current_routes).has_changes());
+    }
+    apply(&mut runtime, replacement).await;
+    {
+        let state = runtime.state().read().await;
+        assert!(!state.voices[&lead].config.muted && !state.voices[&lead].config.soloed);
+        assert_eq!(state.voices[&lead].active_nodes, vec![node]);
+    }
+    let calls = backend.0.lock().unwrap();
+    assert_eq!(calls.creates, creates);
+    assert_eq!(calls.sets, sets);
+}

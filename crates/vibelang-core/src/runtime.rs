@@ -3764,6 +3764,8 @@ impl<B: Backend> Runtime<B> {
                         let changed = voice.config.polyphony != new_config.polyphony;
                         voice.config.name = new_config.name.clone();
                         voice.config.polyphony = new_config.polyphony;
+                        voice.config.muted = new_config.muted;
+                        voice.config.soloed = new_config.soloed;
                         voice.config.round_robin_count = new_config.round_robin_count;
                         voice.config.choke_group = new_config.choke_group.clone();
                         voice.config.modulator_only = new_config.modulator_only;
