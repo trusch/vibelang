@@ -8,14 +8,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
 
 use async_trait::async_trait;
+use tokio::sync::oneshot;
 use tracing::{Event, Id, Metadata, Subscriber};
 use vibelang_core::compat::Instant;
 use vibelang_core::handlers::InputRouteSrc;
-use vibelang_core::message::{ReloadMessage, SynthDefMessage, VoiceMessage};
+use vibelang_core::message::{ReloadMessage, SyncMessage, SynthDefMessage, VoiceMessage};
 use vibelang_core::{
-    AddAction, Backend, BufferId, BufferInfo, GroupId, NodeId, ParamMap, Runtime, VoiceId,
+    AddAction, Backend, BufferId, BufferInfo, Error, GroupId, NodeId, ParamMap, Runtime, VoiceId,
 };
 use vibelang_rhai::ScriptEngine;
 
@@ -253,7 +255,7 @@ async fn apply_script(
     imports: &[&str],
     body: &str,
     synthdefs_to_load: &[&str],
-) {
+) -> vibelang_core::Result<()> {
     vibelang_dsp::set_deploy_callback(|_| Ok(()));
 
     let script_path = write_script(imports, body);
@@ -282,7 +284,124 @@ async fn apply_script(
         .send(ReloadMessage::Apply { state }.into())
         .await
         .unwrap();
-    runtime.tick().await;
+    let (notify, mut result) = oneshot::channel();
+    runtime
+        .send(SyncMessage::SyncAndNotify { notify }.into())
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            runtime.tick().await;
+            match result.try_recv() {
+                Ok(result) => return result,
+                Err(oneshot::error::TryRecvError::Empty) => tokio::task::yield_now().await,
+                Err(oneshot::error::TryRecvError::Closed) => {
+                    panic!("runtime dropped public apply receipt")
+                }
+            }
+        }
+    })
+    .await
+    .expect("bounded public apply receipt")
+}
+
+fn width_failure_message(error: &Error) -> &str {
+    let Error::OperationsFailed { failures } = error else {
+        panic!("expected public barrier failure, got {error:?}");
+    };
+    assert_eq!(
+        failures.len(),
+        1,
+        "expected one failed reload: {failures:?}"
+    );
+    let Error::ReloadFailed {
+        phase,
+        live_graph_may_have_changed,
+        completed_phases,
+        source,
+    } = &failures[0]
+    else {
+        panic!("expected reload failure, got {failures:?}");
+    };
+    assert_eq!(*phase, "finalize_input_routes");
+    assert!(*live_graph_may_have_changed);
+    assert!(completed_phases.contains(&"finalize_output_routes"));
+    assert!(!completed_phases.contains(&"finalize_input_routes"));
+    let Error::InvalidConfig(message) = source.as_ref() else {
+        panic!("expected strict input width configuration failure, got {source:?}");
+    };
+    message
+}
+
+async fn assert_rejected_input_route(
+    runtime: &Runtime<RecordingBackend>,
+    source: VoiceId,
+    target: VoiceId,
+    port: &str,
+    expected_channels: u8,
+    provided_channels: u8,
+) {
+    let (source_bus, group_bus) = {
+        let state = runtime.state().read().await;
+        assert!(!state.input_routes.contains_key(&(target, port.to_string())));
+        assert!(!state.input_route_synths.contains_key(&(
+            target,
+            port.to_string(),
+            InputRouteSrc::Voice(source, "out".to_string())
+        )));
+        let target_voice = &state.voices[&target];
+        assert_eq!(
+            state
+                .synthdef_inputs(&target_voice.config.synthdef)
+                .iter()
+                .find(|input| input.name == port)
+                .expect("original target input declared")
+                .channels,
+            expected_channels
+        );
+        assert!(
+            target_voice
+                .input_buses
+                .iter()
+                .all(|(name, _)| name != port),
+            "rejected input must not allocate a destination bus"
+        );
+        let source_voice = &state.voices[&source];
+        assert_eq!(
+            state
+                .synthdef_outputs(&source_voice.config.synthdef)
+                .iter()
+                .find(|output| output.name == "out")
+                .expect("original source output declared")
+                .channels,
+            provided_channels
+        );
+        (
+            source_voice
+                .output_buses
+                .iter()
+                .find(|(name, _)| name == "out")
+                .expect("source output bus allocated")
+                .1,
+            state.groups[&source_voice.config.group].audio_bus,
+        )
+    };
+    let creates = runtime.backend().synth_creates();
+    assert!(
+        creates.iter().any(|create| {
+            create.def == format!("port_to_group_link_{provided_channels}")
+                && create.params.get("in_bus") == Some(&(source_bus.raw() as f32))
+                && create.params.get("out_bus") == Some(&(group_bus.raw() as f32))
+        }),
+        "source must have a genuine output router before input rejection: {creates:?}"
+    );
+    assert!(
+        creates.iter().all(|create| {
+            !create.def.starts_with("input_link_")
+                || create.params.get("in_bus") != Some(&(source_bus.raw() as f32))
+        }),
+        "rejected source must not feed any input link or silent width conversion: {creates:?}"
+    );
 }
 
 async fn reload_synthdef(runtime: &mut Runtime<RecordingBackend>, name: &str) {
@@ -362,7 +481,8 @@ async fn stdlib_stereo_named_input_route_materializes_without_warnings() {
         &script,
         &["named_input_std_src_stereo", "lowpass_stereo"],
     )
-    .await;
+    .await
+    .expect("valid stdlib processor script must complete public apply");
 
     let source = voice_id("stdlib_happy_stereo_src");
     let target = voice_id("stdlib_happy_lowpass");
@@ -417,7 +537,8 @@ async fn stdlib_unpatched_inputs_default_to_silence_and_in_autofeeds() {
         script,
         &["ring_mod_mono", "lowpass_stereo"],
     )
-    .await;
+    .await
+    .expect("valid stdlib processor script must complete public apply");
 
     let ring = voice_id("stdlib_defaults_ring");
     let lowpass = voice_id("stdlib_defaults_lowpass");
@@ -532,7 +653,7 @@ async fn stdlib_named_input_width_mismatches_are_rejected() {
         "#,
         TEST_SOURCE_SYNTHDEFS
     );
-    apply_script(
+    let error = apply_script(
         &mut runtime,
         &[
             "stdlib/processors/modulation/ring_mod_mono.vibe",
@@ -546,7 +667,8 @@ async fn stdlib_named_input_width_mismatches_are_rejected() {
             "mixer4_stereo",
         ],
     )
-    .await;
+    .await
+    .expect_err("combined malformed inputs must fail public apply");
 
     let stereo = voice_id("stdlib_width_stereo_src");
     let mono = voice_id("stdlib_width_mono_src");
@@ -581,23 +703,123 @@ async fn stdlib_named_input_width_mismatches_are_rejected() {
         );
     }
 
+    let message = width_failure_message(&error);
     assert!(
-        input_link_creates(&runtime, "input_link_1")
-            .iter()
-            .all(|link| link.def != "named_input_std_src_stereo"),
-        "width rejection should not silently downmix through a mono link"
+        message == "Input port 'carrier' expects 1 channel(s), source provides 2"
+            || message == "Input port 'ch1' expects 2 channel(s), source provides 1",
+        "combined apply must return either original strict width rejection, got {message:?}"
     );
+    assert_rejected_input_route(&runtime, stereo, ring, "carrier", 1, 2).await;
+    assert_rejected_input_route(&runtime, mono, mixer, "ch1", 2, 1).await;
+    let logs = captured.lines();
+    assert!(
+        logs.iter()
+            .any(|line| line.starts_with("WARN ") && line.contains(message)),
+        "expected first width warning matching the public receipt, got {logs:?}"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn stdlib_stereo_to_mono_input_width_returns_apply_failure() {
+    let _registry = registry_lock();
+    let (captured, _trace) = install_tracing_capture();
+    let mut runtime = Runtime::new(RecordingBackend::default());
+
+    let script = format!(
+        r#"
+        {}
+
+        let stereo = voice("stdlib_width_stereo_src")
+            .synth("named_input_std_src_stereo")
+            .group("stdlib_width_rt");
+        let ring = voice("stdlib_width_ring")
+            .synth("ring_mod_mono")
+            .group("stdlib_width_rt");
+        ring.input("carrier").from(stereo);
+        "#,
+        TEST_SOURCE_SYNTHDEFS
+    );
+    let error = apply_script(
+        &mut runtime,
+        &["stdlib/processors/modulation/ring_mod_mono.vibe"],
+        &script,
+        &["named_input_std_src_stereo", "ring_mod_mono"],
+    )
+    .await
+    .expect_err("stereo-to-mono input must fail public apply");
+    assert_eq!(
+        width_failure_message(&error),
+        "Input port 'carrier' expects 1 channel(s), source provides 2"
+    );
+    assert_rejected_input_route(
+        &runtime,
+        voice_id("stdlib_width_stereo_src"),
+        voice_id("stdlib_width_ring"),
+        "carrier",
+        1,
+        2,
+    )
+    .await;
+
     let logs = captured.lines();
     assert!(
         logs.iter().any(|line| {
-            line.contains("Input port 'carrier' expects 1 channel(s), source provides 2")
+            line.starts_with("WARN ")
+                && line.contains("Input port 'carrier' expects 1 channel(s), source provides 2")
         }),
         "expected ring_mod_mono carrier width warning, got {:?}",
         logs
     );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn stdlib_mono_to_stereo_input_width_returns_apply_failure() {
+    let _registry = registry_lock();
+    let (captured, _trace) = install_tracing_capture();
+    let mut runtime = Runtime::new(RecordingBackend::default());
+
+    let script = format!(
+        r#"
+        {}
+
+        let mono = voice("stdlib_width_mono_src")
+            .synth("named_input_std_src_mono")
+            .group("stdlib_width_rt");
+        let mixer = voice("stdlib_width_mixer")
+            .synth("mixer4_stereo")
+            .group("stdlib_width_rt");
+        mixer.input("ch1").from(mono);
+        "#,
+        TEST_SOURCE_SYNTHDEFS
+    );
+    let error = apply_script(
+        &mut runtime,
+        &["stdlib/processors/mixers/mixer4_stereo.vibe"],
+        &script,
+        &["named_input_std_src_mono", "mixer4_stereo"],
+    )
+    .await
+    .expect_err("mono-to-stereo input must fail public apply");
+    assert_eq!(
+        width_failure_message(&error),
+        "Input port 'ch1' expects 2 channel(s), source provides 1"
+    );
+    assert_rejected_input_route(
+        &runtime,
+        voice_id("stdlib_width_mono_src"),
+        voice_id("stdlib_width_mixer"),
+        "ch1",
+        2,
+        1,
+    )
+    .await;
+
+    let logs = captured.lines();
     assert!(
-        logs.iter()
-            .any(|line| line.contains("Input port 'ch1' expects 2 channel(s), source provides 1")),
+        logs.iter().any(|line| {
+            line.starts_with("WARN ")
+                && line.contains("Input port 'ch1' expects 2 channel(s), source provides 1")
+        }),
         "expected mixer4_stereo ch1 width warning, got {:?}",
         logs
     );
@@ -635,7 +857,8 @@ async fn stdlib_named_input_disconnect_and_reconnect_replaces_links() {
             "ring_mod_mono",
         ],
     )
-    .await;
+    .await
+    .expect("valid stdlib processor script must complete public apply");
 
     let src_a = voice_id("stdlib_reconnect_src_a");
     let src_b = voice_id("stdlib_reconnect_src_b");
@@ -683,7 +906,8 @@ async fn stdlib_named_input_disconnect_and_reconnect_replaces_links() {
             "ring_mod_mono",
         ],
     )
-    .await;
+    .await
+    .expect("valid stdlib processor script must complete public apply");
 
     {
         let state = runtime.state().read().await;
@@ -728,7 +952,8 @@ async fn stdlib_named_input_disconnect_and_reconnect_replaces_links() {
             "ring_mod_mono",
         ],
     )
-    .await;
+    .await
+    .expect("valid stdlib processor script must complete public apply");
 
     {
         let state = runtime.state().read().await;
@@ -784,7 +1009,8 @@ async fn stdlib_input_rename_reload_drops_dependent_route_with_warning() {
         &first,
         &["named_input_std_src_mono", "ring_mod_mono"],
     )
-    .await;
+    .await
+    .expect("valid stdlib processor script must complete public apply");
 
     let src = voice_id("stdlib_reload_src");
     let ring = voice_id("stdlib_reload_ring");
@@ -837,7 +1063,8 @@ async fn stdlib_input_rename_reload_drops_dependent_route_with_warning() {
         second,
         &["named_input_std_src_mono", "ring_mod_mono"],
     )
-    .await;
+    .await
+    .expect("valid stdlib processor script must complete public apply");
 
     {
         let state = runtime.state().read().await;
