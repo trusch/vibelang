@@ -271,7 +271,7 @@ async fn assert_historical_inputs(s: &SchemaSetup) {
     let nodes = s.backend.nodes.nodes();
     assert_eq!(nodes[&s.future].onset, Some(s.onset));
     for owner in &s.owners {
-        let parameter = vibelang_dsp::input_bus_param_name(owner.index);
+        let parameter = vibelang_dsp::builder::input_bus_param_name(owner.index);
         for node in [s.active, s.future] {
             assert_eq!(
                 nodes[&node].params[&parameter],

@@ -269,7 +269,7 @@ async fn fault_then_cancel(
 
 async fn assert_readers_and_bus_claims(fixture: &Fixture) {
     let nodes = fixture.backend.nodes();
-    let param = vibelang_dsp::input_bus_param_name(0);
+    let param = vibelang_dsp::builder::input_bus_param_name(0);
     for router in &fixture.routers {
         assert_eq!(
             nodes[&router.reader].params[&param],
