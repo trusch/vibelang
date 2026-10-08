@@ -28,6 +28,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use vibelang_core::reload::{GroupConfig, ScriptState};
+use vibelang_core::types as vibelang_types;
 use vibelang_core::{
     AddAction, Backend, BufferId, BufferInfo, GroupId, Message, NodeId, ParamMap, ReloadMessage,
     Runtime, SampleConfig, SampleId, SyncMessage, TransportMessage,
@@ -1068,7 +1069,7 @@ async fn sfz_failure_drains_all_inflight_and_queued_loads_before_batch_cleanup()
     let handler = SfzHandler::new(backend.clone(), state.clone());
     let path = fixture.path();
     let stage =
-        tokio::spawn(async move { handler.stage_load(vibelang_core::SfzId(10), &path).await });
+        tokio::spawn(async move { handler.stage_load(vibelang_types::SfzId(10), &path).await });
     for _ in 0..1000 {
         if backend.loads_in_flight() >= 8 {
             break;
@@ -1128,7 +1129,7 @@ async fn sfz_failed_cleanup_retains_every_batch_id() {
     state.write().await.buffer_ids = BufferAllocator::new(0, 3);
     let handler = SfzHandler::new(backend.clone(), state.clone());
     assert!(handler
-        .stage_load(vibelang_core::SfzId(10), &fixture.path())
+        .stage_load(vibelang_types::SfzId(10), &fixture.path())
         .await
         .is_err());
     assert_eq!(backend.loads_completed(), 3);
@@ -1149,7 +1150,7 @@ async fn sfz_allocator_partial_failure_releases_only_never_submitted_reservation
     state.write().await.buffer_ids = BufferAllocator::new(0, 1);
     let handler = SfzHandler::new(backend.clone(), state.clone());
     assert!(handler
-        .stage_load(vibelang_core::SfzId(10), &fixture.path())
+        .stage_load(vibelang_types::SfzId(10), &fixture.path())
         .await
         .is_err());
     assert!(backend.state.loaded_buffer_ids.lock().unwrap().is_empty());
@@ -1181,12 +1182,12 @@ async fn scratch_samples_sfz_and_recordings_share_one_namespace() {
     let sfz = SfzHandler::new(backend.clone(), state.clone());
     let fixture = SfzBufferFixture::new(&["ok_1".into(), "ok_2".into()]);
     let instrument = sfz
-        .stage_load(vibelang_core::SfzId(10), &fixture.path())
+        .stage_load(vibelang_types::SfzId(10), &fixture.path())
         .await
         .unwrap();
     let recordings = RecordingsHandler::new(backend.clone(), state.clone());
     let recording = recordings
-        .start(vibelang_core::RecordingId(10), RecordingConfig::new(GROUP))
+        .start(vibelang_types::RecordingId(10), RecordingConfig::new(GROUP))
         .await
         .unwrap();
     let ids: std::collections::HashSet<_> = [scratch, sample.buffer_id, recording]
@@ -1197,23 +1198,23 @@ async fn scratch_samples_sfz_and_recordings_share_one_namespace() {
     sfz.commit(instrument).await;
     backend.fail(FAIL_FREE_BUFFER);
     assert!(recordings
-        .cancel(vibelang_core::RecordingId(10))
+        .cancel(vibelang_types::RecordingId(10))
         .await
         .is_err());
     assert!(state
         .read()
         .await
         .recordings
-        .contains_key(&vibelang_core::RecordingId(10)));
+        .contains_key(&vibelang_types::RecordingId(10)));
     assert_eq!(
-        state.read().await.recordings[&vibelang_core::RecordingId(10)].status,
+        state.read().await.recordings[&vibelang_types::RecordingId(10)].status,
         vibelang_core::traits::RecordingStatus::Cancelled
     );
     let next = state.write().await.alloc_buffer_id().unwrap();
     assert!(!ids.contains(&next));
     backend.fail(0);
     recordings
-        .cancel(vibelang_core::RecordingId(10))
+        .cancel(vibelang_types::RecordingId(10))
         .await
         .unwrap();
     assert_eq!(state.write().await.alloc_buffer_id().unwrap(), recording);
@@ -1231,7 +1232,7 @@ async fn cancelled_completed_recording_never_frees_transferred_or_recycled_sampl
         .unwrap();
     let state = runtime.state().clone();
     let recordings = RecordingsHandler::new(backend.clone(), state.clone());
-    let recording_id = vibelang_core::RecordingId(10);
+    let recording_id = vibelang_types::RecordingId(10);
     let buffer = recordings
         .start(recording_id, RecordingConfig::new(GROUP))
         .await
@@ -1276,13 +1277,13 @@ async fn deferred_sample_and_sfz_free_failures_retain_ownership_then_retry() {
     let fixture = SfzBufferFixture::new(&["ok_1".into()]);
     let sfz = SfzHandler::new(backend.clone(), state.clone());
     let instrument = sfz
-        .stage_load(vibelang_core::SfzId(10), &fixture.path())
+        .stage_load(vibelang_types::SfzId(10), &fixture.path())
         .await
         .unwrap();
     let sfz_buffer = instrument.regions[0].buffer_id;
     sfz.commit(instrument).await;
     samples.unload(SampleId(123)).await.unwrap();
-    sfz.unload(vibelang_core::SfzId(10)).await.unwrap();
+    sfz.unload(vibelang_types::SfzId(10)).await.unwrap();
     backend.fail(FAIL_FREE_BUFFER);
     tokio::time::sleep(Duration::from_millis(550)).await;
     samples.tick().await;

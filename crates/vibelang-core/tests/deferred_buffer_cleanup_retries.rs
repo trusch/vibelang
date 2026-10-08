@@ -12,9 +12,10 @@ use tokio::sync::oneshot;
 use vibelang_core::handlers::{SamplesHandler, SfzHandler};
 use vibelang_core::message::SfzMessage;
 use vibelang_core::traits::{BufferAllocator, Samples};
+use vibelang_core::types::SfzId;
 use vibelang_core::{
     BufferId, BufferRetirementOwner, BufferRetirementPhase, Runtime, SampleConfig, SampleId,
-    SampleMessage, SfzId, SyncMessage,
+    SampleMessage, SyncMessage,
 };
 
 #[derive(Clone, Copy)]
