@@ -12305,6 +12305,7 @@ mod tests {
         use crate::traits::VoiceConfig;
         use crate::types::MidiDeviceId;
         use std::collections::HashMap;
+        use std::sync::Mutex;
         use std::time::Duration;
 
         const INPUT_DEVICE: u32 = 61;
@@ -12335,9 +12336,92 @@ mod tests {
             channel: NEW_OUTPUT_CHANNEL,
         };
 
+        struct RecordingPort {
+            device: u32,
+            writes: Arc<Mutex<Vec<PhysicalEvent>>>,
+        }
+
+        impl crate::handlers::MidiOutputPort for RecordingPort {
+            fn send_midi1(&mut self, bytes: &[u8]) -> std::result::Result<(), String> {
+                assert_eq!(bytes.len(), 3);
+                let kind = match bytes[0] & 0xf0 {
+                    0x90 if bytes[2] > 0 => PhysicalKind::On(bytes[2]),
+                    0x80 | 0x90 => PhysicalKind::Off,
+                    _ => panic!("unexpected endpoint write: {bytes:?}"),
+                };
+                let mut writes = self.writes.lock().unwrap();
+                let sequence = writes.len();
+                writes.push(PhysicalEvent {
+                    at: Instant::now(),
+                    sequence,
+                    key: (self.device, bytes[0] & 0x0f, bytes[1]),
+                    kind,
+                });
+                Ok(())
+            }
+        }
+
+        struct SchedulingTap {
+            stop: crossbeam_channel::Sender<()>,
+            worker: Option<std::thread::JoinHandle<()>>,
+        }
+
+        impl SchedulingTap {
+            fn install(
+                runtime: &Runtime<MockBackend>,
+                device: u32,
+                writes: Arc<Mutex<Vec<PhysicalEvent>>>,
+            ) -> (Self, crossbeam_channel::Receiver<ScheduledMidiEvent>) {
+                let id = MidiDeviceId::new(device);
+                runtime
+                    .install_midi_output(id, Box::new(RecordingPort { device, writes }))
+                    .unwrap();
+                let (tx, rx) = crossbeam_channel::unbounded::<ScheduledMidiEvent>();
+                let (observed_tx, observed_rx) = crossbeam_channel::unbounded();
+                let (stop, stopped) = crossbeam_channel::bounded(1);
+                let connected = runtime
+                    .midi
+                    .output_channels()
+                    .lock()
+                    .unwrap()
+                    .insert(id, tx)
+                    .expect("supported installation created the real timed sender");
+                let worker = std::thread::spawn(move || loop {
+                    crossbeam_channel::select! {
+                        recv(stopped) -> _ => break,
+                        recv(rx) -> event => {
+                            let Ok(event) = event else { break };
+                            if event.completion.is_none() {
+                                observed_tx.send(event.clone()).unwrap();
+                            }
+                            // Preserve deadlines and creation order; only the installed
+                            // scheduler may turn this queued event into a port write.
+                            connected.send(event).unwrap();
+                        }
+                    }
+                });
+                (
+                    Self {
+                        stop,
+                        worker: Some(worker),
+                    },
+                    observed_rx,
+                )
+            }
+        }
+
+        impl Drop for SchedulingTap {
+            fn drop(&mut self) {
+                let _ = self.stop.send(());
+                self.worker.take().unwrap().join().unwrap();
+            }
+        }
+
         struct Harness {
+            _taps: Vec<SchedulingTap>,
             runtime: Runtime<MockBackend>,
             receivers: HashMap<u32, crossbeam_channel::Receiver<ScheduledMidiEvent>>,
+            writes: Arc<Mutex<Vec<PhysicalEvent>>>,
             input_sequence: u64,
         }
 
@@ -12345,14 +12429,12 @@ mod tests {
             async fn new() -> Self {
                 let mut runtime = Runtime::new(MockBackend);
                 let mut receivers = HashMap::new();
-                {
-                    let outputs = runtime.midi.output_channels();
-                    let mut outputs = outputs.lock().unwrap();
-                    for device in [OLD_OUTPUT_DEVICE, NEW_OUTPUT_DEVICE] {
-                        let (tx, rx) = crossbeam_channel::unbounded();
-                        outputs.insert(MidiDeviceId::new(device), tx);
-                        receivers.insert(device, rx);
-                    }
+                let writes = Arc::new(Mutex::new(Vec::new()));
+                let mut taps = Vec::new();
+                for device in [OLD_OUTPUT_DEVICE, NEW_OUTPUT_DEVICE] {
+                    let (tap, rx) = SchedulingTap::install(&runtime, device, writes.clone());
+                    taps.push(tap);
+                    receivers.insert(device, rx);
                 }
                 runtime
                     .apply_reload(script_state(OLD_ENDPOINT))
@@ -12362,6 +12444,8 @@ mod tests {
                 Self {
                     runtime,
                     receivers,
+                    writes,
+                    _taps: taps,
                     input_sequence: 0,
                 }
             }
@@ -12434,13 +12518,56 @@ mod tests {
                 assert!(!state.voice_note_generations.contains_key(&(VOICE, NOTE)));
             }
 
-            fn drain(&self) -> Vec<PhysicalEvent> {
+            async fn drain(&self) -> Vec<PhysicalEvent> {
+                for device in [OLD_OUTPUT_DEVICE, NEW_OUTPUT_DEVICE] {
+                    let (notify, mut receipt) = crate::compat::channel(1);
+                    self.runtime.midi.output_channels().lock().unwrap()[&MidiDeviceId::new(device)]
+                        .send(ScheduledMidiEvent::barrier(notify))
+                        .unwrap();
+                    crate::compat::timeout(Duration::from_secs(3), receipt.recv())
+                        .await
+                        .expect("bounded installed scheduler receipt")
+                        .expect("connected scheduler remains available")
+                        .unwrap();
+                }
                 let mut events = Vec::new();
                 for (&device, receiver) in &self.receivers {
                     events.extend(drain_sink(device, receiver));
                 }
                 events
             }
+
+            async fn delivered(&self, expected: usize) -> Vec<PhysicalEvent> {
+                tokio::time::timeout(Duration::from_secs(3), async {
+                    loop {
+                        let writes = self.writes.lock().unwrap().clone();
+                        assert!(writes.len() <= expected, "extra port writes: {writes:?}");
+                        if writes.len() == expected {
+                            return writes;
+                        }
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                    }
+                })
+                .await
+                .expect("bounded physical delivery")
+            }
+        }
+
+        fn assert_delivery_matches(scheduled: &[PhysicalEvent], delivered: &[PhysicalEvent]) {
+            fn transcript(events: &[PhysicalEvent]) -> HashMap<(u32, u8, u8), Vec<PhysicalKind>> {
+                let mut ordered = events.to_vec();
+                ordered.sort_by_key(|event| (event.at, event.sequence));
+                let mut by_endpoint = HashMap::new();
+                for event in ordered {
+                    by_endpoint
+                        .entry(event.key)
+                        .or_insert_with(Vec::new)
+                        .push(event.kind);
+                }
+                by_endpoint
+            }
+            assert_eq!(delivered.len(), scheduled.len());
+            assert_eq!(transcript(delivered), transcript(scheduled));
         }
 
         fn script_state(endpoint: Endpoint) -> ScriptState {
@@ -12471,16 +12598,17 @@ mod tests {
         async fn assert_capture_retarget(endpoint: Endpoint) {
             let mut harness = Harness::new().await;
             harness.note_on(0.0).await;
-            let mut events = harness.drain();
+            let mut events = harness.drain().await;
             let mut physical = PhysicalMultiplicity::default();
             physical.apply(&events);
             assert_eq!(physical.outstanding(OLD_ENDPOINT_KEY), 1);
             assert_eq!(physical.onsets(OLD_ENDPOINT_KEY), &[100]);
+            assert_delivery_matches(&events, &harness.delivered(1).await);
 
             harness.reload_endpoint(endpoint).await;
-            events.extend(harness.drain());
+            events.extend(harness.drain().await);
             harness.note_off(0.1).await;
-            let late = harness.drain();
+            let late = harness.drain().await;
             assert_eq!(late.len(), 1);
             assert_eq!(late[0].key, OLD_ENDPOINT_KEY);
             assert_eq!(late[0].kind, PhysicalKind::Off);
@@ -12500,17 +12628,49 @@ mod tests {
             assert!(events
                 .iter()
                 .any(|event| { event.key == OLD_ENDPOINT_KEY && event.kind == PhysicalKind::Off }));
+            assert_eq!(events.len(), 3);
+            let delivered = harness.delivered(3).await;
+            assert_delivery_matches(&events, &delivered);
+            let mut actual = PhysicalMultiplicity::default();
+            actual.apply(&delivered);
+            actual.assert_balanced();
+            assert_eq!(actual.onsets(OLD_ENDPOINT_KEY), &[100]);
+            assert_eq!(actual.note_offs(OLD_ENDPOINT_KEY), 2);
+            assert_eq!(actual.early_note_offs(OLD_ENDPOINT_KEY), 1);
+            assert!(actual.onsets(endpoint_key(endpoint)).is_empty());
+            harness.reload_endpoint(endpoint).await;
+            assert!(harness.drain().await.is_empty());
+            assert_eq!(harness.delivered(3).await.len(), 3);
         }
 
         async fn assert_queued_playback_retarget(endpoint: Endpoint) {
             let mut harness = Harness::new().await;
             let dispatched_after = harness.queue_future_looper_onset().await;
-            let mut events = harness.drain();
+            let mut events = harness.drain().await;
             assert!(events.iter().any(|event| {
                 event.key == OLD_ENDPOINT_KEY
                     && matches!(event.kind, PhysicalKind::On(_))
                     && event.at > dispatched_after
             }));
+            let future_at = events
+                .iter()
+                .filter(|event| {
+                    event.key == OLD_ENDPOINT_KEY && matches!(event.kind, PhysicalKind::On(_))
+                })
+                .map(|event| event.at)
+                .max()
+                .unwrap();
+            assert!(
+                Instant::now() < future_at,
+                "onset must still be queued before retarget"
+            );
+            let before = harness.delivered(2).await;
+            assert!(before.iter().all(|event| event.at < future_at));
+            let mut actual = PhysicalMultiplicity::default();
+            actual.apply(&before);
+            actual.assert_balanced();
+            assert_eq!(actual.onsets(OLD_ENDPOINT_KEY), &[100]);
+            assert_eq!(actual.note_offs(OLD_ENDPOINT_KEY), 1);
 
             harness.reload_endpoint(endpoint).await;
             let fresh = harness
@@ -12520,7 +12680,7 @@ mod tests {
                 .await
                 .unwrap();
             tokio::time::sleep(Duration::from_millis(180)).await;
-            events.extend(harness.drain());
+            events.extend(harness.drain().await);
 
             let mut physical = PhysicalMultiplicity::default();
             physical.apply(&events);
@@ -12546,6 +12706,29 @@ mod tests {
             assert!(events.iter().any(|event| {
                 event.key == endpoint_key(endpoint) && event.kind == PhysicalKind::On(63)
             }));
+            assert_eq!(events.len(), 6);
+            let delivered = harness.delivered(6).await;
+            assert_delivery_matches(&events, &delivered);
+            actual = PhysicalMultiplicity::default();
+            actual.apply(&delivered);
+            assert_eq!(actual.outstanding(OLD_ENDPOINT_KEY), 0);
+            assert_eq!(actual.onsets(OLD_ENDPOINT_KEY), &[100, 100]);
+            assert_eq!(actual.note_offs(OLD_ENDPOINT_KEY), 3);
+            assert_eq!(actual.early_note_offs(OLD_ENDPOINT_KEY), 1);
+            assert_eq!(actual.outstanding(endpoint_key(endpoint)), 1);
+            assert_eq!(actual.onsets(endpoint_key(endpoint)), &[63]);
+            assert_eq!(actual.note_offs(endpoint_key(endpoint)), 0);
+            assert_eq!(
+                delivered
+                    .iter()
+                    .filter(|event| {
+                        event.key == OLD_ENDPOINT_KEY
+                            && matches!(event.kind, PhysicalKind::On(_))
+                            && event.at >= future_at
+                    })
+                    .count(),
+                1
+            );
 
             harness
                 .runtime
@@ -12553,13 +12736,30 @@ mod tests {
                 .finish_tracked_note_on(VOICE, NOTE, fresh)
                 .await
                 .unwrap();
-            events.extend(harness.drain());
+            events.extend(harness.drain().await);
             physical = PhysicalMultiplicity::default();
             physical.apply(&events);
             physical.assert_balanced();
             assert_eq!(physical.onsets(endpoint_key(endpoint)), &[63]);
             assert_eq!(physical.note_offs(endpoint_key(endpoint)), 1);
             assert_eq!(physical.early_note_offs(endpoint_key(endpoint)), 0);
+            assert_eq!(events.len(), 7);
+            let delivered = harness.delivered(7).await;
+            assert_delivery_matches(&events, &delivered);
+            actual = PhysicalMultiplicity::default();
+            actual.apply(&delivered);
+            actual.assert_balanced();
+            assert_eq!(actual.onsets(endpoint_key(endpoint)), &[63]);
+            assert_eq!(actual.note_offs(endpoint_key(endpoint)), 1);
+            assert_eq!(actual.early_note_offs(endpoint_key(endpoint)), 0);
+            harness
+                .runtime
+                .voices
+                .finish_tracked_note_on(VOICE, NOTE, fresh)
+                .await
+                .unwrap();
+            assert!(harness.drain().await.is_empty());
+            assert_eq!(harness.delivered(7).await.len(), 7);
         }
 
         const OLD_ENDPOINT_KEY: (u32, u8, u8) = (OLD_OUTPUT_DEVICE, OLD_OUTPUT_CHANNEL, NOTE);

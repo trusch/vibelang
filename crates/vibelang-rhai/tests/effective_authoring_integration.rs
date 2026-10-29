@@ -336,6 +336,15 @@ async fn malformed_euclidean_evaluations_preserve_the_last_good_runtime_and_play
 async fn caught_invalid_pattern_edits_keep_good_lookup_and_do_not_suppress_other_writes() {
     let _serial = SERIAL.lock().await;
     let (mut runtime, backend, mut engine) = setup().await;
+    let good = engine
+        .execute(
+            r#"
+        set_tempo(120); set_quantization(0);
+        let drum = voice("drum").synth("authoring_integration_tone").gain(0.5);
+        pattern("good").on(drum).euclid(1, 4).len(2.0).set_param("cutoff", 700.0).start();
+    "#,
+        )
+        .unwrap();
     let authored = engine
         .execute(
             r#"
@@ -354,6 +363,10 @@ async fn caught_invalid_pattern_edits_keep_good_lookup_and_do_not_suppress_other
         )
         .unwrap();
     let p = pattern_id(&authored, "good");
+    assert_eq!(authored.patterns[&p], good.patterns[&p]);
+    let retained = vibelang_core::traits::PatternContent::arc_from_config(&good.patterns[&p]);
+    assert_eq!(retained.length, Beat::from_f64(2.0));
+    assert_eq!(retained.steps[0].beat, Beat::from_f64(1.0));
     apply(&mut runtime, authored).await.unwrap();
     assert_eq!(
         runtime.state().read().await.patterns[&p]
@@ -363,10 +376,14 @@ async fn caught_invalid_pattern_edits_keep_good_lookup_and_do_not_suppress_other
         1
     );
     play_at(&mut runtime, 0.0).await;
+    assert!(triggers(&backend, "authoring_integration_tone").is_empty());
+    assert_eq!(runtime.state().read().await.patterns[&p].content, retained);
+    play_at(&mut runtime, 1.0).await;
     let played = triggers(&backend, "authoring_integration_tone");
     assert_eq!(played.len(), 1);
     assert!((played[0].1["amp"] - 0.175).abs() < 0.00001);
     assert_eq!(played[0].1["cutoff"], 700.0);
+    assert_eq!(runtime.state().read().await.patterns[&p].content, retained);
 }
 
 #[tokio::test]

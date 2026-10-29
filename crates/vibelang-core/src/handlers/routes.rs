@@ -3660,7 +3660,9 @@ mod tests {
             setup_named_input_fixture(1, 1).await;
         let desired = input_route_map(target_id, vec![InputRouteSrc::Group(GroupId::new(1))]);
 
-        handler.finalize_input_routes(&desired).await.unwrap();
+        let error = handler.finalize_input_routes(&desired).await.unwrap_err();
+        assert!(matches!(error, Error::InvalidConfig(message)
+            if message == "Input port 'carrier' expects 1 channel(s), source provides 2"));
 
         assert_eq!(backend.synths_created(), 0);
         let s = state.read().await;
@@ -5765,6 +5767,9 @@ mod tests {
 
     #[tokio::test]
     async fn input_replacement_failure_retains_old_link_and_both_bus_claims() {
+        use crate::handlers::VoicesHandler;
+        use crate::traits::Voices;
+
         let (handler, backend, state, target, source) = setup_named_input_fixture(1, 1).await;
         let old = input_route_map(target, vec![InputRouteSrc::Voice(source, "out".into())]);
         handler.finalize_input_routes(&old).await.unwrap();
@@ -5799,10 +5804,38 @@ mod tests {
             .finalize_input_routes(&InputRouteMap::new())
             .await
             .unwrap();
+        let reader = NodeId::new(9001);
+        let returned_source = {
+            let mut s = state.write().await;
+            assert!(s.input_route_synths.is_empty());
+            assert_eq!(s.voices[&target].active_nodes, vec![reader]);
+            let returned = s.alloc_audio_bus(1).unwrap();
+            assert_eq!(returned, in_bus);
+            assert_ne!(s.alloc_audio_bus(1).unwrap(), out_bus);
+            returned
+        };
+        assert_eq!(backend.frees(), vec![node]);
+        let voices = VoicesHandler::new(backend.clone(), state.clone());
+        backend.failed_frees.lock().unwrap().insert(reader);
+        assert!(voices.stop(target).await.is_err());
+        assert_ne!(state.write().await.alloc_audio_bus(1).unwrap(), out_bus);
+        assert_eq!(backend.frees(), vec![node]);
+        backend.failed_frees.lock().unwrap().clear();
+        voices.tick().await.unwrap();
+        assert_eq!(backend.frees(), vec![node, reader]);
+        voices.stop(target).await.unwrap();
+        voices.tick().await.unwrap();
+        handler
+            .finalize_input_routes(&InputRouteMap::new())
+            .await
+            .unwrap();
+        assert_eq!(backend.frees(), vec![node, reader]);
         let mut s = state.write().await;
-        let buses = [s.alloc_audio_bus(1).unwrap(), s.alloc_audio_bus(1).unwrap()];
+        let buses = [returned_source, s.alloc_audio_bus(1).unwrap()];
         assert!(buses.contains(&in_bus));
         assert!(buses.contains(&out_bus));
+        assert!(!buses.contains(&s.alloc_audio_bus(1).unwrap()));
+        assert!(!buses.contains(&s.alloc_audio_bus(1).unwrap()));
     }
 
     #[tokio::test]
