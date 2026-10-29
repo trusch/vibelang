@@ -1074,8 +1074,26 @@ async fn shipped_audio_looper_authoring_routes_stereo_activity_into_runtime_reco
 
 #[tokio::test]
 async fn meter_aware_inline_clips_emit_notes_at_authored_quarter_beat_positions() {
+    use vibelang_core::compat::Instant;
+
+    // Public stop/seek freezes the transport clock without changing the
+    // script's playback intent or the production scheduler/watermarks.
+    async fn seek(runtime: &mut Runtime<AuthoringBackend>, beat: f64) {
+        runtime.send(TransportMessage::Stop.into()).await.unwrap();
+        runtime
+            .send(
+                TransportMessage::Seek {
+                    beat: Beat::from_f64(beat),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+    }
+
     let _serial = SERIAL.lock().await;
-    for (num, denom, bar, event) in [(3, 4, 3.0, 1.75), (6, 8, 3.0, 1.75), (4, 4, 4.0, 2.25)] {
+    for (num, denom, bar, event) in [(3, 4, 3.0, 1.5), (6, 8, 3.0, 1.5), (4, 4, 4.0, 2.0)] {
         let (mut runtime, backend, mut engine) = setup().await;
         let authored = engine
             .execute(&format!(
@@ -1090,15 +1108,33 @@ async fn meter_aware_inline_clips_emit_notes_at_authored_quarter_beat_positions(
             "#,
             ))
             .unwrap();
+        let drum_voice = voice_id(&authored, "drum");
+        let lead_voice = voice_id(&authored, "lead");
         let p = pattern_id(&authored, "p");
         let m = *authored.melodies.keys().next().unwrap();
         apply(&mut runtime, authored).await.unwrap();
+        for beat in [0.0, 0.24] {
+            backend.clear();
+            seek(&mut runtime, beat).await;
+            let state = runtime.state().read().await;
+            assert!(!state.patterns[&p].playing && !state.melodies[&m].playing);
+            assert!(triggers(&backend, "authoring_integration_tone").is_empty());
+            assert!(triggers(&backend, "authoring_integration_alternate").is_empty());
+        }
         backend.clear();
-        play_at(&mut runtime, 0.25).await;
+        seek(&mut runtime, 0.25).await;
+        {
+            let state = runtime.state().read().await;
+            assert!(state.patterns[&p].playing && state.melodies[&m].playing);
+        }
         assert!(triggers(&backend, "authoring_integration_tone").is_empty());
         assert!(triggers(&backend, "authoring_integration_alternate").is_empty());
         backend.clear();
-        play_at(&mut runtime, event - 0.04).await;
+        // Activation at 0.25 does not reanchor content: the half-bar hit
+        // stays at global 1.5 (3/4, 6/8) or 2.0 (4/4).
+        let before = Instant::now();
+        seek(&mut runtime, event - 0.04).await;
+        let after = Instant::now();
         let drum = triggers(&backend, "authoring_integration_tone");
         let lead = triggers(&backend, "authoring_integration_alternate");
         assert_eq!(drum.len(), 1, "one pattern event at literal beat {event}");
@@ -1110,9 +1146,56 @@ async fn meter_aware_inline_clips_emit_notes_at_authored_quarter_beat_positions(
             let state = runtime.state().read().await;
             assert_eq!(state.patterns[&p].content.length.to_f64(), bar);
             assert_eq!(state.melodies[&m].content.length.to_f64(), bar);
+            assert!(state.patterns[&p].playing && state.melodies[&m].playing);
+            for (name, node, target) in [
+                ("authoring_integration_tone", drum[0].0, drum_voice),
+                ("authoring_integration_alternate", lead[0].0, lead_voice),
+            ] {
+                let calls: Vec<_> = backend
+                    .calls()
+                    .into_iter()
+                    .filter_map(|call| match call {
+                        Call::Synth(def, id, parent, _, at) if def == name => {
+                            Some((id, parent, at))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(calls.len(), 1, "one backend dispatch for {name}");
+                assert_eq!(calls[0].0, node);
+                let voice = &state.voices[&target];
+                assert_eq!(calls[0].1, state.groups[&voice.config.group].node_id);
+                assert!(
+                    voice.active_nodes.contains(&node)
+                        || voice.note_nodes.values().any(|id| *id == node)
+                );
+                let deadline = calls[0].2.expect("production timestamped note dispatch");
+                // 0.04 quarter beats at 120 BPM is 20ms, inside 50ms lookahead.
+                assert!(deadline >= before + Duration::from_millis(18));
+                assert!(deadline <= after + Duration::from_millis(22));
+            }
+        }
+        runtime.tick().await;
+        assert_eq!(triggers(&backend, "authoring_integration_tone").len(), 1);
+        assert_eq!(
+            triggers(&backend, "authoring_integration_alternate").len(),
+            1
+        );
+        // Reject both the old clip-relative lookahead probe and its beat.
+        for beat in [event + 0.25 - 0.04, event + 0.25] {
+            backend.clear();
+            seek(&mut runtime, beat).await;
+            let state = runtime.state().read().await;
+            assert!(state.patterns[&p].playing && state.melodies[&m].playing);
+            assert!(triggers(&backend, "authoring_integration_tone").is_empty());
+            assert!(triggers(&backend, "authoring_integration_alternate").is_empty());
         }
         backend.clear();
-        play_at(&mut runtime, bar * 2.0).await;
+        seek(&mut runtime, bar * 2.0).await;
+        {
+            let state = runtime.state().read().await;
+            assert!(!state.patterns[&p].playing && !state.melodies[&m].playing);
+        }
         assert!(triggers(&backend, "authoring_integration_tone").is_empty());
         assert!(triggers(&backend, "authoring_integration_alternate").is_empty());
     }

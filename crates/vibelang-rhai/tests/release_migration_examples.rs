@@ -353,6 +353,14 @@ mod native_coherence {
                 (16.0, 16.0, Some(4000.0), 200.0, FadeTarget::Effect(fx))
             ]
         );
+        let opening_fade = authored.sequences[&q]
+            .clips
+            .iter()
+            .find_map(|c| match c {
+                Clip::Fade { config, start } if *start == Beat::ZERO => Some(config.clone()),
+                _ => None,
+            })
+            .unwrap();
         f.apply(authored).await;
         assert_eq!(f.synths("moog_filter").len(), 1);
         let effect_node = f.runtime.state().read().await.effects[&fx].node_id;
@@ -385,9 +393,46 @@ mod native_coherence {
         assert!(f.backend.calls().iter().any(|c| matches!(c, Call::Set(id, p, v, _) if *id == effect_node && p == "cutoff" && *v == 200.0)));
         timed_note(&mut f, lead, "lead_saw", 57, 31.0, 120.0).await;
         f.backend.clear();
+        let before = Instant::now();
         seek(&mut f, 32.0).await;
-        assert!(f.synths("lead_saw").is_empty());
-        assert!(f.runtime.state().read().await.active_fades.is_empty());
+        let after = Instant::now();
+        let (_, deadline) = note(&f, lead, "lead_saw", 57).await;
+        assert!(deadline >= before);
+        assert!(deadline <= after);
+        let restarted_at = {
+            let state = f.runtime.state().read().await;
+            let arrangement = &state.sequences[&q];
+            assert!(arrangement.playing && arrangement.looping && !arrangement.paused);
+            assert_eq!(arrangement.position, Beat::ZERO);
+            assert!(state.melodies[&m].playing);
+            assert_eq!(state.effects[&fx].node_id, effect_node);
+            assert_eq!(
+                state.active_fades.len(),
+                1,
+                "only the opening fade restarts"
+            );
+            let fade = &state.active_fades[0];
+            assert_eq!(fade.config, opening_fade);
+            assert_eq!(fade.config.target, FadeTarget::Effect(fx));
+            assert_eq!(fade.config.param, "cutoff");
+            assert_eq!(fade.config.from, Some(200.0));
+            assert_eq!(fade.config.to, 4000.0);
+            assert_eq!(fade.config.duration.to_beats(), 16.0);
+            assert_eq!(fade.start_value, 200.0);
+            assert!(fade.start_time >= before && fade.start_time <= after);
+            fade.start_time
+        };
+        f.runtime.tick().await;
+        note(&f, lead, "lead_saw", 57).await; // still exactly one A3 dispatch
+        assert!(f.synths("moog_filter").is_empty(), "FX is not recreated");
+        let state = f.runtime.state().read().await;
+        assert_eq!(
+            state.active_fades.len(),
+            1,
+            "no second fade at the loop start"
+        );
+        assert_eq!(state.active_fades[0].config, opening_fade);
+        assert_eq!(state.active_fades[0].start_time, restarted_at);
     }
 
     #[tokio::test]

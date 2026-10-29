@@ -102,10 +102,18 @@ for all its clips. Empty Pattern/Melody content is allowed and produces no
 notes. This is the current value-builder model; copies do not track later
 edits automatically.
 
-Pattern/Melody ranges control their active interval. Fade and nested Sequence
-clips use the range start as their launch time; Fade `.over()` and the nested
-Sequence's loop length determine their own duration. Their range end does not
-trim that duration. All clip kinds require a valid range.
+Pattern/Melody ranges control their active interval; activation keeps content
+on its global beat grid rather than shifting notes by the clip start. For
+example, a half-bar hit activated at beat 0.25 still occurs at global beat 1.5
+in 3/4 or 6/8, and beat 2.0 in 4/4. Fade and nested Sequence clips use the range
+start as their launch time; Fade `.over()` and the nested Sequence's loop
+length determine their own duration. Their range end does not trim that
+duration. All clip kinds require a valid range.
+
+Sequences started by scripts loop by default. At the loop boundary a full-span
+Pattern/Melody remains active on its global grid, and Fade clips can trigger
+again when their start is crossed. Tutorial 13's 32-beat arrangement therefore
+continues with A3 and restarts its opening 16-beat filter fade at beat 32.
 
 ## Meter and publication recipe
 
