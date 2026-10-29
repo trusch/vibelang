@@ -15,6 +15,7 @@ pub enum Call {
     Read(BufferId, PathBuf),
     Free(NodeId),
     Sync,
+    Submitted(NodeId, Instant),
 }
 
 #[derive(Clone, Default)]
@@ -28,6 +29,14 @@ impl Recorder {
         self.0.lock().unwrap().clear();
     }
     fn record(&self, call: Call) {
+        if let Call::Set(node, param, value, _) = &call {
+            if param == "gate" && *value == 0.0 {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push(Call::Submitted(*node, Instant::now()));
+            }
+        }
         self.0.lock().unwrap().push(call);
     }
 }

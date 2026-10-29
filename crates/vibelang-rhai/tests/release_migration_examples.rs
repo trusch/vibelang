@@ -2529,3 +2529,789 @@ async fn website_midi_snapshot(
         state.voices.iter().take(4).collect::<Vec<_>>()
     )
 }
+
+#[cfg(all(feature = "native", feature = "midi"))]
+mod gate_ratio_deadlines {
+    use super::*;
+    use vibelang_core::compat::Instant;
+    use vibelang_core::{Beat, MelodyId, TransportMessage};
+
+    const PREFIX: &str = r#"
+        import "stdlib/leads/synth/lead_saw.vibe";
+        set_tempo(120); set_time_signature(4, 4);
+        let v = voice("ratio_voice").synth("lead_saw").gain(0.5);
+    "#;
+
+    fn line(s: &ScriptState, name: &str) -> MelodyId {
+        *s.melodies.iter().find(|(_, m)| m.name == name).unwrap().0
+    }
+
+    async fn seek(f: &mut Fixture, beat: f64) {
+        f.runtime.send(TransportMessage::Stop.into()).await.unwrap();
+        f.runtime
+            .send(
+                TransportMessage::Seek {
+                    beat: Beat::from_f64(beat),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        f.runtime.tick().await;
+    }
+
+    fn distance(a: Instant, b: Instant) -> Duration {
+        a.saturating_duration_since(b)
+            .max(b.saturating_duration_since(a))
+    }
+
+    fn offs(f: &Fixture, node: vibelang_core::NodeId) -> Vec<Instant> {
+        f.backend
+            .calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::Set(id, p, 0.0, Some(at)) if id == node && p == "gate" => Some(at),
+                _ => None,
+            })
+            .collect()
+    }
+
+    // Literal raw Beat ticks are supplied by each case, independently of the
+    // builder's conversion. All notes use actual scheduler timestamps.
+    async fn occurrence(
+        f: &mut Fixture,
+        target: vibelang_core::VoiceId,
+        def: &str,
+        at: f64,
+        expected: &[(u8, i64, f32)],
+    ) {
+        f.backend.clear();
+        let before = Instant::now();
+        seek(f, at - 0.08).await;
+        let after = Instant::now();
+        let created = f.synths(def);
+        assert_eq!(
+            created.len(),
+            expected.len(),
+            "one creation per actual pitch at {at}"
+        );
+        let parent = {
+            let state = f.runtime.state().read().await;
+            state.groups[&state.voices[&target].config.group].node_id
+        };
+        let mut allocated = std::collections::HashSet::new();
+        let mut deadlines = Vec::new();
+        for &(pitch, ticks, amplitude) in expected {
+            let frequency = 440.0 * 2.0_f32.powf((pitch as f32 - 69.0) / 12.0);
+            let matching: Vec<_> = created
+                .iter()
+                .filter(|(_, p, _)| (p["freq"] - frequency).abs() < 0.02)
+                .collect();
+            assert_eq!(matching.len(), 1, "exact pitch {pitch}");
+            let (node, params, on) = matching[0];
+            assert!(allocated.insert(*node));
+            let on = on.expect("real timestamped onset");
+            assert!(on >= before + Duration::from_millis(38));
+            assert!(on <= after + Duration::from_millis(42));
+            assert!((params["amp"] - amplitude).abs() < 0.0001);
+            assert_eq!(
+                params["gate"], 1.0,
+                "builder ratios never become synth gate parameters"
+            );
+            assert!(params
+                .keys()
+                .all(|p| !p.starts_with('_') && p != "gate_ratio" && p != "ratio_span"));
+            assert!(f.backend.calls().iter().any(|c| matches!(c, Call::Synth(n, id, p, _, Some(t)) if n == def && id == node && *p == parent && *t == on)));
+            assert_eq!(
+                f.runtime.state().read().await.voices[&target]
+                    .note_nodes
+                    .get(&pitch),
+                Some(node)
+            );
+            deadlines.push((
+                *node,
+                on,
+                on + Duration::from_secs_f64(ticks as f64 / 131072.0),
+            ));
+        }
+        f.runtime.tick().await;
+        assert_eq!(
+            f.synths(def).len(),
+            expected.len(),
+            "same window never retriggers"
+        );
+        let earliest = deadlines.iter().map(|(_, _, off)| *off).min().unwrap();
+        if earliest > Instant::now() + Duration::from_millis(15) {
+            tokio::time::sleep_until((earliest - Duration::from_millis(12)).into()).await;
+            f.runtime.tick().await;
+            let sampled = Instant::now();
+            if sampled + Duration::from_millis(5) < earliest {
+                for (node, _, _) in &deadlines {
+                    assert!(
+                        offs(f, *node).is_empty(),
+                        "no release before legitimate 5ms submission window"
+                    );
+                }
+            }
+        }
+        let latest = deadlines.iter().map(|(_, _, off)| *off).max().unwrap();
+        tokio::time::sleep_until((latest + Duration::from_millis(3)).into()).await;
+        f.runtime.tick().await;
+        f.runtime.tick().await;
+        for (node, on, expected_off) in deadlines {
+            let off = offs(f, node);
+            assert_eq!(off.len(), 1, "one off for same actual node");
+            assert!(off[0] >= on);
+            assert!(
+                distance(off[0], expected_off) < Duration::from_millis(2),
+                "requested deadline {off:?}, literal {expected_off:?}"
+            );
+            let submitted: Vec<_> = f
+                .backend
+                .calls()
+                .into_iter()
+                .filter_map(|c| match c {
+                    Call::Submitted(id, at) if id == node => Some(at),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                submitted.len(),
+                1,
+                "no extra timed or untimed gate-zero submission"
+            );
+            assert!(
+                submitted[0] + Duration::from_millis(5) >= off[0],
+                "recording Instant is distinct from requested deadline"
+            );
+        }
+        assert_eq!(
+            f.synths(def).len(),
+            expected.len(),
+            "no tie or wait retriggers"
+        );
+    }
+
+    async fn authored_case(body: &str, expected: &[(u8, f64, i64, f32)], length: f64) {
+        let mut f = Fixture::new().await;
+        seek(&mut f, 0.125).await;
+        let s = f.evaluate(&format!("{PREFIX}\n{body}"));
+        let id = line(&s, "line");
+        let target = voice(&s, "ratio_voice");
+        assert_eq!(s.melodies.len(), 1);
+        assert_eq!(s.melodies[&id].voice, Some(target));
+        assert_eq!(s.playing_melodies, [id].into_iter().collect());
+        assert_eq!(s.melodies[&id].length.to_f64(), length);
+        let actual: Vec<_> = s.melodies[&id]
+            .notes
+            .iter()
+            .map(|n| (n.note, n.beat.to_f64(), n.duration.raw(), n.velocity * 0.5))
+            .collect();
+        assert_eq!(actual, expected);
+        assert!(s.melodies[&id].notes.iter().all(|n| n
+            .params
+            .keys()
+            .all(|p| !p.starts_with('_') && p != "gate_ratio")));
+        f.apply(s.clone()).await;
+        assert_eq!(
+            f.runtime.state().read().await.melodies[&id].content.notes,
+            s.melodies[&id].notes
+        );
+        let mut positions: Vec<_> = expected.iter().map(|(_, at, _, _)| *at).collect();
+        positions.sort_by(f64::total_cmp);
+        positions.dedup();
+        for at in positions {
+            let pitches: Vec<_> = expected
+                .iter()
+                .filter(|(_, position, _, _)| *position == at)
+                .map(|(p, _, ticks, amp)| (*p, *ticks, *amp))
+                .collect();
+            occurrence(&mut f, target, "lead_saw", length + at, &pitches).await;
+        }
+        for gap in 1..length as usize {
+            let gap = gap as f64;
+            if expected.iter().all(|(_, at, _, _)| (at - gap).abs() > 0.1) {
+                f.backend.clear();
+                seek(&mut f, length + gap - 0.08).await;
+                assert!(
+                    f.synths("lead_saw").is_empty(),
+                    "ties/rests do not create an onset at {gap}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn gate_ratio_public_order_and_legacy_defaults_reach_backend_deadlines() {
+        let _serial = SERIAL.lock().await;
+        for notation in [
+            r#""C4 D4 E4 F4""#,
+            "[60, 62, 64, 65]",
+            "[[60, 64], [62, 65], [67, 71], [69, 72]]",
+        ] {
+            for (setter, ticks) in [(".gate_ratio(0.2)", 13107), (".gate_ratio(0.8)", 52428)] {
+                for before in [true, false] {
+                    let expression = if before {
+                        format!("{setter}.notes({notation})")
+                    } else {
+                        format!(".notes({notation}){setter}")
+                    };
+                    let mut expected = Vec::new();
+                    let pitches: Vec<Vec<u8>> = if notation.starts_with("[[") {
+                        vec![vec![60, 64], vec![62, 65], vec![67, 71], vec![69, 72]]
+                    } else {
+                        vec![vec![60], vec![62], vec![64], vec![65]]
+                    };
+                    for (step, chord) in pitches.iter().enumerate() {
+                        for pitch in chord {
+                            expected.push((*pitch, step as f64, ticks, 0.5));
+                        }
+                    }
+                    authored_case(
+                        &format!("melody(\"line\").on(v){expression}.start();"),
+                        &expected,
+                        4.0,
+                    )
+                    .await;
+                }
+            }
+            for (before, after, ticks) in [
+                (
+                    "",
+                    "",
+                    if notation.starts_with('"') {
+                        65536
+                    } else {
+                        32768
+                    },
+                ),
+                (
+                    ".gate(0.2)",
+                    "",
+                    if notation.starts_with('"') {
+                        65536
+                    } else {
+                        13107
+                    },
+                ),
+                (
+                    "",
+                    ".gate(0.8)",
+                    if notation.starts_with('"') {
+                        65536
+                    } else {
+                        32768
+                    },
+                ),
+            ] {
+                let pitches: Vec<Vec<u8>> = if notation.starts_with("[[") {
+                    vec![vec![60, 64], vec![62, 65], vec![67, 71], vec![69, 72]]
+                } else {
+                    vec![vec![60], vec![62], vec![64], vec![65]]
+                };
+                let expected: Vec<_> = pitches
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(i, c)| c.iter().map(move |p| (*p, i as f64, ticks, 0.5)))
+                    .collect();
+                authored_case(
+                    &format!("melody(\"line\").on(v){before}.notes({notation}){after}.start();"),
+                    &expected,
+                    4.0,
+                )
+                .await;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn gate_ratio_full_ties_chords_and_beat_overrides_reach_backend() {
+        let _serial = SERIAL.lock().await;
+        for (notation, setter, ticks, length) in [
+            ("C4 - - .", "", 196608, 4.0),
+            ("C4 - - .", ".gate_ratio(0.25)", 49152, 4.0),
+            ("C4 - | - .", "", 393216, 8.0),
+            ("C4 - | - .", ".gate_ratio(0.25)", 98304, 8.0),
+        ] {
+            authored_case(
+                &format!("melody(\"line\").on(v).notes(\"{notation}\"){setter}.start();"),
+                &[(60, 0.0, ticks, 0.5)],
+                length,
+            )
+            .await;
+        }
+        authored_case(
+            r#"melody("line").on(v).notes("[C4 E4] - C4:m7 .").gate_ratio(0.25).start();"#,
+            &[
+                (60, 0.0, 32768, 0.5),
+                (64, 0.0, 32768, 0.5),
+                (60, 2.0, 16384, 0.5),
+                (63, 2.0, 16384, 0.5),
+                (67, 2.0, 16384, 0.5),
+                (70, 2.0, 16384, 0.5),
+            ],
+            4.0,
+        )
+        .await;
+        authored_case(r#"melody("line").on(v).root("D3").scale("minor").notes("1 - 3 .").gate_ratio(0.25).root("F5").scale("major").transpose(12).start();"#,
+            &[(62,0.0,32768,0.5),(65,2.0,16384,0.5)],4.0).await;
+        for ratio in [0.2, 0.8] {
+            for (signature, length, second) in [
+                ("set_time_signature(4,4);", 4.0, 1.0),
+                ("set_time_signature(3,4);", 3.0, 0.75),
+                ("set_time_signature(6,8);", 3.0, 0.75),
+            ] {
+                authored_case(&format!(r#"{signature} melody("line").on(v).root("C4").scale("minor").gate_ratio({ratio}).notes("[C4 Eb4][gate=0.25,vel=0.6] 5[gate=2.5] - .").start();"#), &[(60,0.0,16384,0.3),(63,0.0,16384,0.3),(67,second,163840,0.5)],length).await;
+            }
+            authored_case(&format!(r#"melody("line").on(v).gate_ratio({ratio}).notes("C4:maj[gate=0.25] . . .").start();"#), &[(60,0.0,16384,0.5),(64,0.0,16384,0.5),(67,0.0,16384,0.5)],4.0).await;
+            for signature in [
+                "set_time_signature(4,4);",
+                "set_time_signature(3,4);",
+                "set_time_signature(6,8);",
+            ] {
+                authored_case(&format!(r#"{signature} melody("line").on(v).gate_ratio({ratio}).len(4).add_note(0.25,72,0.6,0.75).add_chord(1.0,[64,67],0.8,0.75).start();"#), &[(72,0.25,49152,0.3),(64,1.0,49152,0.4),(67,1.0,49152,0.4)],4.0).await;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn gate_ratio_named_snapshots_repeat_without_compounding() {
+        let _serial = SERIAL.lock().await;
+        for terminal in ["apply", "start", "launch"] {
+            authored_case(&format!(r#"
+                let retained = melody("line").on(v).root("C4").scale("minor").gate(0.0).len(8).notes([67,69]).gate_ratio(0.2).start();
+                retained.apply(); retained.start(); retained.launch();
+                melody("line").notes("1 3").gate_ratio(0.8).{terminal}();
+                melody("line").transpose(12).apply();
+                let pending = melody("line").gate_ratio(0.1).transpose(-12);
+                melody("line").apply();
+            "#), &[(79,0.0,209715,0.5),(81,4.0,209715,0.5),(72,0.0,104857,0.5),(75,2.0,104857,0.5)],8.0).await;
+        }
+        for (old, ticks) in [("", 131072), (".gate_ratio(0.25)", 32768)] {
+            authored_case(
+                &format!(
+                    r#"
+                let old = melody("line").on(v).notes("C4 D4"){old}.start();
+                melody("line").gate_ratio(0.8).notes([64,65]).launch();
+                old.apply(); melody("line").apply();
+            "#
+                ),
+                &[(60, 0.0, ticks, 0.5), (62, 2.0, ticks, 0.5)],
+                4.0,
+            )
+            .await;
+        }
+        authored_case(
+            r#"
+            melody("line").on(v).notes("C4 D4").gate_ratio(0.2).apply();
+            melody("line").notes([64,65]).gate_ratio(0.8).gate(0.0).launch();
+        "#,
+            &[
+                (60, 0.0, 104857, 0.5),
+                (62, 2.0, 104857, 0.5),
+                (64, 0.0, 104857, 0.5),
+                (65, 2.0, 104857, 0.5),
+            ],
+            4.0,
+        )
+        .await;
+        let mut f = Fixture::new().await;
+        seek(&mut f, 0.125).await;
+        let s = f.evaluate(&format!(
+            r#"{PREFIX}
+            let a = melody().on(v).notes("C4 D4").gate_ratio(0.2).apply();
+            melody(a.name).gate_ratio(0.8).launch();
+            let pending = melody(a.name).gate_ratio(0.1);
+        "#
+        ));
+        assert_eq!(s.melodies.len(), 1);
+        let id = *s.melodies.keys().next().unwrap();
+        assert_eq!(s.melodies[&id].name, "_ratio_voice_mel");
+        assert_eq!(
+            s.melodies[&id]
+                .notes
+                .iter()
+                .map(|n| n.duration.raw())
+                .collect::<Vec<_>>(),
+            [104857, 104857]
+        );
+        let target = voice(&s, "ratio_voice");
+        f.apply(s).await;
+        occurrence(&mut f, target, "lead_saw", 4.0, &[(60, 104857, 0.5)]).await;
+        let mut f = Fixture::new().await;
+        seek(&mut f, 0.125).await;
+        let s = f.evaluate(&format!(
+            r#"{PREFIX}
+            melody("line").on(v).notes("C4[cutoff=321,vel=0.6] D4").gate_ratio(0.2).start();
+            melody("line").gate_ratio(0.8).transpose(12).launch();
+            melody("line").apply();
+        "#
+        ));
+        let id = line(&s, "line");
+        let target = voice(&s, "ratio_voice");
+        assert_eq!(s.melodies[&id].name, "line");
+        assert_eq!(s.melodies[&id].voice, Some(target));
+        assert_eq!(s.melodies[&id].notes[0].note, 72);
+        assert_eq!(s.melodies[&id].notes[0].params["cutoff"], 321.0);
+        assert_eq!(s.playing_melodies, [id].into_iter().collect());
+        f.apply(s).await;
+        occurrence(&mut f, target, "lead_saw", 4.0, &[(72, 104857, 0.3)]).await;
+        assert_eq!(f.synths("lead_saw")[0].1["cutoff"], 321.0);
+    }
+
+    #[tokio::test]
+    async fn gate_ratio_sequence_publication_and_whole_reference_recipe_reach_backend() {
+        let _serial = SERIAL.lock().await;
+        for applied in ["", ".apply()"] {
+            let mut f = Fixture::new().await;
+            let s = f.evaluate(&format!(
+                r#"{PREFIX}
+                let m = melody("line").on(v).notes("C4 D4").gate_ratio(0.2){applied};
+                let q = sequence("song").loop_beats(8).clip(0.25..4.25,m.gate_ratio(0.8)).start();
+                q.apply(); sequence("song").apply();
+            "#
+            ));
+            let id = line(&s, "line");
+            let target = voice(&s, "ratio_voice");
+            assert_eq!(
+                s.melodies[&id]
+                    .notes
+                    .iter()
+                    .map(|n| n.duration.raw())
+                    .collect::<Vec<_>>(),
+                [104857, 104857]
+            );
+            assert!(s.playing_melodies.is_empty());
+            assert_eq!(s.sequences.values().next().unwrap().clips.len(), 1);
+            f.apply(s).await;
+            assert!(f.synths("lead_saw").is_empty());
+            occurrence(&mut f, target, "lead_saw", 2.0, &[(62, 104857, 0.5)]).await;
+        }
+        let mut f = Fixture::new().await;
+        let script = fence(
+            "kb/tickets/api-reference/melody-api/README.md",
+            "## Explicit gate ratio recipe",
+            0,
+        );
+        let s = f.evaluate(&script);
+        assert_eq!(s.melodies.len(), 5);
+        let target = voice(&s, "ratio_lead");
+        for (name, pitches, durations) in [
+            ("ratio_tied", vec![60], vec![49152]),
+            ("ratio_beats", vec![60, 64], vec![163840, 163840]),
+            ("ratio_array", vec![60, 62, 64, 65], vec![49152; 4]),
+            ("ratio_default", vec![67], vec![131072]),
+            (
+                "ratio_absolute",
+                vec![72, 64, 67],
+                vec![32768, 49152, 49152],
+            ),
+        ] {
+            let config = &s.melodies[&line(&s, name)];
+            assert_eq!(
+                config.notes.iter().map(|n| n.note).collect::<Vec<_>>(),
+                pitches
+            );
+            assert_eq!(
+                config
+                    .notes
+                    .iter()
+                    .map(|n| n.duration.raw())
+                    .collect::<Vec<_>>(),
+                durations
+            );
+        }
+        assert_eq!(s.sequences.values().next().unwrap().clips.len(), 5);
+        f.apply(s).await;
+        // The whole recipe's first occurrence is submitted by its real clip.
+        let first = f.synths("tb303_bass");
+        assert_eq!(first.len(), 1);
+        let (node, _, on) = first[0].clone();
+        let on = on.unwrap();
+        tokio::time::sleep_until((on + Duration::from_millis(380)).into()).await;
+        f.runtime.tick().await;
+        assert!((offs(&f, node)[0].duration_since(on).as_secs_f64() - 0.375).abs() < 0.002);
+        occurrence(
+            &mut f,
+            target,
+            "tb303_bass",
+            4.0,
+            &[(60, 163840, 1.0), (64, 163840, 1.0)],
+        )
+        .await;
+        occurrence(&mut f, target, "tb303_bass", 9.0, &[(62, 49152, 1.0)]).await;
+        occurrence(&mut f, target, "tb303_bass", 12.0, &[(67, 131072, 1.0)]).await;
+        occurrence(&mut f, target, "tb303_bass", 12.25, &[(72, 32768, 0.8)]).await;
+        occurrence(
+            &mut f,
+            target,
+            "tb303_bass",
+            13.0,
+            &[(64, 49152, 0.8), (67, 49152, 0.8)],
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn gate_ratio_meter_grids_fixed_array_lengths_and_unpublished_edits_reach_backend() {
+        let _serial = SERIAL.lock().await;
+        for (num, denom, bar, step, ticks) in [
+            (3, 4, 3.0, 0.75, 39321),
+            (6, 8, 3.0, 0.75, 39321),
+            (4, 4, 4.0, 1.0, 52428),
+        ] {
+            for notation in [r#""C4 D4 E4 F4""#, "[60,62,64,65]"] {
+                let expected: Vec<_> = [60, 62, 64, 65]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, p)| (p, i as f64 * step, ticks, 0.5))
+                    .collect();
+                authored_case(&format!(r#"let m=melody("line").on(v).notes({notation}).gate_ratio(0.8); set_time_signature({num},{denom}); m.start();"#),&expected,bar).await;
+            }
+            authored_case(&format!(r#"set_time_signature({num},{denom}); melody("line").on(v).len(8).notes([60,62,64,65]).gate_ratio(0.8).start();"#),&[(60,0.0,104857,0.5),(62,2.0,104857,0.5),(64,4.0,104857,0.5),(65,6.0,104857,0.5)],8.0).await;
+            authored_case(&format!(r#"set_time_signature({num},{denom}); melody("line").on(v).notes([60,62,64,65]).len(8).gate_ratio(0.8).start();"#),&[60,62,64,65].into_iter().enumerate().map(|(i,p)|(p,i as f64*step,ticks,0.5)).collect::<Vec<_>>(),8.0).await;
+        }
+        authored_case(
+            r#"
+            let m=melody("line").on(v).notes("C4 D4").gate_ratio(0.2);
+            set_time_signature(6,8);
+            let m=m.notes([72,74]).gate_ratio(0.8);
+            set_time_signature(4,4); m.start(); m.apply();
+        "#,
+            &[
+                (60, 0.0, 104857, 0.5),
+                (62, 2.0, 104857, 0.5),
+                (72, 0.0, 104857, 0.5),
+                (74, 2.0, 104857, 0.5),
+            ],
+            4.0,
+        )
+        .await;
+        authored_case(
+            r#"
+            let m=melody("line").on(v).notes("C4 D4 E4 F4").gate_ratio(0.8).start();
+            set_time_signature(3,4);
+            let pending=m.gate_ratio(0.2);
+        "#,
+            &[
+                (60, 0.0, 52428, 0.5),
+                (62, 1.0, 52428, 0.5),
+                (64, 2.0, 52428, 0.5),
+                (65, 3.0, 52428, 0.5),
+            ],
+            4.0,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn gate_ratio_next_bar_reload_keeps_old_deadline_and_omitted_setter_restores_legacy() {
+        let _serial = SERIAL.lock().await;
+        let mut f = Fixture::new().await;
+        seek(&mut f, 0.125).await;
+        let script = |setter: &str| {
+            format!(r#"{PREFIX} melody("line").on(v).notes("C4 . . ."){setter}.start();"#)
+        };
+        let old = f.evaluate(&script(".gate_ratio(0.2)"));
+        let id = line(&old, "line");
+        let target = voice(&old, "ratio_voice");
+        f.apply(old).await;
+        f.backend.clear();
+        seek(&mut f, 3.92).await;
+        let (old_node, _, old_on) = f.synths("lead_saw")[0].clone();
+        let old_on = old_on.unwrap();
+        let changed = f.evaluate(&script(".gate_ratio(0.8)"));
+        assert_eq!(line(&changed, "line"), id);
+        f.apply(changed).await;
+        {
+            let state = f.runtime.state().read().await;
+            assert_eq!(state.melodies[&id].content.notes[0].duration.raw(), 13107);
+            assert!(state.melodies[&id].pending_content.is_some());
+        }
+        let old_off = old_on + Duration::from_secs_f64(13107.0 / 131072.0);
+        tokio::time::sleep_until((old_off + Duration::from_millis(3)).into()).await;
+        f.runtime.tick().await;
+        assert_eq!(offs(&f, old_node).len(), 1);
+        assert!(distance(offs(&f, old_node)[0], old_off) < Duration::from_millis(2));
+        occurrence(&mut f, target, "lead_saw", 8.0, &[(60, 52428, 0.5)]).await;
+        assert!(f.runtime.state().read().await.melodies[&id]
+            .pending_content
+            .is_none());
+        let legacy = f.evaluate(&script(""));
+        assert_eq!(legacy.melodies[&id].notes[0].duration.raw(), 65536);
+        f.apply(legacy).await;
+        occurrence(&mut f, target, "lead_saw", 12.0, &[(60, 65536, 0.5)]).await;
+        // The registry is fresh after both successful and failed evaluations.
+        assert!(f
+            .engine
+            .execute("melody(\"line\").gate_ratio(0.2); throw \"reset\";")
+            .is_err());
+        let fresh = f.evaluate(&script(""));
+        assert_eq!(fresh.melodies[&id].notes[0].duration.raw(), 65536);
+    }
+
+    #[tokio::test]
+    async fn invalid_gate_ratio_scalars_preserve_named_publication_and_running_runtime() {
+        let _serial = SERIAL.lock().await;
+        for invalid in [0.0, -0.1, 1.1, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut f = Fixture::new().await;
+            // Nonfinite values come from a host-owned module namespace, not
+            // script math helpers or a fabricated authored config.
+            let mut host = rhai::Module::new();
+            host.set_var("ratio", invalid);
+            f.engine
+                .engine_mut()
+                .register_static_module("host", host.into());
+            let good=f.evaluate(&format!(r#"{PREFIX}
+                melody("line").on(v).notes("C4 D4 E4 F4").gate_ratio(0.8).start();
+                pattern("independent").step("x...").apply();
+                let rejected=false;
+                try {{ melody("line").gate_ratio(host::ratio).launch(); }} catch (err) {{ rejected=true; }}
+                if !rejected {{ throw "invalid ratio accepted"; }}
+                melody("line").apply();
+            "#));
+            let id = line(&good, "line");
+            let target = voice(&good, "ratio_voice");
+            assert_eq!(good.melodies.len(), 1);
+            assert_eq!(good.patterns.len(), 1);
+            assert!(good.playing_melodies.contains(&id));
+            assert!(good.melodies[&id]
+                .notes
+                .iter()
+                .all(|n| n.duration.raw() == 52428));
+            f.apply(good.clone()).await;
+            let failure = f.engine.execute(&format!(
+                r#"{PREFIX} melody("line").on(v).notes("G5").gate_ratio(host::ratio).start();"#
+            ));
+            let error = failure.unwrap_err().to_string();
+            assert!(
+                error.contains("melody.gate_ratio()") && error.contains("0 < ratio <= 1"),
+                "{error}"
+            );
+            // No state is available from execute(Err), so no replacement is
+            // submitted. Observe the still-running last-good runtime instead.
+            assert_eq!(
+                f.runtime.state().read().await.melodies[&id].content.notes,
+                good.melodies[&id].notes
+            );
+            occurrence(&mut f, target, "lead_saw", 4.0, &[(60, 52428, 0.5)]).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn invalid_gate_ratio_effective_durations_leave_names_ids_clips_and_intents_untouched() {
+        let _serial = SERIAL.lock().await;
+        for invalid in [
+            r#".notes("C4 D4 E4 F4").gate_ratio(0.000001)"#,
+            r#".notes("C4[gate=0]").gate_ratio(0.8)"#,
+            r#".notes("C4[gate=-0.25]").gate_ratio(0.8)"#,
+            r#".notes("C4[gate=999999999999999999999999999999999999999999]").gate_ratio(0.8)"#,
+            r#".add_note(0.0,72,1.0,0.0).gate_ratio(0.8)"#,
+        ] {
+            for terminal in ["apply", "start", "launch", "clip"] {
+                let mut f = Fixture::new().await;
+                f.engine.engine_mut().register_fn("failed_ids_absent", || {
+                    vibelang_rhai::context::get_melody_id("_ratio_voice_mel").is_none()
+                        && vibelang_rhai::context::get_melody_id("rejected_line").is_none()
+                });
+                let operation = if terminal == "clip" {
+                    format!("sequence(\"song\").clip(0..4,melody().on(v){invalid});")
+                } else {
+                    format!("melody().on(v){invalid}.{terminal}();")
+                };
+                let named = operation
+                    .replace("melody()", "melody(\"line\")")
+                    .replace(".on(v)", ".on(voice(\"survives\").synth(\"lead_saw\"))");
+                let new_named = operation.replace("melody()", "melody(\"rejected_line\")");
+                let body = format!(
+                    r#"{PREFIX}
+                    melody("line").on(v).notes("C4 D4 E4 F4").gate_ratio(0.8).start();
+                    sequence("song").loop_beats(4).apply();
+                    pattern("independent").step("x...").apply();
+                    let rejected=false; try {{ {operation} }} catch(err) {{ rejected=true; }}
+                    if !rejected {{throw "invalid effective duration accepted";}}
+                    rejected=false; try {{ {named} }} catch(err) {{ rejected=true; }}
+                    if !rejected {{throw "invalid named replacement accepted";}}
+                    rejected=false; try {{ {new_named} }} catch(err) {{ rejected=true; }}
+                    if !rejected || !failed_ids_absent() {{throw "failed publication changed new IDs";}}
+                    melody("line").apply(); sequence("song").apply();
+                    melody().on(v).notes("G4 . . .").gate_ratio(1.0).apply();
+                "#
+                );
+                let s = f.evaluate(&body);
+                let id = line(&s, "line");
+                let anonymous = line(&s, "_ratio_voice_mel");
+                assert_eq!(
+                    s.melodies.len(),
+                    2,
+                    "failed anonymous publication consumed no name/registry slot"
+                );
+                assert!(s.sequences.values().next().unwrap().clips.is_empty());
+                assert_eq!(s.playing_melodies, [id].into_iter().collect());
+                assert!(s.melodies[&id]
+                    .notes
+                    .iter()
+                    .all(|n| n.duration.raw() == 52428));
+                assert_eq!(s.melodies[&anonymous].notes[0].duration.raw(), 65536);
+                assert_eq!(s.patterns.len(), 1);
+                assert_eq!(s.melodies[&id].voice, Some(voice(&s, "ratio_voice")));
+                assert!(
+                    s.voices.values().any(|v| v.name == "survives"),
+                    "independent on(Voice) synchronization survives local publication failure"
+                );
+                let mut baseline = vibelang_rhai::ScriptEngine::new();
+                baseline.engine_mut().register_fn("failed_ids_absent", || {
+                    vibelang_rhai::context::get_melody_id("_ratio_voice_mel").is_none()
+                        && vibelang_rhai::context::get_melody_id("rejected_line").is_none()
+                });
+                baseline.add_import_path(root());
+                baseline.add_import_path(root().join("crates/vibelang-std"));
+                let control = baseline
+                    .execute(
+                        &body
+                            .replace(
+                                &format!("try {{ {operation} }} catch(err) {{ rejected=true; }}"),
+                                "rejected=true;",
+                            )
+                            .replace(
+                                &format!("try {{ {named} }} catch(err) {{ rejected=true; }}"),
+                                "rejected=true;",
+                            )
+                            .replace(
+                                &format!("try {{ {new_named} }} catch(err) {{ rejected=true; }}"),
+                                "rejected=true;",
+                            ),
+                    )
+                    .unwrap();
+                assert_eq!(
+                    s.melodies, control.melodies,
+                    "failed operation leaves config/IDs equal to never attempting it"
+                );
+                assert_eq!(s.sequences, control.sequences);
+                assert_eq!(s.playing_melodies, control.playing_melodies);
+                let target = voice(&s, "ratio_voice");
+                f.apply(s).await;
+                occurrence(&mut f, target, "lead_saw", 4.0, &[(60, 52428, 0.5)]).await;
+            }
+        }
+        authored_case(
+            r#"melody("line").on(v).notes("C4 . . .").gate_ratio(1.0).start();"#,
+            &[(60, 0.0, 65536, 0.5)],
+            4.0,
+        )
+        .await;
+        authored_case(
+            r#"melody("line").on(v).notes("C4 . . .").gate_ratio(0.0000152587890625).start();"#,
+            &[(60, 0.0, 1, 0.5)],
+            4.0,
+        )
+        .await;
+        let mut f = Fixture::new().await;
+        let error = f
+            .engine
+            .execute("melody().gate_ratio(0.0);")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("melody.gate_ratio()"));
+    }
+}

@@ -1409,3 +1409,570 @@ async fn schema_advance_and_late_readers_pin_original_input_and_param_buses_unti
     assert_eq!(audio.iter().filter(|bus| **bus == old_input).count(), 1);
     assert_eq!(control.iter().filter(|bus| **bus == mapped_bus).count(), 1);
 }
+
+#[cfg(feature = "midi")]
+mod gate_ratio_ownership {
+    use super::*;
+    use vibelang_core::types::ids::ControlBusId;
+    use vibelang_core::{BusId, MelodyId, MelodyMessage};
+
+    fn script(fixture: &Fixture, pitch: &str, ratio: &str) -> String {
+        format!(
+            r#"
+            set_tempo(120); set_time_signature(4,4);
+            let v=voice("gated").synth("{}").set_param("release",0.2).gain(0.5);
+            melody("gated_line").on(v).notes(". {pitch} . .").gate_ratio({ratio}).start();
+        "#,
+            fixture.source
+        )
+    }
+
+    async fn seek(runtime: &mut Runtime<RecordedBackend>, beat: f64) {
+        runtime.send(TransportMessage::Stop.into()).await.unwrap();
+        runtime
+            .send(
+                TransportMessage::Seek {
+                    beat: Beat::from_f64(beat),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+    }
+
+    fn gates(backend: &RecordedBackend, node: NodeId) -> Vec<(Option<Instant>, Instant)> {
+        backend
+            .events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::GateCompleted(id, deadline, recorded) if id == node => {
+                    Some((deadline, recorded))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    async fn scheduled(
+        runtime: &mut Runtime<RecordedBackend>,
+        backend: &RecordedBackend,
+        fixture: &Fixture,
+        original: VoiceId,
+        beat: f64,
+        pitch: u8,
+    ) -> (NodeId, runtime_backend::Node) {
+        let prefix = backend.events().len();
+        let before = Instant::now();
+        seek(runtime, beat - 0.09).await;
+        let after = Instant::now();
+        let created: Vec<_> = backend
+            .events()
+            .into_iter()
+            .skip(prefix)
+            .filter_map(|event| match event {
+                Event::Created(node, record)
+                    if record.def.as_deref() == Some(fixture.source.as_str()) =>
+                {
+                    Some((node, record))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(created.len(), 1, "one genuine scheduler allocation");
+        let (node, record) = created[0].clone();
+        let onset = record.onset.expect("actual public scheduler onset");
+        assert!(onset >= before + Duration::from_millis(43));
+        assert!(onset <= after + Duration::from_millis(47));
+        assert!(
+            onset > Instant::now() + Duration::from_millis(20),
+            "future-owned stress requires a still-future actual onset"
+        );
+        assert!(record.generation > 0);
+        let state = runtime.state().read().await;
+        let owner = &state.voices[&original];
+        assert_eq!(owner.note_nodes.get(&pitch), Some(&node));
+        assert_eq!(backend.nodes()[&node].onset, Some(onset));
+        assert_eq!(record.target, state.groups[&owner.config.group].node_id);
+        let frequency = 440.0 * 2.0_f32.powf((pitch as f32 - 69.0) / 12.0);
+        assert!((record.params["freq"] - frequency).abs() < 0.02);
+        assert!((record.params["amp"] - 0.5).abs() < 0.0001);
+        assert_eq!(record.params["gate"], 1.0);
+        assert!(record
+            .params
+            .keys()
+            .all(|p| !p.starts_with('_') && p != "gate_ratio"));
+        assert_eq!(backend.nodes()[&node].generation, record.generation);
+        assert_eq!(backend.proofs(node), 0);
+        (node, record)
+    }
+
+    fn output_allocations(
+        live: &vibelang_core::state::VoiceState,
+    ) -> (Vec<(BusId, u8)>, Vec<ControlBusId>) {
+        assert_eq!(live.output_buses.len(), 2);
+        let audio = live
+            .output_buses
+            .iter()
+            .find(|(name, _)| name == "audio")
+            .unwrap()
+            .1;
+        let control = live
+            .output_buses
+            .iter()
+            .find(|(name, _)| name == "cv")
+            .unwrap()
+            .1;
+        // Fixture::new declares audio as ar/stereo and cv as kr/mono. Both
+        // appear in output_buses, but use distinct allocators at retirement.
+        (vec![(audio, 2)], vec![ControlBusId::new(control.raw())])
+    }
+
+    async fn unavailable(
+        runtime: &Runtime<RecordedBackend>,
+        node: Option<NodeId>,
+        audio: &[(BusId, u8)],
+        control: &[ControlBusId],
+    ) {
+        let mut state = runtime.state().write().await;
+        let ids: Vec<_> = (0..32).map(|_| state.alloc_node_id().unwrap()).collect();
+        if let Some(node) = node {
+            assert!(
+                !ids.contains(&node),
+                "unproven actual node ID remains reserved"
+            );
+        }
+        for id in ids {
+            state.free_node_id(id);
+        }
+        for &(held, width) in audio {
+            let probes: Vec<_> = (0..8)
+                .map(|_| state.alloc_audio_bus(width).unwrap())
+                .collect();
+            assert!(
+                !probes.contains(&held),
+                "original audio bus remains reserved"
+            );
+            for bus in probes {
+                state.free_audio_bus(bus, width);
+            }
+        }
+        let controls: Vec<_> = (0..8).map(|_| state.alloc_control_bus().unwrap()).collect();
+        assert!(control.iter().all(|bus| !controls.contains(bus)));
+        for bus in controls {
+            state.free_control_bus(bus);
+        }
+    }
+
+    async fn returned_once(
+        runtime: &Runtime<RecordedBackend>,
+        audio: &[(BusId, u8)],
+        control: &[ControlBusId],
+    ) {
+        let mut state = runtime.state().write().await;
+        for &(held, width) in audio {
+            let probes: Vec<_> = (0..64)
+                .map(|_| state.alloc_audio_bus(width).unwrap())
+                .collect();
+            assert_eq!(
+                probes.iter().filter(|bus| **bus == held).count(),
+                1,
+                "audio allocation returns exactly once after proof"
+            );
+            for bus in probes {
+                state.free_audio_bus(bus, width);
+            }
+        }
+        let probes: Vec<_> = (0..64)
+            .map(|_| state.alloc_control_bus().unwrap())
+            .collect();
+        for held in control {
+            assert_eq!(probes.iter().filter(|bus| *bus == held).count(), 1);
+        }
+        for bus in probes {
+            state.free_control_bus(bus);
+        }
+    }
+
+    #[tokio::test]
+    async fn gate_ratio_scheduler_future_owned_zero_grace_survives_stop_and_delete() {
+        for deletion in [false, true] {
+            let fixture = Fixture::new(if deletion {
+                "ratio_future_delete"
+            } else {
+                "ratio_future_stop"
+            });
+            let (mut runtime, backend) = setup(&fixture).await;
+            let mut author = engine(&runtime).await;
+            let s = author.execute(&script(&fixture, "C4", "0.8")).unwrap();
+            let original = voice(&s, &fixture.source);
+            let melody = *s.melodies.keys().next().unwrap();
+            assert_eq!(s.melodies[&melody].notes[0].duration.raw(), 52428);
+            apply(&mut runtime, s).await.unwrap();
+            let (node, allocation) =
+                scheduled(&mut runtime, &backend, &fixture, original, 1.0, 60).await;
+            let onset = allocation.onset.unwrap();
+            // Capture the live voice's actual allocation context before delete.
+            // Detached voice=None alone is never treated as owner identity.
+            let live = runtime.state().read().await.voices[&original].clone();
+            let (original_audio, original_control) = output_allocations(&live);
+            if deletion {
+                apply(&mut runtime, author.execute("").unwrap())
+                    .await
+                    .unwrap();
+            } else {
+                runtime
+                    .send(MelodyMessage::Stop { id: melody }.into())
+                    .await
+                    .unwrap();
+                receipt(&mut runtime).await.unwrap();
+            }
+            let (audio, control, routes) = {
+                // Select and use the staged index within this ONE write guard.
+                // Generation/creation and original voice-to-owner transfer have
+                // already been observed; no bare-ID history search is used.
+                let mut state = runtime.state().write().await;
+                assert_eq!(backend.nodes()[&node].generation, allocation.generation);
+                assert_eq!(backend.proofs(node), 0);
+                if deletion {
+                    assert!(!state.voices.contains_key(&original));
+                } else {
+                    assert!(!state.voices[&original].note_nodes.contains_key(&60));
+                }
+                let owners: Vec<_> = state
+                    .retiring_voices
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, owner)| {
+                        owner.voice == (if deletion { None } else { Some(original) })
+                            && owner.released_nodes.contains(&node)
+                            && !owner.retired_nodes.contains(&node)
+                            && (!deletion
+                                || (original_audio
+                                    .iter()
+                                    .all(|allocation| owner.audio_buses.contains(allocation))
+                                    && original_control
+                                        .iter()
+                                        .all(|bus| owner.control_buses.contains(bus))))
+                    })
+                    .map(|(index, _)| index)
+                    .collect();
+                assert_eq!(
+                    owners.len(),
+                    1,
+                    "one staged owner of the observed allocation lifetime"
+                );
+                let index = owners[0];
+                let owner = state.retiring_voices[index].clone();
+                assert!(owner.gate_released_nodes.contains(&node));
+                assert!(owner.pending_gates.is_empty());
+                assert!(state.test_zero_voice_retirement_grace(index, node));
+                assert_eq!(
+                    state.retiring_voices[index].released_nodes,
+                    owner.released_nodes
+                );
+                assert_eq!(
+                    state.retiring_voices[index].retired_nodes,
+                    owner.retired_nodes
+                );
+                assert_eq!(
+                    state.retiring_voices[index].pending_gates,
+                    owner.pending_gates
+                );
+                assert_eq!(backend.nodes()[&node].onset, Some(onset));
+                (
+                    if deletion {
+                        owner.audio_buses
+                    } else {
+                        original_audio.clone()
+                    },
+                    if deletion {
+                        owner.control_buses
+                    } else {
+                        original_control.clone()
+                    },
+                    owner
+                        .route_nodes
+                        .iter()
+                        .map(|route| (*route, backend.nodes()[route].generation))
+                        .collect::<Vec<_>>(),
+                )
+            };
+            let release = gates(&backend, node);
+            assert_eq!(release.len(), 1);
+            assert_eq!(
+                release[0].0,
+                Some(onset),
+                "stop/delete cannot release before queued creation"
+            );
+            assert!(
+                release[0].1 < onset,
+                "actual stop/delete transfer occurred before onset"
+            );
+            runtime.tick().await;
+            assert!(
+                Instant::now() < onset,
+                "pre-onset assertion must run while the real onset is future"
+            );
+            assert_eq!(backend.attempts(&Call::Free(node)), 0);
+            assert_eq!(backend.proofs(node), 0);
+            for (route, _) in &routes {
+                assert_eq!(backend.attempts(&Call::Free(*route)), 0);
+            }
+            unavailable(&runtime, Some(node), &audio, &control).await;
+            tokio::time::sleep_until((onset + Duration::from_millis(3)).into()).await;
+            receipt(&mut runtime).await.unwrap();
+            assert_eq!(backend.attempts(&Call::Free(node)), 1);
+            let proofs: Vec<_> = backend
+                .events()
+                .into_iter()
+                .filter_map(|e| match e {
+                    Event::Proven(id, generation) if id == node => Some(generation),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                proofs,
+                [allocation.generation],
+                "matching-generation destruction proof"
+            );
+            assert!(!backend.nodes().contains_key(&node));
+            assert!(!runtime
+                .state()
+                .read()
+                .await
+                .retiring_voices
+                .iter()
+                .any(|owner| owner.released_nodes.contains(&node)));
+            let mut returned = vec![node];
+            for (route, generation) in &routes {
+                assert_eq!(backend.attempts(&Call::Free(*route)), 1);
+                assert_eq!(backend.proofs(*route), 1);
+                assert!(backend
+                    .events()
+                    .iter()
+                    .any(|event| matches!(event,Event::Proven(id,g) if id==route&&g==generation)));
+                returned.push(*route);
+            }
+            assert_node_returns_once(&runtime, &returned).await;
+            if deletion {
+                returned_once(&runtime, &audio, &control).await;
+            } else {
+                assert_eq!(
+                    runtime.state().read().await.voices[&original].output_buses,
+                    live.output_buses,
+                    "stop leaves live-voice buses owned"
+                );
+                unavailable(&runtime, None, &audio, &control).await;
+            }
+            // Cross the originally calculated natural off as well: stopped or
+            // deleted scheduler work cannot gate the old allocation twice.
+            tokio::time::sleep_until((onset + Duration::from_millis(410)).into()).await;
+            runtime.tick().await;
+            assert_eq!(gates(&backend, node).len(), 1);
+            assert_eq!(backend.proofs(node), 1);
+            assert_eq!(backend.attempts(&Call::Free(node)), 1);
+        }
+    }
+
+    async fn tail_case(mode: &str) {
+        let fixture = Fixture::new(&format!("ratio_tail_{mode}"));
+        let (mut runtime, backend) = setup(&fixture).await;
+        let mut author = engine(&runtime).await;
+        let first = author.execute(&script(&fixture, "C4", "0.2")).unwrap();
+        let original = voice(&first, &fixture.source);
+        let melody: MelodyId = *first.melodies.keys().next().unwrap();
+        apply(&mut runtime, first).await.unwrap();
+        let (node, allocation) =
+            scheduled(&mut runtime, &backend, &fixture, original, 1.0, 60).await;
+        let onset = allocation.onset.unwrap();
+        let natural_off = onset + Duration::from_secs_f64(13107.0 / 131072.0);
+        let live = runtime.state().read().await.voices[&original].clone();
+        let (original_audio, original_control) = output_allocations(&live);
+        if mode == "natural" {
+            tokio::time::sleep_until((natural_off + Duration::from_millis(20)).into()).await;
+            runtime.tick().await;
+            let released = gates(&backend, node);
+            assert_eq!(released.len(), 1);
+            let requested = released[0].0.unwrap();
+            assert!(requested.saturating_duration_since(natural_off) < Duration::from_millis(2));
+            assert!(natural_off.saturating_duration_since(requested) < Duration::from_millis(2));
+            assert!(
+                released[0].1 > natural_off,
+                "late dispatch preserves exact requested deadline"
+            );
+            runtime
+                .send(MelodyMessage::Stop { id: melody }.into())
+                .await
+                .unwrap();
+            receipt(&mut runtime).await.unwrap();
+        } else if mode == "stop" {
+            runtime
+                .send(MelodyMessage::Stop { id: melody }.into())
+                .await
+                .unwrap();
+            receipt(&mut runtime).await.unwrap();
+            assert_eq!(gates(&backend, node)[0].0, Some(onset));
+        } else if mode == "delete" {
+            runtime
+                .send(MelodyMessage::Delete { id: melody }.into())
+                .await
+                .unwrap();
+            receipt(&mut runtime).await.unwrap();
+            assert_eq!(gates(&backend, node)[0].0, Some(onset));
+        }
+        // Whole-script reload deletion composes with natural off/Stop/Delete.
+        apply(&mut runtime, author.execute("").unwrap())
+            .await
+            .unwrap();
+        let release = gates(&backend, node);
+        assert_eq!(release.len(), 1);
+        let (requested, completed) = release[0];
+        let release_origin = requested.unwrap_or(completed).max(completed);
+        let owners = runtime.state().read().await.retiring_voices.clone();
+        let matching: Vec<_> = owners
+            .iter()
+            .filter(|owner| {
+                owner.voice.is_none()
+                    && owner.released_nodes.contains(&node)
+                    && original_audio
+                        .iter()
+                        .all(|allocation| owner.audio_buses.contains(allocation))
+                    && original_control
+                        .iter()
+                        .all(|bus| owner.control_buses.contains(bus))
+            })
+            .collect();
+        assert_eq!(matching.len(), 1);
+        let held = (*matching[0]).clone();
+        assert!(held.pending_gates.is_empty());
+        assert!(held.retired_nodes.is_empty());
+        assert!(
+            !held.route_nodes.is_empty(),
+            "genuine output router participates in old-tail retirement"
+        );
+        assert_eq!(backend.attempts(&Call::Free(node)), 0);
+        for route in &held.route_nodes {
+            assert_eq!(
+                backend.attempts(&Call::Free(*route)),
+                0,
+                "old routers remain owned through tail/pending cleanup"
+            );
+        }
+        unavailable(&runtime, Some(node), &held.audio_buses, &held.control_buses).await;
+        // Same named public voice and a different pitch are recreated during
+        // the old release tail; no overlapping same-pitch promise is assumed.
+        seek(&mut runtime, 2.0).await;
+        let replacement_script = author.execute(&script(&fixture, "C5", "1.0")).unwrap();
+        assert_eq!(voice(&replacement_script, &fixture.source), original);
+        apply(&mut runtime, replacement_script).await.unwrap();
+        let (replacement, replacement_allocation) =
+            scheduled(&mut runtime, &backend, &fixture, original, 5.0, 72).await;
+        assert_ne!(replacement, node);
+        assert_ne!(
+            runtime.state().read().await.voices[&original].output_buses,
+            live.output_buses
+        );
+        tokio::time::sleep_until((release_origin + Duration::from_millis(200)).into()).await;
+        runtime.tick().await;
+        assert_eq!(
+            backend.attempts(&Call::Free(node)),
+            0,
+            "release .2s plus .1s margin protects full old tail"
+        );
+        for route in &held.route_nodes {
+            assert_eq!(
+                backend.attempts(&Call::Free(*route)),
+                0,
+                "old routers remain owned through tail/pending cleanup"
+            );
+        }
+        unavailable(&runtime, Some(node), &held.audio_buses, &held.control_buses).await;
+        backend.fail_once(Call::Free(node), "gate-ratio independent cleanup rejected");
+        tokio::time::sleep_until((release_origin + Duration::from_millis(340)).into()).await;
+        runtime.tick().await;
+        assert_eq!(backend.proofs(node), 0);
+        assert!(backend.nodes().contains_key(&node));
+        assert!(runtime
+            .state()
+            .read()
+            .await
+            .retiring_voices
+            .iter()
+            .any(|owner| owner.released_nodes.contains(&node)
+                && !owner.retired_nodes.contains(&node)));
+        for route in &held.route_nodes {
+            assert_eq!(
+                backend.attempts(&Call::Free(*route)),
+                0,
+                "old routers remain owned through tail/pending cleanup"
+            );
+        }
+        unavailable(&runtime, Some(node), &held.audio_buses, &held.control_buses).await;
+        let error = receipt(&mut runtime).await.unwrap_err().to_string();
+        assert!(
+            error.contains("gate-ratio independent cleanup rejected"),
+            "{error}"
+        );
+        receipt(&mut runtime).await.unwrap();
+        assert_eq!(backend.proofs(node), 1);
+        assert!(backend.events().iter().any(|event|matches!(event,Event::Proven(id,generation) if *id==node&&*generation==allocation.generation)));
+        assert_eq!(
+            backend.attempts(&Call::Free(node)),
+            2,
+            "only unproven failed cleanup retries"
+        );
+        let mut returned = vec![node];
+        for route in &held.route_nodes {
+            assert_eq!(backend.attempts(&Call::Free(*route)), 1);
+            assert_eq!(backend.proofs(*route), 1);
+            returned.push(*route);
+        }
+        assert_node_returns_once(&runtime, &returned).await;
+        returned_once(&runtime, &held.audio_buses, &held.control_buses).await;
+        assert_eq!(
+            backend.nodes()[&replacement].generation,
+            replacement_allocation.generation
+        );
+        assert_eq!(
+            gates(&backend, replacement).len(),
+            0,
+            "old pending off/cleanup cannot gate new pitch"
+        );
+        assert_eq!(backend.proofs(replacement), 0);
+        assert_eq!(
+            runtime.state().read().await.voices[&original]
+                .note_nodes
+                .get(&72),
+            Some(&replacement)
+        );
+        tokio::time::sleep_until((natural_off + Duration::from_millis(5)).into()).await;
+        runtime.tick().await;
+        assert_eq!(
+            gates(&backend, node).len(),
+            1,
+            "one actual off across natural/stop/delete/reload composition"
+        );
+        assert_eq!(backend.proofs(node), 1);
+        assert_eq!(backend.attempts(&Call::Free(node)), 2);
+        assert!(!runtime
+            .state()
+            .read()
+            .await
+            .retiring_voices
+            .iter()
+            .any(|owner| owner.released_nodes.contains(&node)));
+    }
+
+    #[tokio::test]
+    async fn gate_ratio_natural_off_tail_failure_and_matching_proof_preserve_replacement() {
+        tail_case("natural").await;
+    }
+
+    #[tokio::test]
+    async fn gate_ratio_stop_delete_reload_tail_cleanup_returns_allocators_exactly_once() {
+        for mode in ["stop", "delete", "reload"] {
+            tail_case(mode).await;
+        }
+    }
+}
