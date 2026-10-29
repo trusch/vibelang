@@ -362,3 +362,273 @@ fn inline_nested_sequences_and_fades_preserve_their_own_durations() {
         assert_eq!(state.playing_sequences.len(), 1);
     }
 }
+
+#[test]
+fn meter_aware_pattern_and_melody_bars_match_public_bar_helpers() {
+    for (num, denom, bar) in [(3, 4, 3.0), (6, 8, 3.0), (4, 4, 4.0)] {
+        let state = execute(&format!(
+            r#"
+            set_time_signature({num}, {denom});
+            pattern("one").step("xx").apply();
+            pattern("two").step("x.|.x").apply();
+            pattern("euclid").euclid(2, 4).apply();
+            pattern("empty").apply();
+            melody("one").notes("C4 D4").apply();
+            melody("two").notes("C4 . | . D4").apply();
+            melody("array").notes([60, 62]).apply();
+            melody("empty").apply();
+            sequence("default").apply();
+            if pattern("one").length != bars(1) || pattern("two").length != bars(2) {{
+                throw "inferred bars disagree with bars()";
+            }}
+            "#,
+        ));
+        for (name, length, beats) in [
+            ("one", bar, vec![0.0, bar / 2.0]),
+            ("two", bar * 2.0, vec![0.0, bar * 1.5]),
+            ("euclid", bar, vec![0.0, bar / 2.0]),
+            ("empty", bar, vec![]),
+        ] {
+            let p = state.patterns.values().find(|p| p.name == name).unwrap();
+            assert_eq!(p.length.to_f64(), length);
+            assert_eq!(
+                p.steps.iter().map(|s| s.beat.to_f64()).collect::<Vec<_>>(),
+                beats
+            );
+            p.validate().unwrap();
+        }
+        for (name, length, beats) in [
+            ("one", bar, vec![0.0, bar / 2.0]),
+            ("two", bar * 2.0, vec![0.0, bar * 1.5]),
+            ("array", bar, vec![0.0, bar / 2.0]),
+            ("empty", bar, vec![]),
+        ] {
+            let m = state.melodies.values().find(|m| m.name == name).unwrap();
+            assert_eq!(m.length.to_f64(), length);
+            assert_eq!(
+                m.notes.iter().map(|n| n.beat.to_f64()).collect::<Vec<_>>(),
+                beats
+            );
+            let duration = if name == "array" {
+                bar / 4.0
+            } else {
+                bar / 2.0
+            };
+            assert!(m.notes.iter().all(|n| n.duration.to_f64() == duration));
+            m.validate().unwrap();
+        }
+        assert_eq!(sequence_named(&state, "default").length.to_f64(), bar * 4.0);
+    }
+}
+
+#[test]
+fn bar_builders_resolve_meter_at_use_instead_of_construction() {
+    for (num, denom, bar) in [(3, 4, 3.0), (6, 8, 3.0), (4, 4, 4.0)] {
+        let state = execute(&format!(
+            r#"
+            let p = pattern("p").step("xx").apply();
+            let m = melody("m").notes("C4 D4").apply();
+            let a = melody("array").notes([60, 62]);
+            let s = sequence("s").loop_bars(2);
+            let f = fade("standalone").on_group("main").over_bars(2);
+            let default_f = fade("default").on_group("main");
+            set_time_signature({num}, {denom});
+            if p.length != bars(1) {{ throw "length read used construction meter"; }}
+            sequence("parent").clip(0.25..bars(2), p).clip(0.25..bars(2), m)
+                .clip(0.25..bars(2), s).clip(0.25..bars(2), f).start();
+            a.apply(); f.start(); default_f.start();
+            "#,
+        ));
+        assert_eq!(state.patterns.values().next().unwrap().length.to_f64(), bar);
+        for m in state.melodies.values() {
+            assert_eq!(m.length.to_f64(), bar);
+            assert_eq!(m.notes[1].beat.to_f64(), bar / 2.0);
+        }
+        assert_eq!(sequence_named(&state, "s").length.to_f64(), bar * 2.0);
+        match &sequence_named(&state, "parent").clips[3] {
+            Clip::Fade { config, start } => {
+                assert_eq!(start.to_f64(), 0.25);
+                assert_eq!(config.duration.to_beats(), bar * 2.0);
+            }
+            other => panic!("expected fade, got {other:?}"),
+        }
+        assert_eq!(state.fades.len(), 2);
+        assert!(state.fades.values().any(|f| f.duration.to_beats() == bar));
+        assert!(state
+            .fades
+            .values()
+            .any(|f| f.duration.to_beats() == bar * 2.0));
+        assert!(state.playing_patterns.is_empty() && state.playing_melodies.is_empty());
+        assert_eq!(state.playing_sequences.len(), 1);
+    }
+}
+
+#[test]
+fn changing_meter_does_not_rewrite_already_published_configs() {
+    let state = execute(
+        r#"
+        pattern("p").step("xx").start();
+        melody("m").notes("C4 D4").start();
+        sequence("s").loop_bars(2).clip(0..8, fade().over_bars(2)).apply();
+        fade("f").over_bars(2).start();
+        set_time_signature(6, 8);
+        if pattern("p").length != 3.0 { throw "builder read did not use current meter"; }
+        "#,
+    );
+    let p = state.patterns.values().next().unwrap();
+    let m = state.melodies.values().next().unwrap();
+    assert_eq!(p.length.to_f64(), 4.0);
+    assert_eq!(p.steps[1].beat.to_f64(), 2.0);
+    assert_eq!(m.length.to_f64(), 4.0);
+    assert_eq!(m.notes[1].beat.to_f64(), 2.0);
+    assert_eq!(sequence_named(&state, "s").length.to_f64(), 8.0);
+    assert_eq!(
+        state.fades.values().next().unwrap().duration.to_beats(),
+        8.0
+    );
+}
+
+#[test]
+fn explicit_beat_lengths_positions_and_gates_survive_meter_changes() {
+    for (num, denom) in [(3, 4), (6, 8), (4, 4)] {
+        let state = execute(&format!(
+            r#"
+            let p = pattern("p").len(8.0).step("xx|xx");
+            let m = melody("m").len(7.0).notes("C4 | D4");
+            let a = melody("array").len(8.0).notes([60, 62]);
+            let explicit = melody("explicit").len(8.0)
+                .add_note(2.25, 60, 0.8, 0.75).add_chord(4.5, [64, 67], 0.6, 0.5);
+            let s = sequence("s").loop_bars(2).loop_beats(9.5);
+            let f = fade("f").over_bars(2).over(1.25);
+            set_time_signature({num}, {denom});
+            p.apply(); m.apply(); a.apply(); explicit.apply(); f.start();
+            pattern("after").step("xx|xx").len(8.0).apply();
+            melody("after").notes("C4 | D4").len(7.0).apply();
+            s.clip(0.5..7.25, fade().over(1.25)).apply();
+            "#,
+        ));
+        for p in state.patterns.values() {
+            assert_eq!(p.length.to_f64(), 8.0);
+            assert_eq!(
+                p.steps.iter().map(|s| s.beat.to_f64()).collect::<Vec<_>>(),
+                [0.0, 2.0, 4.0, 6.0]
+            );
+        }
+        for name in ["m", "after"] {
+            assert_eq!(
+                state
+                    .melodies
+                    .values()
+                    .find(|m| m.name == name)
+                    .unwrap()
+                    .length
+                    .to_f64(),
+                7.0
+            );
+        }
+        let a = state.melodies.values().find(|m| m.name == "array").unwrap();
+        assert_eq!(a.length.to_f64(), 8.0);
+        assert_eq!(a.notes[1].beat.to_f64(), 4.0);
+        assert_eq!(a.notes[1].duration.to_f64(), 2.0);
+        let m = state
+            .melodies
+            .values()
+            .find(|m| m.name == "explicit")
+            .unwrap();
+        assert_eq!(
+            m.notes
+                .iter()
+                .map(|n| (n.beat.to_f64(), n.duration.to_f64()))
+                .collect::<Vec<_>>(),
+            [(2.25, 0.75), (4.5, 0.5), (4.5, 0.5)]
+        );
+        assert_eq!(sequence_named(&state, "s").length.to_f64(), 9.5);
+        assert_eq!(
+            state.fades.values().next().unwrap().duration.to_beats(),
+            1.25
+        );
+        match &sequence_named(&state, "s").clips[0] {
+            Clip::Fade { config, start } => {
+                assert_eq!(start.to_f64(), 0.5);
+                assert_eq!(config.duration.to_beats(), 1.25);
+            }
+            other => panic!("expected fade, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn meter_aware_clips_fades_and_nested_sequences_keep_fractional_ranges() {
+    for (num, denom, bar) in [(3, 4, 3.0), (6, 8, 3.0), (4, 4, 4.0)] {
+        for count in [1, 2] {
+            for count_arg in [format!("{count}"), format!("{count}.0")] {
+                let state = execute(&format!(
+                    r#"
+                    set_time_signature({num}, {denom});
+                    sequence("parent").loop_beats(99.0).loop_bars({count_arg})
+                        .clip(0.25..bars({count}), pattern("p").step("xx"))
+                        .clip(0.25..bars({count}), melody("m").notes("C4 D4"))
+                        .clip(0.25..bars({count}), sequence("child").loop_bars({count_arg}))
+                        .clip(0.25..bars({count}), fade().over(99.0).over_bars({count})).start();
+                    "#,
+                ));
+                let parent = sequence_named(&state, "parent");
+                let length = bar * count as f64;
+                assert_eq!(parent.length.to_f64(), length);
+                parent.validate().unwrap();
+                for clip in &parent.clips[..2] {
+                    match clip {
+                        Clip::Pattern { start, end, .. } | Clip::Melody { start, end, .. } => {
+                            assert_eq!(start.to_f64(), 0.25);
+                            assert_eq!(end.to_f64(), length);
+                        }
+                        other => panic!("expected content clip, got {other:?}"),
+                    }
+                }
+                let (child_id, child) = state
+                    .sequences
+                    .iter()
+                    .find(|(_, s)| s.name == "child")
+                    .unwrap();
+                assert_eq!(child.length.to_f64(), length);
+                assert_eq!(parent.clips[2], Clip::sequence(*child_id, 0.25));
+                match &parent.clips[3] {
+                    Clip::Fade { config, .. } => assert_eq!(config.duration.to_beats(), length),
+                    other => panic!("expected fade, got {other:?}"),
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn mixed_meter_note_batches_preserve_ties_pitch_and_explicit_gate_overrides() {
+    let state = execute(
+        r#"
+        set_time_signature(3, 4);
+        let m = melody("m").root("C4").scale("major").notes("1 - . 3[gate=0.25]");
+        set_time_signature(6, 8);
+        m = m.notes("5 6");
+        set_time_signature(4, 4);
+        m.apply();
+        set_tempo(123); set_quantization(4); link_quantum(8);
+        "#,
+    );
+    let m = state.melodies.values().next().unwrap();
+    assert_eq!(m.length.to_f64(), 4.0);
+    assert_eq!(
+        m.notes
+            .iter()
+            .map(|n| (n.note, n.beat.to_f64(), n.duration.to_f64()))
+            .collect::<Vec<_>>(),
+        [
+            (60, 0.0, 2.0),
+            (64, 3.0, 0.25),
+            (67, 0.0, 2.0),
+            (69, 2.0, 2.0)
+        ]
+    );
+    assert_eq!(state.tempo, 123.0);
+    assert_eq!(state.quantization, Some(4.0));
+    assert_eq!(state.link_quantum, Some(8.0));
+}

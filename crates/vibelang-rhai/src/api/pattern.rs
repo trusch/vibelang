@@ -9,7 +9,8 @@
 //! effective builder length; `.get_param(name)` reads an explicitly set builder
 //! parameter and errors if it is absent. These getters do not query the runtime.
 //!
-//! Without `.len()`, each nonempty `|`-separated bar occupies four beats.
+//! Without `.len()`, each nonempty `|`-separated bar uses the current time
+//! signature at length-read/publication time, in quarter-note beats.
 //! Explicit `.len()` overrides that inference and scales the whole pattern,
 //! regardless of setter order. `.set_param()` overrides generated event values,
 //! including token velocity (`amp`); repeated setters use the last value. Runtime
@@ -182,7 +183,7 @@ impl Pattern {
         Ok(self)
     }
 
-    /// Read the effective builder length: explicit length, else four beats per bar.
+    /// Read the effective builder length using the current meter for inferred bars.
     pub fn get_length(&mut self) -> f64 {
         self.effective_length()
     }
@@ -192,7 +193,7 @@ impl Pattern {
             self.steps
                 .as_deref()
                 .map(calculate_loop_length_from_pattern)
-                .unwrap_or(4.0)
+                .unwrap_or_else(context::beats_per_bar)
         })
     }
 
@@ -353,8 +354,7 @@ fn count_bars(pattern: &str) -> usize {
 /// Calculate loop length from pattern.
 fn calculate_loop_length_from_pattern(pattern: &str) -> f64 {
     let num_bars = count_bars(pattern);
-    let beats_per_bar = 4.0;
-    num_bars as f64 * beats_per_bar
+    num_bars as f64 * context::beats_per_bar()
 }
 
 /// Parse pattern steps into Step events.

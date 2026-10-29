@@ -175,6 +175,24 @@ melody("bassline")
 // C4, A#3, Bb2 = pitches  |  - = hold  |  . = rest
 ```
 
+Bars use quarter-note beats: one bar is 3 beats in 3/4 or 6/8, and 4 in
+4/4. Inferred Pattern/Melody lengths, string-note bars, `loop_bars`, and
+`over_bars` resolve the current signature when the builder is published or
+used (a Pattern length getter also uses the current signature):
+
+```rhai
+let p = pattern("meter").step("xx");
+set_time_signature(6, 8);
+p.start(); // length 3 beats; hits at 0 and 1.5, previously 4 / 0 and 2
+```
+
+Explicit `.len()`, `.loop_beats()`, `.over()`, and numeric clip endpoints
+stay in beats. Melody `.len()` sets the loop length without scaling its
+string-note bars; explicit note/chord positions and durations stay in beats.
+`bars(n)` converts immediately where called. Changing the signature leaves
+already published configs intact until their builders are published again.
+Named builders remain value snapshots.
+
 ### Voices & Synths
 
 ```ts

@@ -705,7 +705,23 @@ pub fn get_time_signature() -> (u8, u8) {
 /// Get beats per bar from time signature.
 pub fn beats_per_bar() -> f64 {
     let (num, denom) = get_time_signature();
-    num as f64 * (4.0 / denom as f64)
+    vibelang_core::types::TimeSignature::new(num, denom).beats_per_bar()
+}
+
+/// Authored time retains its unit until a builder is read or published.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum AuthoredTime {
+    Beats(f64),
+    Bars(f64),
+}
+
+impl AuthoredTime {
+    pub(crate) fn beats(self) -> f64 {
+        match self {
+            Self::Beats(beats) => beats,
+            Self::Bars(bars) => bars * beats_per_bar(),
+        }
+    }
 }
 
 // ============================================================================

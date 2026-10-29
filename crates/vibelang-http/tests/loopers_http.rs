@@ -102,7 +102,7 @@ fn clock(epoch: Instant, beat: f64) -> LooperClock {
     LooperClock::new(
         beat,
         120.0,
-        4,
+        vibelang_core::types::TimeSignature::new(4, 4),
         epoch + Duration::from_secs_f64(beat * 0.5),
         true,
     )

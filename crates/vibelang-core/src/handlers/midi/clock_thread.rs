@@ -12,7 +12,7 @@ use crate::types::ids::MidiDeviceId;
 use crossbeam_channel::Sender;
 use parking_lot::RwLock;
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -41,8 +41,8 @@ pub struct MidiClockThread {
     clock_channels: ClockOutputChannels,
     /// Devices waiting for a quantized Start at the next bar boundary.
     pending_starts: Arc<RwLock<HashSet<MidiDeviceId>>>,
-    /// Beats per bar (from time signature, default 4).
-    beats_per_bar: Arc<AtomicU8>,
+    /// Quarter-note beats per bar as f64 bits (from time signature, default 4).
+    beats_per_bar: Arc<AtomicU64>,
     /// Incremented on enable/disable so the clock thread can refresh senders.
     device_generation: Arc<AtomicU64>,
 }
@@ -57,14 +57,14 @@ impl MidiClockThread {
             clock_devices: Arc::new(RwLock::new(HashSet::new())),
             clock_channels,
             pending_starts: Arc::new(RwLock::new(HashSet::new())),
-            beats_per_bar: Arc::new(AtomicU8::new(4)),
+            beats_per_bar: Arc::new(AtomicU64::new(4.0_f64.to_bits())),
             device_generation: Arc::new(AtomicU64::new(0)),
         }
     }
 
-    /// Set the beats per bar (from time signature numerator).
-    pub fn set_beats_per_bar(&self, beats: u8) {
-        self.beats_per_bar.store(beats.max(1), Ordering::Relaxed);
+    /// Set quarter-note beats per bar from the full time signature.
+    pub fn set_beats_per_bar(&self, beats: f64) {
+        self.beats_per_bar.store(beats.to_bits(), Ordering::Relaxed);
     }
 
     /// Queue a device for a quantized Start at the next bar boundary.
@@ -288,7 +288,7 @@ fn run_clock_thread(
     clock_devices: Arc<RwLock<HashSet<MidiDeviceId>>>,
     clock_channels: ClockOutputChannels,
     pending_starts: Arc<RwLock<HashSet<MidiDeviceId>>>,
-    beats_per_bar: Arc<AtomicU8>,
+    beats_per_bar: Arc<AtomicU64>,
     device_generation: Arc<AtomicU64>,
 ) {
     tracing::info!("[MIDI_CLOCK] Thread started with absolute-deadline scheduler");
@@ -429,14 +429,14 @@ fn send_pending_quantized_starts(
     beat: f64,
     playing: bool,
     pending_starts: &Arc<RwLock<HashSet<MidiDeviceId>>>,
-    beats_per_bar: &Arc<AtomicU8>,
+    beats_per_bar: &Arc<AtomicU64>,
     clock_channels: &ClockOutputChannels,
 ) {
     if !playing || pending_starts.read().is_empty() {
         return;
     }
 
-    let bar_len = beats_per_bar.load(Ordering::Relaxed) as f64;
+    let bar_len = f64::from_bits(beats_per_bar.load(Ordering::Relaxed));
     let position_in_bar = beat % bar_len;
 
     if position_in_bar >= BAR_BOUNDARY_TOLERANCE
@@ -467,6 +467,45 @@ mod tests {
 
     fn clock_channels() -> ClockOutputChannels {
         Arc::new(std::sync::Mutex::new(HashMap::new()))
+    }
+
+    #[test]
+    fn meter_aware_quantized_start_emits_only_on_full_signature_bar_lines() {
+        for (num, denom, bar) in [(3, 4, 3.0), (6, 8, 3.0), (4, 4, 4.0), (1, 8, 0.5)] {
+            let channels = clock_channels();
+            let device = MidiDeviceId::new(9);
+            let (tx, rx) = crossbeam_channel::bounded(4);
+            channels.lock().unwrap().insert(device, tx);
+            let thread = MidiClockThread::new(Arc::new(TransportSnapshot::new()), channels.clone());
+            thread.set_beats_per_bar(crate::types::TimeSignature::new(num, denom).beats_per_bar());
+            thread.queue_quantized_start(device);
+            for (beat, playing) in [(bar - 0.05, true), (bar, false)] {
+                send_pending_quantized_starts(
+                    beat,
+                    playing,
+                    &thread.pending_starts,
+                    &thread.beats_per_bar,
+                    &channels,
+                );
+                assert!(rx.try_recv().is_err());
+            }
+            send_pending_quantized_starts(
+                bar,
+                true,
+                &thread.pending_starts,
+                &thread.beats_per_bar,
+                &channels,
+            );
+            assert!(matches!(rx.try_recv(), Ok(QueuedMidiEvent::Start)));
+            send_pending_quantized_starts(
+                bar,
+                true,
+                &thread.pending_starts,
+                &thread.beats_per_bar,
+                &channels,
+            );
+            assert!(rx.try_recv().is_err(), "one Start per queued request");
+        }
     }
 
     #[test]
@@ -571,7 +610,15 @@ mod tests {
             LooperConfig::midi_auto(MidiDeviceId::new(2), VoiceId::new(2), None, 0.25, 0.25),
         ];
         manager.reconcile(&configs);
-        let at = |beat: f64| LooperClock::new(beat, 120.0, 4, Instant::now(), true);
+        let at = |beat: f64| {
+            LooperClock::new(
+                beat,
+                120.0,
+                crate::types::TimeSignature::new(4, 4),
+                Instant::now(),
+                true,
+            )
+        };
         manager.handle_note_on(MidiDeviceId::new(1), 0, 60, 100, &at(0.0));
         manager.handle_note_on(MidiDeviceId::new(2), 0, 64, 100, &at(0.0));
 

@@ -753,7 +753,7 @@ impl<B: Backend> MidiHandler<B> {
 
     /// Set the beats per bar for quantization (from time signature).
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn set_beats_per_bar(&self, beats: u8) {
+    pub fn set_beats_per_bar(&self, beats: f64) {
         if let Some(ref thread) = *self.clock_thread.read() {
             thread.set_beats_per_bar(beats);
         }
@@ -1515,7 +1515,7 @@ impl<B: Backend> MidiHandler<B> {
         LooperClock::new(
             beat_override.unwrap_or_else(|| state.current_beat.to_f64()),
             state.tempo,
-            state.time_sig.numerator,
+            state.time_sig,
             Instant::now(),
             state.playing,
         )
@@ -1523,7 +1523,7 @@ impl<B: Backend> MidiHandler<B> {
 
     /// Publish the looper status snapshot into runtime state when it changed.
     async fn publish_looper_status(&self) {
-        let beats_per_bar = self.state.read().await.time_sig.numerator.max(1) as f64;
+        let beats_per_bar = self.state.read().await.time_sig.beats_per_bar();
         let status = self
             .looper_manager
             .lock()
@@ -3609,6 +3609,71 @@ mod tests {
         let beat = beat_at_event_arrival(received_at, processing_at, 4.2, 120.0, true);
 
         assert!((beat - 4.0).abs() < 0.001, "beat was {beat}");
+    }
+
+    #[tokio::test]
+    async fn meter_aware_production_midi_looper_capture_and_status_use_full_signature() {
+        for (num, denom, bar) in [(3, 4, 3.0), (6, 8, 3.0), (4, 4, 4.0)] {
+            let device_id = MidiDeviceId::new(1);
+            let voice_id = VoiceId::new(7);
+            let state = Arc::new(RwLock::new(State::default()));
+            {
+                let mut state = state.write().await;
+                state.time_sig = crate::types::TimeSignature::new(num, denom);
+                state.playing = true;
+                state.current_beat = Beat::from_f64(0.125);
+            }
+            let (tx, mut rx) = channel(32);
+            let handler = MidiHandler::new(Arc::new(MockBackend::new()), Arc::clone(&state), tx);
+            handler
+                .reconcile_loopers(&[LooperConfig::midi_auto(device_id, voice_id, None, 1.0, 0.0)])
+                .await;
+            handler
+                .handle_message(
+                    device_id,
+                    MidiMessage::NoteOn {
+                        channel: 0,
+                        note: 60,
+                        velocity: 100,
+                    },
+                )
+                .await;
+            state.write().await.current_beat = Beat::from_f64(0.25);
+            handler
+                .handle_message(
+                    device_id,
+                    MidiMessage::NoteOff {
+                        channel: 0,
+                        note: 60,
+                    },
+                )
+                .await;
+            state.write().await.current_beat = Beat::from_f64(bar + 0.24);
+            handler.tick().await;
+            assert_eq!(
+                state.read().await.loopers[0].phase,
+                crate::looper::LooperPhase::Recording
+            );
+            state.write().await.current_beat = Beat::from_f64(bar + 0.25);
+            handler.tick().await;
+            let mut captured = None;
+            while let Ok(message) = rx.try_recv() {
+                if let Message::Pattern(PatternMessage::Create { config, .. }) = message {
+                    captured = Some(config);
+                }
+            }
+            let pattern = captured.expect("production handler dispatched captured pattern");
+            assert_eq!(pattern.length.to_f64(), bar);
+            assert_eq!(pattern.steps[0].beat.to_f64(), 0.125);
+            assert!((pattern.steps[0].params["gate"] - 0.125).abs() < 1e-6);
+            let snapshot = state.read().await;
+            assert_eq!(
+                snapshot.loopers[0].phase,
+                crate::looper::LooperPhase::Playing
+            );
+            assert_eq!(snapshot.loopers[0].loop_beats, Some(bar));
+            assert_eq!(snapshot.loopers[0].loop_bars, Some(1.0));
+        }
     }
 
     #[tokio::test]

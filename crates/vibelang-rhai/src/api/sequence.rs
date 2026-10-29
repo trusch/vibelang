@@ -9,6 +9,11 @@
 //! `.clip()` publishes the supplied Pattern, Melody, or nested Sequence value
 //! without starting it independently. Ranges are checked before publication;
 //! fractional endpoints retain the runtime's fixed-point beat precision.
+//! Bar-valued lengths use the current time signature at publication, including
+//! the default four-bar Sequence and one-bar Fade. Explicit `.loop_beats()` /
+//! `.over()` and already evaluated clip endpoints remain quarter-note beats.
+//! A Fade resolves its bars when started or when its containing Sequence emits;
+//! Supplied Pattern/Melody/child Sequence values publish at the `.clip()` call.
 
 use rhai::{CustomType, Dynamic, Engine, EvalAltResult, NativeCallContext, Position, TypeBuilder};
 use std::cell::RefCell;
@@ -23,7 +28,7 @@ use super::melody::Melody;
 use super::pattern::Pattern;
 use super::route::ParamHandle;
 use super::voice::Voice;
-use crate::context;
+use crate::context::{self, AuthoredTime};
 
 // Global registry for sequences - allows looking up sequences by name
 thread_local! {
@@ -53,8 +58,8 @@ fn store_sequence(sequence: &Sequence) {
 pub struct Sequence {
     /// Sequence name.
     pub name: String,
-    /// Loop length in beats.
-    loop_beats: f64,
+    /// Loop length, resolved against the current meter at publication.
+    length: AuthoredTime,
     /// Clips in the sequence.
     clips: Vec<ClipInfo>,
     /// Group path.
@@ -74,7 +79,7 @@ impl Sequence {
     pub fn new(_ctx: NativeCallContext, name: String) -> Self {
         Self {
             name,
-            loop_beats: 16.0,
+            length: AuthoredTime::Bars(4.0),
             clips: Vec::new(),
             group_path: context::current_group_path(),
         }
@@ -82,19 +87,19 @@ impl Sequence {
 
     /// Set the loop length in bars.
     pub fn loop_bars(mut self, bars: f64) -> Self {
-        self.loop_beats = bars * 4.0;
+        self.length = AuthoredTime::Bars(bars);
         self
     }
 
     /// Set the loop length in bars (integer version).
     pub fn loop_bars_int(mut self, bars: i64) -> Self {
-        self.loop_beats = bars as f64 * 4.0;
+        self.length = AuthoredTime::Bars(bars as f64);
         self
     }
 
     /// Set the loop length in beats.
     pub fn loop_beats_fn(mut self, beats: f64) -> Self {
-        self.loop_beats = beats;
+        self.length = AuthoredTime::Beats(beats);
         self
     }
 
@@ -230,7 +235,7 @@ impl Sequence {
                         target,
                         &fade.param_name,
                         fade.to_value as f32,
-                        Duration::from_beats(fade.duration_beats),
+                        Duration::from_beats(fade.duration.beats().max(0.0625)),
                     );
                     config.from = Some(fade.from_value as f32);
                     config.curve = fade.curve.clone();
@@ -252,7 +257,7 @@ impl Sequence {
 
         let config = SequenceConfig {
             name: self.name.clone(),
-            length: Beat::from_f64(self.loop_beats),
+            length: Beat::from_f64(self.length.beats()),
             clips,
         };
 
@@ -348,8 +353,8 @@ pub struct Fade {
     from_value: f64,
     /// End value.
     to_value: f64,
-    /// Duration in beats.
-    duration_beats: f64,
+    /// Duration, resolved against the current meter when used.
+    duration: AuthoredTime,
     /// Interpolation curve.
     curve: FadeCurve,
 }
@@ -371,7 +376,7 @@ impl Fade {
             param_name: "amp".to_string(),
             from_value: 0.0,
             to_value: 1.0,
-            duration_beats: 4.0,
+            duration: AuthoredTime::Bars(1.0),
             curve: FadeCurve::Linear,
         }
     }
@@ -385,7 +390,7 @@ impl Fade {
             param_name: "amp".to_string(),
             from_value: 0.0,
             to_value: 1.0,
-            duration_beats: 4.0,
+            duration: AuthoredTime::Bars(1.0),
             curve: FadeCurve::Linear,
         }
     }
@@ -481,13 +486,13 @@ impl Fade {
 
     /// Set duration in beats.
     pub fn over(mut self, beats: f64) -> Self {
-        self.duration_beats = beats.max(0.0625); // minimum 1/64th note
+        self.duration = AuthoredTime::Beats(beats.max(0.0625)); // minimum 1/64th note
         self
     }
 
     /// Set duration in bars. Minimum 1/64th note.
     pub fn over_bars(mut self, bars: i64) -> Self {
-        self.duration_beats = (bars as f64 * 4.0).max(0.0625);
+        self.duration = AuthoredTime::Bars(bars as f64);
         self
     }
 
@@ -633,7 +638,7 @@ impl Fade {
             target,
             &self.param_name,
             self.to_value as f32,
-            Duration::from_beats(self.duration_beats),
+            Duration::from_beats(self.duration.beats().max(0.0625)),
         );
         config.from = Some(self.from_value as f32);
         config.curve = self.curve.clone();

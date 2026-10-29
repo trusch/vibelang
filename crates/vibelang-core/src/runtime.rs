@@ -476,6 +476,8 @@ impl<B: Backend> Runtime<B> {
         {
             self.midi
                 .start_clock_thread(Arc::clone(&self.transport_snapshot));
+            self.midi
+                .set_beats_per_bar(self.state.read().await.time_sig.beats_per_bar());
             self.clock_thread_started = true;
             // Watch for MIDI devices appearing/disappearing so inputs recover
             // from unplug/replug and power-on-after-start.
@@ -531,6 +533,8 @@ impl<B: Backend> Runtime<B> {
         if !self.clock_thread_started {
             self.midi
                 .start_clock_thread(Arc::clone(&self.transport_snapshot));
+            self.midi
+                .set_beats_per_bar(self.state.read().await.time_sig.beats_per_bar());
             // Same first-tick guard starts the input hot-plug watcher, so the
             // CLI (which drives the runtime via tick(), not run()) gets device
             // recovery too.
@@ -718,7 +722,10 @@ impl<B: Backend> Runtime<B> {
             Message::Transport(transport_msg) => match transport_msg {
                 TransportMessage::SetTempo { bpm } => self.transport.set_tempo(bpm).await,
                 TransportMessage::SetTimeSignature { time_sig } => {
-                    self.transport.set_time_signature(time_sig).await
+                    self.transport.set_time_signature(time_sig).await?;
+                    #[cfg(all(feature = "midi", not(target_arch = "wasm32")))]
+                    self.midi.set_beats_per_bar(time_sig.beats_per_bar());
+                    Ok(())
                 }
                 TransportMessage::Seek { beat } => {
                     self.transport_snapshot.signal_seek();
@@ -2395,6 +2402,8 @@ impl<B: Backend> Runtime<B> {
                 time_sig.denominator
             );
             self.transport.set_time_signature(time_sig).await?;
+            #[cfg(all(feature = "midi", not(target_arch = "wasm32")))]
+            self.midi.set_beats_per_bar(time_sig.beats_per_bar());
         }
 
         // Apply Ableton Link change if needed (only when the script's explicit
@@ -2998,9 +3007,6 @@ impl<B: Backend> Runtime<B> {
                     ),
                 }
             }
-
-            // Update beats per bar for quantization from time signature
-            self.midi.set_beats_per_bar(new_state.time_sig.numerator);
 
             // Process MIDI output messages
             if !new_state.midi_output_messages.is_empty() {

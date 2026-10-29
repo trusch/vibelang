@@ -6,6 +6,12 @@
 //! `.launch()` publish that builder for named lookup within this evaluation.
 //! Lookup returns a clone of the last published builder; retained copies do not
 //! merge later edits, and publishing an older copy replaces the named snapshot.
+//! String-note bars and inferred loop lengths use the time signature at
+//! publication. Parsing pitches still happens in `.notes()`. Explicit `.len()`
+//! sets the loop length in quarter-note beats without scaling string-note bars;
+//! `.add_note()` / `.add_chord()` positions and durations remain explicit beats.
+//! Array spacing follows the inferred bars, or the explicit length already set
+//! when `.notes(array)` is called. Per-note `gate` overrides remain beat-valued.
 //!
 //! # Scale Degree Notation
 //!
@@ -26,7 +32,7 @@ use vibelang_core::traits::{MelodyConfig, NoteEvent};
 use vibelang_core::types::Beat;
 
 use super::voice::Voice;
-use crate::context;
+use crate::context::{self, AuthoredTime};
 use vibelang_dsp::notes::parse_note_name;
 
 // Global registry for melodies - allows looking up melodies by name
@@ -60,8 +66,8 @@ pub struct Melody {
     voice_name: Option<String>,
     /// Notes in the melody.
     notes: Vec<MelodyNote>,
-    /// Loop length in beats.
-    length: f64,
+    /// Explicit beats or inferred bars, resolved at publication.
+    length: AuthoredTime,
     /// Default gate (note duration as fraction of step).
     gate: f64,
     /// Transpose in semitones.
@@ -80,6 +86,8 @@ pub struct Melody {
 #[derive(Debug, Clone)]
 struct MelodyNote {
     beat: f64,
+    /// Grid used for bar-relative positions/durations; None means explicit beats.
+    bar_grid: Option<f64>,
     notes: Vec<u8>, // MIDI note numbers
     velocity: f64,
     gate: f64,
@@ -94,7 +102,7 @@ impl Melody {
             name,
             voice_name: None,
             notes: Vec::new(),
-            length: 4.0,
+            length: AuthoredTime::Bars(1.0),
             gate: 0.5,
             transpose: 0,
             swing: 0.0,
@@ -110,7 +118,7 @@ impl Melody {
             name: String::new(),
             voice_name: None,
             notes: Vec::new(),
-            length: 4.0,
+            length: AuthoredTime::Bars(1.0),
             gate: 0.5,
             transpose: 0,
             swing: 0.0,
@@ -127,7 +135,7 @@ impl Melody {
             name: name.to_string(),
             voice_name: None,
             notes: Vec::new(),
-            length: 4.0,
+            length: AuthoredTime::Bars(1.0),
             gate: 0.5,
             transpose: 0,
             swing: 0.0,
@@ -205,11 +213,10 @@ impl Melody {
     pub fn notes(mut self, notes_str: String) -> Self {
         let bars = split_into_bars(&notes_str);
         let num_bars = bars.len().max(1);
-        let beats_per_bar = 4.0;
+        let beats_per_bar = context::beats_per_bar();
 
-        let loop_length = num_bars as f64 * beats_per_bar;
-        if loop_length > self.length {
-            self.length = loop_length;
+        if let AuthoredTime::Bars(bars) = self.length {
+            self.length = AuthoredTime::Bars(bars.max(num_bars as f64));
         }
 
         let mut current_beat = 0.0;
@@ -242,6 +249,7 @@ impl Melody {
                         if let Some(midi_notes) = current_notes.take() {
                             self.notes.push(MelodyNote {
                                 beat: note_start_beat,
+                                bar_grid: Some(beats_per_bar),
                                 notes: midi_notes,
                                 velocity: current_velocity,
                                 gate: note_duration,
@@ -253,6 +261,7 @@ impl Melody {
                         if let Some(prev_notes) = current_notes.take() {
                             self.notes.push(MelodyNote {
                                 beat: note_start_beat,
+                                bar_grid: Some(beats_per_bar),
                                 notes: prev_notes,
                                 velocity: current_velocity,
                                 gate: note_duration,
@@ -284,6 +293,7 @@ impl Melody {
                             if let Some(prev_notes) = current_notes.take() {
                                 self.notes.push(MelodyNote {
                                     beat: note_start_beat,
+                                    bar_grid: Some(beats_per_bar),
                                     notes: prev_notes,
                                     velocity: current_velocity,
                                     gate: note_duration,
@@ -311,6 +321,7 @@ impl Melody {
         if let Some(midi_notes) = current_notes {
             self.notes.push(MelodyNote {
                 beat: note_start_beat,
+                bar_grid: Some(beats_per_bar),
                 notes: midi_notes,
                 velocity: current_velocity,
                 gate: note_duration,
@@ -329,13 +340,18 @@ impl Melody {
             return self;
         }
 
-        let beat_per_note = self.length / notes_arr.len() as f64;
+        let beat_per_note = self.length.beats() / notes_arr.len() as f64;
+        let bar_grid = match self.length {
+            AuthoredTime::Bars(_) => Some(context::beats_per_bar()),
+            AuthoredTime::Beats(_) => None,
+        };
 
         for (i, note) in notes_arr.into_iter().enumerate() {
             let beat = i as f64 * beat_per_note;
             if let Some(midi) = note.as_int().ok().map(|n| n as u8) {
                 self.notes.push(MelodyNote {
                     beat,
+                    bar_grid,
                     notes: vec![midi],
                     velocity: 1.0,
                     gate: beat_per_note * self.gate,
@@ -350,6 +366,7 @@ impl Melody {
                 if !midi_notes.is_empty() {
                     self.notes.push(MelodyNote {
                         beat,
+                        bar_grid,
                         notes: midi_notes,
                         velocity: 1.0,
                         gate: beat_per_note * self.gate,
@@ -372,6 +389,7 @@ impl Melody {
     pub fn add_note(mut self, beat: f64, note: i64, velocity: f64, duration: f64) -> Self {
         self.notes.push(MelodyNote {
             beat,
+            bar_grid: None,
             notes: vec![note.clamp(0, 127) as u8],
             velocity: velocity.clamp(0.0, 1.0),
             gate: duration,
@@ -402,6 +420,7 @@ impl Melody {
         if !midi_notes.is_empty() {
             self.notes.push(MelodyNote {
                 beat,
+                bar_grid: None,
                 notes: midi_notes,
                 velocity: velocity.clamp(0.0, 1.0),
                 gate: duration,
@@ -413,7 +432,7 @@ impl Melody {
 
     /// Set the loop length in beats.
     pub fn len(mut self, beats: f64) -> Self {
-        self.length = beats;
+        self.length = AuthoredTime::Beats(beats);
         self
     }
 
@@ -478,12 +497,15 @@ impl Melody {
             .iter()
             .flat_map(|n| {
                 let transpose = self.transpose;
+                let time_scale = n
+                    .bar_grid
+                    .map_or(1.0, |grid| context::beats_per_bar() / grid);
                 let params = n.params.clone();
                 // Handle gate override from per-note params
                 let gate = if let Some(gate_override) = params.get("_gate_override") {
                     *gate_override as f64
                 } else {
-                    n.gate
+                    n.gate * time_scale
                 };
                 // Filter out internal params (prefixed with _)
                 let clean_params: std::collections::HashMap<String, f32> = params
@@ -493,7 +515,7 @@ impl Melody {
                 n.notes.iter().map(move |&note| {
                     let transposed = (note as i64 + transpose).clamp(0, 127) as u8;
                     NoteEvent {
-                        beat: Beat::from_f64(n.beat),
+                        beat: Beat::from_f64(n.beat * time_scale),
                         note: transposed,
                         velocity: n.velocity as f32,
                         duration: Beat::from_f64(gate),
@@ -507,7 +529,7 @@ impl Melody {
             "Melody '{}': converted to {} NoteEvents, length={} beats",
             self.name,
             notes.len(),
-            self.length
+            self.length.beats()
         );
 
         if !notes.is_empty() {
@@ -524,7 +546,7 @@ impl Melody {
             name: self.name.clone(),
             voice: voice_id,
             notes,
-            length: Beat::from_f64(self.length),
+            length: Beat::from_f64(self.length.beats()),
             swing: self.swing,
         };
 

@@ -196,7 +196,7 @@ impl ChangeQuant {
             ChangeQuant::Immediate => after,
             ChangeQuant::NextBeat => Beat::from_raw(ceil_to_multiple(after.raw(), Beat::ONE.raw())),
             ChangeQuant::NextBar => {
-                let bar = Beat::ONE.raw() * time_sig.numerator.max(1) as i64;
+                let bar = Beat::from_f64(time_sig.beats_per_bar()).raw();
                 Beat::from_raw(ceil_to_multiple(after.raw(), bar))
             }
             ChangeQuant::NextCycle => {
@@ -226,7 +226,7 @@ impl ChangeQuant {
             ChangeQuant::Immediate
         } else if quantization <= 1.0 {
             ChangeQuant::NextBeat
-        } else if quantization <= time_sig.numerator.max(1) as f64 {
+        } else if quantization <= time_sig.beats_per_bar() {
             ChangeQuant::NextBar
         } else {
             ChangeQuant::NextCycle
@@ -898,6 +898,43 @@ mod tests {
             ),
             Beat::from_f64(9.0)
         );
+    }
+
+    #[test]
+    fn meter_aware_next_bar_includes_exact_lines_and_defers_committed_downbeats() {
+        for (num, denom, bar) in [(3, 4, 3.0), (6, 8, 3.0), (4, 4, 4.0), (1, 8, 0.5)] {
+            let ts = TimeSignature::new(num, denom);
+            let line = Beat::from_f64(bar * 2.0);
+            for (after, expected) in [
+                (Beat::from_raw(line.raw() - 1), line),
+                (line, line),
+                (Beat::from_raw(line.raw() + 1), Beat::from_f64(bar * 3.0)),
+            ] {
+                assert_eq!(
+                    ChangeQuant::NextBar.next_boundary(after, Beat::ZERO, Beat::from_f64(8.0), ts),
+                    expected,
+                    "{num}/{denom} watermark {after:?}",
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn meter_aware_grid_mapping_uses_quarter_beat_bar_threshold() {
+        for (num, denom, bar) in [(3, 4, 3.0), (6, 8, 3.0), (4, 4, 4.0), (3, 8, 1.5)] {
+            let ts = TimeSignature::new(num, denom);
+            assert_eq!(ChangeQuant::from_grid(None, ts), ChangeQuant::NextBar);
+            assert_eq!(
+                ChangeQuant::from_grid(Some(0.0), ts),
+                ChangeQuant::Immediate
+            );
+            assert_eq!(ChangeQuant::from_grid(Some(1.0), ts), ChangeQuant::NextBeat);
+            assert_eq!(ChangeQuant::from_grid(Some(bar), ts), ChangeQuant::NextBar);
+            assert_eq!(
+                ChangeQuant::from_grid(Some(bar + 0.125), ts),
+                ChangeQuant::NextCycle
+            );
+        }
     }
 
     #[test]

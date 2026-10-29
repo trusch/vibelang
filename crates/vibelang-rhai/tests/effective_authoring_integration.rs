@@ -1071,3 +1071,156 @@ async fn shipped_audio_looper_authoring_routes_stereo_activity_into_runtime_reco
         if *id == node && param == "play" && *value == 1.0)));
     receipt(&mut runtime).await.unwrap();
 }
+
+#[tokio::test]
+async fn meter_aware_inline_clips_emit_notes_at_authored_quarter_beat_positions() {
+    let _serial = SERIAL.lock().await;
+    for (num, denom, bar, event) in [(3, 4, 3.0, 1.75), (6, 8, 3.0, 1.75), (4, 4, 4.0, 2.25)] {
+        let (mut runtime, backend, mut engine) = setup().await;
+        let authored = engine
+            .execute(&format!(
+                r#"
+            set_tempo(120); set_quantization(0); set_time_signature({num}, {denom});
+            let drum = voice("drum").synth("authoring_integration_tone");
+            let lead = voice("lead").synth("authoring_integration_alternate");
+            sequence("meter").loop_bars(2)
+                .clip(0.25..bars(2), pattern("p").on(drum).step(".x").set_param("cutoff", 811.0))
+                .clip(0.25..bars(2), melody("m").on(lead).notes(". C4[cutoff=701]"))
+                .start();
+            "#,
+            ))
+            .unwrap();
+        let p = pattern_id(&authored, "p");
+        let m = *authored.melodies.keys().next().unwrap();
+        apply(&mut runtime, authored).await.unwrap();
+        backend.clear();
+        play_at(&mut runtime, 0.25).await;
+        assert!(triggers(&backend, "authoring_integration_tone").is_empty());
+        assert!(triggers(&backend, "authoring_integration_alternate").is_empty());
+        backend.clear();
+        play_at(&mut runtime, event - 0.04).await;
+        let drum = triggers(&backend, "authoring_integration_tone");
+        let lead = triggers(&backend, "authoring_integration_alternate");
+        assert_eq!(drum.len(), 1, "one pattern event at literal beat {event}");
+        assert_eq!(lead.len(), 1, "one melody event at literal beat {event}");
+        assert_eq!(drum[0].1["cutoff"], 811.0);
+        assert_eq!(lead[0].1["cutoff"], 701.0);
+        assert!((lead[0].1["freq"] - 261.62555).abs() < 0.01);
+        {
+            let state = runtime.state().read().await;
+            assert_eq!(state.patterns[&p].content.length.to_f64(), bar);
+            assert_eq!(state.melodies[&m].content.length.to_f64(), bar);
+        }
+        backend.clear();
+        play_at(&mut runtime, bar * 2.0).await;
+        assert!(triggers(&backend, "authoring_integration_tone").is_empty());
+        assert!(triggers(&backend, "authoring_integration_alternate").is_empty());
+    }
+}
+
+#[tokio::test]
+async fn meter_aware_next_bar_reload_swaps_before_recording_downbeat_output() {
+    let _serial = SERIAL.lock().await;
+    for (num, denom, boundary) in [(3, 4, 3.0), (6, 8, 3.0), (4, 4, 4.0)] {
+        let (mut runtime, backend, mut engine) = setup().await;
+        let script = |cutoff, note: &str| {
+            format!(
+                r#"
+            set_tempo(120); set_time_signature({num}, {denom});
+            let drum = voice("drum").synth("authoring_integration_tone");
+            let lead = voice("lead").synth("authoring_integration_alternate");
+            pattern("p").on(drum).step("x").set_param("cutoff", {cutoff}.0).start();
+            melody("m").on(lead).notes("{note}[cutoff={cutoff}]").start();
+            "#,
+            )
+        };
+        let first = engine.execute(&script(101, "C4")).unwrap();
+        let p = pattern_id(&first, "p");
+        let m = *first.melodies.keys().next().unwrap();
+        apply(&mut runtime, first).await.unwrap();
+        play_at(&mut runtime, 1.0).await;
+        backend.clear();
+        let second = engine.execute(&script(909, "D4")).unwrap();
+        assert_eq!(second.quantization, None, "default NextBar content swap");
+        apply(&mut runtime, second).await.unwrap();
+        {
+            let state = runtime.state().read().await;
+            assert_eq!(state.patterns[&p].content.steps[0].params["cutoff"], 101.0);
+            assert_eq!(state.melodies[&m].content.notes[0].note, 60);
+            assert!(state.patterns[&p].pending_content.is_some());
+            assert!(state.melodies[&m].pending_content.is_some());
+        }
+        play_at(&mut runtime, boundary - 0.2).await;
+        assert!(triggers(&backend, "authoring_integration_tone").is_empty());
+        assert!(triggers(&backend, "authoring_integration_alternate").is_empty());
+        backend.clear();
+        play_at(&mut runtime, boundary - 0.04).await;
+        let drum = triggers(&backend, "authoring_integration_tone");
+        let lead = triggers(&backend, "authoring_integration_alternate");
+        assert_eq!(drum.len(), 1, "downbeat at literal quarter beat {boundary}");
+        assert_eq!(lead.len(), 1, "downbeat at literal quarter beat {boundary}");
+        assert_eq!(drum[0].1["cutoff"], 909.0);
+        assert_eq!(lead[0].1["cutoff"], 909.0);
+        assert!((lead[0].1["freq"] - 293.66476).abs() < 0.01);
+        let state = runtime.state().read().await;
+        assert!(state.patterns[&p].pending_content.is_none());
+        assert!(state.melodies[&m].pending_content.is_none());
+    }
+}
+
+#[tokio::test]
+async fn meter_aware_fades_reach_recorded_voice_output_after_one_and_two_bars() {
+    let _serial = SERIAL.lock().await;
+    for (num, denom, complete_at_probe) in [(3, 4, true), (6, 8, true), (4, 4, false)] {
+        for count in [1, 2] {
+            let (mut runtime, backend, mut engine) = setup().await;
+            let authored = engine.execute(&format!(
+                r#"
+                set_tempo(120); set_time_signature({num}, {denom});
+                let pad = voice("pad").synth("authoring_integration_tone").param("cutoff", 100.0).run();
+                fade("rise").on(pad).param("cutoff").from(100.0).to(900.0).over_bars({count}).start();
+                "#,
+            )).unwrap();
+            let voice = voice_id(&authored, "pad");
+            apply(&mut runtime, authored).await.unwrap();
+            let node = {
+                let mut state = runtime.state().write().await;
+                assert_eq!(state.active_fades.len(), 1);
+                // Move the existing wall-clock start; keep the production
+                // fade interpolation, completion, and backend dispatch paths.
+                state.active_fades[0].start_time = vibelang_core::compat::Instant::now()
+                    - Duration::from_secs_f64(1.75 * count as f64);
+                state.voices[&voice].active_nodes[0]
+            };
+            backend.clear();
+            runtime.tick().await;
+            {
+                let state = runtime.state().read().await;
+                if complete_at_probe {
+                    assert!(
+                        state.active_fades.is_empty(),
+                        "3 quarter beats per bar at 120 BPM"
+                    );
+                    assert_eq!(state.voices[&voice].config.params["cutoff"], 900.0);
+                } else {
+                    assert_eq!(
+                        state.active_fades.len(),
+                        1,
+                        "4/4 still fading at 1.75 s per bar"
+                    );
+                    assert!((state.voices[&voice].config.params["cutoff"] - 800.0).abs() < 2.0);
+                }
+            }
+            if !complete_at_probe {
+                runtime.state().write().await.active_fades[0].start_time =
+                    vibelang_core::compat::Instant::now()
+                        - Duration::from_secs_f64(2.1 * count as f64);
+                runtime.tick().await;
+            }
+            assert!(runtime.state().read().await.active_fades.is_empty());
+            assert!(backend.calls().iter().any(|call| matches!(call,
+                Call::Set(id, param, value) if *id == node && param == "cutoff" && *value == 900.0
+            )), "completion emits the exact target to the running node");
+        }
+    }
+}

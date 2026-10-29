@@ -19,7 +19,7 @@ fn clk(beat: f64) -> LooperClock {
     LooperClock::new(
         beat,
         TEMPO,
-        4,
+        TimeSignature::new(4, 4),
         epoch() + Duration::from_secs_f64(beat.max(0.0) * 60.0 / TEMPO),
         true,
     )
@@ -30,7 +30,7 @@ fn clk_t(beat: f64, secs: f64) -> LooperClock {
     LooperClock::new(
         beat,
         TEMPO,
-        4,
+        TimeSignature::new(4, 4),
         epoch() + Duration::from_secs_f64(secs),
         true,
     )
@@ -1611,4 +1611,139 @@ fn midi_auto_fixed_bars_closes_without_silence() {
     assert!((pattern.length.to_f64() - 8.0).abs() < 1e-9);
     assert_pattern_contains_step(pattern, 60, 0.5, 0.5);
     assert_eq!(phase(&manager, device_id), LooperPhase::Playing);
+}
+
+fn meter_clk(beat: f64, num: u8, denom: u8) -> LooperClock {
+    LooperClock::new(
+        beat,
+        TEMPO,
+        TimeSignature::new(num, denom),
+        epoch() + Duration::from_secs_f64(beat.max(0.0) * 60.0 / TEMPO),
+        true,
+    )
+}
+
+#[test]
+fn meter_aware_looper_clock_keeps_tempo_in_quarter_beats() {
+    for (num, denom, bar) in [(3, 4, 3.0), (6, 8, 3.0), (4, 4, 4.0), (1, 8, 0.5)] {
+        let clock = meter_clk(0.0, num, denom);
+        assert_eq!(clock.beats_per_bar, bar);
+        assert_eq!(clock.bar_floor(bar * 2.0 - 0.01), bar);
+        assert_eq!(clock.bar_round(bar * 2.0 - 0.01), bar * 2.0);
+        assert_eq!(clock.bar_round(bar * 2.0 + 0.01), bar * 2.0);
+        assert_eq!(clock.beats_to_secs(2.0), 1.0);
+        assert_eq!(clock.secs_to_beats(1.0), 2.0);
+    }
+}
+
+#[test]
+fn meter_aware_midi_fixed_takes_capture_one_and_two_bars() {
+    for (num, denom, bar) in [(3, 4, 3.0), (6, 8, 3.0), (4, 4, 4.0), (1, 8, 0.5)] {
+        for count in [1, 2] {
+            let at = |beat| meter_clk(beat, num, denom);
+            let mut config = midi_explicit("meter", 1, 7, vec![footswitch(PEDAL, 64)]);
+            config.length = LoopLength::Bars(count);
+            let id = config.id;
+            let device = MidiDeviceId::new(1);
+            let mut manager = LooperManager::new();
+            manager.reconcile(&[config]);
+            press(&mut manager, &at(0.0));
+            manager.handle_note_on(device, 0, 60, 100, &at(0.125));
+            manager.handle_note_off(device, 0, 60, &at(0.25));
+            let end = bar * count as f64;
+            assert!(manager.tick(&at(end - 0.01)).is_empty());
+            assert_eq!(manager.phase(id), Some(LooperPhase::Recording));
+            let actions = manager.tick(&at(end));
+            let pattern = generated_pattern(&actions);
+            assert_eq!(pattern.length.to_f64(), end);
+            assert_pattern_contains_step(pattern, 60, 0.125, 0.125);
+            assert_eq!(manager.phase(id), Some(LooperPhase::Playing));
+            assert_eq!(
+                manager.instance(id).unwrap().status(bar).loop_bars,
+                Some(count as f64)
+            );
+        }
+    }
+}
+
+#[test]
+fn meter_aware_midi_auto_waits_one_bar_of_silence() {
+    for (num, denom, bar) in [(3, 4, 3.0), (6, 8, 3.0), (4, 4, 4.0)] {
+        let at = |beat| meter_clk(beat, num, denom);
+        let (mut manager, device) = setup(auto_config(1, 7, 1.0, 0.0));
+        manager.handle_note_on(device, 0, 60, 100, &at(0.125));
+        manager.handle_note_off(device, 0, 60, &at(0.25));
+        assert!(manager.tick(&at(bar + 0.24)).is_empty());
+        assert_eq!(phase(&manager, device), LooperPhase::Recording);
+        let actions = manager.tick(&at(bar + 0.25));
+        let pattern = generated_pattern(&actions);
+        assert_eq!(pattern.length.to_f64(), bar);
+        assert_pattern_contains_step(pattern, 60, 0.125, 0.125);
+        assert_eq!(phase(&manager, device), LooperPhase::Playing);
+    }
+}
+
+#[test]
+fn meter_aware_audio_fixed_takes_schedule_and_finish_one_and_two_bars() {
+    for (num, denom, bar) in [(3, 4, 3.0), (6, 8, 3.0), (4, 4, 4.0), (1, 8, 0.5)] {
+        for count in [1, 2] {
+            let at = |beat| meter_clk(beat, num, denom);
+            let config = audio_config(
+                "meter",
+                5,
+                vec![footswitch(PEDAL, 64)],
+                LoopLength::Bars(count),
+            );
+            let id = config.id;
+            let mut manager = LooperManager::new();
+            manager.reconcile(&[config]);
+            let sets = param_sets(&press(&mut manager, &at(0.0)));
+            let end = bar * count as f64;
+            assert!(sets
+                .iter()
+                .any(|(p, v, t)| p == PARAM_REC && *v == 0.0 && *t == Some(end)));
+            assert!(sets
+                .iter()
+                .any(|(p, v, t)| p == PARAM_PLAY && *v == 1.0 && *t == Some(end)));
+            manager.tick(&at(end - 0.01));
+            assert_eq!(manager.phase(id), Some(LooperPhase::Recording));
+            assert!(!manager.instance(id).unwrap().has_loop());
+            manager.tick(&at(end));
+            assert_eq!(manager.phase(id), Some(LooperPhase::Playing));
+            assert_eq!(manager.instance(id).unwrap().loop_beats(), Some(end));
+            assert_eq!(
+                manager.instance(id).unwrap().status(bar).loop_bars,
+                Some(count as f64)
+            );
+        }
+    }
+}
+
+#[test]
+fn meter_aware_audio_auto_waits_one_bar_and_backdates_silent_close() {
+    for (num, denom, bar) in [(3, 4, 3.0), (6, 8, 3.0), (4, 4, 4.0)] {
+        let at = |beat| meter_clk(beat, num, denom);
+        let config = audio_auto("meter", 5, LoopLength::BarQuantized, 1.0, 0.1);
+        let id = config.id;
+        let voice = VoiceId::new(5);
+        let mut manager = LooperManager::new();
+        manager.reconcile(&[config]);
+        let onset = param_sets(&manager.handle_audio_activity(voice, true, &at(0.1)));
+        assert_eq!(find_set(&onset, PARAM_REC).1, 1.0);
+        manager.handle_audio_activity(voice, false, &at(bar - 0.1));
+        assert!(manager.tick(&at(bar * 2.0 - 0.11)).is_empty());
+        assert_eq!(manager.phase(id), Some(LooperPhase::Recording));
+        let close = param_sets(&manager.tick(&at(bar * 2.0 + 0.01)));
+        assert_eq!(find_set(&close, PARAM_REC).1, 0.0);
+        assert_eq!(find_set(&close, PARAM_PLAY).1, 1.0);
+        let rec_at = find_set(&close, PARAM_REC).2.unwrap();
+        let offset = (rec_at - bar) * 60.0 / TEMPO;
+        assert!((find_set(&close, PARAM_OFFSET).1 as f64 - offset).abs() < 1e-4);
+        assert_eq!(manager.phase(id), Some(LooperPhase::Playing));
+        assert_eq!(manager.instance(id).unwrap().loop_beats(), Some(bar));
+        assert_eq!(
+            manager.instance(id).unwrap().status(bar).loop_bars,
+            Some(1.0)
+        );
+    }
 }

@@ -69,7 +69,10 @@ Rules that apply to all three:
 The quantum is the bar length in beats that Link aligns phase to. vibelang
 beat 0 sits on a quantum boundary of the session timeline, so
 `current_beat mod quantum` equals the Link phase every other peer sees.
-The default is 4 (`LinkStatus::quantum`), matching a 4/4 bar.
+The default is 4 (`LinkStatus::quantum`), matching a 4/4 bar. This explicit
+quarter-beat phase grid is independent of `set_time_signature`: for 3/4 or
+6/8, choose `link_quantum(3)` when you want one local bar of phase alignment.
+Changing the signature does not rewrite the Link quantum.
 
 What that buys you is **bar alignment only**. Link does not carry
 arrangement position, and Bitwig does not publish its 16-beat phrase

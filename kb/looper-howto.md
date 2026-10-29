@@ -17,6 +17,11 @@ Loopers require the `midi` feature, including audio loopers. These native
 candidate examples are source-backed and pending execution, not hardware or
 cleanup qualification. There are no separate audio/MIDI looper constructors.
 
+Bar capture, silence windows, snapping, and reported `loop_bars` use the
+runtime time signature in quarter-note beats: 3/4 and 6/8 both have 3 beats
+per bar; 4/4 has 4. Tempo and explicit `.quantize(beats)` stay in quarter-note
+beats. Meter regressions are authored; execution and hardware checks remain pending.
+
 ## Script surface
 
 ```rhai

@@ -26,6 +26,7 @@ use crate::reload::{
 };
 use crate::traits::PatternConfig;
 use crate::types::ids::{MidiDeviceId, PatternId, VoiceId};
+use crate::types::TimeSignature;
 use control::{cc_is_pressed, ButtonDecoder, Gesture};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -61,11 +62,17 @@ pub struct LooperClock {
 }
 
 impl LooperClock {
-    pub fn new(beat: f64, tempo: f64, time_sig_numerator: u8, now: Instant, playing: bool) -> Self {
+    pub fn new(
+        beat: f64,
+        tempo: f64,
+        time_sig: TimeSignature,
+        now: Instant,
+        playing: bool,
+    ) -> Self {
         Self {
             beat,
             tempo: if tempo > 0.0 { tempo } else { 120.0 },
-            beats_per_bar: time_sig_numerator.max(1) as f64,
+            beats_per_bar: time_sig.beats_per_bar(),
             now,
             playing,
         }
@@ -315,7 +322,7 @@ impl LooperInstance {
             phase: self.phase,
             has_loop: self.has_loop(),
             loop_beats,
-            loop_bars: loop_beats.map(|b| b / beats_per_bar.max(1.0)),
+            loop_bars: loop_beats.map(|b| b / beats_per_bar),
         }
     }
 
