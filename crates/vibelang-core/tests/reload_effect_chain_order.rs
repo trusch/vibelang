@@ -918,6 +918,7 @@ async fn public_disabled_link_reload_rejects_before_mutation_and_remains_usable(
 #[cfg(feature = "midi")]
 mod runtime_looper_reload_lifecycle {
     use super::*;
+    use std::time::{Duration, Instant};
     use vibelang_core::{
         Beat, MidiDeviceId, PatternConfig, PatternId, PatternMessage, PatternOwner, Step,
         TransportMessage,
@@ -928,8 +929,39 @@ mod runtime_looper_reload_lifecycle {
     const OLD_DEVICE: MidiDeviceId = MidiDeviceId::new(73);
     const NEW_DEVICE: MidiDeviceId = MidiDeviceId::new(74);
 
+    #[derive(Clone, Debug)]
+    struct Write {
+        at: Instant,
+        bytes: Vec<u8>,
+    }
+
     #[derive(Clone, Default)]
-    struct Port(Arc<Mutex<Vec<Vec<u8>>>>);
+    struct Port(Arc<Mutex<Vec<Write>>>, Arc<tokio::sync::Notify>);
+
+    impl Port {
+        async fn expect(&self, expected: &[Vec<u8>], deadline: Instant) -> Vec<Write> {
+            tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), async {
+                loop {
+                    let notified = self.1.notified();
+                    let writes = self.0.lock().unwrap().clone();
+                    let packets: Vec<_> = writes.iter().map(|write| write.bytes.clone()).collect();
+                    assert!(packets.len() <= expected.len(), "extra writes: {writes:?}");
+                    assert_eq!(packets, expected[..packets.len()], "writes={writes:?}");
+                    if packets.len() == expected.len() {
+                        return writes;
+                    }
+                    notified.await;
+                }
+            })
+            .await
+            .unwrap_or_else(|error| {
+                panic!(
+                    "waiting for {expected:?}: {error}; writes={:?}",
+                    self.0.lock().unwrap()
+                )
+            })
+        }
+    }
 
     impl vibelang_core::MidiOutputPort for Port {
         fn capability(&self) -> vibelang_core::traits::MidiOutputCapability {
@@ -937,7 +969,11 @@ mod runtime_looper_reload_lifecycle {
         }
 
         fn send_midi1(&mut self, bytes: &[u8]) -> Result<(), String> {
-            self.0.lock().unwrap().push(bytes.to_vec());
+            self.0.lock().unwrap().push(Write {
+                at: Instant::now(),
+                bytes: bytes.to_vec(),
+            });
+            self.1.notify_one();
             Ok(())
         }
 
@@ -969,6 +1005,10 @@ mod runtime_looper_reload_lifecycle {
     }
 
     async fn setup() -> (Runtime<MockBackend>, MockBackend, Port, Port) {
+        setup_with_gate(0.25).await
+    }
+
+    async fn setup_with_gate(gate: f32) -> (Runtime<MockBackend>, MockBackend, Port, Port) {
         let backend = MockBackend::new();
         let mut runtime = Runtime::new(backend.clone());
         let old = Port::default();
@@ -990,7 +1030,7 @@ mod runtime_looper_reload_lifecycle {
                         Step::at(0.25)
                             .with_param("note", 67.0)
                             .with_param("amp", 1.0)
-                            .with_param("gate", 0.25),
+                            .with_param("gate", gate),
                     ),
                     owner: PatternOwner::Looper,
                 }
@@ -1006,67 +1046,148 @@ mod runtime_looper_reload_lifecycle {
         (runtime, backend, old, new)
     }
 
-    async fn wait_for(port: &Port, bytes: &[u8]) {
-        tokio::time::timeout(std::time::Duration::from_secs(1), async {
-            loop {
-                if port.0.lock().unwrap().iter().any(|write| write == bytes) {
-                    break;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(2)).await;
-            }
-        })
-        .await
-        .unwrap_or_else(|error| {
-            panic!(
-                "waiting for {bytes:?}: {error}; writes={:?}",
-                port.0.lock().unwrap()
-            )
-        });
-    }
-
     #[tokio::test(flavor = "current_thread")]
     async fn public_retarget_resumes_runtime_loop_phase_and_balances_old_endpoint() {
-        let (mut runtime, backend, old, new) = setup().await;
-        // A step at 1.50 is dispatched in the lookahead of 1.45.
-        seek(&mut runtime, 1.45).await;
-        let before = runtime.state().read().await.patterns[&PATTERN].clone();
-        assert!(before.playing);
-        assert_eq!(before.start_beat, Beat::from_f64(1.25));
-        assert!(before.scheduled_until.unwrap() > Beat::from_f64(1.50));
-        apply(&mut runtime, script(NEW_DEVICE, 4)).await;
-        receipt(&mut runtime).await.unwrap();
-        {
-            let state = runtime.state().read().await;
-            let after = &state.patterns[&PATTERN];
-            assert!(after.playing);
-            assert_eq!(after.owner, PatternOwner::Looper);
-            assert_eq!(after.start_beat, before.start_beat);
-            assert_eq!(after.loop_position, before.loop_position);
-            assert_eq!(after.scheduled_until, before.scheduled_until);
-            assert!(Arc::ptr_eq(&after.content, &before.content));
-            assert_eq!(state.voices[&VOICE].config.midi_output, Some(NEW_DEVICE));
+        for gate_first in [false, true] {
+            // Give retarget an explicit gate window; also exercise the completed-gate order.
+            let gate = if gate_first { 0.25 } else { 2.0 };
+            let gate_duration = Duration::from_secs_f64(gate as f64 * 0.5);
+            let (mut runtime, backend, old, new) = setup_with_gate(gate).await;
+            // A step at 1.50 is dispatched in the lookahead of 1.45.
+            // Runtime exposes actual port writes, not its queued-event timestamps.
+            let dispatch_start = Instant::now();
+            seek(&mut runtime, 1.45).await;
+            let dispatch_end = Instant::now();
+            let onset_not_before = dispatch_start + Duration::from_millis(25);
+            let gate_not_before = onset_not_before + gate_duration;
+            let old_deadline =
+                dispatch_end + Duration::from_millis(25) + gate_duration + Duration::from_secs(1);
+            assert!(
+                Instant::now() < onset_not_before,
+                "must observe the future onset while queued"
+            );
+            assert!(
+                old.0.lock().unwrap().is_empty(),
+                "queued onset is not a port write"
+            );
+            assert!(new.0.lock().unwrap().is_empty());
+            {
+                let state = runtime.state().read().await;
+                assert_eq!(state.tempo, 120.0);
+                assert_eq!(state.voices[&VOICE].config.midi_output, Some(OLD_DEVICE));
+                assert_eq!(state.voices[&VOICE].config.midi_channel, 2);
+            }
+            let before = runtime.state().read().await.patterns[&PATTERN].clone();
+            assert!(before.playing);
+            assert_eq!(before.start_beat, Beat::from_f64(1.25));
+            assert!(before.scheduled_until.unwrap() > Beat::from_f64(1.50));
+            let mut old_packets = vec![vec![0x92, 67, 63], vec![0x82, 67, 0]];
+            if gate_first {
+                let writes = old.expect(&old_packets, old_deadline).await;
+                assert!(
+                    writes[1].at >= gate_not_before,
+                    "original gate must have completed"
+                );
+                let state = runtime.state().read().await;
+                assert!(!state.midi_voice_pool.contains_key(&VOICE));
+                assert!(!state.voice_note_generations.contains_key(&(VOICE, 67)));
+            }
+            apply(&mut runtime, script(NEW_DEVICE, 4)).await;
+            receipt(&mut runtime).await.unwrap();
+            if !gate_first {
+                assert!(
+                    Instant::now() < gate_not_before,
+                    "retarget must finish before the retained gate is due"
+                );
+                let writes = old.expect(&old_packets, gate_not_before).await;
+                assert!(
+                    writes[1].at < gate_not_before,
+                    "first Off is retarget cleanup"
+                );
+                // Retarget cleared the pool, but the original token still owes its
+                // own saturating cleanup on the immutable old device/channel.
+                old_packets.push(vec![0x82, 67, 0]);
+            }
+            {
+                let state = runtime.state().read().await;
+                let after = &state.patterns[&PATTERN];
+                assert!(after.playing);
+                assert_eq!(after.owner, PatternOwner::Looper);
+                assert_eq!(after.start_beat, before.start_beat);
+                assert_eq!(after.loop_position, before.loop_position);
+                assert_eq!(after.scheduled_until, before.scheduled_until);
+                assert!(Arc::ptr_eq(&after.content, &before.content));
+                assert_eq!(state.voices[&VOICE].config.midi_output, Some(NEW_DEVICE));
+                assert_eq!(state.voices[&VOICE].config.midi_channel, 4);
+                assert!(!state.midi_voice_pool.contains_key(&VOICE));
+                assert!(!state.voice_note_generations.contains_key(&(VOICE, 67)));
+            }
+            let old_writes = old.expect(&old_packets, old_deadline).await;
+            assert!(old_writes[0].at >= onset_not_before);
+            assert!(
+                old_writes.last().unwrap().at >= gate_not_before,
+                "retained gate must reach the old endpoint"
+            );
+            assert!(
+                new.0.lock().unwrap().is_empty(),
+                "watermark must not replay drained onset"
+            );
+            let dispatch_start = Instant::now();
+            seek(&mut runtime, 3.45).await;
+            let dispatch_end = Instant::now();
+            let onset_not_before = dispatch_start + Duration::from_millis(25);
+            assert!(
+                Instant::now() < onset_not_before,
+                "new endpoint onset must still be queued"
+            );
+            assert!(new.0.lock().unwrap().is_empty(), "no early write or replay");
+            let new_packets = vec![vec![0x94, 67, 63], vec![0x84, 67, 0]];
+            let new_writes = new
+                .expect(
+                    &new_packets,
+                    dispatch_end
+                        + Duration::from_millis(25)
+                        + gate_duration
+                        + Duration::from_secs(1),
+                )
+                .await;
+            assert!(new_writes[0].at >= onset_not_before);
+            assert!(new_writes[1].at >= onset_not_before + gate_duration);
+            assert_eq!(
+                old.0.lock().unwrap().len(),
+                old_packets.len(),
+                "old endpoint must not replay"
+            );
+            assert_eq!(new.0.lock().unwrap().len(), new_packets.len());
+            for (writes, expected_resets) in
+                [(&old_writes, usize::from(!gate_first)), (&new_writes, 0)]
+            {
+                let mut outstanding = 0usize;
+                let mut resets = 0;
+                for write in writes {
+                    match write.bytes[0] & 0xf0 {
+                        0x90 => outstanding += 1,
+                        0x80 => {
+                            resets += usize::from(outstanding == 0);
+                            outstanding = outstanding.saturating_sub(1);
+                        }
+                        _ => panic!("unexpected port write: {write:?}"),
+                    }
+                }
+                assert_eq!(
+                    outstanding, 0,
+                    "actual timed delivery must balance: {writes:?}"
+                );
+                assert_eq!(
+                    resets, expected_resets,
+                    "retained-token cleanup: {writes:?}"
+                );
+            }
+            assert!(backend
+                .ops()
+                .iter()
+                .all(|op| !matches!(op, Op::Create { def, .. } if def.is_empty())));
         }
-        wait_for(&old, &[0x92, 67, 63]).await;
-        wait_for(&old, &[0x82, 67, 0]).await;
-        assert!(
-            new.0.lock().unwrap().is_empty(),
-            "watermark must not replay drained onset"
-        );
-        seek(&mut runtime, 3.45).await;
-        wait_for(&new, &[0x94, 67, 63]).await;
-        wait_for(&new, &[0x84, 67, 0]).await;
-        assert_eq!(
-            old.0.lock().unwrap().as_slice(),
-            &[vec![0x92, 67, 63], vec![0x82, 67, 0]]
-        );
-        assert_eq!(
-            new.0.lock().unwrap().as_slice(),
-            &[vec![0x94, 67, 63], vec![0x84, 67, 0]]
-        );
-        assert!(backend
-            .ops()
-            .iter()
-            .all(|op| !matches!(op, Op::Create { def, .. } if def.is_empty())));
     }
 
     async fn stopped_or_deleted_is_not_resumed(delete: bool) {
