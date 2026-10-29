@@ -60,6 +60,11 @@ enum Op {
     CreateGroup(NodeId),
     Free(NodeId),
     Proof(NodeId),
+    ProofBlocked {
+        node: NodeId,
+        stage: &'static str,
+        generic: bool,
+    },
     Sync,
     EndCheck(NodeId),
     Map {
@@ -216,6 +221,40 @@ impl MockBackend {
         self.state.ops.lock().unwrap().clone()
     }
 
+    fn diagnostic(&self, phase: &str, nodes: &[NodeId]) -> String {
+        let ops = self.ops();
+        let tail: Vec<_> = ops.iter().rev().take(32).collect();
+        let allocations: Vec<_> = nodes
+            .iter()
+            .take(8)
+            .map(|node| {
+                (
+                    node,
+                    self.state.tree.lock().unwrap().parent.get(node).copied(),
+                    self.state.pending_frees.lock().unwrap().contains(node),
+                    self.state.ended.lock().unwrap().contains(node),
+                    self.state.fail_frees.lock().unwrap().contains(node),
+                    self.state.fail_barriers.lock().unwrap().contains(node),
+                    self.state.timeout_barriers.lock().unwrap().contains(node),
+                    self.state.hold_barrier.lock().unwrap().contains(node),
+                    self.state.fail_gate.lock().unwrap().contains(node),
+                    self.state.hold_gate.lock().unwrap().contains(node),
+                )
+            })
+            .collect();
+        let creates = self.state.create_params.lock().unwrap();
+        let params: Vec<_> = creates
+            .iter()
+            .filter(|(node, _)| nodes.contains(node))
+            .take(8)
+            .collect();
+        format!(
+            "phase={phase} allocations(node,parent,pending,ended,free-fault,barrier-fault,timeout,held-barrier,gate-fault,held-gate)={allocations:?} last_free={:?} creates={params:?} ops_total={} reverse_tail={tail:?}",
+            self.state.last_free.lock().unwrap(),
+            ops.len(),
+        )
+    }
+
     fn moves(&self) -> Vec<(NodeId, NodeId)> {
         self.ops()
             .into_iter()
@@ -364,28 +403,49 @@ impl Backend for MockBackend {
     async fn sync(&self) -> Result<(), Self::Error> {
         self.state.ops.lock().unwrap().push(Op::Sync);
         let last = self.state.last_free.lock().unwrap().take();
-        if let Some(node) = last {
+        let mut pending: Vec<_> = self
+            .state
+            .pending_frees
+            .lock()
+            .unwrap()
+            .iter()
+            .copied()
+            .collect();
+        pending.sort_unstable_by_key(|node| node.raw());
+        let mut failure = None;
+        for node in pending {
             let hold = self.state.hold_barrier.lock().unwrap().contains(&node);
-            if hold {
-                std::future::pending::<()>().await;
+            let stage = if hold {
+                Some("held barrier")
+            } else if self.state.fail_barriers.lock().unwrap().contains(&node) {
+                Some("injected barrier failure")
+            } else if self.state.timeout_barriers.lock().unwrap().contains(&node) {
+                Some("retirement timeout")
+            } else {
+                None
+            };
+            if let Some(stage) = stage {
+                self.state.ops.lock().unwrap().push(Op::ProofBlocked {
+                    node,
+                    stage,
+                    generic: last.is_none(),
+                });
+                // A different allocation can complete independently. Generic
+                // receipt syncs still cannot prove this faulted allocation.
+                if last.is_none() || last == Some(node) {
+                    if hold {
+                        std::future::pending::<()>().await;
+                    }
+                    failure.get_or_insert_with(|| MockError(format!("{stage} for {}", node.raw())));
+                }
+                continue;
             }
-            if self.state.fail_barriers.lock().unwrap().contains(&node) {
-                return Err(MockError(format!(
-                    "injected barrier failure for {}",
-                    node.raw()
-                )));
-            }
-            if self.state.timeout_barriers.lock().unwrap().contains(&node) {
-                return Err(MockError(format!("retirement timeout for {}", node.raw())));
-            }
-        }
-        let confirmed: Vec<_> = self.state.pending_frees.lock().unwrap().drain().collect();
-        for node in confirmed {
+            self.state.pending_frees.lock().unwrap().remove(&node);
             self.state.tree.lock().unwrap().free(node);
             self.state.ended.lock().unwrap().insert(node);
             self.state.ops.lock().unwrap().push(Op::Proof(node));
         }
-        Ok(())
+        failure.map_or(Ok(()), Err)
     }
 
     fn node_has_ended(&self, node: NodeId) -> bool {
@@ -738,6 +798,23 @@ async fn receipt(runtime: &mut Runtime<MockBackend>) -> vibelang_core::Result<()
     result.await.unwrap()
 }
 
+async fn lifecycle_receipt(
+    runtime: &mut Runtime<MockBackend>,
+    backend: &MockBackend,
+    phase: &str,
+    nodes: &[NodeId],
+) -> vibelang_core::Result<()> {
+    let result = receipt(runtime).await;
+    let state = runtime.state().read().await;
+    eprintln!(
+        "{} receipt={result:?} effect_owners={} voice_owners={:?}",
+        backend.diagnostic(phase, nodes),
+        state.retiring_effects.len(),
+        state.retiring_voices.iter().take(4).collect::<Vec<_>>()
+    );
+    result
+}
+
 async fn remove_message(runtime: &mut Runtime<MockBackend>, id: EffectId) {
     runtime
         .send(EffectMessage::Remove { id }.into())
@@ -786,12 +863,25 @@ async fn public_structural_effect_reload_creates_once_and_retains_failed_retirem
     );
 
     removal_due().await;
-    let error = receipt(&mut runtime).await.unwrap_err().to_string();
-    assert!(error.contains("free failure"), "{error}");
+    let error = lifecycle_receipt(&mut runtime, &backend, "effect/free-fault", &[old, new])
+        .await
+        .unwrap_err()
+        .to_string();
+    let expected = format!("injected free failure for {}", old.raw());
+    assert!(error.contains(&expected), "{error}");
     assert_owned(&runtime, old, FX_A).await;
     assert_eq!(fx_node(&runtime, FX_A).await, new);
     backend.state.fail_frees.lock().unwrap().clear();
-    receipt(&mut runtime).await.unwrap();
+    // The receipt tick retried while the fault was armed; clearing it does
+    // not acknowledge the truthful failure queued for the next receipt.
+    let error = lifecycle_receipt(&mut runtime, &backend, "effect/history", &[old, new])
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains(&expected), "{error}");
+    lifecycle_receipt(&mut runtime, &backend, "effect/clean", &[old, new])
+        .await
+        .unwrap();
     assert!(runtime.state().read().await.retiring_effects.is_empty());
     assert_eq!(backend.frees().iter().filter(|n| **n == new).count(), 0);
     assert_eq!(backend.tree_order_of(ALL_DEFS), vec![DEF_B, LINK]);
@@ -3042,26 +3132,50 @@ async fn public_voice_tick_cancelled_waiting_for_state_can_be_retried_by_shared_
 #[tokio::test(flavor = "current_thread")]
 async fn public_voice_gate_failure_and_due_free_barrier_timeout_reach_runtime_receipts() {
     for fault in 0..4 {
-        let (mut runtime, backend, voices) = boot_voice_cancellation(1, true).await;
-        let node = runtime.state().read().await.voices[&voices[0]].note_nodes[&60];
+        let stage = [
+            "gate failure",
+            "free failure",
+            "barrier failure",
+            "retirement timeout",
+        ][fault];
+        let (mut runtime, backend, voices) = boot_voice_cancellation(2, true).await;
+        let prefix = runtime.state().read().await.voices[&voices[0]].note_nodes[&60];
+        let node = runtime.state().read().await.voices[&voices[1]].note_nodes[&60];
+        let phase = format!("voice/fault={fault}/{stage}");
         if fault == 0 {
             backend.state.fail_gate.lock().unwrap().insert(node);
         }
-        runtime
-            .send(VoiceMessage::Delete { id: voices[0] }.into())
-            .await
-            .unwrap();
+        for id in &voices {
+            runtime
+                .send(VoiceMessage::Delete { id: *id }.into())
+                .await
+                .unwrap();
+        }
         runtime.tick().await;
         if fault == 0 {
-            assert!(receipt(&mut runtime)
+            let error = lifecycle_receipt(&mut runtime, &backend, &phase, &[prefix, node])
                 .await
                 .unwrap_err()
-                .to_string()
-                .contains("gate failure"));
+                .to_string();
+            assert!(
+                error.contains(stage) && error.contains(&node.raw().to_string()),
+                "{error}"
+            );
             backend.state.fail_gate.lock().unwrap().clear();
-            assert!(receipt(&mut runtime).await.is_err());
-            receipt(&mut runtime).await.unwrap();
+            let error = lifecycle_receipt(&mut runtime, &backend, "voice/gate-history", &[node])
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains(stage) && error.contains(&node.raw().to_string()),
+                "{error}"
+            );
+            lifecycle_receipt(&mut runtime, &backend, "voice/gate-clean", &[node])
+                .await
+                .unwrap();
         }
+        let entries = runtime.state().read().await.retiring_voices.clone();
+        assert_eq!(entries.len(), 2, "{phase}");
         voice_release_due().await;
         match fault {
             1 => {
@@ -3076,24 +3190,118 @@ async fn public_voice_gate_failure_and_due_free_barrier_timeout_reach_runtime_re
             _ => {}
         }
         if fault != 0 {
-            let error = receipt(&mut runtime).await.unwrap_err().to_string();
-            assert!(error.contains("retained for retry"), "{error}");
+            let error = lifecycle_receipt(&mut runtime, &backend, &phase, &[prefix, node])
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains("retained for retry") && error.contains(stage),
+                "{error}"
+            );
+            assert!(error.contains(&node.raw().to_string()), "{error}");
             assert_eq!(runtime.state().read().await.retiring_voices.len(), 1);
-            assert!(backend
+            assert!(backend.ops().contains(&Op::Proof(prefix)), "{phase}");
+            for proven in entries[0]
+                .released_nodes
+                .iter()
+                .chain(&entries[0].route_nodes)
+            {
+                assert_eq!(group_stage_attempts(&backend, *proven), 1, "{phase}");
+            }
+            let parent_present = backend
                 .state
                 .tree
                 .lock()
                 .unwrap()
                 .parent
-                .contains_key(&node));
+                .contains_key(&node);
+            assert!(
+                parent_present,
+                "{}",
+                backend.diagnostic(&phase, &[prefix, node])
+            );
+            assert!(!backend.ops().contains(&Op::Proof(node)), "{phase}");
+            assert!(
+                !backend.state.ended.lock().unwrap().contains(&node),
+                "{phase}"
+            );
+            if fault >= 2 {
+                assert!(
+                    backend.state.pending_frees.lock().unwrap().contains(&node),
+                    "{phase}"
+                );
+                assert!(
+                    backend.ops().iter().any(|op| matches!(op,
+                        Op::ProofBlocked { node: blocked, stage: blocked_stage, generic: true }
+                            if *blocked == node && blocked_stage.contains(stage)
+                    )),
+                    "generic receipt sync must preserve the fault: {phase}"
+                );
+            }
+            let retained = runtime.state().read().await.retiring_voices[0].clone();
+            assert!(retained.released_nodes.contains(&node), "{phase}");
+            let mut state = runtime.state().write().await;
+            let probes: Vec<_> = (0..64)
+                .map(|_| {
+                    (
+                        state.alloc_node_id().unwrap(),
+                        state.alloc_audio_bus(2).unwrap(),
+                        state.alloc_control_bus().unwrap(),
+                    )
+                })
+                .collect();
+            for (probe_node, audio, control) in &probes {
+                assert!(!retained.released_nodes.contains(probe_node), "{phase}");
+                assert!(!retained.route_nodes.contains(probe_node), "{phase}");
+                assert!(
+                    !retained.audio_buses.iter().any(|(bus, _)| bus == audio),
+                    "{phase}"
+                );
+                assert!(!retained.control_buses.contains(control), "{phase}");
+            }
+            // Only return probe allocations that were never sent to the backend.
+            for (probe_node, audio, control) in probes {
+                state.free_node_id(probe_node);
+                state.free_audio_bus(audio, 2);
+                state.free_control_bus(control);
+            }
         }
         backend.state.fail_frees.lock().unwrap().clear();
         backend.state.fail_barriers.lock().unwrap().clear();
         backend.state.timeout_barriers.lock().unwrap().clear();
-        // A prior tick's failure is still reported even if this tick succeeds.
-        let _ = receipt(&mut runtime).await;
-        receipt(&mut runtime).await.unwrap();
+        let retry =
+            lifecycle_receipt(&mut runtime, &backend, &format!("{phase}/retry"), &[node]).await;
+        if fault != 0 {
+            // The receipt's internal tick queued another truthful failed retry.
+            let error = retry.unwrap_err().to_string();
+            assert!(
+                error.contains("retained for retry") && error.contains(stage),
+                "{error}"
+            );
+        } else {
+            retry.unwrap();
+        }
+        lifecycle_receipt(&mut runtime, &backend, &format!("{phase}/clean"), &[node])
+            .await
+            .unwrap();
         assert!(runtime.state().read().await.retiring_voices.is_empty());
+        for entry in &entries {
+            for retired in entry.released_nodes.iter().chain(&entry.route_nodes) {
+                assert!(backend.ops().contains(&Op::Proof(*retired)), "{phase}");
+            }
+        }
+        for proven in entries[0]
+            .released_nodes
+            .iter()
+            .chain(&entries[0].route_nodes)
+        {
+            assert_eq!(
+                group_stage_attempts(&backend, *proven),
+                1,
+                "prefix proof never repeated: {phase}"
+            );
+        }
+        assert_voice_returns_once(&runtime, &entries).await;
     }
 }
 
@@ -3103,6 +3311,12 @@ async fn public_voice_cancelled_delete_retains_input_and_mapped_readers_and_same
     let (mut runtime, backend, voices) = boot_voice_cancellation(2, true).await;
     let (source, target) = (voices[0], voices[1]);
     let routes = RoutesHandler::new(Arc::new(backend.clone()), runtime.state().clone());
+    let param_route = ParamRoute {
+        source_voice: source,
+        source_port: "cv".into(),
+        target: ParamRouteTarget::Voice(target),
+        target_param: "cutoff".into(),
+    };
     routes
         .finalize_input_routes(&HashMap::from([(
             (target, "in".into()),
@@ -3113,12 +3327,7 @@ async fn public_voice_cancelled_delete_retains_input_and_mapped_readers_and_same
     routes
         .finalize_params(
             &ParamRouteDiff {
-                additions: vec![ParamRoute {
-                    source_voice: source,
-                    source_port: "cv".into(),
-                    target: ParamRouteTarget::Voice(target),
-                    target_param: "cutoff".into(),
-                }],
+                additions: vec![param_route.clone()],
                 ..Default::default()
             },
             &Default::default(),
@@ -3139,10 +3348,45 @@ async fn public_voice_cancelled_delete_retains_input_and_mapped_readers_and_same
         )
     };
     let target_node = runtime.state().read().await.voices[&target].note_nodes[&60];
+    let summer_key = (param_route.target, param_route.target_param.clone());
+    let summer = runtime.state().read().await.param_summers[&summer_key].clone();
+    let allocations = [old_source, target_node, input_router, summer.node];
+    eprintln!(
+        "{} summer={summer:?}",
+        backend.diagnostic("SET/created", &allocations)
+    );
+    assert_eq!(summer.sources.len(), 1);
+    assert_eq!(summer.sources[0].bus, old_control);
+    assert_eq!(summer.sources[0].scale, 1.0);
+    assert_eq!(summer.sources[0].offset, 0.0);
+    assert_ne!(summer.bus, old_control);
+    assert!(backend.ops().contains(&Op::Create {
+        def: "param_kr_modulate_1".into(),
+        node: summer.node,
+    }));
+    {
+        let creates = backend.state.create_params.lock().unwrap();
+        let params = &creates
+            .iter()
+            .find(|(node, _)| *node == summer.node)
+            .unwrap()
+            .1;
+        assert_eq!(
+            params,
+            &ParamMap::from([
+                ("baseline".into(), 0.0),
+                ("in_a".into(), old_control.raw() as f32),
+                ("scale_a".into(), 1.0),
+                ("offset_a".into(), 0.0),
+                ("out_bus".into(), summer.bus.raw() as f32),
+            ])
+        );
+        assert!(creates.iter().any(|(node, _)| *node == input_router));
+    }
     assert!(backend.ops().contains(&Op::Map {
         node: target_node,
         param: "cutoff".into(),
-        bus: old_control.raw()
+        bus: summer.bus.raw()
     }));
     backend.state.hold_gate.lock().unwrap().insert(old_source);
     runtime
@@ -3155,6 +3399,10 @@ async fn public_voice_cancelled_delete_retains_input_and_mapped_readers_and_same
             .is_err()
     );
     let source_owner = runtime.state().read().await.retiring_voices[0].clone();
+    eprintln!(
+        "{} source_owner={source_owner:?}",
+        backend.diagnostic("SET/source-gate-cancelled", &allocations)
+    );
     assert!(source_owner.route_nodes.contains(&input_router));
     assert!(source_owner
         .control_buses
@@ -3184,11 +3432,14 @@ async fn public_voice_cancelled_delete_retains_input_and_mapped_readers_and_same
         .unwrap();
     runtime.tick().await;
     let replacement = runtime.state().read().await.voices[&source].clone();
+    assert_eq!(replacement.config.name, "same-name");
     assert_ne!(replacement.note_nodes[&62], old_source);
     assert_ne!(replacement.output_buses[0].1, old_audio);
     assert_ne!(replacement.output_buses[1].1, old_control);
     voice_release_due().await;
-    receipt(&mut runtime).await.unwrap();
+    lifecycle_receipt(&mut runtime, &backend, "SET/source-retired", &allocations)
+        .await
+        .unwrap();
     assert!(backend.ops().contains(&Op::Proof(old_source)));
     assert!(backend.ops().contains(&Op::Proof(input_router)));
     assert_ne!(
@@ -3200,8 +3451,30 @@ async fn public_voice_cancelled_delete_retains_input_and_mapped_readers_and_same
             .unwrap()
             .raw(),
         old_control.raw(),
-        "still-sounding target retains the old mapped source bus"
+        "the SET summer retains the old source bus for the still-sounding target"
     );
+    assert_ne!(
+        runtime
+            .state()
+            .write()
+            .await
+            .alloc_control_bus()
+            .unwrap()
+            .raw(),
+        summer.bus.raw()
+    );
+    assert_eq!(
+        runtime.state().read().await.param_summers[&summer_key],
+        summer
+    );
+    assert!(!backend.frees().contains(&summer.node));
+    assert!(backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .parent
+        .contains_key(&target_node));
     runtime
         .send(
             VoiceMessage::NoteOff {
@@ -3219,6 +3492,10 @@ async fn public_voice_cancelled_delete_retains_input_and_mapped_readers_and_same
         .unwrap();
     runtime.tick().await;
     let target_owner = runtime.state().read().await.retiring_voices[0].clone();
+    eprintln!(
+        "{} target_owner={target_owner:?}",
+        backend.diagnostic("SET/target-detached", &allocations)
+    );
     assert!(target_owner
         .audio_buses
         .iter()
@@ -3236,6 +3513,10 @@ async fn public_voice_cancelled_delete_retains_input_and_mapped_readers_and_same
             .await
             .is_err()
     );
+    eprintln!(
+        "{} target_owner={target_owner:?}",
+        backend.diagnostic("SET/target-proof-cancelled", &allocations)
+    );
     assert_ne!(
         runtime.state().write().await.alloc_audio_bus(2).unwrap(),
         target_input
@@ -3250,8 +3531,99 @@ async fn public_voice_cancelled_delete_retains_input_and_mapped_readers_and_same
             .raw(),
         old_control.raw()
     );
+    assert_ne!(
+        runtime
+            .state()
+            .write()
+            .await
+            .alloc_control_bus()
+            .unwrap()
+            .raw(),
+        summer.bus.raw()
+    );
+    assert!(!backend.frees().contains(&summer.node));
+    assert!(!backend.ops().iter().any(|op| matches!(op,
+        Op::Map { node, param, bus } if *node == target_node && param == "cutoff" && *bus == u32::MAX
+    )), "no premature unmap during cancelled target retirement");
     backend.state.hold_barrier.lock().unwrap().clear();
-    receipt(&mut runtime).await.unwrap();
+    lifecycle_receipt(&mut runtime, &backend, "SET/target-retired", &allocations)
+        .await
+        .unwrap();
+    assert!(backend.ops().contains(&Op::Proof(target_node)));
+    assert!(runtime.state().read().await.retiring_voices.is_empty());
+    // Raw voice deletion does not orchestrate this explicitly-created summer.
+    // Pair its public addition with removal only after target proof completes.
+    assert_eq!(
+        runtime.state().read().await.param_summers[&summer_key],
+        summer
+    );
+    assert_ne!(
+        runtime
+            .state()
+            .write()
+            .await
+            .alloc_control_bus()
+            .unwrap()
+            .raw(),
+        old_control.raw()
+    );
+    assert_ne!(
+        runtime
+            .state()
+            .write()
+            .await
+            .alloc_control_bus()
+            .unwrap()
+            .raw(),
+        summer.bus.raw()
+    );
+    routes
+        .finalize_params(
+            &ParamRouteDiff {
+                removals: vec![param_route],
+                ..Default::default()
+            },
+            &Default::default(),
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+    lifecycle_receipt(
+        &mut runtime,
+        &backend,
+        "SET/processing-removed",
+        &allocations,
+    )
+    .await
+    .unwrap();
+    assert!(!runtime
+        .state()
+        .read()
+        .await
+        .param_summers
+        .contains_key(&summer_key));
+    let ops = backend.ops();
+    let target_proof = ops
+        .iter()
+        .position(|op| *op == Op::Proof(target_node))
+        .unwrap();
+    let summer_free = ops
+        .iter()
+        .position(|op| *op == Op::Free(summer.node))
+        .unwrap();
+    assert!(target_proof < summer_free);
+    assert_eq!(
+        ops.iter()
+            .filter(|op| **op == Op::Free(summer.node))
+            .count(),
+        1
+    );
+    assert_eq!(
+        ops.iter()
+            .filter(|op| **op == Op::Proof(summer.node))
+            .count(),
+        1
+    );
     let old_attempts = backend
         .frees()
         .iter()
@@ -3278,11 +3650,22 @@ async fn public_voice_cancelled_delete_retains_input_and_mapped_readers_and_same
         replacement.output_buses
     );
     let mut state = runtime.state().write().await;
+    let nodes: Vec<_> = (0..32).map(|_| state.alloc_node_id().unwrap()).collect();
     let buses: Vec<_> = (0..32).map(|_| state.alloc_audio_bus(2).unwrap()).collect();
     let control: Vec<_> = (0..32)
         .map(|_| state.alloc_control_bus().unwrap().raw())
         .collect();
     assert_eq!(buses.iter().filter(|bus| **bus == target_input).count(), 1);
+    for node in allocations {
+        assert_eq!(nodes.iter().filter(|actual| **actual == node).count(), 1);
+    }
+    assert_eq!(
+        control
+            .iter()
+            .filter(|bus| **bus == summer.bus.raw())
+            .count(),
+        1
+    );
     assert_eq!(
         control
             .iter()
@@ -3500,8 +3883,27 @@ async fn public_voice_deferred_reload_sync_receipt_keeps_due_retirement_failure(
         .parent
         .contains_key(&node));
     backend.state.fail_frees.lock().unwrap().clear();
-    let _ = receipt(&mut runtime).await;
-    receipt(&mut runtime).await.unwrap();
+    let error = lifecycle_receipt(
+        &mut runtime,
+        &backend,
+        "voice/deferred-reload-history",
+        &[node],
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("voice retirement") && error.contains("free failure"),
+        "{error}"
+    );
+    lifecycle_receipt(
+        &mut runtime,
+        &backend,
+        "voice/deferred-reload-clean",
+        &[node],
+    )
+    .await
+    .unwrap();
     assert_voice_returns_once(&runtime, &entries).await;
 }
 
