@@ -2752,6 +2752,186 @@ mod tests {
     }
 
     #[test]
+    fn test_melody_gate_ratio_is_order_independent_for_strings_arrays_and_chords() {
+        use vibelang_core::types::Beat;
+        for (input, count) in [
+            (r#""C4 D4 E4 F4""#, 4),
+            ("[60, 62, 64, 65]", 4),
+            ("[[60, 64], [62, 65], [64, 67], [65, 69]]", 8),
+        ] {
+            for ratio in [0.2, 0.8, 1.0] {
+                for before in [true, false] {
+                    let setter = format!(".gate_ratio({ratio:?})");
+                    let state = ScriptEngine::new()
+                        .execute(&format!(
+                            r#"
+                        let v = voice("lead").synth("test_synth");
+                        melody("ratio").on(v).gate(0.0){first}.notes({input}){last}
+                            .gate(0.0).start();
+                        "#,
+                            first = if before { setter.as_str() } else { "" },
+                            last = if before { "" } else { setter.as_str() },
+                        ))
+                        .unwrap();
+                    let (id, config) = state.melodies.iter().next().unwrap();
+                    assert_eq!(config.notes.len(), count);
+                    assert!(
+                        config
+                            .notes
+                            .iter()
+                            .all(|n| n.duration == Beat::from_f64(ratio)),
+                        "input={input}, ratio={ratio}, before={before}"
+                    );
+                    assert_eq!(config.voice, Some(*state.voices.keys().next().unwrap()));
+                    assert_eq!(state.playing_melodies, [*id].into_iter().collect());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_melody_gate_ratio_named_batches_use_latest_raw_spans_without_compounding() {
+        use vibelang_core::types::Beat;
+        for terminal in ["apply", "start", "launch"] {
+            let state = ScriptEngine::new()
+                .execute(&format!(
+                    r#"
+                let v = voice("lead").synth("test_synth");
+                melody("m").on(v).root("E3").scale("minor").transpose(12)
+                    .gate(0.0).len(8.0).notes([60, 62]).gate_ratio(0.2).start();
+                melody("m").notes("1 3").gate_ratio(0.8).{terminal}();
+                melody("m").notes([64, 65]).{terminal}();
+                melody("m").apply(); melody("m").start(); melody("m").launch();
+                "#,
+                ))
+                .unwrap();
+            let (id, config) = state.melodies.iter().next().unwrap();
+            assert_eq!(state.melodies.len(), 1);
+            assert_eq!(config.length.to_f64(), 8.0);
+            assert_eq!(
+                config.notes.iter().map(|n| n.note).collect::<Vec<_>>(),
+                [72, 74, 64, 67, 76, 77]
+            );
+            assert_eq!(
+                config
+                    .notes
+                    .iter()
+                    .map(|n| n.beat.to_f64())
+                    .collect::<Vec<_>>(),
+                [0.0, 4.0, 0.0, 2.0, 0.0, 4.0]
+            );
+            assert_eq!(
+                config.notes.iter().map(|n| n.duration).collect::<Vec<_>>(),
+                [3.2, 3.2, 1.6, 1.6, 3.2, 3.2].map(Beat::from_f64)
+            );
+            assert_eq!(state.playing_melodies, [*id].into_iter().collect());
+        }
+    }
+
+    #[test]
+    fn test_melody_gate_ratio_retained_and_unemitted_builders_keep_snapshot_modes() {
+        for terminal in ["apply", "start", "launch"] {
+            for (original, expected) in [("", 2.0), (".gate_ratio(0.25)", 0.5)] {
+                let state = ScriptEngine::new()
+                    .execute(&format!(
+                        r#"
+                    let v = voice("lead").synth("test_synth");
+                    let copy = melody("m").on(v).notes("C4 D4"){original}.start();
+                    melody("m").gate_ratio(0.8).notes("E4 F4").start();
+                    copy.{terminal}();
+                    let pending = melody("m").gate_ratio(0.1).transpose(12);
+                    melody("m").apply();
+                    "#,
+                    ))
+                    .unwrap();
+                let (id, config) = state.melodies.iter().next().unwrap();
+                assert_eq!(
+                    config.notes.iter().map(|n| n.note).collect::<Vec<_>>(),
+                    [60, 62]
+                );
+                assert!(config.notes.iter().all(|n| n.duration.to_f64() == expected));
+                assert_eq!(state.playing_melodies, [*id].into_iter().collect());
+            }
+        }
+    }
+
+    #[test]
+    fn test_melody_gate_ratio_invalid_scalars_keep_published_snapshot_and_other_writes() {
+        for value in [0.0, -0.1, 1.1, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut engine = ScriptEngine::new();
+            engine
+                .engine_mut()
+                .register_fn("invalid_ratio", move || value);
+            let state = engine
+                .execute(
+                    r#"
+                melody("m").notes("C4 D4").gate_ratio(0.25).start();
+                pattern("independent").step("x...").apply();
+                let rejected = false;
+                try { melody("m").gate_ratio(invalid_ratio()).start(); }
+                catch (err) { rejected = true; }
+                if !rejected { throw "invalid scalar accepted"; }
+                melody("m").apply();
+                "#,
+                )
+                .unwrap();
+            let (id, config) = state.melodies.iter().next().unwrap();
+            assert!(config.notes.iter().all(|n| n.duration.to_f64() == 0.5));
+            assert_eq!(config.notes.len(), 2);
+            assert_eq!(state.playing_melodies, [*id].into_iter().collect());
+            assert_eq!(state.patterns.len(), 1);
+            let err = engine
+                .execute("melody(\"m\").gate_ratio(invalid_ratio());")
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("melody.gate_ratio()") && err.contains("0 < ratio <= 1"),
+                "{err}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_melody_gate_ratio_failed_publication_keeps_named_content_and_voice_sync() {
+        for terminal in ["apply", "start", "launch"] {
+            let state = ScriptEngine::new().execute(&format!(
+                r#"
+                melody("m").notes("C4 D4").gate_ratio(0.25).start();
+                let rejected = false;
+                try {{
+                    melody("m").on(voice("independent").synth("test_synth"))
+                        .add_note(0.0, 72, 1.0, 0.0).{terminal}();
+                }} catch (err) {{ rejected = true; }}
+                if !rejected || !melody("m").playing {{ throw "failed publication mutated playback"; }}
+                melody("m").apply();
+                "#,
+            )).unwrap();
+            let config = state.melodies.values().next().unwrap();
+            assert_eq!(config.voice, None);
+            assert_eq!(config.notes.len(), 2);
+            assert!(config.notes.iter().all(|n| n.duration.to_f64() == 0.5));
+            assert!(state.voices.values().any(|v| v.name == "independent"));
+        }
+    }
+
+    #[test]
+    fn test_melody_gate_ratio_registry_resets_after_success_and_error() {
+        let mut engine = ScriptEngine::new();
+        for ending in ["", "throw \"failed evaluation\";"] {
+            let result = engine.execute(&format!(
+                "melody(\"m\").notes(\"C4 D4\").gate_ratio(0.25).start(); {ending}"
+            ));
+            assert_eq!(result.is_err(), !ending.is_empty());
+            let state = engine
+                .execute(r#"melody("m").notes("C4 D4").start();"#)
+                .unwrap();
+            let config = state.melodies.values().next().unwrap();
+            assert_eq!(config.notes.len(), 2);
+            assert!(config.notes.iter().all(|n| n.duration.to_f64() == 2.0));
+        }
+    }
+
+    #[test]
     fn test_multiple_patterns_playing() {
         let mut engine = ScriptEngine::new();
         let state = engine

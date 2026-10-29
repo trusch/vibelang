@@ -290,6 +290,12 @@
     "example": "melody(\"staccato\").on(lead).gate(0.3).notes([60, 64, 67]).start();\nmelody(\"legato\").on(lead).notes(\"C4[gate=0.8] E4[gate=0.8]\").start();"
   },
   {
+    "name": "gate_ratio",
+    "description": "[Melody] Apply the latest finite 0 < ratio <= 1 to all raw relative spans at publication, before or after notes(), including ties/chords/arrays. Repeated setters/publication do not compound. Absolute [gate=beats] and add_note/add_chord durations win; legacy gate() never overrides this mode. Opted-in publication rejects invalid or sub-tick timing before melody state or clip insertion changes. Defaults remain unchanged without opt-in.",
+    "signature": ".gate_ratio(ratio: float) -> Melody",
+    "example": "melody(\"short\").on(lead).notes(\"C4 - - .\").gate_ratio(0.25).start();\nmelody(\"arp_ratio\").on(lead).gate_ratio(0.8).notes([60, 64, 67, 71]).start();"
+  },
+  {
     "name": "transpose",
     "description": "[Melody] Transpose all notes by semitones.",
     "signature": ".transpose(semitones: int) -> Melody",

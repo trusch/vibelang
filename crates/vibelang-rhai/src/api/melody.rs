@@ -12,6 +12,13 @@
 //! `.add_note()` / `.add_chord()` positions and durations remain explicit beats.
 //! Array spacing follows the inferred bars, or the explicit length already set
 //! when `.notes(array)` is called. Per-note `gate` overrides remain beat-valued.
+//! `.gate_ratio(r)` opts into a finite `0 < r <= 1` duration ratio for all relative
+//! notes, before or after adding them. It scales the full raw token/tie or array
+//! span once at publication; per-note beat overrides and `.add_*()` durations win.
+//! Legacy `.gate()` only affects subsequent arrays. Without explicit ratio mode,
+//! strings retain full spans and arrays retain their captured gate (default 0.5).
+//! Opted-in publication validates timing/config before changing local publication
+//! state; earlier independent script writes and `.on(Voice)` sync still survive.
 //!
 //! # Scale Degree Notation
 //!
@@ -30,6 +37,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use vibelang_core::traits::{MelodyConfig, NoteEvent};
 use vibelang_core::types::Beat;
+use vibelang_core::validation::Validate;
 
 use super::voice::Voice;
 use crate::context::{self, AuthoredTime};
@@ -68,8 +76,10 @@ pub struct Melody {
     notes: Vec<MelodyNote>,
     /// Explicit beats or inferred bars, resolved at publication.
     length: AuthoredTime,
-    /// Default gate (note duration as fraction of step).
+    /// Legacy duration ratio captured by subsequent array notes.
     gate: f64,
+    /// Explicit publication-time ratio for relative notes.
+    gate_ratio: Option<f64>,
     /// Transpose in semitones.
     transpose: i64,
     /// Swing amount.
@@ -86,11 +96,13 @@ pub struct Melody {
 #[derive(Debug, Clone)]
 struct MelodyNote {
     beat: f64,
-    /// Grid used for bar-relative positions/durations; None means explicit beats.
+    /// Grid used for bar-relative positions/durations; None means a beat grid.
     bar_grid: Option<f64>,
     notes: Vec<u8>, // MIDI note numbers
     velocity: f64,
     gate: f64,
+    /// Ungated relative span, or None for absolute add_note/add_chord durations.
+    ratio_span: Option<f64>,
     /// Per-note voice parameters (e.g., cutoff, pan, resonance).
     params: std::collections::HashMap<String, f32>,
 }
@@ -104,6 +116,7 @@ impl Melody {
             notes: Vec::new(),
             length: AuthoredTime::Bars(1.0),
             gate: 0.5,
+            gate_ratio: None,
             transpose: 0,
             swing: 0.0,
             group_path: context::current_group_path(),
@@ -120,6 +133,7 @@ impl Melody {
             notes: Vec::new(),
             length: AuthoredTime::Bars(1.0),
             gate: 0.5,
+            gate_ratio: None,
             transpose: 0,
             swing: 0.0,
             group_path: context::current_group_path(),
@@ -137,6 +151,7 @@ impl Melody {
             notes: Vec::new(),
             length: AuthoredTime::Bars(1.0),
             gate: 0.5,
+            gate_ratio: None,
             transpose: 0,
             swing: 0.0,
             group_path: String::new(),
@@ -253,6 +268,7 @@ impl Melody {
                                 notes: midi_notes,
                                 velocity: current_velocity,
                                 gate: note_duration,
+                                ratio_span: Some(note_duration),
                                 params: std::mem::take(&mut current_params),
                             });
                         }
@@ -265,6 +281,7 @@ impl Melody {
                                 notes: prev_notes,
                                 velocity: current_velocity,
                                 gate: note_duration,
+                                ratio_span: Some(note_duration),
                                 params: std::mem::take(&mut current_params),
                             });
                         }
@@ -274,9 +291,7 @@ impl Melody {
                         current_velocity = note_params.velocity.unwrap_or(1.0);
                         current_params = note_params.params.clone();
                         if let Some(gate_override) = note_params.gate {
-                            // Gate override will be applied when committing
-                            // Store it as a multiplier on note_duration later
-                            // For now, we track it via the params and apply at commit
+                            // Preserve the absolute beat override through ties until publication.
                             current_params
                                 .insert("_gate_override".to_string(), gate_override as f32);
                         }
@@ -297,6 +312,7 @@ impl Melody {
                                     notes: prev_notes,
                                     velocity: current_velocity,
                                     gate: note_duration,
+                                    ratio_span: Some(note_duration),
                                     params: std::mem::take(&mut current_params),
                                 });
                             }
@@ -325,6 +341,7 @@ impl Melody {
                 notes: midi_notes,
                 velocity: current_velocity,
                 gate: note_duration,
+                ratio_span: Some(note_duration),
                 params: current_params,
             });
         }
@@ -355,6 +372,7 @@ impl Melody {
                     notes: vec![midi],
                     velocity: 1.0,
                     gate: beat_per_note * self.gate,
+                    ratio_span: Some(beat_per_note),
                     params: std::collections::HashMap::new(),
                 });
             } else if let Some(chord_notes) = note.clone().try_cast::<rhai::Array>() {
@@ -370,6 +388,7 @@ impl Melody {
                         notes: midi_notes,
                         velocity: 1.0,
                         gate: beat_per_note * self.gate,
+                        ratio_span: Some(beat_per_note),
                         params: std::collections::HashMap::new(),
                     });
                 }
@@ -393,6 +412,7 @@ impl Melody {
             notes: vec![note.clamp(0, 127) as u8],
             velocity: velocity.clamp(0.0, 1.0),
             gate: duration,
+            ratio_span: None,
             params: std::collections::HashMap::new(),
         });
         self
@@ -424,6 +444,7 @@ impl Melody {
                 notes: midi_notes,
                 velocity: velocity.clamp(0.0, 1.0),
                 gate: duration,
+                ratio_span: None,
                 params: std::collections::HashMap::new(),
             });
         }
@@ -436,10 +457,28 @@ impl Melody {
         self
     }
 
-    /// Set the default gate (note duration).
+    /// Set the legacy duration ratio for subsequent array notes.
+    ///
+    /// Clamps to 0..=1; string spans and explicit ratio mode are unaffected.
     pub fn gate(mut self, gate: f64) -> Self {
         self.gate = gate.clamp(0.0, 1.0);
         self
+    }
+
+    /// Set the publication-time ratio for all relative note spans.
+    ///
+    /// Accepts finite `0 < ratio <= 1`. Repeated calls replace the ratio, without
+    /// compounding. Per-note beat overrides and explicit add_* durations win.
+    /// Invalid values fail before changing the builder's ratio field.
+    pub fn gate_ratio(mut self, ratio: f64) -> Result<Self, Box<EvalAltResult>> {
+        if !ratio.is_finite() || ratio <= 0.0 || ratio > 1.0 {
+            return Err(Box::new(EvalAltResult::ErrorRuntime(
+                format!("melody.gate_ratio(): expected finite 0 < ratio <= 1, got {ratio}").into(),
+                Position::NONE,
+            )));
+        }
+        self.gate_ratio = Some(ratio);
+        Ok(self)
     }
 
     /// Set the transpose amount in semitones.
@@ -454,13 +493,106 @@ impl Melody {
         self
     }
 
-    /// Sync melody to script state.
-    ///
-    /// Skips registration for anonymous melodies (empty name) not yet resolved.
-    pub fn sync_to_state(&self) {
-        if self.name.is_empty() {
-            return; // Anonymous melody not yet resolved — defer registration
+    /// Stage notes and validate opted-in timing without allocating names or IDs.
+    fn materialize_config(&self) -> Result<MelodyConfig, Box<EvalAltResult>> {
+        let mut notes = Vec::new();
+        for (index, n) in self.notes.iter().enumerate() {
+            let time_scale = n
+                .bar_grid
+                .map_or(1.0, |grid| context::beats_per_bar() / grid);
+            let gate = if let Some(gate_override) = n.params.get("_gate_override") {
+                *gate_override as f64
+            } else if let (Some(ratio), Some(span)) = (self.gate_ratio, n.ratio_span) {
+                span * time_scale * ratio
+            } else {
+                n.gate * time_scale
+            };
+            let beat = n.beat * time_scale;
+            if self.gate_ratio.is_some() {
+                self.validate_beat(gate, &format!("note {index} duration"), true)?;
+                self.validate_beat(beat, &format!("note {index} position"), false)?;
+                if !n.velocity.is_finite() {
+                    return Err(self.publication_error(format!(
+                        "note {index} velocity must be finite, got {}",
+                        n.velocity
+                    )));
+                }
+            }
+            let clean_params: HashMap<String, f32> = n
+                .params
+                .iter()
+                .filter(|(key, _)| !key.starts_with('_'))
+                .map(|(key, value)| (key.clone(), *value))
+                .collect();
+            for &note in &n.notes {
+                notes.push(NoteEvent {
+                    beat: Beat::from_f64(beat),
+                    note: (note as i64 + self.transpose).clamp(0, 127) as u8,
+                    velocity: n.velocity as f32,
+                    duration: Beat::from_f64(gate),
+                    params: clean_params.clone(),
+                });
+            }
         }
+        let length = self.length.beats();
+        if self.gate_ratio.is_some() {
+            self.validate_beat(length, "length", true)?;
+            if !self.swing.is_finite() {
+                return Err(
+                    self.publication_error(format!("swing must be finite, got {}", self.swing))
+                );
+            }
+        }
+        let config = MelodyConfig {
+            name: self.name.clone(),
+            voice: None,
+            notes,
+            length: Beat::from_f64(length),
+            swing: self.swing,
+        };
+        if self.gate_ratio.is_some() {
+            config
+                .validate()
+                .map_err(|err| self.publication_error(err.to_string()))?;
+        }
+        Ok(config)
+    }
+
+    fn publication_error(&self, detail: String) -> Box<EvalAltResult> {
+        Box::new(EvalAltResult::ErrorRuntime(
+            format!(
+                "melody.gate_ratio() publication for '{}': {detail}",
+                self.name
+            )
+            .into(),
+            Position::NONE,
+        ))
+    }
+
+    /// Check before fixed-point conversion can saturate or truncate invalid timing.
+    fn validate_beat(
+        &self,
+        value: f64,
+        field: &str,
+        positive: bool,
+    ) -> Result<(), Box<EvalAltResult>> {
+        let ticks = value * Beat::ONE.raw() as f64;
+        // i64::MAX rounds up to 2^63 as f64, which is already out of range.
+        if !value.is_finite()
+            || value < 0.0
+            || ticks >= i64::MAX as f64
+            || (positive && ticks < 1.0)
+        {
+            return Err(self.publication_error(format!(
+                "{field} must be finite, nonnegative and representable in Beat ticks{}; got {value} beats",
+                if positive { " (positive, at least one tick = 1/65536 beat)" } else { "" }
+            )));
+        }
+        Ok(())
+    }
+
+    /// Insert an already staged config; name/ID resolution starts only here.
+    fn publish_config(&self, mut config: MelodyConfig) {
         tracing::debug!("Melody::sync_to_state called for '{}'", self.name);
         let melody_id = context::get_or_create_melody_id(&self.name);
         let voice_id = self
@@ -481,7 +613,6 @@ impl Melody {
                 });
             }
         }
-
         tracing::debug!(
             "Melody '{}': melody_id={:?}, voice_name={:?}, voice_id={:?}, internal_notes_count={}",
             self.name,
@@ -490,66 +621,23 @@ impl Melody {
             voice_id,
             self.notes.len()
         );
-
-        // Convert notes to NoteEvents
-        let notes: Vec<NoteEvent> = self
-            .notes
-            .iter()
-            .flat_map(|n| {
-                let transpose = self.transpose;
-                let time_scale = n
-                    .bar_grid
-                    .map_or(1.0, |grid| context::beats_per_bar() / grid);
-                let params = n.params.clone();
-                // Handle gate override from per-note params
-                let gate = if let Some(gate_override) = params.get("_gate_override") {
-                    *gate_override as f64
-                } else {
-                    n.gate * time_scale
-                };
-                // Filter out internal params (prefixed with _)
-                let clean_params: std::collections::HashMap<String, f32> = params
-                    .into_iter()
-                    .filter(|(k, _)| !k.starts_with('_'))
-                    .collect();
-                n.notes.iter().map(move |&note| {
-                    let transposed = (note as i64 + transpose).clamp(0, 127) as u8;
-                    NoteEvent {
-                        beat: Beat::from_f64(n.beat * time_scale),
-                        note: transposed,
-                        velocity: n.velocity as f32,
-                        duration: Beat::from_f64(gate),
-                        params: clean_params.clone(),
-                    }
-                })
-            })
-            .collect();
-
         tracing::debug!(
             "Melody '{}': converted to {} NoteEvents, length={} beats",
             self.name,
-            notes.len(),
+            config.notes.len(),
             self.length.beats()
         );
-
-        if !notes.is_empty() {
+        if let Some(note) = config.notes.first() {
             tracing::debug!(
                 "Melody '{}': first note at beat {}, note={}, vel={}",
                 self.name,
-                notes[0].beat.to_f64(),
-                notes[0].note,
-                notes[0].velocity
+                note.beat.to_f64(),
+                note.note,
+                note.velocity
             );
         }
-
-        let config = MelodyConfig {
-            name: self.name.clone(),
-            voice: voice_id,
-            notes,
-            length: Beat::from_f64(self.length.beats()),
-            swing: self.swing,
-        };
-
+        config.name = self.name.clone();
+        config.voice = voice_id;
         context::with_state(|state| {
             state.melodies.insert(melody_id, config);
             tracing::debug!(
@@ -560,37 +648,43 @@ impl Melody {
         });
     }
 
-    /// Register and apply the melody (chainable).
+    /// Sync a named melody to script state, rejecting invalid opted-in timing first.
     ///
-    /// For anonymous melodies, resolves the name from the voice target before registering.
-    pub fn apply(mut self) -> Self {
-        self.resolve_name();
-        self.sync_to_state();
-        // Store in registry for later lookup
-        store_melody(&self);
-        self
+    /// Anonymous melodies remain unregistered until a terminal resolves their name.
+    pub fn sync_to_state(&self) -> Result<(), Box<EvalAltResult>> {
+        if self.name.is_empty() {
+            return Ok(());
+        }
+        let config = self.materialize_config()?;
+        self.publish_config(config);
+        Ok(())
     }
 
-    /// Start the melody playing (chainable).
+    /// Register and apply the melody (chainable).
     ///
-    /// For anonymous melodies, resolves the name from the voice target before registering.
-    pub fn start(mut self) -> Self {
+    /// Stage and validate before resolving anonymous names or changing named state.
+    pub fn apply(mut self) -> Result<Self, Box<EvalAltResult>> {
+        let config = self.materialize_config()?;
         self.resolve_name();
-        self.sync_to_state();
+        self.publish_config(config);
         store_melody(&self);
+        Ok(self)
+    }
 
-        let melody_id = context::get_or_create_melody_id(&self.name);
+    /// Publish and start the melody, rejecting invalid opted-in timing first.
+    pub fn start(self) -> Result<Self, Box<EvalAltResult>> {
+        let melody = self.apply()?;
+        let melody_id = context::get_or_create_melody_id(&melody.name);
         context::with_state(|state| {
             state.playing_melodies.insert(melody_id);
             tracing::debug!(
                 "Melody '{}': added to playing_melodies, melody_id={:?}, total playing={}",
-                self.name,
+                melody.name,
                 melody_id,
                 state.playing_melodies.len()
             );
         });
-
-        self
+        Ok(melody)
     }
 
     /// Launch the melody (chainable).
@@ -598,7 +692,7 @@ impl Melody {
     /// **Currently an alias of [`Self::start`]** — quantized launch (starting
     /// at the next quantization boundary) is not yet implemented. The melody
     /// starts exactly as if `.start()` had been called.
-    pub fn launch(self) -> Self {
+    pub fn launch(self) -> Result<Self, Box<EvalAltResult>> {
         self.start()
     }
 
@@ -621,13 +715,13 @@ impl Melody {
 ///
 /// Special parameters:
 /// - `velocity` / `vel`: Overrides note velocity (values > 1.0 treated as MIDI 0-127)
-/// - `gate`: Overrides note gate/duration ratio
+/// - `gate`: Overrides note duration in beats
 /// - All others: Passed as arbitrary voice/synth params at note-on time
 #[derive(Debug, Clone, Default)]
 struct NoteParams {
     /// Velocity override (normalized 0.0-1.0).
     velocity: Option<f64>,
-    /// Gate override (duration ratio).
+    /// Gate override (absolute duration in beats).
     gate: Option<f64>,
     /// Arbitrary voice parameters (cutoff, pan, resonance, etc.).
     params: std::collections::HashMap<String, f32>,
@@ -668,7 +762,7 @@ fn split_into_bars(pattern: &str) -> Vec<String> {
 ///
 /// Special parameter handling:
 /// - `velocity` / `vel`: Normalized to 0.0-1.0 (values > 1.0 treated as MIDI 0-127)
-/// - `gate`: Stored as-is (duration ratio)
+/// - `gate`: Nonnegative absolute beat duration (including zero at parse time)
 /// - All others: Stored as f32 voice/synth parameters
 ///
 /// Example inputs: `[velocity=100]`, `[vel=0.8,cutoff=2000,pan=-0.5]`
@@ -1097,6 +1191,7 @@ pub fn register(engine: &mut Engine) {
     engine.register_fn("add_chord", Melody::add_chord);
     engine.register_fn("len", Melody::len);
     engine.register_fn("gate", Melody::gate);
+    engine.register_fn("gate_ratio", Melody::gate_ratio);
     engine.register_fn("transpose", Melody::transpose);
     engine.register_fn("swing", Melody::swing);
 
@@ -1112,6 +1207,229 @@ pub fn register(engine: &mut Engine) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gate_ratio_accepts_only_finite_positive_ratios_at_most_one() {
+        let builder = Melody::new_for_test("ratio").gate_ratio(0.25).unwrap();
+        for value in [
+            0.0,
+            -0.0,
+            -0.1,
+            1.0001,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ] {
+            let err = builder.clone().gate_ratio(value).unwrap_err().to_string();
+            assert!(err.contains("melody.gate_ratio()"), "{err}");
+            assert!(err.contains("0 < ratio <= 1"), "{err}");
+            assert!(err.contains(&value.to_string()), "{err}");
+        }
+        assert_eq!(builder.gate_ratio, Some(0.25));
+        for value in [f64::MIN_POSITIVE, 0.5, 1.0] {
+            assert_eq!(
+                builder.clone().gate_ratio(value).unwrap().gate_ratio,
+                Some(value)
+            );
+        }
+    }
+
+    #[test]
+    fn gate_ratio_preserves_raw_spans_even_when_legacy_gate_is_zero() {
+        let melody = Melody::new_for_test("ratio")
+            .gate(0.0)
+            .notes_array(vec![
+                60_i64.into(),
+                Dynamic::from_array(vec![64_i64.into(), 67_i64.into()]),
+            ])
+            .notes("C4 - - . | [C4 E4] - . . | 3 - . .".into())
+            .add_note(0.25, 72, 0.75, 0.5)
+            .add_chord(0.5, vec![74_i64.into(), 77_i64.into()], 0.5, 0.75)
+            .gate_ratio(0.25)
+            .unwrap();
+        assert_eq!(
+            melody
+                .notes
+                .iter()
+                .map(|n| n.ratio_span)
+                .collect::<Vec<_>>(),
+            [
+                Some(2.0),
+                Some(2.0),
+                Some(3.0),
+                Some(2.0),
+                Some(2.0),
+                None,
+                None
+            ]
+        );
+        assert_eq!(melody.notes[0].gate, 0.0);
+        assert_eq!(melody.notes[1].gate, 0.0);
+        let config = melody.materialize_config().unwrap();
+        assert_eq!(
+            config
+                .notes
+                .iter()
+                .map(|n| n.duration.to_f64())
+                .collect::<Vec<_>>(),
+            [0.5, 0.5, 0.5, 0.75, 0.5, 0.5, 0.5, 0.5, 0.75, 0.75]
+        );
+        assert_eq!(melody.materialize_config().unwrap(), config);
+    }
+
+    #[test]
+    fn gate_ratio_checks_effective_duration_before_fixed_point_conversion() {
+        let tick = 1.0 / 65536.0;
+        for duration in [
+            0.0,
+            -tick,
+            tick / 2.0,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::MAX,
+            (i64::MAX as f64) / 65536.0,
+        ] {
+            let melody = Melody::new_for_test("invalid")
+                .add_note(0.0, 60, 1.0, duration)
+                .gate_ratio(1.0)
+                .unwrap();
+            let err = melody.materialize_config().unwrap_err().to_string();
+            assert!(
+                err.contains("note 0 duration") && err.contains("1/65536"),
+                "{err}"
+            );
+        }
+        for duration in [tick, 0.25, 2.5] {
+            let config = Melody::new_for_test("valid")
+                .add_note(0.0, 60, 1.0, duration)
+                .gate_ratio(0.1)
+                .unwrap()
+                .materialize_config()
+                .unwrap();
+            assert_eq!(config.notes[0].duration, Beat::from_f64(duration));
+        }
+        let relative = Melody::new_for_test("relative").notes("C4 D4 E4 F4".into());
+        let boundary = relative
+            .clone()
+            .gate_ratio(tick)
+            .unwrap()
+            .materialize_config()
+            .unwrap();
+        assert!(boundary.notes.iter().all(|n| n.duration.raw() == 1));
+        assert!(relative
+            .gate_ratio(tick / 2.0)
+            .unwrap()
+            .materialize_config()
+            .is_err());
+    }
+
+    #[test]
+    fn gate_ratio_checks_absolute_overrides_and_staged_config_rules() {
+        for notation in [
+            "C4[gate=0]",
+            "C4[gate=-1]",
+            "C4[gate=0.000001]",
+            "C4[gate=999999999999999999999999999999999999999999]",
+        ] {
+            let melody = Melody::new_for_test("invalid").notes(notation.into());
+            assert!(
+                melody.clone().materialize_config().is_ok(),
+                "legacy: {notation}"
+            );
+            assert!(
+                melody
+                    .gate_ratio(0.5)
+                    .unwrap()
+                    .materialize_config()
+                    .is_err(),
+                "{notation}"
+            );
+        }
+        for beat in [-0.000001, 4.0, f64::NAN, f64::INFINITY, f64::MAX] {
+            assert!(Melody::new_for_test("position")
+                .add_note(beat, 60, 1.0, 1.0)
+                .gate_ratio(0.5)
+                .unwrap()
+                .materialize_config()
+                .is_err());
+        }
+        for length in [0.0, 0.01, 65537.0, f64::NAN, f64::INFINITY, f64::MAX] {
+            assert!(Melody::new_for_test("length")
+                .len(length)
+                .gate_ratio(0.5)
+                .unwrap()
+                .materialize_config()
+                .is_err());
+        }
+        assert!(Melody::new_for_test("velocity")
+            .add_note(0.0, 60, f64::NAN, 1.0)
+            .gate_ratio(0.5)
+            .unwrap()
+            .materialize_config()
+            .is_err());
+        assert!(Melody::new_for_test("swing")
+            .swing(f64::NAN)
+            .gate_ratio(0.5)
+            .unwrap()
+            .materialize_config()
+            .is_err());
+    }
+
+    #[test]
+    fn gate_ratio_failed_terminals_preserve_ids_names_registry_and_playback() {
+        for terminal in [Melody::apply, Melody::start, Melody::launch] {
+            context::init_context();
+            clear_registry();
+            let good = Melody::new_for_test("good")
+                .notes("C4 D4".into())
+                .gate_ratio(0.25)
+                .unwrap()
+                .start()
+                .unwrap();
+            let id = context::get_melody_id("good").unwrap();
+            let config = context::with_state(|state| state.melodies[&id].clone());
+            let bad = good
+                .clone()
+                .on("unallocated".into())
+                .add_note(0.0, 72, 1.0, 0.0);
+            assert!(terminal(bad).is_err());
+            assert_eq!(context::get_voice_id("unallocated"), None);
+            assert_eq!(get_melody("good").unwrap().notes.len(), 2);
+            context::with_state(|state| {
+                assert_eq!(state.melodies[&id], config);
+                assert_eq!(state.playing_melodies, [id].into_iter().collect());
+            });
+            let anonymous = Melody::new_for_test("")
+                .on("ghost".into())
+                .add_note(0.0, 60, 1.0, 0.0)
+                .gate_ratio(0.5)
+                .unwrap();
+            assert!(terminal(anonymous).is_err());
+            assert_eq!(context::get_melody_id("_ghost_mel"), None);
+            assert_eq!(context::get_voice_id("ghost"), None);
+            assert!(get_melody("_ghost_mel").is_none());
+            let valid = terminal(
+                Melody::new_for_test("")
+                    .on("ghost".into())
+                    .notes("C4".into())
+                    .gate_ratio(0.5)
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(valid.name, "_ghost_mel");
+            let bad_sync = Melody::new_for_test("sync_rejected")
+                .on("sync_voice".into())
+                .add_note(0.0, 60, 1.0, 0.0)
+                .gate_ratio(0.5)
+                .unwrap();
+            assert!(bad_sync.sync_to_state().is_err());
+            assert_eq!(context::get_melody_id("sync_rejected"), None);
+            assert_eq!(context::get_voice_id("sync_voice"), None);
+            context::clear_context();
+            clear_registry();
+        }
+    }
 
     // ==================== Tokenizer Tests ====================
 

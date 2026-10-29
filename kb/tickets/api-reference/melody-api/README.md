@@ -21,6 +21,7 @@ updated: 2026-03-11T08:36:06.337998632+01:00
 
 - `.on(voice)` → self — assign voice
 - `.notes("notation")` → self — add notes from a notation string
+- `.gate_ratio(ratio)` → self — set a finite `0 < ratio <= 1` for all relative note spans at publication
 - `.transpose(semitones)` → self — set transposition
 - `.apply()` → self — publish the builder without starting playback
 - `.start()` → self — publish and start immediately (loop)
@@ -71,3 +72,75 @@ overrides; `.gate(ratio)` does not change those string-note durations.
 Changing the signature alone leaves published configs intact; republishing
 reevaluates retained bar intent. See the complete
 [meter recipe](../sequence-api/README.md#meter-and-publication-recipe).
+
+
+## Explicit gate ratio
+
+`.gate_ratio(r)` applies the latest ratio to every relative note in the builder,
+including earlier and later `.notes()` batches. It works before or after
+`.notes()` for strings, numeric arrays, bracket/suffix chords, and scale degrees.
+Each note keeps its original grid and ungated span. A tied note uses the full
+span through its ties, including across bars, with one onset. For example,
+`"C4 - - ."` in 4/4 spans three beats; ratio 0.25 makes its duration 0.75 beats.
+`"C4 - | - ."` spans six beats; the same ratio gives 1.5 beats.
+
+Repeated setters replace the ratio. Repeated `.apply()`, `.start()`, `.launch()`
+and `Sequence.clip()` recompute from raw spans without compounding. Legacy
+`.gate()` never overrides explicit ratio mode. Without `.gate_ratio()`, defaults
+remain full token/tie spans for strings and a captured 0.5 ratio for arrays;
+the legacy `.gate()` behavior described above is unchanged.
+
+Per-note `[gate=beats]` takes precedence over the ratio, ties and meter. It is an
+absolute beat duration and may exceed 1 or the token span: `[gate=2.5]` means
+2.5 beats. `.add_note()` / `.add_chord()` durations also remain absolute beats.
+The ratio does not change onset positions, loop length, pitch parsing, or the
+existing `.len()` call-order rules.
+
+Named publication retains the ratio and raw spans. Same-name lookup clones the
+last successful publication, and a retained older builder can replace it with
+its own ratio or legacy settings. Setter-only edits remain unpublished, and
+registries reset on each evaluation.
+
+The setter rejects zero, negatives, values greater than 1, NaN and infinity,
+with an error identifying `melody.gate_ratio()` and the value/range. Publication
+in ratio mode also rejects invalid effective durations before conversion:
+durations must be finite, positive, fit `Beat`, and reach at least one tick
+(1/65536 beat). A valid small scalar can therefore fail at publication. The same
+checks cover absolute overrides and explicit-note durations; staged configs
+also use the existing length, position, velocity and swing validation rules.
+Unknown/malformed notation parameters retain the existing lenient grammar.
+
+Failed opted-in publication leaves melody names/IDs, the last published builder,
+authored config and playback intent intact; a failed `Sequence.clip()` adds no
+clip. This is local to that operation: earlier successful script writes and
+voice synchronization from `.on(Voice)` survive. Successful Rhai calls still
+return their builders. Rust callers of `Melody::apply`, `start`, `launch` and
+`sync_to_state` must now handle `Result`.
+
+## Explicit gate ratio recipe
+
+This separate whole script uses the new operation, both setter orders, a tied
+span, an absolute beat override, and a named update. The string default and
+explicit-note controls keep their original beat durations.
+
+```rhai
+import "stdlib/synths/tb303.vibe";
+set_tempo(120);
+set_time_signature(4, 4);
+let v = voice("ratio_lead").synth("tb303_bass");
+let tied = melody("ratio_tied").on(v).notes("C4 - - .")
+    .gate_ratio(0.25).apply(); // 0.75 beats, one onset
+let beats = melody("ratio_beats").on(v).gate_ratio(0.2)
+    .notes("[C4 E4][gate=2.5] - . .").apply(); // 2.5 beats per chord note
+melody("ratio_array").on(v).gate_ratio(0.25)
+    .notes([60, 62, 64, 65]).apply();
+melody("ratio_array").gate_ratio(0.75).apply(); // each duration now 0.75 beats
+let defaults = melody("ratio_default").on(v).notes("G4 - . .").apply(); // 2 beats
+let absolute = melody("ratio_absolute").on(v).gate_ratio(0.1)
+    .add_note(0.25, 72, 0.8, 0.5)
+    .add_chord(1.0, [64, 67], 0.8, 0.75).apply();
+sequence("gate_ratio_recipe").loop_beats(16.0)
+    .clip(0..4, tied).clip(4..8, beats)
+    .clip(8..12, melody("ratio_array"))
+    .clip(12..16, defaults).clip(12..16, absolute).start();
+```

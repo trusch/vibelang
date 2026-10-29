@@ -632,3 +632,213 @@ fn mixed_meter_note_batches_preserve_ties_pitch_and_explicit_gate_overrides() {
     assert_eq!(state.quantization, Some(4.0));
     assert_eq!(state.link_quantum, Some(8.0));
 }
+
+#[test]
+fn gate_ratio_retains_each_batch_meter_grid_and_explicit_length_call_order() {
+    use vibelang_core::types::Beat;
+    for (num, denom, bar) in [(3, 4, 3.0), (6, 8, 3.0), (4, 4, 4.0)] {
+        let state = execute(&format!(
+            r#"
+            let strings = melody("strings").notes("C4 D4").gate_ratio(0.25).apply();
+            let arrays = melody("arrays").gate(0.0).notes([60, 62]).gate_ratio(0.25);
+            let fixed = melody("fixed").len(8.0).notes([60, 62]).gate_ratio(0.25);
+            let late_len = melody("late_len").notes([60, 62]).len(8.0).gate_ratio(0.25);
+            let frozen = melody("frozen").notes("C4 D4").gate_ratio(0.25).apply();
+            set_time_signature({num}, {denom});
+            strings.notes("E4 F4").apply();
+            arrays.notes([64, 65]).apply();
+            fixed.apply(); late_len.apply();
+            sequence("s").clip(0.25..bars(2), melody("strings")).apply();
+            "#,
+        ));
+        for name in ["strings", "arrays"] {
+            let m = state.melodies.values().find(|m| m.name == name).unwrap();
+            assert_eq!(
+                m.notes.iter().map(|n| n.beat.to_f64()).collect::<Vec<_>>(),
+                [0.0, bar / 2.0, 0.0, bar / 2.0]
+            );
+            assert!(m
+                .notes
+                .iter()
+                .all(|n| n.duration == Beat::from_f64(bar / 8.0)));
+            assert_eq!(m.length.to_f64(), bar);
+            m.validate().unwrap();
+        }
+        for (name, spacing, duration) in [("fixed", 4.0, 1.0), ("late_len", bar / 2.0, bar / 8.0)] {
+            let m = state.melodies.values().find(|m| m.name == name).unwrap();
+            assert_eq!(m.length.to_f64(), 8.0);
+            assert_eq!(m.notes[1].beat.to_f64(), spacing);
+            assert!(m
+                .notes
+                .iter()
+                .all(|n| n.duration == Beat::from_f64(duration)));
+            m.validate().unwrap();
+        }
+        let frozen = state
+            .melodies
+            .values()
+            .find(|m| m.name == "frozen")
+            .unwrap();
+        assert_eq!(frozen.length.to_f64(), 4.0);
+        assert!(frozen.notes.iter().all(|n| n.duration.to_f64() == 0.5));
+        let id = *state
+            .melodies
+            .iter()
+            .find(|(_, m)| m.name == "strings")
+            .unwrap()
+            .0;
+        assert_eq!(
+            sequence_named(&state, "s").clips,
+            [Clip::melody(id, 0.25, bar * 2.0)]
+        );
+        assert!(state.playing_melodies.is_empty());
+    }
+}
+
+#[test]
+fn gate_ratio_scales_full_ties_chords_and_degrees_but_preserves_absolute_beats() {
+    for (num, denom, bar) in [(3, 4, 3.0), (6, 8, 3.0), (4, 4, 4.0)] {
+        let state = execute(&format!(
+            r#"
+            let tied = melody("tied").notes("C4 - | - .").gate_ratio(0.25);
+            let chords = melody("chords").notes("[C4 E4] - C4:m7 .").gate_ratio(0.25);
+            let degrees = melody("degrees").root("D3").scale("minor")
+                .notes("1 - 3 .").gate_ratio(0.25).root("F5").scale("major").transpose(12);
+            let absolute = melody("absolute").notes("[C4 E4][gate=2.5] - 3[gate=0.25] .")
+                .add_note(0.25, 72, 0.8, 0.5).add_chord(1.0, [74, 77], 0.7, 0.75)
+                .gate_ratio(0.1);
+            set_time_signature({num}, {denom});
+            tied.apply(); chords.apply(); degrees.apply(); absolute.apply();
+            "#,
+        ));
+        let tied = state.melodies.values().find(|m| m.name == "tied").unwrap();
+        assert_eq!(tied.notes.len(), 1);
+        assert_eq!(tied.notes[0].beat.to_f64(), 0.0);
+        assert_eq!(tied.notes[0].duration.to_f64(), bar * 0.375);
+        assert_eq!(tied.length.to_f64(), bar * 2.0);
+        let chords = state
+            .melodies
+            .values()
+            .find(|m| m.name == "chords")
+            .unwrap();
+        assert_eq!(
+            chords.notes.iter().map(|n| n.note).collect::<Vec<_>>(),
+            [60, 64, 60, 63, 67, 70]
+        );
+        assert_eq!(
+            chords
+                .notes
+                .iter()
+                .map(|n| n.duration.to_f64())
+                .collect::<Vec<_>>(),
+            [
+                bar / 8.0,
+                bar / 8.0,
+                bar / 16.0,
+                bar / 16.0,
+                bar / 16.0,
+                bar / 16.0
+            ]
+        );
+        let degrees = state
+            .melodies
+            .values()
+            .find(|m| m.name == "degrees")
+            .unwrap();
+        assert_eq!(
+            degrees.notes.iter().map(|n| n.note).collect::<Vec<_>>(),
+            [62, 65]
+        );
+        assert_eq!(degrees.notes[0].duration.to_f64(), bar / 8.0);
+        let absolute = state
+            .melodies
+            .values()
+            .find(|m| m.name == "absolute")
+            .unwrap();
+        assert_eq!(
+            absolute
+                .notes
+                .iter()
+                .map(|n| n.duration.to_f64())
+                .collect::<Vec<_>>(),
+            [2.5, 2.5, 0.25, 0.5, 0.75, 0.75]
+        );
+        assert_eq!(
+            absolute
+                .notes
+                .iter()
+                .map(|n| n.beat.to_f64())
+                .collect::<Vec<_>>(),
+            [0.0, 0.0, bar / 2.0, 0.25, 1.0, 1.0]
+        );
+        assert!(absolute.notes.iter().all(|n| n.params.is_empty()));
+        for m in state.melodies.values() {
+            m.validate().unwrap();
+        }
+    }
+}
+
+#[test]
+fn gate_ratio_invalid_inline_publication_preserves_sequence_snapshot_and_auto_names() {
+    for range in ["0..4", "0.25..4.25"] {
+        for invalid in [
+            r#".notes("C4 D4 E4 F4").gate_ratio(0.000001)"#,
+            r#".notes("C4[gate=0]").gate_ratio(0.5)"#,
+            r#".notes("C4[gate=-1]").gate_ratio(0.5)"#,
+            r#".add_note(-0.000001, 60, 1.0, 0.5).gate_ratio(0.5)"#,
+            r#".add_chord(0.0, [60, 64], 1.0, 0.0).gate_ratio(0.5)"#,
+            r#".notes("C4").len(0.0).gate_ratio(0.5)"#,
+        ] {
+            let call = format!("sequence(\"s\").clip({range}, melody().on(v){invalid}).apply();");
+            let state = execute(&format!(
+                r#"
+                let v = voice("lead").synth("test_synth");
+                let p = pattern("good").step("x...").apply();
+                sequence("s").clip(0..4, p).start();
+                let rejected = false;
+                try {{ {call} }} catch (err) {{ rejected = true; }}
+                if !rejected || !sequence("s").playing {{ throw "invalid melody clip accepted"; }}
+                sequence("s").apply();
+                melody().on(v).notes("C4 D4").gate_ratio(0.25).apply();
+                "#,
+            ));
+            assert_eq!(sequence_named(&state, "s").clips.len(), 1, "{call}");
+            assert!(matches!(
+                sequence_named(&state, "s").clips[0],
+                Clip::Pattern { .. }
+            ));
+            assert_eq!(state.melodies.len(), 1, "{call}");
+            let m = state.melodies.values().next().unwrap();
+            assert_eq!(m.name, "_lead_mel", "{call}");
+            assert!(m.notes.iter().all(|n| n.duration.to_f64() == 0.5));
+            assert!(state.playing_melodies.is_empty());
+            assert_eq!(state.playing_sequences.len(), 1);
+        }
+    }
+}
+
+#[test]
+fn gate_ratio_inline_and_previously_published_clips_share_successful_snapshot() {
+    for range in ["0..4", "0.25..4.25"] {
+        for terminal in ["", ".apply()", ".start()", ".launch()"] {
+            let state = execute(&format!(
+                r#"
+                let v = voice("lead").synth("test_synth");
+                let m = melody("m").on(v).notes("C4 D4").gate_ratio(0.25){terminal};
+                sequence("s").clip({range}, m.gate_ratio(0.75)).apply();
+                melody("m").apply();
+                "#,
+            ));
+            let (id, m) = state.melodies.iter().next().unwrap();
+            assert_eq!(state.melodies.len(), 1);
+            assert_eq!(m.notes.len(), 2);
+            assert!(m.notes.iter().all(|n| n.duration.to_f64() == 1.5));
+            assert_eq!(m.voice, Some(*state.voices.keys().next().unwrap()));
+            assert_eq!(
+                state.playing_melodies.contains(id),
+                terminal == ".start()" || terminal == ".launch()"
+            );
+            assert_eq!(sequence_named(&state, "s").clips.len(), 1);
+        }
+    }
+}

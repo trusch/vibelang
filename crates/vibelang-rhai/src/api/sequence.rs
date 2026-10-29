@@ -126,7 +126,7 @@ impl Sequence {
         melody: Melody,
     ) -> Result<Self, Box<EvalAltResult>> {
         validate_clip_range(&range)?;
-        let melody = melody.apply();
+        let melody = melody.apply()?;
         self.clips.push(ClipInfo::Melody {
             name: melody.name.clone(),
             start: range.start,
