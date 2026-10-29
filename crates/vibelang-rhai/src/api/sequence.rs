@@ -1,6 +1,11 @@
 //! Sequence, Fade, and Fx API for Rhai scripts.
 //!
 //! Sequences arrange patterns, melodies, fades, and other sequences on a timeline.
+//!
+//! Sequence setters edit the returned value builder. `.apply()`, `.start()`, and
+//! `.launch()` publish that builder for named lookup within this evaluation.
+//! Lookup returns a clone of the last published builder; retained copies do not
+//! merge later edits, and publishing an older copy replaces the named snapshot.
 
 use rhai::{CustomType, Dynamic, Engine, EvalAltResult, NativeCallContext, Position, TypeBuilder};
 use std::cell::RefCell;
@@ -253,6 +258,7 @@ impl Sequence {
     /// Start the sequence playing.
     pub fn start(&mut self) {
         self.sync_to_state();
+        store_sequence(self);
 
         let sequence_id = context::get_or_create_sequence_id(&self.name);
         context::with_state(|state| {

@@ -2,6 +2,11 @@
 //!
 //! Melodies are pitched sequences that trigger voices with note information.
 //!
+//! Melody setters edit the returned value builder. `.apply()`, `.start()`, and
+//! `.launch()` publish that builder for named lookup within this evaluation.
+//! Lookup returns a clone of the last published builder; retained copies do not
+//! merge later edits, and publishing an older copy replaces the named snapshot.
+//!
 //! # Scale Degree Notation
 //!
 //! When using `.root()` and `.scale()`, you can use scale degree notation:
@@ -550,6 +555,7 @@ impl Melody {
     pub fn start(mut self) -> Self {
         self.resolve_name();
         self.sync_to_state();
+        store_melody(&self);
 
         let melody_id = context::get_or_create_melody_id(&self.name);
         context::with_state(|state| {

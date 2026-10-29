@@ -2430,6 +2430,328 @@ mod tests {
     }
 
     #[test]
+    fn test_melody_named_terminals_preserve_complete_state_after_start() {
+        use vibelang_core::traits::NoteEvent;
+
+        for terminal in ["start", "apply", "launch"] {
+            let state = ScriptEngine::new()
+                .execute(&format!(
+                    r#"
+                    let v = voice("lead").synth("test_synth");
+                    melody("m").on(v).notes("C4[vel=0.5,cutoff=800] D4")
+                        .len(8.0).swing(0.25).{terminal}();
+                    if melody("m").playing != {initially_playing} {{ throw "initial playback intent"; }}
+                    melody("m").transpose(12).start();
+                    melody("m").start().start();
+                    melody("m").transpose(-12).apply();
+                    if !melody("m").playing {{ throw "apply stopped playback"; }}
+                    melody("m").transpose(12).launch();
+                    melody("m").stop();
+                    melody("m").apply();
+                    if melody("m").playing {{ throw "stop lost identity"; }}
+                    melody("m").start();
+                    "#,
+                    initially_playing = terminal != "apply",
+                ))
+                .unwrap();
+
+            assert_eq!(state.melodies.len(), 1);
+            let (id, config) = state.melodies.iter().next().unwrap();
+            let voice_id = *state.voices.keys().next().unwrap();
+            assert_eq!(config.name, "m");
+            assert_eq!(config.voice, Some(voice_id));
+            assert_eq!(config.length.to_f64(), 8.0);
+            assert_eq!(config.swing, 0.25);
+            assert_eq!(
+                config.notes,
+                vec![
+                    NoteEvent::new_with_params(
+                        0.0,
+                        72,
+                        0.5,
+                        2.0,
+                        [("cutoff".to_string(), 800.0)].into_iter().collect(),
+                    ),
+                    NoteEvent::new(2.0, 74, 1.0, 2.0),
+                ],
+                "terminal: {terminal}"
+            );
+            assert_eq!(state.playing_melodies, [*id].into_iter().collect());
+        }
+    }
+
+    #[test]
+    fn test_melody_lookup_retains_scale_gate_and_untransposed_notes() {
+        let state = ScriptEngine::new()
+            .execute(
+                r#"
+                let v = voice("lead").synth("test_synth");
+                melody("m").on(v).root("D4").scale("minor").gate(0.25)
+                    .len(8.0).notes([60, 62]).transpose(12).start();
+                melody("m").notes("1 3").start();
+                melody("m").notes([69, 71]).start();
+                "#,
+            )
+            .unwrap();
+        let config = state.melodies.values().next().unwrap();
+        assert_eq!(config.length.to_f64(), 8.0);
+        assert_eq!(
+            config.notes.iter().map(|n| n.note).collect::<Vec<_>>(),
+            [72, 74, 74, 77, 81, 83]
+        );
+        assert_eq!(
+            config
+                .notes
+                .iter()
+                .map(|n| n.beat.to_f64())
+                .collect::<Vec<_>>(),
+            [0.0, 4.0, 0.0, 2.0, 0.0, 4.0]
+        );
+        assert_eq!(
+            config
+                .notes
+                .iter()
+                .map(|n| n.duration.to_f64())
+                .collect::<Vec<_>>(),
+            [1.0, 1.0, 2.0, 2.0, 1.0, 1.0]
+        );
+    }
+
+    #[test]
+    fn test_sequence_named_terminals_preserve_clips_and_loop_after_start() {
+        use vibelang_core::traits::{Clip, FadeConfig, FadeTarget};
+        use vibelang_core::types::Duration;
+
+        for terminal in ["start", "apply", "launch"] {
+            let state = ScriptEngine::new()
+                .execute(&format!(
+                    r#"
+                    let v = voice("lead").synth("test_synth");
+                    let p = pattern("p").on(v).step("x...").apply();
+                    let m = melody("m").on(v).notes("C4 D4").apply();
+                    let child = sequence("child").loop_beats(4.0).clip(0..4, p).apply();
+                    let f = fade("level").on_voice(v).param("amp")
+                        .from(0.25).to(0.5).over(2.0);
+                    sequence("s").loop_bars(6).clip(0..4, p).clip(4..8, m)
+                        .clip(8..10, f).clip(12..16, child).{terminal}();
+                    if sequence("s").playing != {initially_playing} {{ throw "initial playback intent"; }}
+                    sequence("s").loop_beats(32.0).start();
+                    sequence("s").clip(24..28, p).apply();
+                    if !sequence("s").playing {{ throw "apply stopped playback"; }}
+                    sequence("s").start();
+                    sequence("s").launch();
+                    sequence("s").stop();
+                    sequence("s").apply();
+                    if sequence("s").playing {{ throw "stop lost identity"; }}
+                    sequence("s").start();
+                    "#,
+                    initially_playing = terminal != "apply",
+                ))
+                .unwrap();
+
+            assert_eq!(state.sequences.len(), 2);
+            let (id, config) = state.sequences.iter().find(|(_, s)| s.name == "s").unwrap();
+            let child_id = *state
+                .sequences
+                .iter()
+                .find(|(_, s)| s.name == "child")
+                .unwrap()
+                .0;
+            let pattern_id = *state.patterns.keys().next().unwrap();
+            let melody_id = *state.melodies.keys().next().unwrap();
+            let voice_id = *state.voices.keys().next().unwrap();
+            assert_eq!(config.length.to_f64(), 32.0);
+            assert_eq!(
+                config.clips,
+                vec![
+                    Clip::pattern(pattern_id, 0.0, 4.0),
+                    Clip::melody(melody_id, 4.0, 8.0),
+                    Clip::fade(
+                        FadeConfig::new(
+                            FadeTarget::Voice(voice_id),
+                            "amp",
+                            0.5,
+                            Duration::from_beats(2.0)
+                        )
+                        .from(0.25),
+                        8.0,
+                    ),
+                    Clip::sequence(child_id, 12.0),
+                    Clip::pattern(pattern_id, 24.0, 28.0),
+                ],
+                "terminal: {terminal}"
+            );
+            assert_eq!(state.playing_sequences, [*id].into_iter().collect());
+            assert!(state.playing_patterns.is_empty());
+            assert!(state.playing_melodies.is_empty());
+        }
+    }
+
+    #[test]
+    fn test_melody_retained_builders_publish_value_snapshots() {
+        for terminal in ["apply", "start", "launch"] {
+            let state = ScriptEngine::new()
+                .execute(&format!(
+                    r#"
+                    let v = voice("lead").synth("test_synth");
+                    let original = melody("m").on(v).notes("C4 D4").len(8.0).start();
+                    let copy = original;
+                    melody("m").transpose(12).len(16.0).start();
+                    copy.transpose(-12).{terminal}();
+                    melody("m").start();
+                    "#,
+                ))
+                .unwrap();
+            assert_eq!(state.melodies.len(), 1);
+            let (id, config) = state.melodies.iter().next().unwrap();
+            assert_eq!(config.length.to_f64(), 8.0);
+            assert_eq!(config.voice, Some(*state.voices.keys().next().unwrap()));
+            assert_eq!(
+                config.notes.iter().map(|n| n.note).collect::<Vec<_>>(),
+                [48, 50]
+            );
+            assert_eq!(state.playing_melodies, [*id].into_iter().collect());
+        }
+    }
+
+    #[test]
+    fn test_sequence_retained_builders_publish_value_snapshots() {
+        for terminal in ["apply", "start", "launch"] {
+            let state = ScriptEngine::new()
+                .execute(&format!(
+                    r#"
+                    let p = pattern("p").step("x...").apply();
+                    let original = sequence("s").loop_beats(8.0).clip(0..4, p).apply();
+                    original.start();
+                    let copy = original;
+                    sequence("s").loop_beats(16.0).clip(8..12, p).start();
+                    copy.loop_beats(24.0).{terminal}();
+                    sequence("s").start();
+                    "#,
+                ))
+                .unwrap();
+            assert_eq!(state.sequences.len(), 1);
+            let (id, config) = state.sequences.iter().next().unwrap();
+            assert_eq!(config.length.to_f64(), 24.0);
+            assert_eq!(
+                config.clips,
+                [vibelang_core::traits::Clip::pattern(
+                    *state.patterns.keys().next().unwrap(),
+                    0.0,
+                    4.0
+                )]
+            );
+            assert_eq!(state.playing_sequences, [*id].into_iter().collect());
+        }
+    }
+
+    #[test]
+    fn test_melody_unemitted_edits_and_rejected_scale_keep_published_snapshot() {
+        let state = ScriptEngine::new()
+            .execute(
+                r#"
+                let v = voice("lead").synth("test_synth");
+                melody("m").on(v).notes("C4 D4").len(8.0).start();
+                let pending = melody("m").transpose(12).len(16.0);
+                let rejected = false;
+                try { melody("m").scale("not_a_scale").start(); }
+                catch (err) { rejected = true; }
+                if !rejected { throw "invalid scale accepted"; }
+                melody("m").start();
+                "#,
+            )
+            .unwrap();
+        let config = state.melodies.values().next().unwrap();
+        assert_eq!(config.length.to_f64(), 8.0);
+        assert_eq!(config.voice, Some(*state.voices.keys().next().unwrap()));
+        assert_eq!(
+            config.notes.iter().map(|n| n.note).collect::<Vec<_>>(),
+            [60, 62]
+        );
+    }
+
+    #[test]
+    fn test_sequence_unemitted_edits_keep_published_snapshot() {
+        let state = ScriptEngine::new()
+            .execute(
+                r#"
+                let p = pattern("p").step("x...").apply();
+                sequence("s").loop_beats(8.0).clip(0..4, p).start();
+                let pending = sequence("s").loop_beats(16.0).clip(8..12, p);
+                sequence("s").start();
+                "#,
+            )
+            .unwrap();
+        let config = state.sequences.values().next().unwrap();
+        assert_eq!(config.length.to_f64(), 8.0);
+        assert_eq!(
+            config.clips,
+            [vibelang_core::traits::Clip::pattern(
+                *state.patterns.keys().next().unwrap(),
+                0.0,
+                4.0
+            )]
+        );
+    }
+
+    #[test]
+    fn test_melody_anonymous_start_publishes_resolved_name() {
+        let state = ScriptEngine::new()
+            .execute(
+                r#"
+                let v = voice("lead").synth("test_synth");
+                let m = melody().on(v).notes("C4 D4").len(8.0).start();
+                melody(m.name).transpose(12).start();
+                melody(m.name).start();
+                "#,
+            )
+            .unwrap();
+        assert_eq!(state.melodies.len(), 1);
+        let (id, config) = state.melodies.iter().next().unwrap();
+        assert!(!config.name.is_empty());
+        assert_eq!(config.length.to_f64(), 8.0);
+        assert_eq!(config.voice, Some(*state.voices.keys().next().unwrap()));
+        assert_eq!(
+            config.notes.iter().map(|n| n.note).collect::<Vec<_>>(),
+            [72, 74]
+        );
+        assert_eq!(state.playing_melodies, [*id].into_iter().collect());
+    }
+
+    #[test]
+    fn test_named_melody_sequence_registries_reset_after_success_and_error() {
+        let mut engine = ScriptEngine::new();
+        for ending in ["", "throw \"failed evaluation\";"] {
+            let result = engine.execute(&format!(
+                r#"
+                let v = voice("lead").synth("test_synth");
+                let m = melody("m").on(v).notes("C4 D4").len(8.0).start();
+                sequence("s").loop_beats(32.0).clip(0..8, m).start();
+                {ending}
+                "#,
+            ));
+            assert_eq!(result.is_err(), !ending.is_empty());
+            let state = engine
+                .execute("melody(\"m\").start(); sequence(\"s\").start();")
+                .unwrap();
+            assert_eq!(state.melodies.len(), 1);
+            let (melody_id, melody) = state.melodies.iter().next().unwrap();
+            assert!(melody.notes.is_empty());
+            assert!(melody.voice.is_none());
+            assert_eq!(melody.length.to_f64(), 4.0);
+            assert_eq!(state.sequences.len(), 1);
+            let (sequence_id, sequence) = state.sequences.iter().next().unwrap();
+            assert!(sequence.clips.is_empty());
+            assert_eq!(sequence.length.to_f64(), 16.0);
+            assert_eq!(state.playing_melodies, [*melody_id].into_iter().collect());
+            assert_eq!(
+                state.playing_sequences,
+                [*sequence_id].into_iter().collect()
+            );
+        }
+    }
+
+    #[test]
     fn test_multiple_patterns_playing() {
         let mut engine = ScriptEngine::new();
         let state = engine
