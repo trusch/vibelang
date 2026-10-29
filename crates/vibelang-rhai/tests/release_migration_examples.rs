@@ -2117,7 +2117,7 @@ async fn capture_source_looper(f: &mut Fixture, state: &ScriptState, expected_qu
     let pattern = live
         .patterns
         .values()
-        .find(|p| p.owner == vibelang_core::state::PatternOwner::Looper)
+        .find(|p| p.owner == vibelang_core::PatternOwner::Looper)
         .expect("real looper emitted and Runtime accepted recorded pattern");
     assert_eq!(pattern.content.voice, Some(target));
     assert_eq!(pattern.content.steps.len(), 1);

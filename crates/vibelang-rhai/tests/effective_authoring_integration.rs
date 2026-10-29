@@ -894,7 +894,7 @@ async fn exported_midi_looper_quantize_off_keeps_performed_timing_in_runtime_pla
             let (id, pattern) = state
                 .patterns
                 .iter()
-                .find(|(_, pattern)| pattern.owner == vibelang_core::state::PatternOwner::Looper)
+                .find(|(_, pattern)| pattern.owner == vibelang_core::PatternOwner::Looper)
                 .expect("real callback created runtime looper pattern");
             assert!(pattern.playing);
             (*id, pattern.content.clone())
