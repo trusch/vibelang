@@ -68,11 +68,11 @@ pub fn get_api_docs() -> &'static HashMap<&'static str, ApiFunctionDoc> {
             ApiFunctionDoc {
                 name: "set_time_signature",
                 signature: "(numerator: int, denominator: int)",
-                description: "Set the time signature.",
+                description: "Set authored meter: one bar = numerator * 4 / denominator quarter-note beats (6/8 = 3). Changing the signature does not change the explicit Link quantum.",
                 example: "set_time_signature(4, 4);",
                 parameters: &[
-                    ("numerator", "int", "Beats per bar"),
-                    ("denominator", "int", "Note value (4 = quarter, 8 = eighth)"),
+                    ("numerator", "int", "Number of denominator-note units per bar (6 in 6/8)"),
+                    ("denominator", "int", "Note value counted by the numerator (4 = quarter note, 8 = eighth note)"),
                 ],
             },
             ApiFunctionDoc {
@@ -85,9 +85,9 @@ pub fn get_api_docs() -> &'static HashMap<&'static str, ApiFunctionDoc> {
             ApiFunctionDoc {
                 name: "link_quantum",
                 signature: "(beats: float)",
-                description: "Set the Ableton Link quantum: the bar length in beats used to align phase with other peers. Defaults to 4.",
+                description: "Set the Ableton Link phase-alignment grid in quarter-note beats, independently of the time signature. Defaults to 4; choose 3 for one 6/8 bar or another grid such as 7. Changing the signature does not rewrite this quantum.",
                 example: "link_quantum(4);",
-                parameters: &[("beats", "float", "Quantum in beats (> 0), usually the time-signature numerator")],
+                parameters: &[("beats", "float", "Explicit phase grid in quarter-note beats (finite and > 0), independent of the time-signature numerator")],
             },
             ApiFunctionDoc {
                 name: "voice",

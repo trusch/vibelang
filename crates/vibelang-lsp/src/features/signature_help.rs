@@ -194,10 +194,10 @@ pub fn get_builtin_signatures() -> Vec<(String, SignatureInformation)> {
         (
             "set_time_signature",
             "set_time_signature(numerator, denominator)",
-            "Set the time signature",
+            "Set authored meter: one bar = numerator * 4 / denominator quarter-note beats (6/8 = 3). Changing the signature does not change the explicit Link quantum.",
             vec![
-                ("numerator", "Beats per bar"),
-                ("denominator", "Note value for one beat"),
+                ("numerator", "Number of denominator-note units per bar (6 in 6/8)"),
+                ("denominator", "Note value counted by the numerator (4 = quarter note, 8 = eighth note)"),
             ],
         ),
         // Sample loading
