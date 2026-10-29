@@ -13,6 +13,775 @@ use std::time::Duration;
 use vibelang_core::handlers::{InputRouteSrc, ParamRouteTarget, RouteDest};
 use vibelang_core::reload::ScriptState;
 
+// These tests need native runtime timing and the timestamped note-on path.
+#[cfg(all(feature = "native", feature = "midi"))]
+mod native_coherence {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+    use vibelang_core::compat::Instant;
+    use vibelang_core::traits::{Clip, FadeTarget};
+    use vibelang_core::{Beat, MelodyId, PatternId, SequenceId, TransportMessage, VoiceMessage};
+
+    const ROOT: &str = include_str!("../../../README.md");
+    const MELODY: &str = include_str!("../../../examples/tutorials/02_first_melody.vibe");
+    const SEQUENCES: &str = include_str!("../../../examples/tutorials/12_sequences.vibe");
+    const FADES: &str = include_str!("../../../examples/tutorials/13_fades.vibe");
+    const SEQUENCE_API: &str =
+        include_str!("../../../kb/tickets/api-reference/sequence-api/README.md");
+    const TUTORIALS: &str = include_str!("../../../examples/tutorials/README.md");
+
+    // Extract the entire sole Rhai fence in the named section. No rewriting,
+    // appended setup code, substituted imports, or tutorial excerpt is used.
+    fn recipe(document: &'static str, heading: &str) -> &'static str {
+        assert_eq!(document.matches(heading).count(), 1);
+        let section = document.split_once(heading).unwrap().1;
+        let section = section.split("\n##").next().unwrap();
+        assert_eq!(section.matches("```rhai\n").count(), 1);
+        let body = section.split_once("```rhai\n").unwrap().1;
+        let (body, _) = body.split_once("```").unwrap();
+        assert!(body.starts_with("import "));
+        assert!(body.ends_with('\n'));
+        body
+    }
+
+    fn melody(s: &ScriptState, name: &str) -> MelodyId {
+        *s.melodies.iter().find(|(_, m)| m.name == name).unwrap().0
+    }
+    fn pattern(s: &ScriptState, name: &str) -> PatternId {
+        *s.patterns.iter().find(|(_, p)| p.name == name).unwrap().0
+    }
+    fn sequence(s: &ScriptState, name: &str) -> SequenceId {
+        *s.sequences.iter().find(|(_, q)| q.name == name).unwrap().0
+    }
+    fn notes(s: &ScriptState, id: MelodyId) -> Vec<(u8, f64, f64)> {
+        s.melodies[&id]
+            .notes
+            .iter()
+            .map(|n| (n.note, n.beat.to_f64(), n.duration.to_f64()))
+            .collect()
+    }
+
+    // Freeze transport time through public messages. Musical playback intent
+    // still comes exclusively from the unmodified evaluated script. This avoids
+    // wall-clock drift at exact fractional activation and reload boundaries.
+    async fn seek(f: &mut Fixture, beat: f64) {
+        f.runtime.send(TransportMessage::Stop.into()).await.unwrap();
+        f.runtime
+            .send(
+                TransportMessage::Seek {
+                    beat: Beat::from_f64(beat),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        f.runtime.tick().await;
+    }
+
+    async fn note(
+        f: &Fixture,
+        target: vibelang_core::VoiceId,
+        def: &str,
+        midi: u8,
+    ) -> (vibelang_core::NodeId, Instant) {
+        let calls = f.synths(def);
+        assert_eq!(
+            calls.len(),
+            1,
+            "exactly one {def} note, not intermediate publications"
+        );
+        let (node, params, at) = &calls[0];
+        let frequency = 440.0 * 2.0_f32.powf((midi as f32 - 69.0) / 12.0);
+        assert!(
+            (params["freq"] - frequency).abs() < 0.02,
+            "MIDI {midi}: {params:?}"
+        );
+        let state = f.runtime.state().read().await;
+        let parent = state.groups[&state.voices[&target].config.group].node_id;
+        assert!(f.backend.calls().iter().any(|c| matches!(c,
+            Call::Synth(name, id, group, _, Some(_))
+                if name == def && id == node && *group == parent)));
+        assert!(state.voices[&target]
+            .note_nodes
+            .values()
+            .any(|id| id == node));
+        (*node, at.expect("production timestamped note dispatch"))
+    }
+
+    async fn timed_note(
+        f: &mut Fixture,
+        target: vibelang_core::VoiceId,
+        def: &str,
+        midi: u8,
+        at: f64,
+        tempo: f64,
+    ) {
+        f.backend.clear();
+        let before = Instant::now();
+        seek(f, at - 0.04).await;
+        let after = Instant::now();
+        let (_, deadline) = note(f, target, def, midi).await;
+        let delay = Duration::from_secs_f64(0.04 * 60.0 / tempo);
+        assert!(deadline >= before + delay.saturating_sub(Duration::from_millis(2)));
+        assert!(deadline <= after + delay + Duration::from_millis(2));
+        f.runtime.tick().await;
+        assert_eq!(
+            f.synths(def).len(),
+            1,
+            "same window cannot duplicate a note"
+        );
+    }
+
+    async fn finish_fade(f: &mut Fixture, beats: f64) {
+        let tempo = f.runtime.state().read().await.tempo;
+        {
+            let mut state = f.runtime.state().write().await;
+            assert_eq!(state.active_fades.len(), 1);
+            // Only the existing clock origin moves. Production interpolation,
+            // completion, target selection and backend dispatch remain real.
+            state.active_fades[0].start_time =
+                Instant::now() - Duration::from_secs_f64(beats * 60.0 / tempo + 0.01);
+        }
+        f.runtime.tick().await;
+        assert!(f.runtime.state().read().await.active_fades.is_empty());
+    }
+
+    #[tokio::test]
+    async fn readme_complete_lookup_recipe_performs_only_final_snapshot_and_retains_live_gain() {
+        let _serial = SERIAL.lock().await;
+        let script = recipe(ROOT, "### Publishing and named lookup\n");
+        let mut f = Fixture::new().await;
+        let authored = f.evaluate(script);
+        let lead = voice(&authored, "lead");
+        let line = melody(&authored, "line");
+        assert_eq!(authored.melodies.len(), 1);
+        assert_eq!(authored.melodies[&line].voice, Some(lead));
+        assert_eq!(authored.melodies[&line].length.to_f64(), 4.0);
+        assert_eq!(notes(&authored, line), [(67, 0.0, 2.0), (69, 2.0, 2.0)]);
+        f.apply(authored.clone()).await;
+        note(&f, lead, "lead_saw", 67).await;
+        timed_note(&mut f, lead, "lead_saw", 69, 2.0, 110.0).await;
+        f.runtime
+            .send(
+                VoiceMessage::SetParam {
+                    id: lead,
+                    param: "amp".into(),
+                    value: 0.23,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        f.receipt().await;
+        let parent = f.runtime.state().read().await.voices[&lead].config.group;
+        let reloaded = f.evaluate(script);
+        assert_eq!(melody(&reloaded, "line"), line);
+        assert_eq!(voice(&reloaded, "lead"), lead);
+        f.apply(reloaded).await;
+        assert_eq!(
+            f.runtime.state().read().await.voices[&lead].config.params["amp"],
+            0.23
+        );
+        assert_eq!(
+            f.runtime.state().read().await.voices[&lead].config.group,
+            parent
+        );
+        timed_note(&mut f, lead, "lead_saw", 67, 4.0, 110.0).await;
+        assert!((f.synths("lead_saw")[0].1["amp"] - 0.23).abs() < 0.00001);
+        // Fresh evaluation does not retrieve the previous evaluation's builder.
+        let fresh = f.evaluate("melody(\"line\").apply(); sequence(\"song\").apply();");
+        assert!(fresh.melodies[&line].notes.is_empty());
+        assert_eq!(fresh.melodies[&line].voice, None);
+        assert!(fresh.sequences.values().all(|q| q.clips.is_empty()));
+        assert_eq!(
+            f.runtime.state().read().await.melodies[&line]
+                .content
+                .notes
+                .len(),
+            2
+        );
+    }
+
+    #[tokio::test]
+    async fn tutorial02_whole_file_transposed_four_bar_bass_and_drums_reach_backend() {
+        let _serial = SERIAL.lock().await;
+        let mut f = Fixture::new().await;
+        let authored = f.evaluate(MELODY);
+        let bass = voice(&authored, "bass");
+        let line = melody(&authored, "bassline");
+        assert_eq!(authored.melodies.len(), 1);
+        assert_eq!(authored.melodies[&line].voice, Some(bass));
+        assert_eq!(authored.melodies[&line].length.to_f64(), 16.0);
+        assert_eq!(
+            notes(&authored, line),
+            [
+                (52, 0.0, 3.0),
+                (55, 4.0, 2.0),
+                (57, 8.0, 3.0),
+                (55, 12.0, 2.0)
+            ]
+        );
+        f.apply(authored).await;
+        note(&f, bass, "bass_house", 52).await;
+        assert_eq!(f.synths("kick_techno_deep").len(), 1);
+        f.backend.clear();
+        seek(&mut f, 0.46).await;
+        assert_eq!(f.synths("hihat_909_closed").len(), 1);
+        assert!(f.synths("bass_house").is_empty());
+        for (at, midi) in [(4.0, 55), (8.0, 57), (12.0, 55), (16.0, 52)] {
+            timed_note(&mut f, bass, "bass_house", midi, at, 110.0).await;
+            assert_eq!(f.synths("kick_techno_deep").len(), 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn tutorial12_whole_file_activates_fractional_hat_then_kick_then_snare() {
+        let _serial = SERIAL.lock().await;
+        let mut f = Fixture::new().await;
+        let authored = f.evaluate(SEQUENCES);
+        let q = sequence(&authored, "arrangement");
+        let hat = pattern(&authored, "hat");
+        let kick = pattern(&authored, "kick");
+        let snare = pattern(&authored, "snare");
+        assert_eq!(
+            authored
+                .playing_sequences
+                .iter()
+                .copied()
+                .collect::<Vec<_>>(),
+            [q]
+        );
+        assert!(authored.playing_patterns.is_empty());
+        assert_eq!(authored.sequences[&q].length.to_f64(), 12.0);
+        assert_eq!(
+            authored.sequences[&q].clips,
+            [
+                Clip::Pattern {
+                    id: hat,
+                    start: Beat::from_f64(0.5),
+                    end: Beat::from_f64(12.0)
+                },
+                Clip::Pattern {
+                    id: kick,
+                    start: Beat::from_f64(3.0),
+                    end: Beat::from_f64(12.0)
+                },
+                Clip::Pattern {
+                    id: snare,
+                    start: Beat::from_f64(6.0),
+                    end: Beat::from_f64(12.0)
+                },
+            ]
+        );
+        assert!(authored.patterns.values().all(|p| p.length.to_f64() == 3.0));
+        f.apply(authored).await;
+        assert!(f.synths("kick_909").is_empty());
+        assert!(f.synths("hihat_909_closed").is_empty());
+        for (beat, playing, counts) in [
+            (0.49, [false, false, false], [0, 0, 0]),
+            (0.5, [true, false, false], [1, 0, 0]),
+            (3.0, [true, true, false], [0, 1, 0]),
+            (6.0, [true, true, true], [0, 1, 0]),
+            (7.46, [true, true, true], [1, 1, 1]),
+            (12.0, [false, false, false], [0, 0, 0]),
+        ] {
+            f.backend.clear();
+            seek(&mut f, beat).await;
+            let state = f.runtime.state().read().await;
+            assert_eq!(
+                [
+                    state.patterns[&hat].playing,
+                    state.patterns[&kick].playing,
+                    state.patterns[&snare].playing
+                ],
+                playing,
+                "activation at {beat}"
+            );
+            assert_eq!(
+                [
+                    f.synths("hihat_909_closed").len(),
+                    f.synths("kick_909").len(),
+                    f.synths("snare_909").len()
+                ],
+                counts,
+                "backend events at {beat}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn tutorial13_whole_file_registers_one_fx_gates_notes_and_performs_both_fades() {
+        let _serial = SERIAL.lock().await;
+        let mut f = Fixture::new().await;
+        let authored = f.evaluate(FADES);
+        let lead = voice(&authored, "lead");
+        let m = melody(&authored, "lead_mel");
+        let q = sequence(&authored, "arrangement");
+        let fx = *authored.effects.keys().next().unwrap();
+        assert_eq!(authored.effects.len(), 1);
+        assert_eq!(authored.effects[&fx].name, "filter");
+        assert_eq!(authored.groups[&authored.effects[&fx].group].effects, [fx]);
+        assert!(authored.fades.is_empty() && authored.playing_fades.is_empty());
+        assert!(authored.pending_fades.is_empty() && authored.pending_fades_quantized.is_empty());
+        assert!(authored.playing_melodies.is_empty());
+        assert_eq!(authored.melodies[&m].length.to_f64(), 8.0);
+        assert_eq!(
+            notes(&authored, m),
+            (0..8)
+                .map(|i| (57, i as f64, Beat::from_f64(0.8).to_f64()))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(authored.sequences[&q].length.to_f64(), 32.0);
+        let fades: Vec<_> = authored.sequences[&q]
+            .clips
+            .iter()
+            .filter_map(|c| match c {
+                Clip::Fade { config, start } => Some((
+                    start.to_f64(),
+                    config.duration.to_beats(),
+                    config.from,
+                    config.to,
+                    config.target.clone(),
+                )),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            fades,
+            [
+                (0.0, 16.0, Some(200.0), 4000.0, FadeTarget::Effect(fx)),
+                (16.0, 16.0, Some(4000.0), 200.0, FadeTarget::Effect(fx))
+            ]
+        );
+        f.apply(authored).await;
+        assert_eq!(f.synths("moog_filter").len(), 1);
+        let effect_node = f.runtime.state().read().await.effects[&fx].node_id;
+        assert_eq!(f.synths("moog_filter")[0].0, effect_node);
+        assert_eq!(f.synths("moog_filter")[0].1["cutoff"], 200.0);
+        let (node, on) = note(&f, lead, "lead_saw", 57).await;
+        tokio::time::sleep(Duration::from_millis(450)).await;
+        f.runtime.tick().await;
+        let off = f
+            .backend
+            .calls()
+            .into_iter()
+            .find_map(|c| match c {
+                Call::Set(id, param, value, Some(at))
+                    if id == node && param == "gate" && value == 0.0 =>
+                {
+                    Some(at)
+                }
+                _ => None,
+            })
+            .expect("explicit beat gate reaches backend note-off");
+        assert!((off.duration_since(on).as_secs_f64() - 0.4).abs() < 0.002);
+        finish_fade(&mut f, 16.0).await;
+        assert!(f.backend.calls().iter().any(|c| matches!(c, Call::Set(id, p, v, _) if *id == effect_node && p == "cutoff" && *v == 4000.0)));
+        timed_note(&mut f, lead, "lead_saw", 57, 15.0, 120.0).await;
+        seek(&mut f, 16.0).await;
+        assert_eq!(f.runtime.state().read().await.active_fades.len(), 1);
+        f.backend.clear();
+        finish_fade(&mut f, 16.0).await;
+        assert!(f.backend.calls().iter().any(|c| matches!(c, Call::Set(id, p, v, _) if *id == effect_node && p == "cutoff" && *v == 200.0)));
+        timed_note(&mut f, lead, "lead_saw", 57, 31.0, 120.0).await;
+        f.backend.clear();
+        seek(&mut f, 32.0).await;
+        assert!(f.synths("lead_saw").is_empty());
+        assert!(f.runtime.state().read().await.active_fades.is_empty());
+    }
+
+    #[tokio::test]
+    async fn sequence_reference_complete_meter_recipe_materializes_nested_notes_kicks_and_amp() {
+        let _serial = SERIAL.lock().await;
+        let mut f = Fixture::new().await;
+        let authored = f.evaluate(recipe(SEQUENCE_API, "## Meter and publication recipe\n"));
+        let lead = voice(&authored, "lead");
+        let p = pattern(&authored, "pulse");
+        let m = melody(&authored, "line");
+        let child = sequence(&authored, "child");
+        let song = sequence(&authored, "song");
+        assert_eq!(authored.patterns[&p].length.to_f64(), 3.0);
+        assert_eq!(
+            authored.patterns[&p]
+                .steps
+                .iter()
+                .map(|s| s.beat.to_f64())
+                .collect::<Vec<_>>(),
+            [0.0, 1.5]
+        );
+        assert_eq!(authored.melodies[&m].length.to_f64(), 3.0);
+        assert_eq!(notes(&authored, m), [(60, 0.0, 1.5), (62, 1.5, 0.25)]);
+        assert_eq!(authored.melodies[&m].voice, Some(lead));
+        assert_eq!(authored.sequences[&child].length.to_f64(), 3.0);
+        assert_eq!(authored.sequences[&song].length.to_f64(), 6.0);
+        assert_eq!(authored.sequences[&song].clips.len(), 3);
+        assert!(
+            matches!(&authored.sequences[&song].clips[0], Clip::Fade { config, start } if *start == Beat::ZERO && config.duration.to_beats() == 3.0)
+        );
+        assert_eq!(
+            authored.sequences[&song].clips[1],
+            Clip::Pattern {
+                id: p,
+                start: Beat::from_f64(0.5),
+                end: Beat::from_f64(6.0)
+            }
+        );
+        assert_eq!(
+            authored.sequences[&song].clips[2],
+            Clip::Sequence {
+                id: child,
+                start: Beat::ZERO
+            }
+        );
+        assert_eq!(
+            authored
+                .playing_sequences
+                .iter()
+                .copied()
+                .collect::<Vec<_>>(),
+            [song]
+        );
+        assert!(authored.playing_patterns.is_empty() && authored.playing_melodies.is_empty());
+        f.apply(authored).await;
+        // Nested activation takes a further runtime tick; transport remains at 0.
+        f.runtime.tick().await;
+        note(&f, lead, "lead_saw", 60).await;
+        f.backend.clear();
+        seek(&mut f, 0.5).await;
+        assert!(f.runtime.state().read().await.patterns[&p].playing);
+        assert!(
+            f.synths("kick_808").is_empty(),
+            "activation does not invent an off-grid hit"
+        );
+        finish_fade(&mut f, 3.0).await;
+        let amp = 10.0_f32.powf(-12.0 / 20.0);
+        assert!(
+            (f.runtime.state().read().await.voices[&lead].config.params["amp"] - amp).abs()
+                < 0.00001
+        );
+        timed_note(&mut f, lead, "lead_saw", 62, 1.5, 120.0).await;
+        assert!(
+            (f.synths("lead_saw")[0].1["amp"] - amp).abs() < 0.00001,
+            "future backend notes consume completed amp fade"
+        );
+        assert_eq!(f.synths("kick_808").len(), 1);
+        let (node, on) = note(&f, lead, "lead_saw", 62).await;
+        tokio::time::sleep(Duration::from_millis(170)).await;
+        f.runtime.tick().await;
+        assert!(
+            f.backend.calls().iter().any(|c| matches!(c,
+                Call::Set(id, p, v, Some(off)) if *id == node && p == "gate" && *v == 0.0
+                    && (off.duration_since(on).as_secs_f64() - 0.125).abs() < 0.002
+            )),
+            "explicit 0.25-beat gate survives nested publication"
+        );
+        f.backend.clear();
+        seek(&mut f, 3.0).await;
+        assert!(
+            f.synths("lead_saw").is_empty(),
+            "one-shot child ends at three beats"
+        );
+        assert_eq!(f.synths("kick_808").len(), 1);
+        f.backend.clear();
+        seek(&mut f, 6.0).await;
+        assert!(!f.runtime.state().read().await.patterns[&p].playing);
+        assert!(f.synths("kick_808").is_empty());
+    }
+
+    #[tokio::test]
+    async fn tutorials_complete_checked_script_reports_errors_without_materializing_rejected_content(
+    ) {
+        let _serial = SERIAL.lock().await;
+        let mut f = Fixture::new().await;
+        let printed = Arc::new(Mutex::new(Vec::new()));
+        let output = printed.clone();
+        f.engine
+            .engine_mut()
+            .on_print(move |text| output.lock().unwrap().push(text.to_string()));
+        let authored = f.evaluate(recipe(TUTORIALS, "## Native authoring recipes\n"));
+        let errors = printed.lock().unwrap().clone();
+        assert_eq!(
+            errors.len(),
+            3,
+            "complete script also asserts rejected=3 and integer iteration=[0,1,2]"
+        );
+        for (error, guidance) in errors.iter().zip([
+            "Pattern, Melody, Fade, or Sequence",
+            "0 <= start < end",
+            "numeric half-open range",
+        ]) {
+            assert!(
+                error.contains("sequence.clip()") && error.contains(guidance),
+                "{error}"
+            );
+        }
+        let q = sequence(&authored, "checked");
+        let p = pattern(&authored, "pulse");
+        assert_eq!(authored.patterns.len(), 1);
+        assert!(!authored
+            .patterns
+            .values()
+            .any(|p| p.name == "not_published"));
+        assert_eq!(
+            authored.sequences[&q].clips,
+            [Clip::Pattern {
+                id: p,
+                start: Beat::from_f64(0.5),
+                end: Beat::from_f64(3.5)
+            }]
+        );
+        f.apply(authored).await;
+        assert_eq!(f.runtime.state().read().await.patterns.len(), 1);
+        f.backend.clear();
+        seek(&mut f, 0.49).await;
+        assert!(f.synths("kick_808").is_empty());
+        seek(&mut f, 0.5).await;
+        assert!(f.runtime.state().read().await.patterns[&p].playing);
+        f.backend.clear();
+        seek(&mut f, 2.96).await;
+        assert_eq!(f.synths("kick_808").len(), 1);
+        f.backend.clear();
+        seek(&mut f, 3.5).await;
+        assert!(!f.runtime.state().read().await.patterns[&p].playing);
+        assert!(f.synths("kick_808").is_empty());
+    }
+
+    #[tokio::test]
+    async fn rejected_clip_calls_retain_good_runtime_but_do_not_rollback_argument_effects() {
+        let _serial = SERIAL.lock().await;
+        let mut f = Fixture::new().await;
+        let script = recipe(TUTORIALS, "## Native authoring recipes\n");
+        let authored = f.evaluate(script);
+        let q = sequence(&authored, "checked");
+        let p = pattern(&authored, "pulse");
+        let expected = authored.sequences[&q].clone();
+        f.apply(authored).await;
+        for call in [
+            "sequence(\"bad\").clip(0..3, 42);",
+            "sequence(\"bad\").clip(-1..3, pattern(\"bad_pattern\").step(\"x\"));",
+            "sequence(\"bad\").clip(0.0..0.000001, melody(\"bad_melody\").notes(\"C4\"));",
+            "sequence(\"bad\").clip([0, 3], sequence(\"bad_child\").loop_bars(1));",
+        ] {
+            f.backend.clear();
+            let error = f.engine.execute(call).unwrap_err().to_string();
+            assert!(error.contains("sequence.clip()"), "{error}");
+            assert!(
+                error.contains("expected") || error.contains("range"),
+                "{error}"
+            );
+            let state = f.runtime.state().read().await;
+            assert_eq!(state.sequences[&q].config, expected);
+            assert_eq!(state.patterns.len(), 1);
+            assert_eq!(state.sequences.len(), 1);
+            drop(state);
+            assert!(
+                f.backend.calls().is_empty(),
+                "evaluation errors are never applied"
+            );
+        }
+        // The expression's explicit apply happens before range validation.
+        // A rejected clip must not erase that independently published value.
+        let side_effect = f.evaluate(&format!(
+            r#"
+            {script}
+            try {{ sequence("bad").clip(3..3, pattern("earlier").step("x").apply()); }}
+            catch (err) {{ if !err.to_string().contains("sequence.clip()") {{ throw err; }} }}
+        "#
+        ));
+        assert!(side_effect.patterns.values().any(|p| p.name == "earlier"));
+        assert!(!side_effect.sequences.values().any(|q| q.name == "bad"));
+        assert_eq!(side_effect.sequences[&q], expected);
+        f.apply(side_effect).await;
+        assert_eq!(f.runtime.state().read().await.patterns.len(), 2);
+        assert_eq!(f.runtime.state().read().await.sequences.len(), 1);
+        f.backend.clear();
+        seek(&mut f, 0.5).await;
+        seek(&mut f, 2.96).await;
+        assert_eq!(f.synths("kick_808").len(), 1);
+        assert!(f.runtime.state().read().await.patterns[&p].playing);
+    }
+
+    #[tokio::test]
+    async fn independent_named_reload_observes_meter_boundary_explicit_beats_and_live_state() {
+        let _serial = SERIAL.lock().await;
+        for (num, denom, bar) in [(3, 4, 3.0), (6, 8, 3.0), (4, 4, 4.0)] {
+            let mut f = Fixture::new().await;
+            let script = |transpose| {
+                format!(
+                    r#"
+                import "stdlib/leads/synth/lead_saw.vibe";
+                import "stdlib/drums/kicks/kick_808.vibe";
+                set_tempo(120); set_time_signature({num}, {denom});
+                link(false); link_quantum(7);
+                let lead = voice("lead").synth("lead_saw").gain(0.5);
+                let kick = voice("kick").synth("kick_808");
+                melody("line").on(lead).notes("C4[gate=0.25]").start();
+                melody("line").transpose({transpose}).start();
+                pattern("fixed").on(kick).step("x").len(0.5).start();
+            "#
+                )
+            };
+            let old = f.evaluate(&script(0));
+            let lead = voice(&old, "lead");
+            let m = melody(&old, "line");
+            let p = pattern(&old, "fixed");
+            f.apply(old).await;
+            seek(&mut f, 1.0).await;
+            f.runtime
+                .send(
+                    VoiceMessage::SetParam {
+                        id: lead,
+                        param: "amp".into(),
+                        value: 0.23,
+                    }
+                    .into(),
+                )
+                .await
+                .unwrap();
+            f.receipt().await;
+            let new = f.evaluate(&script(2));
+            assert_eq!(voice(&new, "lead"), lead);
+            assert_eq!(melody(&new, "line"), m);
+            assert_eq!(new.quantization, None);
+            f.apply(new).await;
+            {
+                let state = f.runtime.state().read().await;
+                assert_eq!(state.melodies[&m].content.notes[0].note, 60);
+                assert!(state.melodies[&m].pending_content.is_some());
+                assert_eq!(state.patterns[&p].content.length.to_f64(), 0.5);
+                assert_eq!(
+                    state.link.quantum, 7.0,
+                    "Link quantum is independent of meter"
+                );
+            }
+            f.backend.clear();
+            seek(&mut f, bar - 0.2).await;
+            assert!(f.synths("lead_saw").is_empty());
+            timed_note(&mut f, lead, "lead_saw", 62, bar, 120.0).await;
+            assert_eq!(f.synths("kick_808").len(), 1);
+            assert!((f.synths("lead_saw")[0].1["amp"] - 0.23).abs() < 0.00001);
+            let state = f.runtime.state().read().await;
+            assert!(state.melodies[&m].pending_content.is_none());
+            assert_eq!(state.melodies[&m].content.length.to_f64(), bar);
+            assert_eq!(state.melodies[&m].content.notes[0].duration.to_f64(), 0.25);
+        }
+    }
+
+    #[tokio::test]
+    async fn independent_meter_audio_capture_and_silence_close_reach_backend_and_survive_reload() {
+        use vibelang_core::looper::LooperPhase;
+        let _serial = SERIAL.lock().await;
+        for (num, denom, bar) in [(3, 4, 3.0), (6, 8, 3.0), (4, 4, 4.0)] {
+            for length in [".bars(1)", ""] {
+                let mut f = Fixture::new().await;
+                let script = format!(
+                    r#"
+                    import "stdlib/leads/synth/lead_saw.vibe";
+                    import "stdlib/processors/loopers/looper_audio.vibe";
+                    set_tempo(120); set_time_signature({num}, {denom});
+                    link(false); link_quantum(7);
+                    let source = voice("input").synth("lead_saw").run();
+                    looper("take").source(source){length}.lookback(0.0)
+                        .silence(1).max_seconds(16.0).to(group("return"));
+                "#
+                );
+                let authored = f.evaluate(&script);
+                let take = voice(&authored, "take");
+                f.apply(authored).await;
+                f.play(0.0).await;
+                let node = f.runtime.state().read().await.voices[&take].active_nodes[0];
+                f.backend.clear();
+                // Begin at the real audio activity callback boundary. This
+                // observes actuation, not SendTrig generation or recorded PCM.
+                f.runtime
+                    .looper_activity_sender()
+                    .send((node, true))
+                    .unwrap();
+                f.runtime.tick().await;
+                f.runtime.tick().await;
+                assert!(f.backend.calls().iter().any(|c| matches!(c,
+                    Call::Set(id, p, v, Some(_)) if *id == node && p == "rec" && *v == 1.0)));
+                let close = if length.is_empty() { bar * 2.0 } else { bar };
+                if length.is_empty() {
+                    f.runtime
+                        .send(
+                            TransportMessage::Seek {
+                                beat: Beat::from_f64(bar - 0.25),
+                            }
+                            .into(),
+                        )
+                        .await
+                        .unwrap();
+                    f.runtime.tick().await;
+                    f.runtime
+                        .looper_activity_sender()
+                        .send((node, false))
+                        .unwrap();
+                    f.runtime.tick().await;
+                }
+                f.runtime
+                    .send(
+                        TransportMessage::Seek {
+                            beat: Beat::from_f64(close - 0.4),
+                        }
+                        .into(),
+                    )
+                    .await
+                    .unwrap();
+                f.runtime.tick().await;
+                {
+                    let state = f.runtime.state().read().await;
+                    let status = state.loopers.iter().find(|l| l.name == "take").unwrap();
+                    assert_eq!(status.phase, LooperPhase::Recording);
+                    assert!(!status.has_loop);
+                }
+                f.runtime
+                    .send(
+                        TransportMessage::Seek {
+                            beat: Beat::from_f64(close + 0.02),
+                        }
+                        .into(),
+                    )
+                    .await
+                    .unwrap();
+                f.runtime.tick().await;
+                f.runtime.tick().await;
+                {
+                    let state = f.runtime.state().read().await;
+                    let status = state.loopers.iter().find(|l| l.name == "take").unwrap();
+                    assert_eq!(status.phase, LooperPhase::Playing);
+                    assert_eq!(status.loop_beats, Some(bar));
+                    assert_eq!(status.loop_bars, Some(1.0));
+                    assert!(status.has_loop);
+                    assert_eq!(state.link.quantum, 7.0);
+                }
+                for (param, value) in [("rec", 0.0), ("play", 1.0)] {
+                    assert!(f.backend.calls().iter().any(|c| matches!(c,
+                        Call::Set(id, p, v, Some(_)) if *id == node && p == param && *v == value)));
+                }
+                let unchanged = f.evaluate(&script);
+                f.backend.clear();
+                f.apply(unchanged).await;
+                let state = f.runtime.state().read().await;
+                assert_eq!(state.voices[&take].active_nodes, [node]);
+                assert!(
+                    state
+                        .loopers
+                        .iter()
+                        .find(|l| l.name == "take")
+                        .unwrap()
+                        .has_loop
+                );
+                assert!(!f
+                    .backend
+                    .calls()
+                    .iter()
+                    .any(|c| matches!(c, Call::Alloc(..) | Call::Free(_))));
+            }
+        }
+    }
+}
+
 async fn wait_for_synth(f: &mut Fixture, name: &str) {
     tokio::time::timeout(Duration::from_secs(4), async {
         loop {
