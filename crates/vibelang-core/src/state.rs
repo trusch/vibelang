@@ -1738,6 +1738,43 @@ impl Default for State {
 }
 
 impl State {
+    /// Zero only a staged synth owner's grace for retirement stress tests.
+    ///
+    /// Public scheduler group6 must first observe the actual backend creation
+    /// (including its allocation lifetime and voice), then stop/delete through
+    /// the public runtime and confirm ownership transferred to `retiring_voices`.
+    /// Under one State write lock, select that existing entry and pass its index
+    /// and the observed synth node here. Do not retain the index across lock
+    /// releases or select an incarnation from a bare NodeId's recording history.
+    /// For a stopped melody whose voice remains live, match `entry.voice` to
+    /// that voice and `entry.released_nodes` to the actual scheduled node. For
+    /// deletion, establish the transfer from the original voice before selecting
+    /// its detached entry (`voice == None`). Never call before transfer or inject
+    /// notes, onsets, deadlines, or direct note_on calls to manufacture ownership.
+    ///
+    /// Returns false without mutation for a missing entry, a node outside its
+    /// released synth set (including route-only nodes), or matching destruction
+    /// proof already recorded in that entry. Gate completion alone is not proof.
+    /// All deadlines, generations, pending gates, proofs and resources remain
+    /// unchanged. The hook is absent from ordinary builds; Rhai test builds
+    /// enable `retirement-test-support` through their core dev-dependency.
+    #[cfg(any(test, feature = "retirement-test-support"))]
+    #[doc(hidden)]
+    pub fn test_zero_voice_retirement_grace(
+        &mut self,
+        retirement_index: usize,
+        node: NodeId,
+    ) -> bool {
+        let Some(entry) = self.retiring_voices.get_mut(retirement_index) else {
+            return false;
+        };
+        if !entry.released_nodes.contains(&node) || entry.retired_nodes.contains(&node) {
+            return false;
+        }
+        entry.grace = Duration::ZERO;
+        true
+    }
+
     /// Shared current-value convention for melody fade starts: last applied
     /// overlay, first note's parameter, then the referenced voice default.
     pub(crate) fn melody_param_value(&self, id: MelodyId, param: &str) -> Option<f32> {
@@ -2274,6 +2311,104 @@ pub fn legacy_output_ports() -> Vec<OutputPort> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn retirement_test_state() -> State {
+        let mut state = State::new();
+        let onset = Instant::now() + Duration::from_secs(10);
+        for key in 1..=2 {
+            let node = state.alloc_node_id().unwrap();
+            let pending = state.alloc_node_id().unwrap();
+            let timed_pending = state.alloc_node_id().unwrap();
+            let proven = state.alloc_node_id().unwrap();
+            let route = state.alloc_node_id().unwrap();
+            let audio = state.alloc_audio_bus(2).unwrap();
+            let control = state.alloc_control_bus().unwrap();
+            let voice = VoiceId::new(key as u32);
+            state.voice_node_onsets.insert(node, onset);
+            state.voice_node_generations.insert(node, key + 10);
+            state.voice_note_generations.insert((voice, 60), key + 20);
+            state.retain_node_buses(node, vec![audio], vec![control]);
+            state.retain_input_bus(node, audio);
+            state.retain_param_bus(node, "cutoff", control);
+            state.deferred_audio_bus_returns.insert(audio, 2);
+            state.deferred_control_bus_returns.insert(control);
+            state.retiring_voices.push(VoiceRetirement {
+                key,
+                retired_nodes: vec![proven],
+                pending_gates: vec![(pending, None), (timed_pending, Some(onset))],
+                gate_released_nodes: vec![node, proven],
+                voice: Some(voice),
+                requested_at: onset,
+                grace: Duration::from_millis(250 + key),
+                released_nodes: vec![node, pending, timed_pending, proven],
+                route_nodes: vec![route],
+                audio_buses: vec![(audio, 2)],
+                control_buses: vec![control],
+            });
+        }
+        state.next_voice_retirement = 2;
+        state.next_voice_note_generation = 30;
+        state
+            .voice_retirement_errors
+            .push("retained failure".into());
+        state
+    }
+
+    #[test]
+    fn retirement_test_support_zeroes_only_selected_owner_grace() {
+        for voice in [Some(VoiceId::new(2)), None] {
+            let mut state = retirement_test_state();
+            state.retiring_voices[1].voice = voice;
+            let node = state.retiring_voices[1].released_nodes[0];
+            let mut expected = state.clone();
+            expected.retiring_voices[1].grace = Duration::ZERO;
+            let expected = format!("{expected:?}");
+
+            assert!(state.test_zero_voice_retirement_grace(1, node));
+            assert_eq!(format!("{state:?}"), expected);
+            assert!(state.test_zero_voice_retirement_grace(1, node));
+            assert_eq!(format!("{state:?}"), expected);
+        }
+    }
+
+    #[test]
+    fn retirement_test_support_missing_entry_preserves_state() {
+        let mut state = retirement_test_state();
+        let node = state.retiring_voices[0].released_nodes[0];
+        let before = format!("{state:?}");
+        for index in [state.retiring_voices.len(), usize::MAX] {
+            assert!(!state.test_zero_voice_retirement_grace(index, node));
+            assert_eq!(format!("{state:?}"), before);
+        }
+        state.retiring_voices.clear();
+        let before = format!("{state:?}");
+        assert!(!state.test_zero_voice_retirement_grace(0, node));
+        assert_eq!(format!("{state:?}"), before);
+    }
+
+    #[test]
+    fn retirement_test_support_non_owner_preserves_state_without_node_search() {
+        let mut state = retirement_test_state();
+        let before = format!("{state:?}");
+        for node in [
+            NodeId::new(999),
+            state.retiring_voices[0].route_nodes[0],
+            state.retiring_voices[1].released_nodes[0],
+        ] {
+            assert!(!state.test_zero_voice_retirement_grace(0, node));
+            assert_eq!(format!("{state:?}"), before);
+        }
+    }
+
+    #[test]
+    fn retirement_test_support_proven_node_preserves_state() {
+        let mut state = retirement_test_state();
+        let node = state.retiring_voices[0].retired_nodes[0];
+        assert!(state.retiring_voices[0].released_nodes.contains(&node));
+        let before = format!("{state:?}");
+        assert!(!state.test_zero_voice_retirement_grace(0, node));
+        assert_eq!(format!("{state:?}"), before);
+    }
 
     // =========================================================================
     // Content-swap watermark semantics

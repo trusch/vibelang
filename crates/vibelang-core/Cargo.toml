@@ -18,6 +18,8 @@ pipewire-midi2 = ["midi", "dep:libspa", "dep:pipewire"]
 # Ableton Link time source via rusty_link (bundles the Link SDK, GPL-2.0-or-later).
 # Native only; cfg'd out on wasm32.
 link = ["dep:rusty_link"]
+# Cross-crate retirement stress fixtures; never enabled by default.
+retirement-test-support = []
 
 [dependencies]
 async-trait = "0.1"
