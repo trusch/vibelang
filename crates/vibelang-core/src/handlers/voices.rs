@@ -241,16 +241,19 @@ impl<B: Backend> VoicesHandler<B> {
             .filter_map(|node| state.voice_node_onsets.get(node))
             .copied()
             .max();
-        let requested_at = if gated { at.unwrap_or(now) } else { now }.max(onset.unwrap_or(now));
+        let requested_at = if gated { at.unwrap_or(now) } else { now }
+            .max(onset.unwrap_or(now))
+            .max(now);
         let pending_gates = if gated {
             nodes
                 .iter()
                 .map(|node| {
+                    let onset = state.voice_node_onsets.get(node).copied();
+                    // Keep explicit deadlines even when dispatch is late, while
+                    // preventing a release from preceding a queued creation.
                     let deadline = at
-                        .into_iter()
-                        .chain(state.voice_node_onsets.get(node).copied())
-                        .max()
-                        .filter(|deadline| *deadline > now);
+                        .map(|deadline| deadline.max(onset.unwrap_or(deadline)))
+                        .or_else(|| onset.filter(|onset| *onset > now));
                     (*node, deadline)
                 })
                 .collect()
@@ -292,7 +295,8 @@ impl<B: Backend> VoicesHandler<B> {
             entry.pending_gates.remove(0);
             entry.gate_released_nodes.push(node);
             // Delayed/cancelled gate submission must still get a full tail.
-            entry.requested_at = entry.requested_at.max(at.unwrap_or_else(Instant::now));
+            let now = Instant::now();
+            entry.requested_at = entry.requested_at.max(at.unwrap_or(now)).max(now);
         }
         let entry = &state.retiring_voices[index];
         if !cfg!(target_arch = "wasm32")
@@ -1072,38 +1076,16 @@ impl<B: Backend> VoicesHandler<B> {
         timestamp: Option<Instant>,
         owner: NoteOwner,
     ) -> Result<TrackedNoteOn> {
-        let (midi_output, midi_channel, polyphony, mono_legato) = {
-            let state = self.state.read().await;
-            let voice = state.voices.get(&id).ok_or(Error::VoiceNotFound(id))?;
-            (
-                voice.config.midi_output,
-                voice.config.midi_channel,
-                voice.config.polyphony as usize,
-                voice.config.mono_legato,
-            )
-        };
-
-        if let Some(device_id) = midi_output {
-            let midi_velocity = (velocity.clamp(0.0, 1.0) * 127.0) as u8;
-            let generation = self
-                .midi_pool_note_on(
-                    id,
-                    device_id,
-                    midi_channel,
-                    note,
-                    midi_velocity,
-                    polyphony,
-                    mono_legato,
-                    timestamp,
-                    owner,
-                )
-                .await?;
-            return Ok(generation);
-        }
-
-        self.note_on_audio_at_owned(id, note, velocity, &ParamMap::new(), timestamp, owner)
-            .await?
-            .ok_or(Error::VoiceNotFound(id))
+        self.note_on_at_with_params_for_owner(
+            id,
+            note,
+            velocity,
+            timestamp,
+            &ParamMap::new(),
+            owner,
+        )
+        .await?
+        .ok_or(Error::VoiceNotFound(id))
     }
 
     /// Lookahead-aware note-on with per-note voice parameters.
@@ -1124,6 +1106,28 @@ impl<B: Backend> VoicesHandler<B> {
         timestamp: Option<Instant>,
         extra_params: &ParamMap,
     ) -> Result<()> {
+        self.note_on_at_with_params_for_owner(
+            id,
+            note,
+            velocity,
+            timestamp,
+            extra_params,
+            NoteOwner::Anonymous,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    #[cfg(feature = "midi")]
+    pub(crate) async fn note_on_at_with_params_for_owner(
+        &self,
+        id: VoiceId,
+        note: u8,
+        velocity: f32,
+        timestamp: Option<Instant>,
+        extra_params: &ParamMap,
+        owner: NoteOwner,
+    ) -> Result<Option<TrackedNoteOn>> {
         let (midi_output, midi_channel, polyphony, mono_legato) = {
             let state = self.state.read().await;
             let voice = state.voices.get(&id).ok_or(Error::VoiceNotFound(id))?;
@@ -1176,13 +1180,13 @@ impl<B: Backend> VoicesHandler<B> {
                     polyphony,
                     mono_legato,
                     timestamp,
-                    NoteOwner::Anonymous,
+                    owner,
                 )
                 .await
-                .map(|_| ());
+                .map(Some);
         }
 
-        self.note_on_audio_at(id, note, velocity, extra_params, timestamp)
+        self.note_on_audio_at_owned(id, note, velocity, extra_params, timestamp, owner)
             .await
     }
 
@@ -3216,6 +3220,8 @@ mod tests {
         synths_created: AtomicU32,
         nodes_freed: AtomicU32,
         params_set: AtomicU32,
+        scheduled_params: Mutex<Vec<(NodeId, String, f32, Option<Instant>)>>,
+        fail_gate: AtomicBool,
         fail_free: AtomicBool,
         fail_create: AtomicBool,
         failing_nodes: Mutex<HashSet<NodeId>>,
@@ -3231,6 +3237,8 @@ mod tests {
                 synths_created: AtomicU32::new(0),
                 nodes_freed: AtomicU32::new(0),
                 params_set: AtomicU32::new(0),
+                scheduled_params: Mutex::new(Vec::new()),
+                fail_gate: AtomicBool::new(false),
                 fail_free: AtomicBool::new(false),
                 fail_create: AtomicBool::new(false),
                 failing_nodes: Mutex::new(HashSet::new()),
@@ -3350,6 +3358,23 @@ mod tests {
         ) -> std::result::Result<(), Self::Error> {
             self.params_set.fetch_add(1, Ordering::Relaxed);
             Ok(())
+        }
+
+        async fn set_param_at(
+            &self,
+            node: NodeId,
+            param: &str,
+            value: f32,
+            at: Option<Instant>,
+        ) -> std::result::Result<(), Self::Error> {
+            self.scheduled_params
+                .lock()
+                .unwrap()
+                .push((node, param.to_string(), value, at));
+            if param == "gate" && self.fail_gate.load(Ordering::Relaxed) {
+                return Err(MockError);
+            }
+            self.set_param(node, param, value).await
         }
 
         async fn load_buffer(
@@ -3612,6 +3637,182 @@ mod tests {
         assert!(state.voices[&voice].active_nodes.is_empty());
         assert_eq!(state.alloc_node_id().unwrap(), node);
         assert_ne!(state.alloc_node_id().unwrap(), node);
+    }
+
+    #[cfg(feature = "midi")]
+    #[tokio::test]
+    async fn tracked_audio_late_explicit_deadline_keeps_timestamp_and_full_reclaim_grace() {
+        let (handler, backend, state) = create_handler_with_group();
+        setup_state_with_group(&state).await;
+        let voice = VoiceId(89);
+        handler
+            .create(voice, VoiceConfig::new("late", "test_synth", GroupId(1)))
+            .await
+            .unwrap();
+        let onset = Instant::now() - Duration::from_secs(2);
+        let off = onset + Duration::from_millis(400);
+        let tracked = handler
+            .note_on_at_owned(voice, 60, 1.0, Some(onset))
+            .await
+            .unwrap();
+        let node = state.read().await.voices[&voice].note_nodes[&60];
+        let submitted_at = Instant::now();
+        handler.note_off_at(voice, 60, Some(off)).await.unwrap();
+        assert_eq!(
+            *backend.scheduled_params.lock().unwrap(),
+            vec![(node, "gate".to_string(), 0.0, Some(off))]
+        );
+        assert_eq!(backend.nodes_freed(), 0);
+        {
+            let state = state.read().await;
+            assert!(state.voices[&voice].note_nodes.is_empty());
+            assert_eq!(state.voice_node_generations[&node], tracked.generation);
+            let entry = &state.retiring_voices[0];
+            assert!(entry.requested_at >= submitted_at);
+            assert_eq!(entry.grace, Duration::from_millis(VOICE_RECLAIM_MARGIN_MS));
+            assert!(entry.pending_gates.is_empty());
+            assert_eq!(entry.gate_released_nodes, vec![node]);
+        }
+        // Expire only the retained owner's grace, without wall-clock sleeps.
+        state.write().await.retiring_voices[0].requested_at = submitted_at - Duration::from_secs(1);
+        handler.tick().await.unwrap();
+        handler
+            .finish_tracked_note_on_at(voice, 60, tracked, Some(off))
+            .await
+            .unwrap();
+        handler.tick().await.unwrap();
+        assert_eq!(backend.nodes_freed(), 1);
+        assert_eq!(backend.scheduled_params.lock().unwrap().len(), 1);
+        let mut state = state.write().await;
+        assert!(state.retiring_voices.is_empty());
+        assert!(!state.voice_node_generations.contains_key(&node));
+        assert_eq!(state.alloc_node_id().unwrap(), node);
+        assert_ne!(state.alloc_node_id().unwrap(), node);
+    }
+
+    #[cfg(feature = "midi")]
+    #[tokio::test]
+    async fn tracked_audio_future_explicit_deadline_keeps_onset_order_and_reservation() {
+        let (handler, backend, state) = create_handler_with_group();
+        setup_state_with_group(&state).await;
+        let voice = VoiceId(90);
+        handler
+            .create(voice, VoiceConfig::new("future", "test_synth", GroupId(1)))
+            .await
+            .unwrap();
+        let onset = Instant::now() + Duration::from_secs(3600);
+        let off = onset + Duration::from_millis(125);
+        let tracked = handler
+            .note_on_at_owned(voice, 62, 1.0, Some(onset))
+            .await
+            .unwrap();
+        let node = state.read().await.voices[&voice].note_nodes[&62];
+        handler.note_off_at(voice, 62, Some(off)).await.unwrap();
+        assert_eq!(
+            *backend.scheduled_params.lock().unwrap(),
+            vec![(node, "gate".to_string(), 0.0, Some(off))]
+        );
+        state.write().await.retiring_voices[0].grace = Duration::ZERO;
+        handler.tick().await.unwrap();
+        assert_eq!(backend.nodes_freed(), 0);
+        let state = state.read().await;
+        assert_eq!(state.retiring_voices[0].requested_at, off);
+        assert_eq!(state.voice_node_generations[&node], tracked.generation);
+    }
+
+    #[cfg(feature = "midi")]
+    #[tokio::test]
+    async fn tracked_audio_release_before_future_onset_is_deferred_to_creation() {
+        let (handler, backend, state) = create_handler_with_group();
+        setup_state_with_group(&state).await;
+        let voice = VoiceId(91);
+        handler
+            .create(voice, VoiceConfig::new("future", "test_synth", GroupId(1)))
+            .await
+            .unwrap();
+        let onset = Instant::now() + Duration::from_secs(3600);
+        handler
+            .note_on_at(voice, 60, 1.0, Some(onset))
+            .await
+            .unwrap();
+        let node = state.read().await.voices[&voice].note_nodes[&60];
+        handler
+            .note_off_at(voice, 60, Some(onset - Duration::from_secs(1)))
+            .await
+            .unwrap();
+        assert_eq!(
+            *backend.scheduled_params.lock().unwrap(),
+            vec![(node, "gate".to_string(), 0.0, Some(onset))]
+        );
+        assert_eq!(backend.nodes_freed(), 0);
+    }
+
+    #[cfg(feature = "midi")]
+    #[tokio::test]
+    async fn tracked_audio_late_deadline_survives_cancel_failure_and_shared_retry() {
+        let (handler, backend, state) = create_handler_with_group();
+        setup_state_with_group(&state).await;
+        let voice = VoiceId(92);
+        handler
+            .create(voice, VoiceConfig::new("retry", "test_synth", GroupId(1)))
+            .await
+            .unwrap();
+        let onset = Instant::now() - Duration::from_secs(2);
+        let off = onset + Duration::from_millis(125);
+        let tracked = handler
+            .note_on_at_owned(voice, 60, 1.0, Some(onset))
+            .await
+            .unwrap();
+        let node = state.read().await.voices[&voice].note_nodes[&60];
+        let guard = state.write().await;
+        assert!(tokio::time::timeout(
+            Duration::from_millis(10),
+            handler.note_off_at(voice, 60, Some(off))
+        )
+        .await
+        .is_err());
+        assert_eq!(guard.voices[&voice].note_nodes[&60], node);
+        assert!(backend.scheduled_params.lock().unwrap().is_empty());
+        assert!(handler
+            .tracked_notes
+            .lock()
+            .unwrap()
+            .notes
+            .contains_key(&tracked.token_id));
+        drop(guard);
+        backend.fail_gate.store(true, Ordering::Relaxed);
+        assert!(handler.note_off_at(voice, 60, Some(off)).await.is_err());
+        {
+            let state = state.read().await;
+            assert_eq!(
+                state.retiring_voices[0].pending_gates,
+                vec![(node, Some(off))]
+            );
+            assert_eq!(state.voice_node_generations[&node], tracked.generation);
+        }
+        backend.fail_gate.store(false, Ordering::Relaxed);
+        let retried_at = Instant::now();
+        let later = VoicesHandler::new(backend.clone(), state.clone());
+        later.tick().await.unwrap();
+        assert_eq!(
+            *backend.scheduled_params.lock().unwrap(),
+            vec![
+                (node, "gate".to_string(), 0.0, Some(off)),
+                (node, "gate".to_string(), 0.0, Some(off)),
+            ]
+        );
+        assert_eq!(backend.nodes_freed(), 0);
+        assert!(state.read().await.retiring_voices[0].requested_at >= retried_at);
+        state.write().await.retiring_voices[0].requested_at = retried_at - Duration::from_secs(1);
+        later.tick().await.unwrap();
+        handler
+            .finish_tracked_note_on_at(voice, 60, tracked, Some(off))
+            .await
+            .unwrap();
+        later.tick().await.unwrap();
+        assert_eq!(backend.nodes_freed(), 1);
+        assert_eq!(backend.scheduled_params.lock().unwrap().len(), 2);
+        assert!(state.read().await.retiring_voices.is_empty());
     }
 
     #[cfg(feature = "midi")]
@@ -4909,6 +5110,86 @@ mod tests {
                 assert_eq!(off.0, base + Duration::from_millis(20 + i));
                 assert!(on.0 < off.0, "note-on must precede note-off");
             }
+        }
+
+        #[tokio::test]
+        async fn owned_params_preserve_cc_order_token_and_original_delivery_endpoint() {
+            let (handler, state, rx) = midi_handler();
+            let voice = make_midi_voice(&handler, &state, 1, false).await;
+            let owner = NoteOwner::Pattern(crate::types::PatternId(23));
+            {
+                let mut state = state.write().await;
+                let config = &mut state.voices.get_mut(&voice).unwrap().config;
+                config.midi_channel = 5;
+                config.param_cc_map.insert("cutoff".to_string(), 74);
+            }
+            let onset = Instant::now() + Duration::from_secs(3600);
+            let off = onset + Duration::from_millis(125);
+            let params = ParamMap::from([("cutoff".to_string(), 0.5)]);
+            let tracked = handler
+                .note_on_at_with_params_for_owner(voice, 67, 0.35, Some(onset), &params, owner)
+                .await
+                .unwrap()
+                .unwrap();
+            {
+                let registry = handler.tracked_notes.lock().unwrap();
+                assert_eq!(registry.notes.len(), 1);
+                let owned = registry.notes[&tracked.token_id];
+                assert_eq!(owned.owner, owner);
+                assert_eq!(owned.tracked.generation, tracked.generation);
+                assert!(matches!(
+                    tracked.delivery,
+                    TrackedNoteDelivery::Midi { device_id, channel: 5, onset_at: Some(at), .. }
+                        if device_id == MidiDeviceId::new(DEV as u32) && at == onset
+                ));
+            }
+            {
+                let state = state.read().await;
+                assert_eq!(
+                    state.voice_note_generations[&(voice, 67)],
+                    tracked.generation
+                );
+                assert_eq!(
+                    state.midi_note_on_deadlines[&(voice, 67)],
+                    (tracked.generation, onset)
+                );
+                let held = state.midi_voice_pool[&voice].slots[0].unwrap();
+                assert_eq!(held.owner, owner);
+                assert_eq!(held.generation, tracked.generation);
+                assert!(state.voice_node_generations.is_empty());
+            }
+            let mut heap: std::collections::BinaryHeap<_> = rx.try_iter().collect();
+            let events: Vec<_> = std::iter::from_fn(|| heap.pop()).collect();
+            assert_eq!(events.len(), 2);
+            assert!(events.iter().all(|event| event.timestamp == onset));
+            assert_eq!(events[0].event.to_bytes(), vec![0xB5, 74, 63]);
+            assert_eq!(events[1].event.to_bytes(), vec![0x95, 67, 44]);
+
+            // Delivery belongs to the token's endpoint even after retargeting.
+            {
+                let mut state = state.write().await;
+                let config = &mut state.voices.get_mut(&voice).unwrap().config;
+                config.midi_output = Some(MidiDeviceId::new(DEV as u32 + 1));
+                config.midi_channel = 8;
+            }
+            handler
+                .finish_tracked_note_on_at(voice, 67, tracked, Some(off))
+                .await
+                .unwrap();
+            let events: Vec<_> = rx.try_iter().collect();
+            assert_eq!(events.len(), 1);
+            assert_eq!(events[0].timestamp, off);
+            assert_eq!(events[0].event.to_bytes(), vec![0x85, 67, 0]);
+            handler
+                .finish_tracked_note_on_at(voice, 67, tracked, Some(off))
+                .await
+                .unwrap();
+            assert!(rx.is_empty());
+            assert!(handler.tracked_notes.lock().unwrap().notes.is_empty());
+            let state = state.read().await;
+            assert!(!state.voice_note_generations.contains_key(&(voice, 67)));
+            assert!(!state.midi_note_on_deadlines.contains_key(&(voice, 67)));
+            assert!(!state.midi_voice_pool.contains_key(&voice));
         }
 
         /// A mono-pool steal scheduled for a single future deadline emits

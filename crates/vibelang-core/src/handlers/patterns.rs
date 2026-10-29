@@ -587,15 +587,17 @@ impl<B: Backend> PatternsHandler<B> {
                 let velocity = trigger.params.get("amp").copied().unwrap_or(1.0);
                 let tracked_note = self
                     .voices
-                    .note_on_at_for_owner(
+                    .note_on_at_with_params_for_owner(
                         trigger.voice_id,
                         note,
                         velocity,
                         Some(trigger.timestamp),
+                        &trigger.params,
                         NoteOwner::Pattern(trigger.pattern_id),
                     )
                     .await
-                    .ok();
+                    .ok()
+                    .flatten();
 
                 // Retain the physical delivery token until the gate deadline.
                 // A stop can sweep logical pool/node ownership before a future
@@ -1285,6 +1287,74 @@ mod tests {
             ) -> HashMap<(u8, u8), usize> {
                 let events: Vec<_> = rx.try_iter().collect();
                 physical_multiplicity(&events).1
+            }
+
+            #[tokio::test]
+            async fn owned_step_params_send_cc_before_default_note_and_stop_cleans_owner() {
+                let (state, _voices, handler, voice_id, pattern_id, rx) = setup().await;
+                handler
+                    .edit_content(
+                        pattern_id,
+                        Some(vec![Step {
+                            beat: Beat::ZERO,
+                            params: ParamMap::from([
+                                ("amp".to_string(), 1.0),
+                                ("cutoff".to_string(), 0.5),
+                                ("gate".to_string(), 4.0),
+                            ]),
+                        }]),
+                        None,
+                        None,
+                        ParamMap::new(),
+                    )
+                    .await
+                    .unwrap();
+                {
+                    let mut state = state.write().await;
+                    let config = &mut state.voices.get_mut(&voice_id).unwrap().config;
+                    config.midi_channel = 5;
+                    config.midi_default_note = Some(67);
+                    config.params.insert("amp".to_string(), 0.5);
+                    config.params.insert("cutoff".to_string(), 0.1);
+                    config.param_cc_map.insert("cutoff".to_string(), 74);
+                    state
+                        .patterns
+                        .get_mut(&pattern_id)
+                        .unwrap()
+                        .fade_overlay
+                        .insert("amp".to_string(), 0.7);
+                }
+                handler.tick(Beat::ZERO).await;
+                let mut heap: std::collections::BinaryHeap<_> = rx.try_iter().collect();
+                let events: Vec<_> = std::iter::from_fn(|| heap.pop()).collect();
+                assert_eq!(events.len(), 2);
+                assert_eq!(events[0].timestamp, events[1].timestamp);
+                assert_eq!(events[0].event.to_bytes(), vec![0xB5, 74, 63]);
+                assert_eq!(events[1].event.to_bytes(), vec![0x95, 67, 44]);
+                {
+                    let state = state.read().await;
+                    let held = state.midi_voice_pool[&voice_id].slots[0].unwrap();
+                    assert_eq!(held.owner, NoteOwner::Pattern(pattern_id));
+                    assert_eq!(held.velocity, 44);
+                    assert_eq!(
+                        state.voice_note_generations[&(voice_id, 67)],
+                        held.generation
+                    );
+                    assert_eq!(
+                        state.midi_note_on_deadlines[&(voice_id, 67)],
+                        (held.generation, events[1].timestamp)
+                    );
+                }
+                handler.stop(pattern_id).await.unwrap();
+                let released: Vec<_> = rx.try_iter().collect();
+                assert_eq!(released.len(), 1);
+                assert_eq!(released[0].event.to_bytes(), vec![0x85, 67, 0]);
+                assert!(released[0].timestamp >= events[1].timestamp);
+                handler.stop(pattern_id).await.unwrap();
+                assert!(rx.is_empty());
+                let state = state.read().await;
+                assert!(!state.voice_note_generations.contains_key(&(voice_id, 67)));
+                assert!(!state.midi_voice_pool.contains_key(&voice_id));
             }
 
             #[tokio::test]
