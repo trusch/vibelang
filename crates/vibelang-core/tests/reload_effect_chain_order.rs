@@ -3189,6 +3189,92 @@ async fn public_voice_gate_failure_and_due_free_barrier_timeout_reach_runtime_re
         }
         let entries = runtime.state().read().await.retiring_voices.clone();
         assert_eq!(entries.len(), 2, "{phase}");
+        let creations: Vec<_> = backend
+            .ops()
+            .into_iter()
+            .enumerate()
+            .filter(|(_, op)| matches!(op, Op::Create { .. } | Op::CreateGroup(_)))
+            .collect();
+        let allocation_epochs: Vec<_> = entries
+            .iter()
+            .flat_map(|entry| entry.released_nodes.iter().chain(&entry.route_nodes))
+            .map(|node| {
+                let epochs: Vec<_> = creations
+                    .iter()
+                    .filter_map(|(epoch, op)| match op {
+                        Op::Create { node: created, .. } | Op::CreateGroup(created)
+                            if created == node =>
+                        {
+                            Some(*epoch)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(epochs.len(), 1, "{phase} node={node:?} epochs={epochs:?}");
+                (*node, epochs[0])
+            })
+            .collect();
+        let observe = |node: NodeId, phase: &str| {
+            let epoch = allocation_epochs
+                .iter()
+                .find(|(allocated, _)| *allocated == node)
+                .unwrap()
+                .1;
+            let ops = backend.ops();
+            let end = ops
+                .iter()
+                .enumerate()
+                .skip(epoch + 1)
+                .find_map(|(index, op)| match op {
+                    Op::Create { node: created, .. } | Op::CreateGroup(created)
+                        if *created == node =>
+                    {
+                        Some(index)
+                    }
+                    _ => None,
+                })
+                .unwrap_or(ops.len());
+            let events = &ops[epoch + 1..end];
+            let frees = events.iter().filter(|op| **op == Op::Free(node)).count();
+            let proofs = events.iter().filter(|op| **op == Op::Proof(node)).count();
+            let gates = events
+                .iter()
+                .filter(|op| {
+                    matches!(op,
+                        Op::Set { node: actual, param, value }
+                            if *actual == node && param == "gate" && *value == 0.0
+                    )
+                })
+                .count();
+            let queries = events
+                .iter()
+                .filter(|op| **op == Op::EndCheck(node))
+                .count();
+            let diagnostic = format!(
+                "phase={phase} backend={:p} node={node:?} epoch={epoch} F={frees} P={proofs} G={gates} Q={queries}",
+                Arc::as_ptr(&backend.state),
+            );
+            if let Some(proof) = events.iter().position(|op| *op == Op::Proof(node)) {
+                assert!(
+                    !events[proof + 1..].contains(&Op::Free(node)),
+                    "Free after matching Proof: {diagnostic}"
+                );
+            }
+            (epoch, (frees, proofs, gates), diagnostic)
+        };
+        let healthy_progress = |phase: &str| {
+            entries[0]
+                .released_nodes
+                .iter()
+                .chain(&entries[0].route_nodes)
+                .map(|node| {
+                    let (epoch, counts, diagnostic) = observe(*node, phase);
+                    let gates = usize::from(entries[0].released_nodes.contains(node));
+                    assert_eq!(counts, (1, 1, gates), "{diagnostic}");
+                    (*node, epoch, counts)
+                })
+                .collect::<Vec<_>>()
+        };
         voice_release_due().await;
         match fault {
             1 => {
@@ -3205,6 +3291,7 @@ async fn public_voice_gate_failure_and_due_free_barrier_timeout_reach_runtime_re
         let mut nodes = Vec::new();
         let mut audio = Vec::new();
         let mut control = Vec::new();
+        let mut healthy_before = None;
         if fault != 0 {
             let error = lifecycle_receipt(&mut runtime, &backend, &phase, &[prefix, node])
                 .await
@@ -3217,13 +3304,7 @@ async fn public_voice_gate_failure_and_due_free_barrier_timeout_reach_runtime_re
             assert!(error.contains(&node.raw().to_string()), "{error}");
             assert_eq!(runtime.state().read().await.retiring_voices.len(), 1);
             assert!(backend.ops().contains(&Op::Proof(prefix)), "{phase}");
-            for proven in entries[0]
-                .released_nodes
-                .iter()
-                .chain(&entries[0].route_nodes)
-            {
-                assert_eq!(group_stage_attempts(&backend, *proven), 1, "{phase}");
-            }
+            healthy_before = Some(healthy_progress(&format!("{phase}/before-probes")));
             let parent_present = backend
                 .state
                 .tree
@@ -3289,27 +3370,48 @@ async fn public_voice_gate_failure_and_due_free_barrier_timeout_reach_runtime_re
             );
         } else {
             retry.unwrap();
+            for (retired, _) in &allocation_epochs {
+                let (_, (frees, proofs, _), diagnostic) =
+                    observe(*retired, &format!("{phase}/due-retry"));
+                assert_eq!((frees, proofs), (1, 1), "{diagnostic}");
+            }
         }
+        let healthy_retry = healthy_progress(&format!("{phase}/retry"));
+        if fault == 0 {
+            healthy_before = Some(healthy_retry.clone());
+        }
+        assert_eq!(
+            healthy_before.as_ref().unwrap(),
+            &healthy_retry,
+            "healthy (node,epoch,(F,P,G)) changed on retry: {phase}"
+        );
         lifecycle_receipt(&mut runtime, &backend, &format!("{phase}/clean"), &[node])
             .await
             .unwrap();
+        let healthy_clean = healthy_progress(&format!("{phase}/clean"));
+        assert_eq!(
+            healthy_retry, healthy_clean,
+            "healthy (node,epoch,(F,P,G)) changed on clean receipt: {phase}"
+        );
         assert!(runtime.state().read().await.retiring_voices.is_empty());
         for entry in &entries {
             for retired in entry.released_nodes.iter().chain(&entry.route_nodes) {
                 assert!(backend.ops().contains(&Op::Proof(*retired)), "{phase}");
+                let (_, (frees, proofs, _), diagnostic) =
+                    observe(*retired, &format!("{phase}/terminal"));
+                assert_eq!(proofs, 1, "{diagnostic}");
+                if fault == 0 || *retired != node {
+                    assert_eq!(frees, 1, "{diagnostic}");
+                }
             }
         }
-        for proven in entries[0]
-            .released_nodes
-            .iter()
-            .chain(&entries[0].route_nodes)
-        {
-            assert_eq!(
-                group_stage_attempts(&backend, *proven),
-                1,
-                "prefix proof never repeated: {phase}"
-            );
-        }
+        let terminal_creations: Vec<_> = backend
+            .ops()
+            .into_iter()
+            .enumerate()
+            .filter(|(_, op)| matches!(op, Op::Create { .. } | Op::CreateGroup(_)))
+            .collect();
+        assert_eq!(creations, terminal_creations, "{phase}/terminal creations");
         // No probes were returned and no new backend allocations were created.
         // Each FIFO can contain only these retirement resources; that count
         // plus one exhausts it and exposes any duplicate, including held IDs.
