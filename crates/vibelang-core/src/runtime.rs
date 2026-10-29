@@ -6012,6 +6012,8 @@ mod tests {
     #[cfg(not(all(feature = "link", not(target_arch = "wasm32"))))]
     #[tokio::test]
     async fn test_public_reload_link_enable_without_support_fails_at_barrier() {
+        use crate::reload::ScriptState;
+
         let mut runtime = Runtime::new(MockBackend);
         let handle = runtime.handle();
         handle
