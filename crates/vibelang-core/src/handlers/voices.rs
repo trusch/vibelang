@@ -299,8 +299,10 @@ impl<B: Backend> VoicesHandler<B> {
             entry.requested_at = entry.requested_at.max(at.unwrap_or(now)).max(now);
         }
         let entry = &state.retiring_voices[index];
-        if !cfg!(target_arch = "wasm32")
-            && Instant::now().saturating_duration_since(entry.requested_at) < entry.grace
+        let now = Instant::now();
+        if now < entry.requested_at
+            || (!cfg!(target_arch = "wasm32")
+                && now.saturating_duration_since(entry.requested_at) < entry.grace)
         {
             return Ok(());
         }
