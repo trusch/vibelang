@@ -861,7 +861,6 @@ impl<B: Backend> VoicesHandler<B> {
         let (generation, transition) = {
             let mut state = self.state.write().await;
             let generation = bump_note_generation(&mut state, id, note);
-            state.voice_node_generations.insert(node_id, generation);
             if let Some(deadline) = at {
                 state
                     .midi_note_on_deadlines
@@ -1411,6 +1410,7 @@ impl<B: Backend> VoicesHandler<B> {
                 state.voice_node_onsets.insert(node_id, onset);
             }
             let generation = bump_note_generation(&mut state, id, note);
+            state.voice_node_generations.insert(node_id, generation);
 
             let voice = state.voices.get_mut(&id).ok_or(Error::VoiceNotFound(id))?;
             let old_node = voice.note_nodes.remove(&note);

@@ -65,6 +65,8 @@ use crate::traits::{
     Effects, Fades, Groups, Melodies, Patterns, Samples, Sequences, Sfz, Transport, Voices,
 };
 use crate::transport_snapshot::TransportSnapshot;
+#[cfg(feature = "midi")]
+use crate::types::MidiDeviceId;
 use crate::types::VoiceId;
 use crate::validation::Validate;
 use crate::{Error, Result};
