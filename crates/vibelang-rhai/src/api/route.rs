@@ -18,7 +18,7 @@
 use rhai::{CustomType, Dynamic, Engine, EvalAltResult, Position, TypeBuilder};
 use vibelang_core::handlers::{InputRouteSrc, ParamRouteTarget, RouteDest};
 use vibelang_core::reload::{ParamRouteConflict, ParamRouteKind};
-use vibelang_core::types::VoiceId;
+use vibelang_core::types::{GroupId, VoiceId};
 use vibelang_dsp::{
     get_effect_param_defaults, get_synthdef_outputs, get_synthdef_param_defaults, OutputPort,
     PortRate,
@@ -65,10 +65,12 @@ impl RouteHandle {
     /// A repeated `.to(g_a)` is deduplicated. If the port previously routed
     /// to `Main` or was `Muted`, the prior dest is cleared first — the
     /// variants are mutually exclusive (see [`crate::route`] module docs).
-    pub fn to(self, group: GroupHandle) -> Self {
+    /// Declared kr outputs are rejected before the route is installed.
+    pub fn to(self, group: GroupHandle) -> Result<Self, Box<EvalAltResult>> {
+        ensure_group_source("to", self.voice_id, &self.port_name)?;
         let group_id = context::get_or_create_group_id(&group.path);
         self.commit(RouteDest::Group(group_id));
-        self
+        Ok(self)
     }
 
     /// Install a route straight to the main hardware output (bus 0), bypassing
@@ -92,17 +94,21 @@ impl RouteHandle {
     ///
     /// Errors when the voice has no explicit group set (lives at the implicit
     /// root); the message points users at `.group("name")` on the voice or
-    /// `.to(group("name"))` on the route. Re-routing replaces the prior dest
-    /// (same `HashMap::insert` semantics as the other terminal verbs).
+    /// `.to(group("name"))` on the route. Like `.to(group)`, this adds a
+    /// deduplicated group destination and rejects declared kr outputs.
     pub fn to_current_group(self) -> Result<Self, Box<EvalAltResult>> {
-        let root_id = context::get_or_create_group_id("");
+        let group_id = self.current_group()?;
+        self.commit(RouteDest::Group(group_id));
+        Ok(self)
+    }
+
+    fn current_group(&self) -> Result<GroupId, Box<EvalAltResult>> {
+        ensure_group_source("to_current_group", self.voice_id, &self.port_name)?;
+        let root_id = context::get_group_id("");
         let voice_group =
             context::with_state(|state| state.voices.get(&self.voice_id).map(|v| v.group));
         match voice_group {
-            Some(gid) if gid != root_id => {
-                self.commit(RouteDest::Group(gid));
-                Ok(self)
-            }
+            Some(gid) if Some(gid) != root_id => Ok(gid),
             _ => Err(no_current_group_error(&self.port_name)),
         }
     }
@@ -569,6 +575,35 @@ fn source_synthdef_name(voice_id: VoiceId) -> String {
             .map(|v| v.synthdef.clone())
             .unwrap_or_default()
     })
+}
+
+fn ensure_group_source(
+    verb: &str,
+    source_id: VoiceId,
+    port: &str,
+) -> Result<(), Box<EvalAltResult>> {
+    let synth = source_synthdef_name(source_id);
+    // Unknown synthdefs retain the selector's legacy audio-port fallback.
+    let Some(outputs) = get_synthdef_outputs(&synth) else {
+        return Ok(());
+    };
+    match outputs.iter().find(|output| output.name == port) {
+        Some(output) if output.rate == PortRate::Kr => Err(Box::new(EvalAltResult::ErrorRuntime(
+            format!(
+                "{}() on port '{}' (synthdef '{}'): kr-rate control outputs cannot route to \
+                 audio groups. Use .to_param(target, \"param\") or \
+                 target.param(\"param\").modulate_by(source, \"{}\") for control routing, \
+                 or declare an ar-rate audio output with .output(...)",
+                verb, port, synth, port
+            )
+            .into(),
+            Position::NONE,
+        ))),
+        Some(_) => Ok(()),
+        None => Err(input_missing_source_port_error(
+            verb, port, &synth, &outputs,
+        )),
+    }
 }
 
 fn source_outputs_for_input_source(synth: &str) -> Vec<OutputPort> {
@@ -1055,9 +1090,9 @@ fn modulate_by_unknown_target_param_error(
 /// of `(voice_id, port_name)` pairs produced by
 /// [`Voice::outputs`](super::voice::Voice).
 ///
-/// Each terminal verb iterates the inner port list and installs the same
-/// destination per port. Replace semantics are inherited from the singular
-/// form (last call to `set_route` for a given `(voice, port)` wins).
+/// Group destinations validate every selected port before committing any
+/// route, then inherit the singular form's additive/deduplicated semantics.
+/// Main and Muted replace the destination for each selected port.
 #[derive(Debug, Clone, CustomType)]
 pub struct MultiRouteHandle {
     routes: Vec<RouteHandle>,
@@ -1068,12 +1103,17 @@ impl MultiRouteHandle {
         Self { routes }
     }
 
-    /// Install a route to the given group's mix bus for every listed port.
-    pub fn to(self, group: GroupHandle) -> Self {
+    /// Install a route to the given group's mix bus for every listed port,
+    /// rejecting declared kr outputs before installing any route.
+    pub fn to(self, group: GroupHandle) -> Result<Self, Box<EvalAltResult>> {
         for handle in self.routes.iter() {
-            handle.clone().to(group.clone());
+            ensure_group_source("to", handle.voice_id, &handle.port_name)?;
         }
-        self
+        let group_id = context::get_or_create_group_id(&group.path);
+        for handle in self.routes.iter() {
+            handle.commit(RouteDest::Group(group_id));
+        }
+        Ok(self)
     }
 
     /// Route every listed port straight to the main hardware output.
@@ -1094,12 +1134,16 @@ impl MultiRouteHandle {
 
     /// Route every listed port to the voice's currently configured group.
     ///
-    /// Errors via the same path as the singular form when the voice has no
-    /// explicit group; the first failing port short-circuits the iteration
-    /// (so a partial fan-out won't be silently committed before the error).
+    /// Validates every source rate and current group before committing any
+    /// route, returning the same errors as the singular form.
     pub fn to_current_group(self) -> Result<Self, Box<EvalAltResult>> {
-        for handle in self.routes.iter() {
-            handle.clone().to_current_group()?;
+        let groups = self
+            .routes
+            .iter()
+            .map(RouteHandle::current_group)
+            .collect::<Result<Vec<_>, _>>()?;
+        for (handle, group_id) in self.routes.iter().zip(groups) {
+            handle.commit(RouteDest::Group(group_id));
         }
         Ok(self)
     }
@@ -1290,6 +1334,288 @@ mod tests {
         register_effect_ir, register_synthdef_ir, register_synthdef_outputs, GraphIR, OutputPort,
         ParamSpec, PortRate,
     };
+
+    mod public_audio_routes {
+        use super::{
+            declare_ar_synthdef, declare_kr_synthdef, declare_synthdef_with_params,
+            register_synthdef_outputs, OutputPort, PortRate,
+        };
+        use crate::ScriptEngine;
+        use vibelang_core::handlers::{InputRouteSrc, ParamRouteTarget, RouteDest};
+        use vibelang_core::reload::ScriptState;
+        use vibelang_core::types::{GroupId, VoiceId};
+
+        fn setup(case: &str) -> (ScriptEngine, String) {
+            let synth = format!("public_audio_routes_{case}");
+            register_synthdef_outputs(
+                synth.clone(),
+                [
+                    ("dry", PortRate::Ar),
+                    ("wet", PortRate::Ar),
+                    ("motion", PortRate::Kr),
+                    ("edge", PortRate::Tr),
+                    ("fresh", PortRate::Ar),
+                ]
+                .into_iter()
+                .map(|(name, rate)| OutputPort {
+                    name: name.to_string(),
+                    channels: 1,
+                    rate,
+                })
+                .collect(),
+            );
+            declare_synthdef_with_params(&synth, &["cutoff", "bend", "gate", "audio"]);
+            let prefix = format!(
+                r#"
+                let bus = group("bus");
+                let send = group("send");
+                let source = voice("source").synth("{synth}").group("bus");
+                let target = voice("target").synth("{synth}").param("cutoff", 200.0);
+                source.output("dry").to(bus);
+                source.output("wet").mute();
+                source.output("motion").mute();
+                "#
+            );
+            (ScriptEngine::new(), prefix)
+        }
+
+        fn voice_id(state: &ScriptState, name: &str) -> VoiceId {
+            *state
+                .voices
+                .iter()
+                .find(|(_, voice)| voice.name == name)
+                .unwrap()
+                .0
+        }
+
+        fn group_id(state: &ScriptState, name: &str) -> GroupId {
+            *state
+                .groups
+                .iter()
+                .find(|(_, group)| group.name == name)
+                .unwrap()
+                .0
+        }
+
+        fn caught(operation: &str) -> String {
+            format!(
+                r#"
+                let rejected = false;
+                try {{ {operation}; }} catch (error) {{ rejected = true; }}
+                if !rejected {{ throw "invalid route was accepted"; }}
+                target.param("cutoff", 700.0);
+                "#
+            )
+        }
+
+        fn assert_rejected_without_mutation(
+            engine: &mut ScriptEngine,
+            prefix: &str,
+            operation: &str,
+            diagnostic: &str,
+        ) {
+            let good = engine.execute(prefix).unwrap();
+            let error = engine
+                .execute(&format!("{prefix}\n{operation};"))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(diagnostic), "{operation}: {error}");
+            let after = engine
+                .execute(&format!("{prefix}\n{}", caught(operation)))
+                .unwrap();
+            assert_eq!(after.routes, good.routes, "{operation}");
+            assert_eq!(after.route_order, good.route_order, "{operation}");
+            assert_eq!(after.input_routes, good.input_routes);
+            assert_eq!(after.param_routes_set, good.param_routes_set);
+            assert_eq!(after.param_routes_bend, good.param_routes_bend);
+            assert_eq!(after.param_routes_trigger, good.param_routes_trigger);
+            let target = voice_id(&after, "target");
+            assert_eq!(good.voices[&target].params["cutoff"], 200.0);
+            assert_eq!(after.voices[&target].params["cutoff"], 700.0);
+            let recovered = engine.execute(prefix).unwrap();
+            assert_eq!(recovered.routes, good.routes);
+            assert_eq!(recovered.route_order, good.route_order);
+        }
+
+        #[test]
+        fn declared_kr_group_routes_reject_before_singular_or_plural_mutation() {
+            let (mut engine, prefix) = setup("reject_kr");
+            for operation in [
+                r#"source.output("motion").to(send)"#,
+                "source.output(2).to(send)",
+                r#"source.outputs(["dry", "wet", "motion"]).to(send)"#,
+                r#"source.outputs(["fresh", 2]).to(send)"#,
+                r#"source.outputs([2, "dry"]).to(send)"#,
+                r#"source.output("motion").to_current_group()"#,
+                "source.output(2).to_current_group()",
+                r#"source.outputs(["dry", 1, "motion"]).to_current_group()"#,
+                r#"source.outputs(["fresh", 2]).to_current_group()"#,
+                r#"source.outputs([2, "dry"]).to_current_group()"#,
+            ] {
+                assert_rejected_without_mutation(&mut engine, &prefix, operation, "kr-rate");
+            }
+            let error = engine
+                .execute(&format!("{prefix} source.output(2).to(send);"))
+                .unwrap_err()
+                .to_string();
+            for context in [
+                "motion",
+                "public_audio_routes_reject_kr",
+                "audio groups",
+                "to_param",
+                ".output(...)",
+            ] {
+                assert!(error.contains(context), "{error}");
+            }
+        }
+
+        #[test]
+        fn ar_fanout_deduplicates_and_main_muted_replace_selected_destinations() {
+            let (mut engine, mut script) = setup("ar_fanout");
+            script.push_str(r#"source.output("dry").to(bus).to(send).to(bus);"#);
+            let singular = engine.execute(&script).unwrap();
+            let source = voice_id(&singular, "source");
+            let groups = vec![
+                RouteDest::Group(group_id(&singular, "bus")),
+                RouteDest::Group(group_id(&singular, "send")),
+            ];
+            assert_eq!(singular.routes[&(source, "dry".into())], groups);
+            script.push_str(r#"source.outputs(["dry", 1]).to(bus).to(send).to(bus);"#);
+            let fanout = engine.execute(&script).unwrap();
+            for port in ["dry", "wet"] {
+                assert_eq!(fanout.routes[&(source, port.into())], groups);
+            }
+            for (operation, destination) in [
+                (r#"source.outputs([0, "wet"]).to_main();"#, RouteDest::Main),
+                (r#"source.outputs(["dry", 1]).mute();"#, RouteDest::Muted),
+            ] {
+                script.push_str(operation);
+                let state = engine.execute(&script).unwrap();
+                for port in ["dry", "wet"] {
+                    assert_eq!(
+                        state.routes[&(source, port.into())],
+                        vec![destination.clone()]
+                    );
+                }
+            }
+            script.push_str(
+                r#"source.outputs(["dry", 1]).to_current_group().to(send).to_current_group();"#,
+            );
+            let restored = engine.execute(&script).unwrap();
+            for port in ["dry", "wet"] {
+                assert_eq!(restored.routes[&(source, port.into())], groups);
+            }
+        }
+
+        #[test]
+        fn unknown_port_selection_preserves_existing_routes_and_later_edits() {
+            let (mut engine, prefix) = setup("unknown_port");
+            for (operation, diagnostic) in [
+                (r#"source.output("missing").to(send)"#, "missing"),
+                (r#"source.outputs(["dry", "missing"]).to(send)"#, "missing"),
+                ("source.output(99).to_current_group()", "99"),
+                (r#"source.outputs(["dry", 99]).to_current_group()"#, "99"),
+            ] {
+                assert_rejected_without_mutation(&mut engine, &prefix, operation, diagnostic);
+            }
+        }
+
+        #[test]
+        fn selected_handles_validate_current_synthdef_before_any_group_commit() {
+            let (mut engine, prefix) = setup("retarget");
+            for (synth, diagnostic) in [
+                ("public_audio_routes_retarget_kr", "kr-rate"),
+                ("public_audio_routes_retarget_missing", "wet"),
+            ] {
+                if diagnostic == "kr-rate" {
+                    declare_kr_synthdef(synth, &["dry", "wet"]);
+                } else {
+                    declare_ar_synthdef(synth, &["dry"]);
+                }
+                let prefix = format!(
+                    r#"{prefix}
+                    let selected = source.outputs(["dry", "wet"]);
+                    source.synth("{synth}");
+                    "#
+                );
+                for operation in ["selected.to(send)", "selected.to_current_group()"] {
+                    assert_rejected_without_mutation(&mut engine, &prefix, operation, diagnostic);
+                }
+            }
+        }
+
+        #[test]
+        fn rejected_group_route_retains_cv_trigger_and_audio_input_contracts() {
+            let (mut engine, prefix) = setup("param_contracts");
+            let script = format!(
+                r#"{prefix}
+                {}
+                source.output("motion").to_param(target, "cutoff").scale(2.0).offset(3.0);
+                target.param("bend").modulate_by(source, "motion");
+                source.output("edge").to_trigger(target, "gate");
+                source.output("dry").to_param_audio(target, "audio");
+                target.input("carrier").from(source, "dry");
+                source.output("dry").to_input(target, "other");
+                "#,
+                caught(r#"source.outputs(["dry", "motion"]).to(send)"#),
+            );
+            let state = engine.execute(&script).unwrap();
+            let source = voice_id(&state, "source");
+            let target_id = voice_id(&state, "target");
+            let target = ParamRouteTarget::Voice(target_id);
+            assert_eq!(
+                state.param_routes_set[&(source, "motion".into())],
+                vec![(target, "cutoff".into())]
+            );
+            assert_eq!(
+                state.param_routes_set[&(source, "dry".into())],
+                vec![(target, "audio".into())]
+            );
+            assert_eq!(
+                state.param_routes_bend[&(source, "motion".into())],
+                vec![(target, "bend".into())]
+            );
+            assert_eq!(
+                state.param_routes_trigger[&(source, "edge".into())],
+                vec![(target, "gate".into())]
+            );
+            assert_eq!(
+                state.routes[&(source, "motion".into())],
+                vec![RouteDest::Muted]
+            );
+            assert_eq!(
+                state.param_route_set_shaping[&(source, "motion".into(), target, "cutoff".into())],
+                (2.0, 3.0)
+            );
+            assert_eq!(state.input_routes.len(), 2);
+            for port in ["carrier", "other"] {
+                assert_eq!(
+                    state.input_routes[&(target_id, port.into())],
+                    vec![InputRouteSrc::Voice(source, "dry".into())]
+                );
+            }
+        }
+
+        #[test]
+        fn unseen_synthdef_retains_legacy_audio_output_routing() {
+            let synth = "public_audio_routes_unseen_synthdef";
+            assert!(vibelang_dsp::get_synthdef_outputs(synth).is_none());
+            let mut engine = ScriptEngine::new();
+            let state = engine
+                .execute(&format!(
+                    r#"
+                let bus = group("legacy");
+                let source = voice("source").synth("{synth}").group("legacy");
+                source.output("out").to(bus).to_main().mute().to_current_group();
+                "#
+                ))
+                .unwrap();
+            assert_eq!(
+                state.routes[&(voice_id(&state, "source"), "out".into())],
+                vec![RouteDest::Group(group_id(&state, "legacy"))]
+            );
+        }
+    }
 
     fn with_test_context<F: FnOnce()>(f: F) {
         context::init_context();
