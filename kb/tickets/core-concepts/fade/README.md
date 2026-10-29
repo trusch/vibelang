@@ -40,11 +40,20 @@ let filter_sweep = fade("filter_sweep")
 - `.from(value)` — start value
 - `.to(value)` — end value
 - `.over_bars(n)` — duration in bars
-- `.apply()` — activate
+- `.apply()` — return the builder without publishing or starting it
+- `.start()` — publish and request a standalone fade
+
+`.over_bars(n)` takes an integer and resolves current meter at standalone
+start or containing Sequence publication: one bar is 3 quarter-note beats in
+3/4 or 6/8, and 4 in 4/4. `.over(beats)` sets an explicit beat duration.
 
 ## Usage in Sequences
 
 Place fades in sequence clips to synchronize with other elements:
+
+The `.apply()` above is optional for this use; the containing sequence
+publishes the fade config. Its range start positions the fade, and
+`.over_bars()` determines its duration (the range end does not trim it).
 
 ```rhai
 sequence("seq")

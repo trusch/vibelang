@@ -31,8 +31,12 @@ sequence("drums_seq")
 
 - `sequence("name")` — create with unique name
 - `.loop_bars(n)` — set total length in bars (loop point)
-- `.clip(range, element)` — place pattern/melody/fade in a time range
-- `.start()` — start the sequence
+- `.clip(range, element)` — validate and place Pattern, Melody, Fade or child Sequence content
+- `.apply()` — publish the Sequence and return its builder, preserving playback intent
+- `.start()` — publish/start the Sequence; returns unit `()`
+
+Pattern/Melody/child Sequence values publish at the clip call. Fade configs
+publish with their containing Sequence.
 
 ## Time Ranges
 
@@ -43,8 +47,18 @@ Use `bars()` helper with range operator `..`:
 bars(8)..bars(16)     // bar 8 to 16
 ```
 
-## Important Rule
+Endpoints are quarter-note beats; fractional values are preserved to
+1/65536-beat precision. `bars(n)` evaluates immediately in the current meter
+(`numerator * 4 / denominator` beats/bar). `.loop_bars()` resolves meter at
+Sequence publication. Unsupported operands/ranges raise checked script errors.
+
+## Playback intent
 
 - Pattern/melody with `.start()` → plays immediately, loops forever
-- Pattern/melody without `.start()` → controlled by sequence
-- Never use both on the same pattern/melody
+- Pattern/melody supplied to `.clip()` → published without separate `.apply()` or `.start()`
+- Clip publication preserves existing independent playback intent; avoid starting clip content independently when the sequence should control it
+
+Named lookup after apply/start retains all clips and loop intent within this
+evaluation. It returns a value snapshot, so publishing an older retained builder
+can overwrite newer named state. See the complete
+[meter recipe and clip contract](../../api-reference/sequence-api/README.md).

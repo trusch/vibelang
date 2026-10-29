@@ -14,7 +14,7 @@
   },
   {
     "name": "set_time_signature",
-    "description": "Set the time signature (numerator and denominator).",
+    "description": "Set authored meter: one bar = numerator * 4 / denominator quarter-note beats (3/4 and 6/8 both mean 3). Retained bar intent resolves at publication or Pattern length-read time; published configs and explicit Link quantum are not rewritten automatically.",
     "signature": "set_time_signature(numerator: int, denominator: int)",
     "example": "set_time_signature(4, 4);\nset_time_signature(3, 4);"
   },
@@ -56,25 +56,25 @@
   },
   {
     "name": "voice",
-    "description": "Create a voice builder for a synth or sample voice. Voices are used with patterns and melodies to generate sound. Returns a Voice that can be configured with builder methods.",
+    "description": "Create a native authoring voice. Named source declarations publish; setters on a declared voice refresh and publish current authored config. Incomplete pre-source builders stay local. This is not a stable v2 Ref.",
     "signature": "voice(name: string) -> Voice",
     "example": "let kick = voice(\"kick\")\n    .on(\"kick_909\")     // Use synthdef, sample, or SFZ\n    .poly(1)             // Polyphony\n    .gain(db(-6));       // Volume"
   },
   {
     "name": "pattern",
-    "description": "Create a rhythmic pattern builder. Patterns trigger voices at specified beat positions using step notation. Supports bar separators (|), velocity tokens (x, X, 0-9), and hold tokens (-).",
+    "description": "Create a Pattern value or clone its last published snapshot in this evaluation. Content setters edit the returned value; apply/start/launch or Sequence.clip publishes it. Older copies can overwrite newer named content. Inferred bars use current meter at publication or length-read time.",
     "signature": "pattern(name: string) -> Pattern",
     "example": "// Basic 4-on-floor kick\npattern(\"kick\").on(kick).step(\"x...x...x...x...\").start();\n\n// With bar separators and velocity\npattern(\"hat\").on(hat).step(\"x.x.x.x. | X.x.X.x.\").start();\n\n// Euclidean rhythm\npattern(\"perc\").on(perc).euclid(5, 8).start();"
   },
   {
     "name": "melody",
-    "description": "Create a melodic sequence builder. Melodies play notes at specified pitches with optional durations. Supports note names (C4, F#3), bar separators (|), rests (.), and hold tokens (-) for sustain.",
+    "description": "Create a Melody value or clone its last published snapshot in this evaluation, including after start. Content setters edit the returned value; apply/start/launch or Sequence.clip publishes it. Pitches parse at notes() time; implicit string-note bars scale to meter at publication.",
     "signature": "melody(name: string) -> Melody",
-    "example": "// Simple bass line with bar separators\nmelody(\"bass\").on(bass)\n    .notes(\"E1 - - - | G1 - - - | E1 - - - | D1 - E1 -\")\n    .start();\n\n// With scale and transposition\nmelody(\"lead\").on(lead)\n    .scale(\"minor\")\n    .root(\"E\")\n    .notes([\"C4\", \"E4\", \"G4\", \"B4\"])\n    .gate(0.5)\n    .transpose(12)\n    .start();"
+    "example": "melody(\"bass\").on(bass).notes(\"E1 - - - | G1 - - -\").start();\nmelody(\"bass\").transpose(12).start(); // retains voice and notes\nmelody(\"arp\").on(lead).notes([60, 64, 67, 71]).start();"
   },
   {
     "name": "sequence",
-    "description": "Create a sequence builder for arranging patterns, melodies, and fades over time. Sequences allow complex arrangements by clipping sources into time ranges.",
+    "description": "Create a Sequence value or clone its last published snapshot in this evaluation, including after start. clip publishes supplied Pattern/Melody/child Sequence values immediately; apply/start publishes this sequence. start/launch return unit (), not the builder.",
     "signature": "sequence(name: string) -> Sequence",
     "example": "sequence(\"intro\").loop_bars(16).clip(0..bars(8), kick_pattern).start();"
   },
@@ -92,15 +92,15 @@
   },
   {
     "name": "fx",
-    "description": "Create an effect in the current group's FX chain. Effects process audio from the group using defined synthdefs.",
+    "description": "Prepare an effect builder for the current group. synth/param edit the local value; explicit apply registers the effect and attaches it to the group.",
     "signature": "fx(name: string) -> Fx",
     "example": "fx(\"reverb\").synth(\"reverb\").param(\"mix\", 0.3).apply();"
   },
   {
     "name": "fade",
-    "description": "Create a parameter fade builder for smooth transitions. Can target groups, voices, patterns, melodies, or effects.",
+    "description": "Prepare a fade targeting a group, voice, or effect. apply only returns its value. start publishes a standalone fade; a containing Sequence publishes its fade clips. Bar duration resolves at that publication boundary.",
     "signature": "fade(name: string) -> FadeBuilder",
-    "example": "// Fade group volume\nfade(\"intro_fade\")\n    .on_group(\"Drums\")\n    .param(\"amp\")\n    .from(db(-20))\n    .to(db(0))\n    .over_bars(8)\n    .start();\n\n// Fade effect parameter\nfade(\"filter_sweep\")\n    .on_effect(\"moog\")\n    .param(\"cutoff\")\n    .from(200.0)\n    .to(8000.0)\n    .over(\"4bar\")\n    .start();"
+    "example": "fade(\"intro_fade\").on_group(\"Drums\").param(\"amp\")\n    .from(db(-20)).to(db(0)).over_bars(8).start();\nfade(\"filter_sweep\").on_effect(\"moog\").param(\"cutoff\")\n    .from(200.0).to(8000.0).over_bars(4).start();"
   },
   {
     "name": "midi_device",
@@ -141,7 +141,7 @@
   },
   {
     "name": "bars",
-    "description": "Convert bars to beats using the authored time signature.",
+    "description": "Convert bars to quarter-note beats immediately at this call site using numerator * 4 / denominator. 3/4 and 6/8 each give bars(1) == 3. Returned numeric clip endpoints do not change with later meter edits.",
     "signature": "bars(count: float | int) -> float",
     "example": "let beats = bars(4);"
   },
@@ -213,7 +213,7 @@
   },
   {
     "name": "step",
-    "description": "[Pattern/Melody] Set the step pattern string. Supports bar separators (|), velocity (x/X/0-9), holds (-), and rests (.).",
+    "description": "[Pattern] Set local step notation. Each nonempty | part fills one inferred current-meter bar; spaces aid readability. Explicit len overrides and scales the whole pattern.",
     "signature": ".step(pattern: string) -> Self",
     "example": "pattern(\"kick\").on(kick).step(\"x...x...x...x...\");\npattern(\"hat\").on(hat).step(\"x.x.x.x. | X.x.X.x.\");"
   },
@@ -225,7 +225,7 @@
   },
   {
     "name": "len",
-    "description": "[Pattern/Melody] Set the loop length in beats. If not specified, inferred from pattern.",
+    "description": "[Pattern/Melody] Explicit beat-valued loop length. Pattern scales all step positions regardless of setter order; Melody changes its loop length without scaling string-note bars.",
     "signature": ".len(beats: float) -> Self",
     "example": "pattern(\"kick\").on(kick).step(\"x...\").len(4.0).start();\nmelody(\"bass\").on(bass).notes(\"C2 E2 G2\").len(8.0).start();"
   },
@@ -243,20 +243,20 @@
   },
   {
     "name": "apply",
-    "description": "[Pattern/Melody/Sequence/Fx/FadeBuilder] Register without starting playback. Required before use in sequences.",
+    "description": "[Pattern/Melody/Sequence] Publish the complete builder for same-evaluation named lookup, preserving independent playback intent. Sequence.clip already publishes supplied content. [Fx] Required registration with the owning group. [FadeBuilder] Returns the value without publication or playback.",
     "signature": ".apply() -> Self",
     "example": "let kick_pat = pattern(\"kick\").on(kick).step(\"x...\").apply();\nsequence(\"main\").clip(0..bars(4), kick_pat).start();\nfx(\"reverb\").synth(\"reverb\").param(\"room\", 0.5).apply();"
   },
   {
     "name": "start",
-    "description": "[Pattern, Melody, Sequence, Fade] Start the authored entity.",
-    "signature": ".start() -> Self",
-    "example": "pattern(\"kick\").on(kick).step(\"x...\").start();\nsequence(\"intro\").loop_bars(16).clip(...).start();"
+    "description": "[Pattern/Melody/Sequence] Publish the complete named snapshot and request playback. Pattern/Melody return their builder; Sequence returns unit (). [Fade] Publish and request a standalone fade, returning its builder. Lookup is authored state, not a live runtime read.",
+    "signature": ".start() -> Self | unit",
+    "example": "let s = sequence(\"intro\").loop_bars(2).clip(0..bars(2), kick_pattern);\ns.start(); // retain s before calling; start returns unit"
   },
   {
     "name": "launch",
-    "description": "[Pattern/Melody] Ensure the pattern/melody is playing. Idempotent - safe to call multiple times.",
-    "signature": ".launch()",
+    "description": "[Pattern/Melody/Fade] Alias of start, returning the builder. [Sequence] Deprecated start alias, returning unit (). Does not add a scheduled-launch contract.",
+    "signature": ".launch() -> Self | unit",
     "example": "kick_pattern.launch();"
   },
   {
@@ -267,9 +267,9 @@
   },
   {
     "name": "notes",
-    "description": "[Melody] Set the notes to play. Accepts string with bar separators or array of note names.",
+    "description": "[Melody] Add string notation or numeric MIDI notes/chords. Set root/scale before notes: pitches parse now. String | parts fill bars that scale at publication; [gate=value] is an explicit beat duration. Arrays of note-name strings are unsupported.",
     "signature": ".notes(notes: string | Array) -> Melody",
-    "example": "melody(\"bass\").on(bass).notes(\"E1 - - - | G1 - - - | E1 - - -\").start();\nmelody(\"arp\").on(synth).notes([\"C4\", \"E4\", \"G4\", \"B4\"]).start();"
+    "example": "melody(\"bass\").on(bass).notes(\"E1 - - - | G1 - - -\").start();\nmelody(\"arp\").on(lead).notes([60, 64, 67, 71]).start();"
   },
   {
     "name": "scale",
@@ -285,9 +285,9 @@
   },
   {
     "name": "gate",
-    "description": "[Melody] Set the gate duration for all notes (0.0-1.0 of note length).",
+    "description": "[Melody] Set the duration ratio used by subsequent numeric-array notes at notes() call time. String notation uses token/tie durations and explicit [gate=beats] overrides.",
     "signature": ".gate(duration: float) -> Melody",
-    "example": "melody(\"staccato\").on(synth).notes(\"C4 E4 G4\").gate(0.3).start();\nmelody(\"legato\").on(synth).notes(\"C4 E4 G4\").gate(0.95).start();"
+    "example": "melody(\"staccato\").on(lead).gate(0.3).notes([60, 64, 67]).start();\nmelody(\"legato\").on(lead).notes(\"C4[gate=0.8] E4[gate=0.8]\").start();"
   },
   {
     "name": "transpose",
@@ -297,9 +297,9 @@
   },
   {
     "name": "loop_bars",
-    "description": "[Sequence] Set the loop length in bars (4 beats per bar in 4/4).",
-    "signature": ".loop_bars(bars: float) -> Sequence",
-    "example": "sequence(\"verse\").loop_bars(16).clip(...).start();"
+    "description": "[Sequence] Retain loop length in bars until publication, using numerator * 4 / denominator quarter-note beats per bar. Existing numeric clip endpoints do not rescale.",
+    "signature": ".loop_bars(bars: float | int) -> Sequence",
+    "example": "sequence(\"verse\").loop_bars(2).clip(0..bars(2), kick_pattern).start();"
   },
   {
     "name": "loop_beats",
@@ -309,7 +309,7 @@
   },
   {
     "name": "clip",
-    "description": "[Sequence] Add a clip that loops within the time range. Use with bars() for ranges.",
+    "description": "[Sequence] Checked numeric half-open range: finite 0 <= start < end, at 1/65536-beat precision. Invalid operands/ranges error before content publication or insertion. Publishes supplied Pattern/Melody/child Sequence values without separately starting them. Fade duration and child loop length determine their own duration; range end only trims Pattern/Melody activity.",
     "signature": ".clip(range: Range, source: Pattern|Melody|Fade|Sequence) -> Sequence",
     "example": "sequence(\"main\").loop_bars(16)\n    .clip(0..bars(8), kick_pattern)\n    .clip(bars(4)..bars(16), bass_melody)\n    .start();"
   },
@@ -351,14 +351,14 @@
   },
   {
     "name": "over",
-    "description": "[FadeBuilder/FadeHandle/ParamFadeBuilder/SceneMorph] Set the duration of the fade. Accepts beats or time strings.",
-    "signature": ".over(duration: float | string) -> Self",
-    "example": "fade(\"slow\").on_group(\"Pad\").param(\"amp\").to(1).over(16.0).start();\nfade(\"fast\").on_effect(\"filter\").param(\"cutoff\").to(8000).over(\"2bar\").start();"
+    "description": "[FadeBuilder] Set an explicit duration in quarter-note beats; unaffected by later meter changes.",
+    "signature": ".over(duration: float) -> FadeBuilder",
+    "example": "fade(\"slow\").on_group(\"Pad\").param(\"amp\").to(1.0).over(16.0).start();\nfade(\"fast\").on_effect(\"filter\").param(\"cutoff\").to(8000.0).over_bars(2).start();"
   },
   {
     "name": "over_bars",
-    "description": "[FadeBuilder] Set the duration in bars.",
-    "signature": ".over_bars(bars: float) -> FadeBuilder",
+    "description": "[FadeBuilder] Retain integer bar duration until standalone start or containing Sequence publication. One bar is numerator * 4 / denominator quarter-note beats.",
+    "signature": ".over_bars(bars: int) -> FadeBuilder",
     "example": "fade(\"intro\").on_group(\"Drums\").param(\"amp\").from(db(-20)).to(db(0)).over_bars(8).start();"
   },
   {

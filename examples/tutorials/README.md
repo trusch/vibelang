@@ -41,6 +41,60 @@ Natural continuation after the core course:
 | 22 | [Sample Playback](22_sample_playback.vibe) | intermediate | 6 min | Load audio files and play them back with pitch, slicing, and warp |
 | 23 | [SFZ Instruments](23_sfz_instruments.vibe) | intermediate | 5 min | Play multi-sampled instruments from .sfz files (experimental — see the caveat in the file) |
 
+## Native authoring recipes
+
+Use these complete scripts as inputs for independent integration verification.
+All observations below are **expected from source and UNRUN**, including the
+edited tutorials. They do not replace runtime/backend checks or release review.
+
+| Complete script | Expected authored state | Runtime/backend observations to verify |
+|---|---|---|
+| [README named-lookup recipe](../../README.md#publishing-and-named-lookup) | One `line` Melody, still targeting `lead`; final MIDI notes 67/69 at beats 0/2, length 4. Publishing `original` restores the older full snapshot before the final edit. | Final G4/A4 triggers on the same lead; intermediate same-evaluation publications are not a performance of successive phrases. |
+| [02_first_melody.vibe](02_first_melody.vibe) | `bassline` retains its voice and four bars (16 beats); transpose after start yields MIDI 52/55/57/55 at 0/4/8/12. | Bass triggers E3/G3/A3/G3 on the retained bass voice alongside drums. |
+| [12_sequences.vibe](12_sequences.vibe) | 6/8 means 3 beats/bar: three 3-beat Patterns; arrangement length 12, intervals hat 0.5..12, kick 3..12, snare 6..12. Only the arrangement has independent playback intent. Lookup after start retains all clips. | Sequence activates hats, then kick, then snare at the authored boundaries; fractional start survives scheduling. |
+| [13_fades.vibe](13_fades.vibe) | One registered `filter` Fx; 8-beat A3 Melody with explicit 0.8-beat durations; 32-beat arrangement with two 16-beat Fade clips at 0/16. Fade `.apply()` creates no standalone playing fades. | Filter cutoff opens from 200 to 4000 then closes to 200 across the two halves; Melody triggers continue through the group effect. |
+| [Meter/publication recipe](../../kb/tickets/api-reference/sequence-api/README.md#meter-and-publication-recipe) | Drafts made in 4/4 publish under 6/8: 3-beat Pattern/Melody/child/Fade, 6-beat parent, fixed 0.5..6 Pattern interval and explicit 0.25-beat note duration. | Nested Melody emits MIDI 60/62 on lead at local offsets 0/1.5; kicks and amp fade follow the arrangement. |
+| Checked-input script below | Three caught errors; `checked` retains one 0.5..3.5 clip. `not_published` is absent; integral iteration yields `[0, 1, 2]`. | Valid kick content still materializes and triggers when the sequence starts; rejected calls add no runtime clips. |
+
+```rhai
+import "stdlib/drums/kicks/kick_808.vibe";
+set_tempo(120);
+set_time_signature(6, 8);
+let kick = voice("kick").synth("kick_808").gain(db(-12));
+let p = pattern("pulse").on(kick).step("x...");
+let s = sequence("checked").loop_beats(6.0).clip(0.5..3.5, p).apply();
+let rejected = 0;
+try { s = s.clip(0..3, 42); }
+catch (err) { rejected += 1; print(err); } // pass a musical builder
+try { s = s.clip(3..3, pattern("not_published").step("xx")); }
+catch (err) { rejected += 1; print(err); } // require start < end
+try { s = s.clip([0, 3], p); }
+catch (err) { rejected += 1; print(err); } // require numeric start..end
+if rejected != 3 { throw "expected three checked clip errors"; }
+let indices = [];
+for i in 0.0..3.0 { indices.push(i); }
+if indices != [0, 1, 2] { throw "integral range iteration changed"; }
+s.start();
+```
+
+The errors include `sequence.clip()` and actionable guidance: supported
+Pattern/Melody/Fade/Sequence operands, finite `0 <= start < end` intervals,
+or numeric half-open range syntax. Fractional ranges retain 1/65536-beat
+precision; ranges that collapse at that precision reject. Integral ranges
+retain integer iteration; fractional ranges are clip carriers, not integer
+iterators. `.clip()` validates before publishing supplied content or appending
+the clip. Argument expressions can publish their own changes before that call;
+there is no whole-script rollback.
+
+The public bindings/terminals are in `crates/vibelang-rhai/src/api/`
+`{pattern,melody,sequence,helpers}.rs`; runtime activation is in
+`crates/vibelang-core/src/handlers/sequences.rs`. These recipes complement the
+existing `sequence_clip_rhai_surface`, `pattern_builder_rhai_surface` and
+`effective_authoring_integration` suites; execution on this successor is UNRUN.
+Verify complete scripts through
+ScriptEngine and Runtime/backend observations after execution is separately
+admitted; construction-only assertions do not establish playback.
+
 ## Advanced: Script Extensions
 
 Default-feature CLI builds enable filesystem, exec and networking for local

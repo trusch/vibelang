@@ -34,12 +34,16 @@ define_group("Bass", || {
     // Sharps/flats: C#, Db, F#, Bb, etc.
     // . = rest
     // - = hold (tie) previous note
-    // | = bar line (just for readability)
+    // | = bar separator: each part fills one bar in the current meter
 
     melody("bassline")
         .on(bass)
         .notes("E2 - - . | G2 - . . | A2 - - . | G2 - . .")
         .start();
+
+    // Same-evaluation lookup retains the started voice, notes and four-bar loop.
+    // This publishes the edited value; a setter alone would remain local.
+    melody("bassline").transpose(12).start();
 });
 
 // ============================================================
@@ -50,6 +54,11 @@ define_group("Bass", || {
 //   -  = hold the note
 //   -  = keep holding
 //   .  = rest (note ends)
+//
+// Final published bassline is one octave higher: E3, G3, A3, G3.
+// Named lookup returns a snapshot, not a live Ref. Publishing an older
+// retained builder can overwrite these edits. Registries reset on evaluation.
+// Expected from source; this candidate tutorial remains UNRUN.
 //
 // TRY THIS:
 // - Different bass: "acid_303_classic", "bass_sub", "bass_funk"

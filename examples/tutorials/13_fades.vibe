@@ -16,9 +16,9 @@ define_group("Synth", || {
     // A steady repeating note - easier to hear filter changes
     let melody_pat = melody("lead_mel")
         .on(lead)
-        .notes("A3 A3 A3 A3 | A3 A3 A3 A3")
-        .gate(0.8)
-        .apply();
+        .notes("A3[gate=0.8] A3[gate=0.8] A3[gate=0.8] A3[gate=0.8] | " +
+               "A3[gate=0.8] A3[gate=0.8] A3[gate=0.8] A3[gate=0.8]")
+        .apply(); // publishes Melody without starting it independently
 
     // Add a filter effect with low initial cutoff
     fx("filter")
@@ -26,7 +26,7 @@ define_group("Synth", || {
         .param("cutoff", 200.)
         .param("resonance", 2.0)
         .param("mix", 1.0)
-        .apply();
+        .apply(); // required: registers the effect with this group
 
     // --------------------------------------------------------
     // FILTER SWEEP WITH CURVES
@@ -40,7 +40,7 @@ define_group("Synth", || {
         .to(4000.0)
         .over_bars(4)
         .curve("ease_in")  // Slow start, accelerates
-        .apply();
+        .apply(); // optional: Fade.apply only returns the value
 
     // Close the filter with ease-out (fast start, slow end)
     // Perfect for fade-outs - starts moving quickly, then settles
@@ -56,6 +56,8 @@ define_group("Synth", || {
     // --------------------------------------------------------
     // USE FADES IN SEQUENCES
     // --------------------------------------------------------
+    // This sequence publishes the Fade configs; Fade.apply alone does not.
+    // over_bars resolves meter here (4/4: four bars = 16 beats).
     sequence("arrangement")
         .loop_bars(8)
         .clip(0..bars(8), melody_pat)

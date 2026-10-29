@@ -119,7 +119,9 @@ vibe run --link hello.vibe
 or put `link(true);` in the script. Turn on Ableton Link in Bitwig
 (Settings → Synchronization, plus Link start/stop) and tempo, bar phase
 and play/stop follow whichever side changes them last. `link_quantum(4)`
-sets the bar length used for phase alignment; `GET /transport` reports
+sets an explicit phase grid of four quarter-note beats, independently of
+`set_time_signature`. Choose `link_quantum(3)` for one bar in 3/4 or 6/8;
+`GET /transport` reports
 `link: {enabled, peers, quantum}`. Details, Bitwig setup and
 troubleshooting: [kb/link-howto.md](kb/link-howto.md).
 
@@ -150,6 +152,40 @@ the script runs.
 <br>
 
 ## 📖 Language Overview
+
+### Publishing and named lookup
+
+Native authoring has family-specific publication boundaries:
+
+| Family | When authored state changes | Terminal return value |
+|---|---|---|
+| Voice | Named source declarations publish; setters on a declared voice refresh and publish current authored config. Incomplete builders stay local. | `.apply()` / `.run()` return Voice; a missing source errors. |
+| Group | `group()` resolves or creates a group; controls write authored state and repeated `.body()` calls merge contributions. | Group controls return GroupHandle. |
+| Pattern / Melody | Content setters edit the returned value; `.apply()`, `.start()`, `.launch()`, or supplying it to `.clip()` publishes it. `.apply()` preserves playback intent. | `.apply()` / `.start()` / `.launch()` return the builder; `.start()` also requests playback. |
+| Sequence | `.clip()` publishes supplied Pattern/Melody/child Sequence values immediately. Its own config and Fade clips need Sequence `.apply()` or `.start()`. | `.apply()` returns Sequence; `.start()` / `.launch()` return unit `()`. |
+| Fx | `.synth()` / `.param(name, value)` edit a local builder; **`.apply()` registers the effect with its group**. | `.apply()` returns Fx. |
+| Fade | `.apply()` only returns the value. `.start()` publishes a standalone fade; a containing sequence publishes its fade clips. | `.apply()` / `.start()` return Fade. |
+
+Pattern, Melody and Sequence named lookups clone the last published builder
+**in this script evaluation**, including after `.start()`. They retain complete
+content and targets, but older copies can overwrite newer named state:
+
+```rhai
+import "stdlib/leads/synth/lead_saw.vibe";
+set_tempo(110);
+let lead = voice("lead").synth("lead_saw").gain(db(-12));
+let original = melody("line").on(lead).notes("C4 D4").start();
+melody("line").transpose(12).start(); // retains lead and notes: C5, D5
+original.apply();                    // restores C4, D4; keeps playback intent
+melody("line").transpose(7).apply(); // final published notes: G4, A4
+```
+
+These are source-derived expectations; this recipe is **UNRUN**. Publication
+collects script state for the runtime. Lookups reset each evaluation and do not
+read live runtime state. There are no stable typed Refs or atomic revisions in
+this native API. `.launch()` aliases `.start()`; it adds no scheduled-launch
+contract. See the [sequence reference](kb/tickets/api-reference/sequence-api/README.md)
+and [tutorial verification recipes](examples/tutorials/README.md#native-authoring-recipes).
 
 ### Patterns — Step Sequencing
 
@@ -309,7 +345,7 @@ VibeLang is in **alpha**. Core features work well, but expect changes.
 
 **Source integrated:** Patterns, melodies, sequences, hot reload, synthdefs, groups, effects, CV and unified loopers. Candidate execution remains pending.
 
-**Experimental:** SFZ, VST, MIDI and complex automation. Melodies schedule note-offs; Voice `note_on`/`note_off` are unavailable. SFZ reload compares only the declared path: same-path `.sfz`, include and WAV edits are not invalidated. Layering is unsupported; current sustain/loop audio is unqualified.
+**Experimental:** SFZ, MIDI and complex automation. VST hosting is planned and unavailable in the native API. Melodies schedule note-offs; Voice `note_on`/`note_off` are unavailable. SFZ reload compares only the declared path: same-path `.sfz`, include and WAV edits are not invalidated. Layering is unsupported; current sustain/loop audio is unqualified.
 
 Found a bug? Have an idea? [Open an issue](https://github.com/trusch/vibelang/issues).
 

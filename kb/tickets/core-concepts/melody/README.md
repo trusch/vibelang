@@ -36,7 +36,7 @@ melody("bassline")
 - `C4`, `D#3`, `Bb2` — note name with octave (# = sharp, b = flat)
 - `.` — rest (silence)
 - `-` — hold previous note
-- `|` — bar separator (visual only, ignored)
+- `|` — bar separator; each part fills one current-meter bar at publication
 
 ## Chords
 
@@ -51,4 +51,8 @@ melody("fifth").on(pad).notes("G3 - - - - - - -").start();
 
 ## Without .start()
 
-Melodies without `.start()` are controlled by a **sequence**.
+Pass a Melody value to a **sequence** `.clip()` to publish it without starting
+it independently. `.apply()` also publishes without changing playback intent.
+Same-name lookup after apply/start returns the last published snapshot within
+this evaluation; retained copies can overwrite newer edits. See the
+[Melody reference](../../api-reference/melody-api/README.md).

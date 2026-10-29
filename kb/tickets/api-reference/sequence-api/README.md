@@ -107,13 +107,52 @@ clips use the range start as their launch time; Fade `.over()` and the nested
 Sequence's loop length determine their own duration. Their range end does not
 trim that duration. All clip kinds require a valid range.
 
-## Example
+## Meter and publication recipe
+
+Complete script; source-derived expectations below are **UNRUN**:
 
 ```rhai
-sequence("arrangement")
-    .loop_bars(32)
-    .clip(0..bars(8), intro_hat)
-    .clip(bars(8)..bars(16), kick_basic)
-    .clip(bars(16)..bars(32), full_drums)
-    .start();
+import "stdlib/drums/kicks/kick_808.vibe";
+import "stdlib/leads/synth/lead_saw.vibe";
+set_tempo(120);
+set_time_signature(4, 4);
+let kick = voice("kick").synth("kick_808").gain(db(-12));
+let lead = voice("lead").synth("lead_saw").gain(db(-18));
+let pulse = pattern("pulse").on(kick).step("xx");
+let line = melody("line").on(lead).notes("C4 D4[gate=0.25]");
+let swell = fade("swell").on_voice(lead).param("amp")
+    .from(db(-18)).to(db(-12)).over_bars(1);
+let child = sequence("child").loop_bars(1);
+let song = sequence("song").loop_bars(2).clip(0..3, swell);
+
+set_time_signature(6, 8);
+child = child.clip(0..bars(1), line); // publishes line now, without starting it
+song = song.clip(0.5..bars(2), pulse).clip(0..bars(1), child);
+song.start(); // publishes song and resolves its Fade duration now
+sequence("song").start(); // complete named lookup retains all three clips
 ```
+
+Expected authored state: `pulse` length 3, hit positions 0 and 1.5; `line`
+length 3, MIDI 60/62 at 0/1.5 with durations 1.5/0.25; `child` length 3;
+`song` length 6 with Fade at 0 (duration 3), Pattern interval 0.5..6, child
+Sequence at 0. Only `song` has independent sequence playback intent; the
+Pattern/Melody/child are published by their clip calls. Runtime verification
+must observe the child melody's notes/target, kick triggers while its clip is
+active, and the amp fade reaching its target after 3 beats. Authored configs
+alone do not establish scheduling or audible output.
+
+Pattern getters/publication, Melody/Sequence publication, and standalone
+Fade `.start()` or containing Sequence publication resolve current meter.
+Numeric endpoints (including `bars(n)`) are already evaluated at their call
+sites. Here the Fade is clipped before the signature change but resolves its
+one-bar duration when `song.start()` publishes it. Changing the signature
+alone does not rewrite existing configs. Republishing a builder reevaluates
+its bar intent, but retains previously computed numeric clip endpoints and
+does not automatically republish its named Pattern/Melody/child dependencies.
+Keep those intervals consistent when changing meter.
+
+These contracts are implemented by `api/sequence.rs` (`clip_*`,
+`validate_clip_range`, `sync_to_state`, `Fade::to_config`), `api/pattern.rs`
+(`effective_length`, `sync_to_state`), `api/melody.rs` (`notes`, `sync_to_state`)
+and `api/helpers.rs` (range helpers) under `crates/vibelang-rhai/src`.
+Runtime clip activation is in `crates/vibelang-core/src/handlers/sequences.rs`.
