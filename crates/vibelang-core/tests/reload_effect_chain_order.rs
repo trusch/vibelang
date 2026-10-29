@@ -199,6 +199,7 @@ struct BackendState {
     create_deadlines: Mutex<Vec<(NodeId, Option<std::time::Instant>)>>,
     create_params: Mutex<Vec<(NodeId, ParamMap)>>,
     hold_group_create: Mutex<bool>,
+    fail_creates: Mutex<HashSet<String>>,
 }
 
 #[derive(Clone, Default)]
@@ -285,6 +286,9 @@ impl Backend for MockBackend {
         action: AddAction,
         params: &ParamMap,
     ) -> Result<(), Self::Error> {
+        if self.state.fail_creates.lock().unwrap().contains(def) {
+            return Err(MockError(format!("injected create failure for {def}")));
+        }
         self.state
             .create_params
             .lock()
@@ -744,6 +748,365 @@ async fn remove_message(runtime: &mut Runtime<MockBackend>, id: EffectId) {
 
 async fn removal_due() {
     tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_structural_effect_reload_creates_once_and_retains_failed_retirement() {
+    let (mut runtime, backend) = boot(&[FX_A]).await;
+    receipt(&mut runtime).await.unwrap();
+    let old = fx_node(&runtime, FX_A).await;
+    backend.state.fail_frees.lock().unwrap().insert(old);
+    let mut replacement = chain_script(&[FX_A]);
+    replacement.effects.get_mut(&FX_A).unwrap().synthdef = DEF_B.to_string();
+
+    apply(&mut runtime, replacement.clone()).await;
+    receipt(&mut runtime).await.unwrap();
+    let new = fx_node(&runtime, FX_A).await;
+    assert_ne!(old, new, "detached allocation is still reserved");
+    assert_owned(&runtime, old, FX_A).await;
+    assert_eq!(backend.creates_of(DEF_A), 1);
+    assert_eq!(backend.creates_of(DEF_B), 1);
+    assert_eq!(
+        backend
+            .sets_of("mix")
+            .iter()
+            .filter(|v| **v == (old, 0.0))
+            .count(),
+        1,
+        "structural detachment runs once"
+    );
+    assert!(!backend.frees().contains(&old));
+    apply(&mut runtime, replacement).await;
+    receipt(&mut runtime).await.unwrap();
+    assert_eq!(fx_node(&runtime, FX_A).await, new);
+    assert_eq!(
+        backend.creates_of(DEF_B),
+        1,
+        "unchanged reload does not recreate"
+    );
+
+    removal_due().await;
+    let error = receipt(&mut runtime).await.unwrap_err().to_string();
+    assert!(error.contains("free failure"), "{error}");
+    assert_owned(&runtime, old, FX_A).await;
+    assert_eq!(fx_node(&runtime, FX_A).await, new);
+    backend.state.fail_frees.lock().unwrap().clear();
+    receipt(&mut runtime).await.unwrap();
+    assert!(runtime.state().read().await.retiring_effects.is_empty());
+    assert_eq!(backend.frees().iter().filter(|n| **n == new).count(), 0);
+    assert_eq!(backend.tree_order_of(ALL_DEFS), vec![DEF_B, LINK]);
+    assert_eq!(backend.creates_of(DEF_B), 1);
+    let reclaimed = runtime.state().write().await.alloc_node_id().unwrap();
+    assert_eq!(reclaimed, old);
+    assert_ne!(runtime.state().write().await.alloc_node_id().unwrap(), old);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_structural_effect_create_failure_reports_detach_and_retains_owners() {
+    let (mut runtime, backend) = boot(&[FX_A]).await;
+    receipt(&mut runtime).await.unwrap();
+    let old = fx_node(&runtime, FX_A).await;
+    backend
+        .state
+        .fail_creates
+        .lock()
+        .unwrap()
+        .insert(DEF_B.into());
+    let mut replacement = chain_script(&[FX_A]);
+    replacement.effects.get_mut(&FX_A).unwrap().synthdef = DEF_B.to_string();
+    apply(&mut runtime, replacement).await;
+    let error = receipt(&mut runtime).await.unwrap_err();
+    let vibelang_core::Error::OperationsFailed { failures } = &error else {
+        panic!("expected barrier failures: {error}");
+    };
+    let [vibelang_core::Error::ReloadFailed {
+        phase,
+        live_graph_may_have_changed,
+        completed_phases,
+        source,
+    }] = failures.as_slice()
+    else {
+        panic!("expected one reload receipt: {error}");
+    };
+    assert_eq!(*phase, "apply_effects");
+    assert!(*live_graph_may_have_changed);
+    assert!(completed_phases.contains(&"remove_structural_effects"));
+    assert!(!completed_phases.contains(&"apply_effects"));
+    assert!(source.to_string().contains("injected create failure"));
+    assert_owned(&runtime, old, FX_A).await;
+    let new = fx_node(&runtime, FX_A).await;
+    assert_ne!(new, old);
+    assert_eq!(runtime.state().read().await.effects[&FX_A].synthdef, DEF_B);
+    assert!(!backend.state.tree.lock().unwrap().defs.contains_key(&new));
+    assert!(!backend.frees().contains(&old));
+    assert_eq!(backend.creates_of(DEF_B), 0);
+}
+
+#[cfg(not(all(feature = "link", not(target_arch = "wasm32"))))]
+#[tokio::test(flavor = "current_thread")]
+async fn public_disabled_link_reload_rejects_before_mutation_and_remains_usable() {
+    let backend = MockBackend::new();
+    let mut runtime = Runtime::new(backend.clone());
+    apply(
+        &mut runtime,
+        ScriptState::new().with_link(false).with_link_quantum(6.0),
+    )
+    .await;
+    receipt(&mut runtime).await.unwrap();
+    let before = backend.ops();
+    apply(
+        &mut runtime,
+        chain_script(&[])
+            .with_tempo(150.0)
+            .with_link(true)
+            .with_link_quantum(7.0),
+    )
+    .await;
+    let error = receipt(&mut runtime).await.unwrap_err();
+    let vibelang_core::Error::OperationsFailed { failures } = &error else {
+        panic!("expected barrier failures: {error}");
+    };
+    let [vibelang_core::Error::ReloadFailed {
+        phase,
+        live_graph_may_have_changed,
+        completed_phases,
+        source,
+    }] = failures.as_slice()
+    else {
+        panic!("expected one reload receipt: {error}");
+    };
+    assert_eq!(*phase, "validation");
+    assert!(!live_graph_may_have_changed);
+    assert!(completed_phases.is_empty());
+    assert!(
+        matches!(source.as_ref(), vibelang_core::Error::InvalidConfig(message)
+        if message == "Ableton Link support is not compiled in (enable the `link` feature)")
+    );
+    assert_eq!(
+        backend
+            .ops()
+            .into_iter()
+            .filter(|op| !matches!(op, Op::Sync))
+            .collect::<Vec<_>>(),
+        before
+            .into_iter()
+            .filter(|op| !matches!(op, Op::Sync))
+            .collect::<Vec<_>>()
+    );
+    {
+        let state = runtime.state().read().await;
+        assert!(!state.link.enabled);
+        assert_eq!(state.link.quantum, 6.0);
+        assert_eq!(state.tempo, 120.0);
+        assert!(state.groups.is_empty());
+    }
+    apply(
+        &mut runtime,
+        ScriptState::new()
+            .with_tempo(130.0)
+            .with_link(false)
+            .with_link_quantum(7.0),
+    )
+    .await;
+    receipt(&mut runtime).await.unwrap();
+    let state = runtime.state().read().await;
+    assert!(!state.link.enabled);
+    assert_eq!(state.link.quantum, 7.0);
+    assert_eq!(state.tempo, 130.0);
+}
+
+#[cfg(feature = "midi")]
+mod runtime_looper_reload_lifecycle {
+    use super::*;
+    use vibelang_core::{
+        Beat, MidiDeviceId, PatternConfig, PatternId, PatternMessage, PatternOwner, Step,
+        TransportMessage,
+    };
+
+    const VOICE: VoiceId = VoiceId::new(71);
+    const PATTERN: PatternId = PatternId::new(72);
+    const OLD_DEVICE: MidiDeviceId = MidiDeviceId::new(73);
+    const NEW_DEVICE: MidiDeviceId = MidiDeviceId::new(74);
+
+    #[derive(Clone, Default)]
+    struct Port(Arc<Mutex<Vec<Vec<u8>>>>);
+
+    impl vibelang_core::MidiOutputPort for Port {
+        fn capability(&self) -> vibelang_core::traits::MidiOutputCapability {
+            vibelang_core::traits::MidiOutputCapability::Midi1Only
+        }
+
+        fn send_midi1(&mut self, bytes: &[u8]) -> Result<(), String> {
+            self.0.lock().unwrap().push(bytes.to_vec());
+            Ok(())
+        }
+
+        fn send_ump(&mut self, _: &[u8]) -> Result<(), String> {
+            Err("MIDI1 test port".into())
+        }
+    }
+
+    fn script(device: MidiDeviceId, channel: u8) -> ScriptState {
+        let mut script = chain_script(&[]);
+        let mut voice =
+            VoiceConfig::new("runtime-loop", "", GROUP).with_midi_output(device, channel);
+        voice.params.insert("amp".into(), 0.5);
+        script.add_voice(VOICE, voice);
+        script
+    }
+
+    async fn seek(runtime: &mut Runtime<MockBackend>, beat: f64) {
+        runtime
+            .send(
+                TransportMessage::Seek {
+                    beat: Beat::from_f64(beat),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        receipt(runtime).await.unwrap();
+    }
+
+    async fn setup() -> (Runtime<MockBackend>, MockBackend, Port, Port) {
+        let backend = MockBackend::new();
+        let mut runtime = Runtime::new(backend.clone());
+        let old = Port::default();
+        let new = Port::default();
+        runtime
+            .install_midi_output(OLD_DEVICE, Box::new(old.clone()))
+            .unwrap();
+        runtime
+            .install_midi_output(NEW_DEVICE, Box::new(new.clone()))
+            .unwrap();
+        apply(&mut runtime, script(OLD_DEVICE, 2)).await;
+        receipt(&mut runtime).await.unwrap();
+        seek(&mut runtime, 1.25).await;
+        runtime
+            .send(
+                PatternMessage::Create {
+                    id: PATTERN,
+                    config: PatternConfig::with_length("runtime-loop", VOICE, 2.0).with_step(
+                        Step::at(0.25)
+                            .with_param("note", 67.0)
+                            .with_param("amp", 1.0)
+                            .with_param("gate", 0.25),
+                    ),
+                    owner: PatternOwner::Looper,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime
+            .send(PatternMessage::Start { id: PATTERN }.into())
+            .await
+            .unwrap();
+        receipt(&mut runtime).await.unwrap();
+        (runtime, backend, old, new)
+    }
+
+    async fn wait_for(port: &Port, bytes: &[u8]) {
+        tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            loop {
+                if port.0.lock().unwrap().iter().any(|write| write == bytes) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|error| {
+            panic!(
+                "waiting for {bytes:?}: {error}; writes={:?}",
+                port.0.lock().unwrap()
+            )
+        });
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn public_retarget_resumes_runtime_loop_phase_and_balances_old_endpoint() {
+        let (mut runtime, backend, old, new) = setup().await;
+        // A step at 1.50 is dispatched in the lookahead of 1.45.
+        seek(&mut runtime, 1.45).await;
+        let before = runtime.state().read().await.patterns[&PATTERN].clone();
+        assert!(before.playing);
+        assert_eq!(before.start_beat, Beat::from_f64(1.25));
+        assert!(before.scheduled_until.unwrap() > Beat::from_f64(1.50));
+        apply(&mut runtime, script(NEW_DEVICE, 4)).await;
+        receipt(&mut runtime).await.unwrap();
+        {
+            let state = runtime.state().read().await;
+            let after = &state.patterns[&PATTERN];
+            assert!(after.playing);
+            assert_eq!(after.owner, PatternOwner::Looper);
+            assert_eq!(after.start_beat, before.start_beat);
+            assert_eq!(after.loop_position, before.loop_position);
+            assert_eq!(after.scheduled_until, before.scheduled_until);
+            assert!(Arc::ptr_eq(&after.content, &before.content));
+            assert_eq!(state.voices[&VOICE].config.midi_output, Some(NEW_DEVICE));
+        }
+        wait_for(&old, &[0x92, 67, 63]).await;
+        wait_for(&old, &[0x82, 67, 0]).await;
+        assert!(
+            new.0.lock().unwrap().is_empty(),
+            "watermark must not replay drained onset"
+        );
+        seek(&mut runtime, 3.45).await;
+        wait_for(&new, &[0x94, 67, 63]).await;
+        wait_for(&new, &[0x84, 67, 0]).await;
+        assert_eq!(
+            old.0.lock().unwrap().as_slice(),
+            &[vec![0x92, 67, 63], vec![0x82, 67, 0]]
+        );
+        assert_eq!(
+            new.0.lock().unwrap().as_slice(),
+            &[vec![0x94, 67, 63], vec![0x84, 67, 0]]
+        );
+        assert!(backend
+            .ops()
+            .iter()
+            .all(|op| !matches!(op, Op::Create { def, .. } if def.is_empty())));
+    }
+
+    async fn stopped_or_deleted_is_not_resumed(delete: bool) {
+        let (mut runtime, _, old, new) = setup().await;
+        runtime
+            .send(PatternMessage::Stop { id: PATTERN }.into())
+            .await
+            .unwrap();
+        if delete {
+            runtime
+                .send(PatternMessage::Delete { id: PATTERN }.into())
+                .await
+                .unwrap();
+        }
+        receipt(&mut runtime).await.unwrap();
+        apply(&mut runtime, script(NEW_DEVICE, 4)).await;
+        receipt(&mut runtime).await.unwrap();
+        seek(&mut runtime, 3.45).await;
+        tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+        receipt(&mut runtime).await.unwrap();
+        let state = runtime.state().read().await;
+        if delete {
+            assert!(!state.patterns.contains_key(&PATTERN));
+        } else {
+            assert!(!state.patterns[&PATTERN].playing);
+            assert_eq!(state.patterns[&PATTERN].start_beat, Beat::from_f64(1.25));
+        }
+        assert!(old.0.lock().unwrap().is_empty());
+        assert!(new.0.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn public_retarget_does_not_resume_explicitly_stopped_runtime_loop() {
+        stopped_or_deleted_is_not_resumed(false).await;
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn public_retarget_does_not_recreate_deleted_runtime_loop() {
+        stopped_or_deleted_is_not_resumed(true).await;
+    }
 }
 
 async fn assert_owned(runtime: &Runtime<MockBackend>, node: NodeId, id: EffectId) {

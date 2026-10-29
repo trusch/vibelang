@@ -1823,7 +1823,7 @@ impl<B: Backend> Runtime<B> {
         #[cfg(not(all(feature = "link", not(target_arch = "wasm32"))))]
         if script.link_enabled == Some(true) {
             return Err(Error::InvalidConfig(
-                "Ableton Link is unavailable in this build".into(),
+                "Ableton Link support is not compiled in (enable the `link` feature)".into(),
             ));
         }
         for (id, group) in &script.groups {
@@ -2106,7 +2106,8 @@ impl<B: Backend> Runtime<B> {
         self.phase_apply_transport_changes(&diff)
             .await
             .map_err(|error| Self::reload_failure("apply_transport_changes", true, error))?;
-        self.phase_quiesce_and_drain_schedulers(&diff, &structurally_recreated_voices)
+        let quiesced_looper_patterns = self
+            .phase_quiesce_and_drain_schedulers(&diff, &structurally_recreated_voices)
             .await
             .map_err(|error| Self::reload_failure("quiesce_and_drain_schedulers", true, error))?;
         self.phase_stop_deleted_entities(&diff)
@@ -2122,7 +2123,8 @@ impl<B: Backend> Runtime<B> {
         self.phase_recreate_structural_voices(&diff, &structurally_recreated_voices)
             .await
             .map_err(|error| Self::reload_failure("recreate_structural_voices", true, error))?;
-        self.phase_remove_structural_effects(&structurally_recreated_effects)
+        let detached_effects = self
+            .phase_remove_structural_effects(&structurally_recreated_effects)
             .await
             .map_err(|error| Self::reload_failure("remove_structural_effects", true, error))?;
         self.phase_delete_entities(&diff, group_teardown_grace)
@@ -2143,7 +2145,7 @@ impl<B: Backend> Runtime<B> {
         self.phase_finalize_input_routes(&input_routes)
             .await
             .map_err(|error| Self::reload_failure("finalize_input_routes", true, error))?;
-        self.phase_apply_effects(&diff, &new_state)
+        self.phase_apply_effects(&diff, &new_state, &detached_effects)
             .await
             .map_err(|error| Self::reload_failure("apply_effects", true, error))?;
         self.phase_finalize_groups(&diff)
@@ -2152,7 +2154,7 @@ impl<B: Backend> Runtime<B> {
         self.phase_apply_fades(&diff, &new_state)
             .await
             .map_err(|error| Self::reload_failure("apply_fades", true, error))?;
-        self.phase_start_running_patterns(&diff, &new_state)
+        self.phase_start_running_patterns(&diff, &new_state, &quiesced_looper_patterns)
             .await
             .map_err(|error| Self::reload_failure("start_running_patterns", true, error))?;
         self.phase_trigger_running_voices(&new_state)
@@ -2428,7 +2430,8 @@ impl<B: Backend> Runtime<B> {
         &mut self,
         diff: &reload::ReloadDiff,
         structurally_recreated_voices: &[VoiceId],
-    ) -> Result<()> {
+    ) -> Result<Vec<crate::types::PatternId>> {
+        let mut quiesced_looper_patterns = Vec::new();
         let should_drain = {
             let mut state = self.state.write().await;
             let mut affected_voices: std::collections::HashSet<VoiceId> = diff
@@ -2462,6 +2465,12 @@ impl<B: Backend> Runtime<B> {
                         .is_some_and(|voice| affected_voices.contains(&voice));
                 if affected {
                     drain |= pattern.scheduled_until.is_some();
+                    if pattern.playing
+                        && pattern.owner == crate::state::PatternOwner::Looper
+                        && !diff.patterns.deleted.contains(id)
+                    {
+                        quiesced_looper_patterns.push(*id);
+                    }
                     pattern.playing = false;
                 }
             }
@@ -2529,7 +2538,7 @@ impl<B: Backend> Runtime<B> {
                 }
             }
         }
-        Ok(())
+        Ok(quiesced_looper_patterns)
     }
 
     /// Longest child-removal deadline that a deleted group must outlive.
@@ -2592,7 +2601,8 @@ impl<B: Backend> Runtime<B> {
     async fn phase_remove_structural_effects(
         &mut self,
         ids: &[crate::types::EffectId],
-    ) -> Result<()> {
+    ) -> Result<std::collections::HashSet<crate::types::EffectId>> {
+        let mut detached = std::collections::HashSet::new();
         for id in ids {
             tracing::debug!(
                 "Reload: detaching effect {:?} before old-parent teardown",
@@ -2602,8 +2612,9 @@ impl<B: Backend> Runtime<B> {
                 tracing::warn!("Reload: failed to detach effect {:?}: {}", id, e);
                 return Err(e);
             }
+            detached.insert(*id);
         }
-        Ok(())
+        Ok(detached)
     }
 
     /// Stops or cancels runtime activity for entities that are about to be removed or restarted.
@@ -3966,6 +3977,7 @@ impl<B: Backend> Runtime<B> {
         &mut self,
         diff: &reload::ReloadDiff,
         new_state: &reload::ScriptState,
+        detached_effects: &std::collections::HashSet<crate::types::EffectId>,
     ) -> Result<()> {
         // Effects must be inserted into the SC tree *after* the route mixers
         // emitted by output route finalization so that an effect's `In.ar(group_audio_bus)`
@@ -4045,9 +4057,10 @@ impl<B: Backend> Runtime<B> {
                             ),
                         state.script_effect_params.get(&id).cloned(),
                     )
-                } else {
-                    // Effect not found - shouldn't happen, but recreate to be safe
+                } else if detached_effects.contains(&id) {
                     (true, None)
+                } else {
+                    return Err(Error::EffectNotFound(id));
                 }
             };
 
@@ -4058,7 +4071,9 @@ impl<B: Backend> Runtime<B> {
                     new_config.synthdef,
                     new_config.params.len()
                 );
-                self.effects.remove(id).await?;
+                if !detached_effects.contains(&id) {
+                    self.effects.remove(id).await?;
+                }
                 if let Err(e) = self
                     .effects
                     .add(
@@ -4348,7 +4363,26 @@ impl<B: Backend> Runtime<B> {
         &mut self,
         diff: &reload::ReloadDiff,
         new_state: &reload::ScriptState,
+        quiesced_looper_patterns: &[crate::types::PatternId],
     ) -> Result<()> {
+        {
+            let mut state = self.state.write().await;
+            for id in quiesced_looper_patterns {
+                let survives = state.patterns.get(id).is_some_and(|pattern| {
+                    pattern.owner == crate::state::PatternOwner::Looper
+                        && !diff.patterns.deleted.contains(id)
+                        && pattern
+                            .content
+                            .voice
+                            .is_some_and(|voice| state.voices.contains_key(&voice))
+                });
+                if survives {
+                    // Quiescing only paused dispatch. Keep the original phase
+                    // and watermark, including already-drained old-endpoint events.
+                    state.patterns.get_mut(id).unwrap().playing = true;
+                }
+            }
+        }
         // First, stop patterns/melodies/sequences that were playing but are no longer
         // in the playing_* sets. This handles the case where user changes start() to stop().
         //
@@ -7064,6 +7098,33 @@ mod tests {
         runtime.voices.tick().await.unwrap();
         runtime.groups.tick().await.unwrap();
         runtime.backend.sync().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn apply_effects_rejects_unexpected_missing_effect_without_detach_identity() {
+        use crate::reload::EffectConfig;
+        use crate::types::EffectId;
+
+        let mut runtime = Runtime::new(MockBackend);
+        let id = EffectId::new(42_100);
+        let config = EffectConfig {
+            name: "missing".into(),
+            group: GroupId::new(1),
+            synthdef: "missing_effect".into(),
+            params: ParamMap::new(),
+        };
+        let mut script = reload::ScriptState::new();
+        script.add_effect(id, config.clone());
+        let mut diff = reload::ReloadDiff::default();
+        diff.effects.updated.insert(id, config);
+        let error = runtime
+            .phase_apply_effects(&diff, &script, &HashSet::new())
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::EffectNotFound(missing) if missing == id));
+        let state = runtime.state.read().await;
+        assert!(state.effects.is_empty());
+        assert!(state.retiring_effects.is_empty());
     }
 
     #[tokio::test]
