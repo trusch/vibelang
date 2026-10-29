@@ -2282,6 +2282,8 @@ async fn tempel_and_yas_loop_cc_defaults_and_changed_fields_drive_actual_runtime
 async fn native_midi_website_literal_uses_controlled_output_and_observed_bytes() {
     use migration_backend::midi::Output;
     use std::sync::Arc;
+    use vibelang_core::compat::Instant;
+    use vibelang_core::{Beat, TransportMessage};
     let _serial = SERIAL.lock().await;
     let entry = extracted("web")
         .into_iter()
@@ -2311,28 +2313,219 @@ async fn native_midi_website_literal_uses_controlled_output_and_observed_bytes()
             .collect::<Vec<_>>(),
         [36, 40, 43, 36]
     );
-    f.apply(authored).await;
+    let line = *authored.melodies.keys().next().unwrap();
+    let notes = authored.melodies[&line].notes.clone();
     assert_eq!(
-        *output.0.lock().unwrap(),
-        [vec![0xC0, 42], vec![0xB0, 74, 80]]
+        notes
+            .iter()
+            .map(|n| (n.beat.to_f64(), n.duration.to_f64()))
+            .collect::<Vec<_>>(),
+        [(0.0, 3.0), (3.0, 1.0), (4.0, 3.0), (7.0, 1.0)]
     );
-    f.play(0.0).await;
-    tokio::time::timeout(Duration::from_secs(4), async {
+    assert_eq!(authored.melodies[&line].length, Beat::from_f64(8.0));
+    assert!(authored.playing_melodies.contains(&line));
+    let auto_started = Instant::now();
+    f.apply(authored).await;
+    let setup = vec![vec![0xC0, 42], vec![0xB0, 74, 80]];
+    let mut complete_auto = setup.clone();
+    for note in &notes {
+        complete_auto.extend([vec![0x90, note.note, 127], vec![0x80, note.note, 0]]);
+    }
+    let mut expected = setup.clone();
+    let mut phase = String::from("auto-start setup / first onset");
+    // The complete literal already starts this melody. Retain every write and
+    // finish each real gate before seeking to the next onset inside lookahead.
+    let auto = tokio::time::timeout(Duration::from_secs(4), async {
+        for (index, note) in notes.iter().enumerate() {
+            if index > 0 {
+                f.runtime.send(TransportMessage::Stop.into()).await.unwrap();
+                f.runtime
+                    .send(
+                        TransportMessage::Seek {
+                            beat: note.beat - Beat::from_f64(0.04),
+                        }
+                        .into(),
+                    )
+                    .await
+                    .unwrap();
+            }
+            for packet in [vec![0x90, note.note, 127], vec![0x80, note.note, 0]] {
+                phase = format!(
+                    "auto-start note {index} beat {:?} awaiting {packet:?}",
+                    note.beat
+                );
+                expected.push(packet);
+                loop {
+                    f.runtime.tick().await;
+                    let writes = output.0.lock().unwrap().clone();
+                    let bytes = writes.iter().map(|w| w.bytes.clone()).collect::<Vec<_>>();
+                    if !complete_auto.starts_with(&bytes) {
+                        return Err(format!("unexpected cumulative packets: {writes:?}"));
+                    }
+                    if bytes.len() >= expected.len() {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                }
+            }
+        }
+        Ok(())
+    })
+    .await;
+    assert!(
+        matches!(&auto, Ok(Ok(()))),
+        "{phase}: result={auto:?}, expected={expected:?}; {}",
+        website_midi_snapshot(&f, &output, 0, auto_started).await
+    );
+    website_midi_receipt(&mut f, &output, "auto-start complete", 0, auto_started).await;
+    let auto_writes = output.0.lock().unwrap().clone();
+    assert_eq!(
+        auto_writes
+            .iter()
+            .map(|w| w.bytes.clone())
+            .collect::<Vec<_>>(),
+        expected
+    );
+    assert_eq!(expected, complete_auto);
+    assert_eq!(&expected[..2], setup.as_slice());
+    assert!(auto_writes
+        .iter()
+        .all(|w| w.port == "USB MIDI Device" && w.at >= auto_started));
+    {
+        let state = f.runtime.state().read().await;
+        assert!(!state.playing);
+        assert_eq!(
+            state.current_beat,
+            Beat::from_f64(7.0) - Beat::from_f64(0.04)
+        );
+        assert!(state.melodies[&line].playing);
+        assert!(state.melodies[&line].scheduled_until.unwrap() < Beat::from_f64(8.0));
+    }
+
+    // Retain the original public Stop/Seek/Start playback, with a 0.04-beat
+    // preroll so the first running tick cannot miss beat zero. All auto-start
+    // gates have physically completed before this cursor and time boundary.
+    let cursor = auto_writes.len();
+    let manual_started = Instant::now();
+    assert!(auto_writes.iter().all(|w| w.at <= manual_started));
+    f.play(-0.04).await;
+    let mut frozen = false;
+    let manual = tokio::time::timeout(Duration::from_secs(4), async {
         loop {
             f.runtime.tick().await;
+            // Freeze after the last onset, before lookahead can schedule the
+            // next loop. The last Off still uses its real wall-clock deadline.
+            if !frozen && f.runtime.state().read().await.current_beat >= Beat::from_f64(7.2) {
+                f.runtime.send(TransportMessage::Stop.into()).await.unwrap();
+                frozen = true;
+                f.runtime.tick().await;
+            }
             let writes = output.0.lock().unwrap().clone();
-            if writes.contains(&vec![0x90, 36, 127]) && writes.contains(&vec![0x80, 36, 0]) {
+            if writes.len() >= cursor + 8 {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(2)).await;
         }
     })
-    .await
-    .expect("production scheduler emits documented native MIDI notes and offs");
+    .await;
+    assert!(
+        manual.is_ok(),
+        "manual complete loop: result={manual:?}; {}",
+        website_midi_snapshot(&f, &output, cursor, manual_started).await
+    );
+    website_midi_receipt(&mut f, &output, "manual complete", cursor, manual_started).await;
+    let writes = output.0.lock().unwrap().clone();
+    assert_eq!(
+        &writes[..cursor]
+            .iter()
+            .map(|w| w.bytes.clone())
+            .collect::<Vec<_>>(),
+        &expected,
+        "auto-start history must remain intact: {writes:?}"
+    );
+    let fresh = &writes[cursor..];
+    assert_eq!(fresh.len(), 8, "manual complete multiplicity: {writes:?}");
+    assert!(frozen, "manual loop froze before its next onset");
+    {
+        let state = f.runtime.state().read().await;
+        assert!(!state.playing);
+        assert!(state.melodies[&line].scheduled_until.unwrap() < Beat::from_f64(8.0));
+    }
+    assert!(fresh
+        .iter()
+        .all(|w| w.port == "USB MIDI Device" && w.at >= manual_started));
+    assert!(writes.windows(2).all(|pair| pair[0].at <= pair[1].at));
+    assert_eq!(fresh[0].bytes, [0x90, 36, 127]);
+    assert_eq!(fresh[7].bytes, [0x80, 36, 0]);
+    // Consecutive notes meet at the same beat. Off/next-On may arrive in
+    // either order at that boundary; the entire pair is required exactly once.
+    for (index, pair) in notes.windows(2).enumerate() {
+        let boundary = fresh[1 + index * 2..3 + index * 2]
+            .iter()
+            .map(|w| w.bytes.clone())
+            .collect::<Vec<_>>();
+        let off = vec![0x80, pair[0].note, 0];
+        let on = vec![0x90, pair[1].note, 127];
+        assert!(
+            boundary == [off.clone(), on.clone()] || boundary == [on, off],
+            "manual boundary {index} complete packet order: {writes:?}"
+        );
+    }
     assert!(!f
         .backend
         .calls()
         .iter()
         .any(|c| matches!(c, Call::Synth(name, ..) if name.is_empty())));
     // This is a native transport test; no generated browser-MIDI claim follows.
+}
+
+#[cfg(feature = "midi")]
+async fn website_midi_receipt(
+    f: &mut Fixture,
+    output: &migration_backend::midi::Output,
+    phase: &str,
+    cursor: usize,
+    started: vibelang_core::compat::Instant,
+) {
+    let (notify, mut result) = tokio::sync::oneshot::channel();
+    f.runtime
+        .send(vibelang_core::SyncMessage::SyncAndNotify { notify }.into())
+        .await
+        .unwrap();
+    let receipt = tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            f.runtime.tick().await;
+            match result.try_recv() {
+                Ok(result) => return Some(result),
+                Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {
+                    tokio::task::yield_now().await
+                }
+                Err(tokio::sync::oneshot::error::TryRecvError::Closed) => return None,
+            }
+        }
+    })
+    .await;
+    assert!(
+        matches!(&receipt, Ok(Some(Ok(())))),
+        "{phase}: receipt={receipt:?}; {}",
+        website_midi_snapshot(f, output, cursor, started).await
+    );
+}
+
+#[cfg(feature = "midi")]
+async fn website_midi_snapshot(
+    f: &Fixture,
+    output: &migration_backend::midi::Output,
+    cursor: usize,
+    started: vibelang_core::compat::Instant,
+) -> String {
+    let state = f.runtime.state().read().await;
+    let writes = output.0.lock().unwrap();
+    format!(
+        "cursor={cursor}, started={started:?}, elapsed={:?}, named writes total={} first32={:?}; transport beat={:?} playing={} tempo={}; melodies first4={:?}; voices first4={:?}",
+        started.elapsed(), writes.len(), writes.iter().take(32).collect::<Vec<_>>(),
+        state.current_beat, state.playing, state.tempo,
+        state.melodies.iter().take(4).collect::<Vec<_>>(),
+        state.voices.iter().take(4).collect::<Vec<_>>()
+    )
 }

@@ -168,9 +168,20 @@ pub mod midi {
     use vibelang_core::{MidiDeviceId, MidiOutputInventory, MidiOutputOpener, MidiOutputPort};
     use vibelang_rhai::api::midi::{register_device_inventory, MidiDeviceInventory};
 
+    #[derive(Clone, Debug)]
+    pub struct Write {
+        pub port: String,
+        pub bytes: Vec<u8>,
+        pub at: Instant,
+    }
+
     #[derive(Clone, Default)]
-    pub struct Output(pub Arc<Mutex<Vec<Vec<u8>>>>);
+    pub struct Output(pub Arc<Mutex<Vec<Write>>>);
     struct Inventory(Output);
+    struct Port {
+        output: Output,
+        name: String,
+    }
     impl MidiOutputOpener for Output {
         fn enumerate(&self) -> vibelang_core::Result<Box<dyn MidiOutputInventory>> {
             Ok(Box::new(Inventory(self.clone())))
@@ -189,15 +200,23 @@ pub mod midi {
             endpoint: &MidiOutputEndpoint,
         ) -> vibelang_core::Result<Box<dyn MidiOutputPort>> {
             assert_eq!(endpoint.id.raw(), 7);
-            Ok(Box::new(self.0))
+            assert_eq!(endpoint.stable_name, "USB MIDI Device");
+            Ok(Box::new(Port {
+                output: self.0,
+                name: endpoint.stable_name.clone(),
+            }))
         }
     }
-    impl MidiOutputPort for Output {
+    impl MidiOutputPort for Port {
         fn capability(&self) -> MidiOutputCapability {
             MidiOutputCapability::Midi1Only
         }
         fn send_midi1(&mut self, data: &[u8]) -> Result<(), String> {
-            self.0.lock().unwrap().push(data.to_vec());
+            self.output.0.lock().unwrap().push(Write {
+                port: self.name.clone(),
+                bytes: data.to_vec(),
+                at: Instant::now(),
+            });
             Ok(())
         }
         fn send_ump(&mut self, _: &[u8]) -> Result<(), String> {

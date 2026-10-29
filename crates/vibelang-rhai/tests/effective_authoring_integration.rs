@@ -746,10 +746,26 @@ async fn whole_pattern_lookup_and_stale_voice_gain_use_default_note_on_reordered
         )
         .unwrap();
     let lead = voice_id(&first, "lead");
+    // Queue the frozen position before applying either complete script. The
+    // reload tick then schedules the new voice's next onset inside lookahead.
+    queue_frozen_midi_seek(&runtime, 1.96).await;
     apply(&mut runtime, first).await.unwrap();
-    play_at(&mut runtime, 0.0).await;
-    wait_midi(&output, &[0x95, 67, 44]).await;
-    wait_midi(&output, &[0x85, 67, 0]).await;
+    wait_pattern_midi(
+        &mut runtime,
+        &output,
+        "G4 onset at beat 2",
+        0,
+        &[0x95, 67, 44],
+    )
+    .await;
+    wait_pattern_midi(
+        &mut runtime,
+        &output,
+        "G4 release at beat 2.2",
+        0,
+        &[0x85, 67, 0],
+    )
+    .await;
     assert!(output
         .writes
         .lock()
@@ -762,9 +778,15 @@ async fn whole_pattern_lookup_and_stale_voice_gain_use_default_note_on_reordered
         let off = writes.iter().find(|w| w.bytes == [0x85, 67, 0]).unwrap();
         assert!(off.at.duration_since(on.at) >= Duration::from_millis(80));
         assert!(writes.iter().all(|write| write.port == "Synth"));
+        assert_eq!(
+            writes.iter().map(|w| w.bytes.clone()).collect::<Vec<_>>(),
+            [vec![0xB5, 74, 63], vec![0x95, 67, 44], vec![0x85, 67, 0]],
+            "G4 complete physical packet sequence: {writes:?}"
+        );
     }
     runtime.send(TransportMessage::Stop.into()).await.unwrap();
     receipt(&mut runtime).await.unwrap();
+    let cursor = output.writes.lock().unwrap().len();
     *output.names.lock().unwrap() = vec!["Other".into(), "Synth".into()];
     let next = engine
         .execute(
@@ -778,6 +800,7 @@ async fn whole_pattern_lookup_and_stale_voice_gain_use_default_note_on_reordered
     "#,
         )
         .unwrap();
+    queue_frozen_midi_seek(&runtime, 3.96).await;
     apply(&mut runtime, next).await.unwrap();
     assert_eq!(
         runtime.state().read().await.voices[&lead]
@@ -785,9 +808,32 @@ async fn whole_pattern_lookup_and_stale_voice_gain_use_default_note_on_reordered
             .midi_default_note,
         Some(69)
     );
-    play_at(&mut runtime, 2.0).await;
-    wait_midi(&output, &[0x95, 69, 44]).await;
-    wait_midi(&output, &[0x85, 69, 0]).await;
+    wait_pattern_midi(
+        &mut runtime,
+        &output,
+        "reordered A4 onset at beat 4",
+        cursor,
+        &[0x95, 69, 44],
+    )
+    .await;
+    wait_pattern_midi(
+        &mut runtime,
+        &output,
+        "reordered A4 release at beat 4.2",
+        cursor,
+        &[0x85, 69, 0],
+    )
+    .await;
+    {
+        let writes = output.writes.lock().unwrap();
+        let fresh = &writes[cursor..];
+        assert_eq!(
+            fresh.iter().map(|w| w.bytes.clone()).collect::<Vec<_>>(),
+            [vec![0xB5, 74, 63], vec![0x95, 69, 44], vec![0x85, 69, 0]],
+            "A4 complete physical packet sequence: {writes:?}"
+        );
+        assert!(fresh[2].at.duration_since(fresh[1].at) >= Duration::from_millis(80));
+    }
     assert!(output
         .opens
         .lock()
@@ -804,6 +850,68 @@ async fn whole_pattern_lookup_and_stale_voice_gain_use_default_note_on_reordered
         .calls()
         .iter()
         .any(|call| matches!(call, Call::Synth(name, ..) if name.is_empty())));
+}
+
+#[cfg(feature = "midi")]
+async fn queue_frozen_midi_seek(runtime: &Runtime<AuthoringBackend>, beat: f64) {
+    runtime.send(TransportMessage::Stop.into()).await.unwrap();
+    runtime
+        .send(
+            TransportMessage::Seek {
+                beat: Beat::from_f64(beat),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+}
+
+#[cfg(feature = "midi")]
+async fn wait_pattern_midi(
+    runtime: &mut Runtime<AuthoringBackend>,
+    output: &authoring_backend::midi::Output,
+    phase: &str,
+    cursor: usize,
+    expected: &[u8],
+) {
+    let started = std::time::Instant::now();
+    let observed = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            runtime.tick().await;
+            if output.writes.lock().unwrap()[cursor..]
+                .iter()
+                .any(|write| write.bytes == expected)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await;
+    let mut completion = queue_receipt(runtime).await;
+    let receipt = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            runtime.tick().await;
+            match completion.try_recv() {
+                Ok(result) => return Some(result),
+                Err(oneshot::error::TryRecvError::Empty) => tokio::task::yield_now().await,
+                Err(oneshot::error::TryRecvError::Closed) => return None,
+            }
+        }
+    })
+    .await;
+    if observed.is_err() || !matches!(&receipt, Ok(Some(Ok(())))) {
+        let state = runtime.state().read().await;
+        let writes = output.writes.lock().unwrap();
+        panic!(
+            "{phase}: expected={expected:?}, cursor={cursor}, started={started:?}, elapsed={:?}, wait={observed:?}, receipt={receipt:?}; named writes total={} first32={:?}; inventory={:?}, opens={:?}; transport beat={:?} playing={} tempo={}; patterns first4={:?}; voices first4={:?}",
+            started.elapsed(), writes.len(), writes.iter().take(32).collect::<Vec<_>>(),
+            output.names.lock().unwrap(), output.opens.lock().unwrap(),
+            state.current_beat, state.playing, state.tempo,
+            state.patterns.iter().take(4).collect::<Vec<_>>(),
+            state.voices.iter().take(4).collect::<Vec<_>>()
+        );
+    }
 }
 
 #[cfg(feature = "midi")]
