@@ -29,10 +29,11 @@ use vibelang_core::handlers::{
     Route, RouteDest, RouteDiff, RoutesHandler, VoicesHandler,
 };
 use vibelang_core::reload::{EffectConfig, GroupConfig, ScriptState};
+use vibelang_core::types::ids::ControlBusId;
 use vibelang_core::{
-    AddAction, Backend, BufferId, BufferInfo, EffectId, EffectMessage, GroupId, GroupMessage,
-    GroupState, NodeId, ParamMap, ReloadMessage, Runtime, SyncMessage, SynthDefMessage,
-    VoiceConfig, VoiceId, VoiceMessage, Voices,
+    AddAction, Backend, BufferId, BufferInfo, BusId, EffectId, EffectMessage, GroupId,
+    GroupMessage, GroupState, NodeId, ParamMap, ReloadMessage, Runtime, SyncMessage,
+    SynthDefMessage, VoiceConfig, VoiceId, VoiceMessage, Voices,
 };
 
 // =========================================================================
@@ -2861,6 +2862,18 @@ async fn assert_voice_returns_once(
     let control: Vec<_> = (0..64)
         .map(|_| state.alloc_control_bus().unwrap())
         .collect();
+    assert_voice_return_counts(entries, &nodes, &audio, &control);
+}
+
+fn assert_voice_return_counts(
+    entries: &[vibelang_core::VoiceRetirement],
+    nodes: &[NodeId],
+    audio: &[BusId],
+    control: &[ControlBusId],
+) {
+    assert_eq!(nodes.iter().collect::<HashSet<_>>().len(), nodes.len());
+    assert_eq!(audio.iter().collect::<HashSet<_>>().len(), audio.len());
+    assert_eq!(control.iter().collect::<HashSet<_>>().len(), control.len());
     for entry in entries {
         for node in entry.released_nodes.iter().chain(&entry.route_nodes) {
             assert_eq!(nodes.iter().filter(|actual| *actual == node).count(), 1);
@@ -3189,6 +3202,9 @@ async fn public_voice_gate_failure_and_due_free_barrier_timeout_reach_runtime_re
             }
             _ => {}
         }
+        let mut nodes = Vec::new();
+        let mut audio = Vec::new();
+        let mut control = Vec::new();
         if fault != 0 {
             let error = lifecycle_receipt(&mut runtime, &backend, &phase, &[prefix, node])
                 .await
@@ -3241,16 +3257,12 @@ async fn public_voice_gate_failure_and_due_free_barrier_timeout_reach_runtime_re
             let retained = runtime.state().read().await.retiring_voices[0].clone();
             assert!(retained.released_nodes.contains(&node), "{phase}");
             let mut state = runtime.state().write().await;
-            let probes: Vec<_> = (0..64)
-                .map(|_| {
-                    (
-                        state.alloc_node_id().unwrap(),
-                        state.alloc_audio_bus(2).unwrap(),
-                        state.alloc_control_bus().unwrap(),
-                    )
-                })
-                .collect();
-            for (probe_node, audio, control) in &probes {
+            for _ in 0..64 {
+                nodes.push(state.alloc_node_id().unwrap());
+                audio.push(state.alloc_audio_bus(2).unwrap());
+                control.push(state.alloc_control_bus().unwrap());
+            }
+            for ((probe_node, audio), control) in nodes.iter().zip(&audio).zip(&control) {
                 assert!(!retained.released_nodes.contains(probe_node), "{phase}");
                 assert!(!retained.route_nodes.contains(probe_node), "{phase}");
                 assert!(
@@ -3259,12 +3271,9 @@ async fn public_voice_gate_failure_and_due_free_barrier_timeout_reach_runtime_re
                 );
                 assert!(!retained.control_buses.contains(control), "{phase}");
             }
-            // Only return probe allocations that were never sent to the backend.
-            for (probe_node, audio, control) in probes {
-                state.free_node_id(probe_node);
-                state.free_audio_bus(audio, 2);
-                state.free_control_bus(control);
-            }
+            // The healthy prefix is already reused here. Hold every probe so
+            // its return cannot precede the faulted retirement in the FIFO.
+            assert_voice_return_counts(&entries[..1], &nodes, &audio, &control);
         }
         backend.state.fail_frees.lock().unwrap().clear();
         backend.state.fail_barriers.lock().unwrap().clear();
@@ -3301,7 +3310,26 @@ async fn public_voice_gate_failure_and_due_free_barrier_timeout_reach_runtime_re
                 "prefix proof never repeated: {phase}"
             );
         }
-        assert_voice_returns_once(&runtime, &entries).await;
+        // No probes were returned and no new backend allocations were created.
+        // Each FIFO can contain only these retirement resources; that count
+        // plus one exhausts it and exposes any duplicate, including held IDs.
+        let node_count = entries
+            .iter()
+            .map(|entry| entry.released_nodes.len() + entry.route_nodes.len())
+            .sum::<usize>();
+        let audio_count = entries
+            .iter()
+            .map(|entry| entry.audio_buses.len())
+            .sum::<usize>();
+        let control_count = entries
+            .iter()
+            .map(|entry| entry.control_buses.len())
+            .sum::<usize>();
+        let mut state = runtime.state().write().await;
+        nodes.extend((0..=node_count).map(|_| state.alloc_node_id().unwrap()));
+        audio.extend((0..=audio_count).map(|_| state.alloc_audio_bus(2).unwrap()));
+        control.extend((0..=control_count).map(|_| state.alloc_control_bus().unwrap()));
+        assert_voice_return_counts(&entries, &nodes, &audio, &control);
     }
 }
 
