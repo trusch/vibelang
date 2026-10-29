@@ -156,6 +156,70 @@ fn triggers(backend: &AuthoringBackend, def: &str) -> Vec<(NodeId, ParamMap)> {
 }
 
 #[tokio::test]
+async fn inline_and_applied_clip_content_reaches_runtime_and_recorded_note_triggers() {
+    let _serial = SERIAL.lock().await;
+    for terminal in ["", ".apply()"] {
+        let (mut runtime, backend, mut engine) = setup().await;
+        let authored = engine
+            .execute(&format!(
+                r#"
+                set_tempo(120); set_quantization(0);
+                let drum = voice("drum").synth("authoring_integration_tone");
+                let lead = voice("lead").synth("authoring_integration_alternate");
+                sequence("arrangement").loop_beats(16.0)
+                    .clip(4.5..8.5, pattern("rhythm").on(drum).step(".x..")
+                        .set_param("cutoff", 811.0).set_param("amp", 0.4){terminal})
+                    .clip(4.5..8.5, melody("line").on(lead)
+                        .notes(". C4[vel=0.5,cutoff=701] . ."){terminal}).start();
+                "#,
+            ))
+            .unwrap();
+        let p = pattern_id(&authored, "rhythm");
+        let m = *authored.melodies.keys().next().unwrap();
+        let seq = *authored.sequences.keys().next().unwrap();
+        assert!(authored.playing_patterns.is_empty());
+        assert!(authored.playing_melodies.is_empty());
+        apply(&mut runtime, authored).await.unwrap();
+        {
+            let state = runtime.state().read().await;
+            assert_eq!(state.patterns[&p].content.steps.len(), 1);
+            assert_eq!(state.melodies[&m].content.notes[0].note, 60);
+            assert!(!state.patterns[&p].playing && !state.melodies[&m].playing);
+            assert_eq!(state.sequences[&seq].config.clips.len(), 2);
+        }
+        backend.clear();
+        play_at(&mut runtime, 4.25).await;
+        assert!(triggers(&backend, "authoring_integration_tone").is_empty());
+        assert!(triggers(&backend, "authoring_integration_alternate").is_empty());
+        {
+            let state = runtime.state().read().await;
+            assert!(!state.patterns[&p].playing && !state.melodies[&m].playing);
+        }
+        backend.clear();
+        play_at(&mut runtime, 4.96).await;
+        {
+            let state = runtime.state().read().await;
+            assert!(state.patterns[&p].playing && state.melodies[&m].playing);
+        }
+        let drum = triggers(&backend, "authoring_integration_tone");
+        let lead = triggers(&backend, "authoring_integration_alternate");
+        assert_eq!(drum.len(), 1, "one pattern event at global beat 5");
+        assert_eq!(lead.len(), 1, "one melody note at global beat 5");
+        assert_eq!(drum[0].1["cutoff"], 811.0);
+        assert!((drum[0].1["amp"] - 0.4).abs() < 0.00001);
+        assert_eq!(lead[0].1["cutoff"], 701.0);
+        assert!((lead[0].1["amp"] - 0.5).abs() < 0.00001);
+        assert!((lead[0].1["freq"] - 261.62555).abs() < 0.01);
+        backend.clear();
+        play_at(&mut runtime, 8.5).await;
+        let state = runtime.state().read().await;
+        assert!(!state.patterns[&p].playing && !state.melodies[&m].playing);
+        assert!(triggers(&backend, "authoring_integration_tone").is_empty());
+        assert!(triggers(&backend, "authoring_integration_alternate").is_empty());
+    }
+}
+
+#[tokio::test]
 async fn named_pattern_length_and_lookup_params_reach_real_timed_audio_triggers() {
     let _serial = SERIAL.lock().await;
     let (mut runtime, backend, mut engine) = setup().await;

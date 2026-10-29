@@ -417,19 +417,48 @@ pub fn bars_int(num_bars: i64) -> f64 {
     bars(num_bars as f64)
 }
 
-/// Create a range from int to float.
-pub fn make_range_if(start: i64, end: f64) -> std::ops::Range<i64> {
-    start..(end as i64)
+/// Create a mixed range, retaining integer iteration when endpoints are integral.
+pub fn make_range_if(start: i64, end: f64) -> Result<Dynamic, Box<EvalAltResult>> {
+    if let Some(end) = integral_range_endpoint(end) {
+        return Ok(Dynamic::from(start..end));
+    }
+    fractional_range(start as f64, end)
 }
 
-/// Create a range from float to float.
-pub fn make_range_ff(start: f64, end: f64) -> std::ops::Range<i64> {
-    (start as i64)..(end as i64)
+/// Create a float range without truncating fractional endpoints.
+pub fn make_range_ff(start: f64, end: f64) -> Result<Dynamic, Box<EvalAltResult>> {
+    if let (Some(start), Some(end)) = (integral_range_endpoint(start), integral_range_endpoint(end))
+    {
+        return Ok(Dynamic::from(start..end));
+    }
+    fractional_range(start, end)
 }
 
-/// Create a range from float to int.
-pub fn make_range_fi(start: f64, end: i64) -> std::ops::Range<i64> {
-    (start as i64)..end
+/// Create a mixed range without truncating fractional endpoints.
+pub fn make_range_fi(start: f64, end: i64) -> Result<Dynamic, Box<EvalAltResult>> {
+    if let Some(start) = integral_range_endpoint(start) {
+        return Ok(Dynamic::from(start..end));
+    }
+    fractional_range(start, end as f64)
+}
+
+fn integral_range_endpoint(value: f64) -> Option<i64> {
+    // The upper bound is exclusive: i64::MAX rounds up when converted to f64.
+    (value.is_finite()
+        && value.fract() == 0.0
+        && value >= i64::MIN as f64
+        && value < -(i64::MIN as f64))
+        .then(|| value as i64)
+}
+
+fn fractional_range(start: f64, end: f64) -> Result<Dynamic, Box<EvalAltResult>> {
+    if !start.is_finite() || !end.is_finite() {
+        return Err(Box::new(EvalAltResult::ErrorRuntime(
+            "range (..): endpoints must be finite numbers".into(),
+            Position::NONE,
+        )));
+    }
+    Ok(Dynamic::from(start..end))
 }
 
 /// Zip two arrays together into an array of pairs.

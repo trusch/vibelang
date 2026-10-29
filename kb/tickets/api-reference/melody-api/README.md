@@ -40,7 +40,9 @@ melody("m").transpose(12).start(); // same voice, C5 and D5
 ```
 
 Keep the returned value when preparing an edit: `let edit = melody("m").transpose(7);`
-does not publish until `edit.apply()` or `edit.start()`. Lookup returns a snapshot;
+does not publish until `edit.apply()`, `edit.start()`, or passing `edit` to
+[`Sequence.clip()`](../sequence-api/README.md#clip-content-publication).
+Lookup returns a snapshot;
 retained handles do not merge later edits. Publishing an older handle replaces
 the named builder with that handle's complete value. `.apply()` preserves the
 current playback intent; `.stop()` changes that intent without discarding content.

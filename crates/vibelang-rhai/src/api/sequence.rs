@@ -6,6 +6,9 @@
 //! `.launch()` publish that builder for named lookup within this evaluation.
 //! Lookup returns a clone of the last published builder; retained copies do not
 //! merge later edits, and publishing an older copy replaces the named snapshot.
+//! `.clip()` publishes the supplied Pattern, Melody, or nested Sequence value
+//! without starting it independently. Ranges are checked before publication;
+//! fractional endpoints retain the runtime's fixed-point beat precision.
 
 use rhai::{CustomType, Dynamic, Engine, EvalAltResult, NativeCallContext, Position, TypeBuilder};
 use std::cell::RefCell;
@@ -96,78 +99,89 @@ impl Sequence {
     }
 
     /// Add a clip from a Pattern.
-    pub fn clip_pattern(mut self, range: Range<f64>, pattern: Pattern) -> Self {
+    pub fn clip_pattern(
+        mut self,
+        range: Range<f64>,
+        pattern: Pattern,
+    ) -> Result<Self, Box<EvalAltResult>> {
+        validate_clip_range(&range)?;
+        let pattern = pattern.apply()?;
         self.clips.push(ClipInfo::Pattern {
             name: pattern.name.clone(),
             start: range.start,
             end: range.end,
         });
-        self
+        Ok(self)
     }
 
     /// Add a clip from a Melody.
-    pub fn clip_melody(mut self, range: Range<f64>, melody: Melody) -> Self {
-        // Ensure the melody is synced to state so it's available at runtime
-        melody.sync_to_state();
+    pub fn clip_melody(
+        mut self,
+        range: Range<f64>,
+        melody: Melody,
+    ) -> Result<Self, Box<EvalAltResult>> {
+        validate_clip_range(&range)?;
+        let melody = melody.apply();
         self.clips.push(ClipInfo::Melody {
             name: melody.name.clone(),
             start: range.start,
             end: range.end,
         });
-        self
+        Ok(self)
     }
 
     /// Add a clip from a Fade.
-    pub fn clip_fade(mut self, range: Range<f64>, fade: Fade) -> Self {
+    pub fn clip_fade(mut self, range: Range<f64>, fade: Fade) -> Result<Self, Box<EvalAltResult>> {
+        validate_clip_range(&range)?;
         self.clips.push(ClipInfo::Fade {
             fade,
             start: range.start,
         });
-        self
+        Ok(self)
     }
 
     /// Add a clip from another Sequence.
-    pub fn clip_sequence(mut self, range: Range<f64>, seq: Sequence) -> Self {
+    pub fn clip_sequence(
+        mut self,
+        range: Range<f64>,
+        seq: Sequence,
+    ) -> Result<Self, Box<EvalAltResult>> {
+        validate_clip_range(&range)?;
+        let seq = seq.apply();
         self.clips.push(ClipInfo::Sequence {
             name: seq.name.clone(),
             start: range.start,
         });
-        self
+        Ok(self)
     }
 
-    /// Add a clip using dynamic dispatch (for Range<i64> from Rhai).
-    pub fn clip_dynamic(mut self, range: rhai::Dynamic, source: rhai::Dynamic) -> Self {
-        let (start, end) = if let Some(r) = range.clone().try_cast::<Range<i64>>() {
-            (r.start as f64, r.end as f64)
+    /// Add a clip using checked dynamic dispatch for numeric half-open ranges.
+    pub fn clip_dynamic(self, range: Dynamic, source: Dynamic) -> Result<Self, Box<EvalAltResult>> {
+        let range = if let Some(r) = range.clone().try_cast::<Range<i64>>() {
+            r.start as f64..r.end as f64
+        } else if let Some(r) = range.clone().try_cast::<Range<f64>>() {
+            r
         } else {
-            tracing::debug!("clip_dynamic: range type mismatch, expected Range<i64>");
-            return self;
+            return Err(clip_error(format!(
+                "expected a numeric half-open range (start..end), got {}; use e.g. 0..4 or 0.5..bars(2)",
+                range.type_name()
+            )));
         };
 
         if let Some(p) = source.clone().try_cast::<Pattern>() {
-            self.clips.push(ClipInfo::Pattern {
-                name: p.name.clone(),
-                start,
-                end,
-            });
+            self.clip_pattern(range, p)
         } else if let Some(m) = source.clone().try_cast::<Melody>() {
-            // Ensure the melody is synced to state so it's available at runtime
-            m.sync_to_state();
-            self.clips.push(ClipInfo::Melody {
-                name: m.name.clone(),
-                start,
-                end,
-            });
+            self.clip_melody(range, m)
         } else if let Some(f) = source.clone().try_cast::<Fade>() {
-            self.clips.push(ClipInfo::Fade { fade: f, start });
+            self.clip_fade(range, f)
         } else if let Some(s) = source.clone().try_cast::<Sequence>() {
-            self.clips.push(ClipInfo::Sequence {
-                name: s.name.clone(),
-                start,
-            });
+            self.clip_sequence(range, s)
+        } else {
+            Err(clip_error(format!(
+                "expected a Pattern, Melody, Fade, or Sequence operand, got {}; pass the builder, e.g. pattern(\"drums\").step(\"x...\")",
+                source.type_name()
+            )))
         }
-
-        self
     }
 
     /// Sync sequence to script state.
@@ -287,6 +301,36 @@ impl Sequence {
         let sequence_id = context::get_or_create_sequence_id(&self.name);
         context::with_state(|state| state.playing_sequences.contains(&sequence_id))
     }
+}
+
+fn clip_error(message: String) -> Box<EvalAltResult> {
+    Box::new(EvalAltResult::ErrorRuntime(
+        format!("sequence.clip(): {message}").into(),
+        Position::NONE,
+    ))
+}
+
+fn validate_clip_range(range: &Range<f64>) -> Result<(), Box<EvalAltResult>> {
+    // Beat::from_f64 saturates outside its signed fixed-point representation.
+    let max_exclusive = -Beat::from_raw(i64::MIN).to_f64();
+    if !range.start.is_finite()
+        || !range.end.is_finite()
+        || range.start < 0.0
+        || range.end <= range.start
+        || range.end >= max_exclusive
+    {
+        return Err(clip_error(format!(
+            "range must have finite endpoints with 0 <= start < end < {max_exclusive} beats, got {}..{}",
+            range.start, range.end
+        )));
+    }
+    if Beat::from_f64(range.end) <= Beat::from_f64(range.start) {
+        return Err(clip_error(
+            "range is empty at runtime beat precision (1/65536 beat); increase the endpoint separation"
+                .to_string(),
+        ));
+    }
+    Ok(())
 }
 
 /// A Fade builder for creating parameter automation.
