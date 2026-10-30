@@ -1854,6 +1854,13 @@ impl State {
         self.node_bus_dependencies.insert(node, (audio, control));
     }
 
+    pub(crate) fn node_audio_buses(&self, node: NodeId) -> &[BusId] {
+        self.node_bus_dependencies
+            .get(&node)
+            .map(|(audio, _)| audio.as_slice())
+            .unwrap_or_default()
+    }
+
     pub(crate) fn retain_input_bus(&mut self, node: NodeId, bus: BusId) {
         self.node_input_bus_dependencies
             .entry(node)

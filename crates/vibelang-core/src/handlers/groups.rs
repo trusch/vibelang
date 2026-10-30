@@ -287,20 +287,31 @@ impl<B: Backend> GroupsHandler<B> {
     /// pointed at the new parent's audio bus, which is the same mechanism the
     /// `output_bus`/`output_channels` change path already uses.
     pub async fn reparent(&self, id: GroupId, new_parent: Option<GroupId>) -> Result<()> {
-        let (node_id, old_parent, link, target, action) = {
-            let state = self.state.read().await;
+        let (node_id, old_parent, link, target, action, settled_buses) = {
+            let mut state = self.state.write().await;
             let group = state.groups.get(&id).ok_or(Error::GroupNotFound(id))?;
-            if group.parent == new_parent {
+            let node_id = group.node_id;
+            let old_parent = group.parent;
+            let link = group.link_synth_node_id;
+            let mut settled_buses = vec![group.audio_bus];
+            if let Some(parent) = new_parent.and_then(|id| state.groups.get(&id)) {
+                settled_buses.push(parent.audio_bus);
+            }
+            let mut buses = state.node_audio_buses(node_id).to_vec();
+            if old_parent == new_parent && buses == settled_buses {
                 return Ok(());
             }
             let (target, action) = child_group_placement(&state, new_parent)?;
-            (
-                group.node_id,
-                group.parent,
-                group.link_synth_node_id,
-                target,
-                action,
-            )
+            // Movement can take effect before an error or cancellation. Keep
+            // every earlier possible parent until move AND old-link proof
+            // succeed. Root bus 0 also distinguishes an unresolved root move
+            // from a settled retry to the unchanged logical parent.
+            let destination_bus = settled_buses.get(1).copied().unwrap_or(BusId::new(0));
+            if !buses.contains(&destination_bus) {
+                buses.push(destination_bus);
+            }
+            state.retain_node_buses(node_id, buses, Vec::new());
+            (node_id, old_parent, link, target, action, settled_buses)
         };
 
         match action {
@@ -322,14 +333,10 @@ impl<B: Backend> GroupsHandler<B> {
 
         {
             let mut state = self.state.write().await;
-            if let Some(group) = state.groups.get_mut(&id) {
+            if let Some(group) = state.groups.get_mut(&id).filter(|g| g.node_id == node_id) {
                 group.parent = new_parent;
                 group.link_synth_node_id = None;
-                let mut buses = vec![group.audio_bus];
-                if let Some(parent) = new_parent.and_then(|id| state.groups.get(&id)) {
-                    buses.push(parent.audio_bus);
-                }
-                state.retain_node_buses(node_id, buses, Vec::new());
+                state.retain_node_buses(node_id, settled_buses, Vec::new());
             }
         }
 

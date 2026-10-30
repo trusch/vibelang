@@ -6412,6 +6412,20 @@ mod tests {
         }
     }
 
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum ReparentFault {
+        Free,
+        Sync,
+        SuspendFree,
+        SuspendSync,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum RetirementCall {
+        Attempt(NodeId),
+        Proof(NodeId),
+    }
+
     struct RecordingBackend {
         create_synth_log: std::sync::Mutex<Vec<RecordedSynth>>,
         create_group_log: std::sync::Mutex<Vec<NodeId>>,
@@ -6424,6 +6438,12 @@ mod tests {
         events: std::sync::Mutex<Vec<BackendEvent>>,
         faithful_graph: Option<Arc<std::sync::Mutex<FaithfulGraph>>>,
         ended_nodes: std::sync::Mutex<HashSet<NodeId>>,
+        reparent_fault: Mutex<Option<(NodeId, ReparentFault)>>,
+        retirement_pending: Mutex<HashSet<NodeId>>,
+        retirement_calls: Mutex<Vec<RetirementCall>>,
+        retirement_entered: tokio::sync::Notify,
+        retirement_resume: tokio::sync::Notify,
+        moves: Mutex<Vec<(NodeId, NodeId, AddAction)>>,
     }
 
     #[derive(Clone, Debug)]
@@ -6472,6 +6492,12 @@ mod tests {
                 events: std::sync::Mutex::new(Vec::new()),
                 faithful_graph: None,
                 ended_nodes: std::sync::Mutex::new(HashSet::new()),
+                reparent_fault: Mutex::new(None),
+                retirement_pending: Mutex::new(HashSet::new()),
+                retirement_calls: Mutex::new(Vec::new()),
+                retirement_entered: tokio::sync::Notify::new(),
+                retirement_resume: tokio::sync::Notify::new(),
+                moves: Mutex::new(Vec::new()),
             }
         }
 
@@ -6479,6 +6505,22 @@ mod tests {
             Self {
                 faithful_graph: Some(Arc::new(std::sync::Mutex::new(FaithfulGraph::new()))),
                 ..Self::new()
+            }
+        }
+
+        fn move_modeled_node(&self, node: NodeId, target: NodeId, action: AddAction) {
+            self.execute_due();
+            self.moves.lock().unwrap().push((node, target, action));
+            if let Some(graph) = &self.faithful_graph {
+                let mut graph = graph.lock().unwrap();
+                let Some(parent) = graph.parent_for_create(target, action) else {
+                    return;
+                };
+                graph
+                    .nodes
+                    .get_mut(&node)
+                    .expect("moved node exists")
+                    .parent = Some(parent);
             }
         }
 
@@ -6823,6 +6865,68 @@ mod tests {
             for removed_node in removed {
                 events.push(BackendEvent::Free { node: removed_node });
             }
+            Ok(())
+        }
+
+        async fn move_node_before(
+            &self,
+            node: NodeId,
+            before: NodeId,
+        ) -> std::result::Result<(), Self::Error> {
+            self.move_modeled_node(node, before, AddAction::Before);
+            Ok(())
+        }
+
+        async fn move_node_to_tail(
+            &self,
+            node: NodeId,
+            group: NodeId,
+        ) -> std::result::Result<(), Self::Error> {
+            self.move_modeled_node(node, group, AddAction::Tail);
+            Ok(())
+        }
+
+        async fn retire_node(&self, node: NodeId) -> std::result::Result<(), Self::Error> {
+            self.retirement_calls
+                .lock()
+                .unwrap()
+                .push(RetirementCall::Attempt(node));
+            let fault = {
+                let mut fault = self.reparent_fault.lock().unwrap();
+                if fault.as_ref().is_some_and(|(target, _)| *target == node) {
+                    fault.take().map(|(_, fault)| fault)
+                } else {
+                    None
+                }
+            };
+            if fault == Some(ReparentFault::Free) {
+                return Err(MockError);
+            }
+            if fault == Some(ReparentFault::SuspendFree) {
+                self.retirement_entered.notify_one();
+                self.retirement_resume.notified().await;
+            }
+            // A failed/cancelled barrier can follow actual recursive removal.
+            // Repeated pre-proof /n_free is idempotent for that incarnation;
+            // after proof the model still rejects a duplicate physical free.
+            let pending = self.retirement_pending.lock().unwrap().contains(&node);
+            if !pending && !self.node_has_ended(node) {
+                self.free_node(node).await?;
+                self.retirement_pending.lock().unwrap().insert(node);
+            }
+            if fault == Some(ReparentFault::Sync) {
+                return Err(MockError);
+            }
+            if fault == Some(ReparentFault::SuspendSync) {
+                self.retirement_entered.notify_one();
+                self.retirement_resume.notified().await;
+            }
+            self.sync().await?;
+            self.retirement_pending.lock().unwrap().remove(&node);
+            self.retirement_calls
+                .lock()
+                .unwrap()
+                .push(RetirementCall::Proof(node));
             Ok(())
         }
 
@@ -13435,6 +13539,567 @@ mod tests {
                     .count(),
                 1
             );
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    mod reparent_safety {
+        use super::*;
+        use crate::handlers::GroupsHandler;
+        use crate::message::{GroupMessage, ReloadMessage};
+        use crate::reload::GroupConfig;
+        use crate::traits::{Groups, VoiceConfig, Voices};
+        use crate::types::ControlBusId;
+
+        #[derive(Clone, Copy, Debug)]
+        enum ChildOwner {
+            Live,
+            Future,
+            Staged,
+        }
+
+        async fn receipt(runtime: &mut Runtime<RecordingBackend>) -> Result<()> {
+            let (notify, received) = crate::compat::oneshot();
+            runtime
+                .send(Message::Sync(SyncMessage::SyncAndNotify { notify }))
+                .await
+                .unwrap();
+            runtime.tick().await;
+            received.await.unwrap()
+        }
+
+        async fn apply(
+            runtime: &mut Runtime<RecordingBackend>,
+            script: reload::ScriptState,
+        ) -> Result<()> {
+            runtime
+                .send(ReloadMessage::Apply { state: script }.into())
+                .await
+                .unwrap();
+            runtime.tick().await;
+            receipt(runtime).await
+        }
+
+        async fn loaded(
+            tail: bool,
+        ) -> (
+            Runtime<RecordingBackend>,
+            reload::ScriptState,
+            [GroupId; 3],
+            VoiceId,
+        ) {
+            let mut runtime = Runtime::new(RecordingBackend::faithful());
+            let name = "reparent_safety_voice";
+            register_reload_shape_voice_defaults(name);
+            register_voice_synthdef(
+                &runtime,
+                name,
+                vec![
+                    vibelang_dsp::OutputPort::ar("audio", 2),
+                    vibelang_dsp::OutputPort::kr("cv", 1),
+                ],
+            )
+            .await;
+            let ids = [
+                GroupId::new(61_001),
+                GroupId::new(61_002),
+                GroupId::new(61_003),
+            ];
+            let mut script = reload::ScriptState::new();
+            for (id, name, parent) in [
+                (ids[0], "old", None),
+                (ids[1], "destination", None),
+                (ids[2], "child", Some(ids[0])),
+            ] {
+                script.add_group(
+                    id,
+                    GroupConfig {
+                        name: name.into(),
+                        parent,
+                        ..GroupConfig::default()
+                    },
+                );
+            }
+            let voice = VoiceId::new(61_004);
+            let mut config = VoiceConfig::new("tail", name, ids[2]);
+            config.params.insert("release".into(), 0.2);
+            script.add_voice(voice, config);
+            apply(&mut runtime, script.clone()).await.unwrap();
+            if tail {
+                // The cold destination has no link/fx anchor, so reparent must
+                // use /g_tail instead of the linked destination's /n_before.
+                runtime.groups.retire_link(ids[1]).await.unwrap();
+            }
+            (runtime, script, ids, voice)
+        }
+
+        fn assert_physical_parent(backend: &RecordingBackend, child: NodeId, parent: NodeId) {
+            let graph = backend.faithful_graph.as_ref().unwrap().lock().unwrap();
+            assert_eq!(graph.nodes[&child].parent, Some(parent));
+            assert!(graph.violations.is_empty(), "{:?}", graph.violations);
+        }
+
+        async fn failed_move_case(
+            fault: ReparentFault,
+            tail: bool,
+            empty: bool,
+            owner: ChildOwner,
+        ) {
+            let (mut runtime, mut script, ids, voice) = loaded(tail).await;
+            let backend = runtime.backend.clone();
+            let onset = if matches!(owner, ChildOwner::Future) {
+                let at = Instant::now() + Duration::from_millis(200);
+                runtime
+                    .voices
+                    .trigger_at(voice, &ParamMap::new(), Some(at))
+                    .await
+                    .unwrap();
+                Some(at)
+            } else {
+                runtime.voices.note_on(voice, 60, 1.0).await.unwrap();
+                None
+            };
+            let (groups, note, audio, control, mut nodes, inherited) = {
+                let state = runtime.state.read().await;
+                let groups = ids.map(|id| state.groups[&id].clone());
+                let live = &state.voices[&voice];
+                let note = onset
+                    .map(|_| live.active_nodes[0])
+                    .unwrap_or_else(|| live.note_nodes[&60]);
+                let audio = live
+                    .output_buses
+                    .iter()
+                    .find(|(port, _)| port == "audio")
+                    .unwrap()
+                    .1;
+                let control = ControlBusId::new(
+                    live.output_buses
+                        .iter()
+                        .find(|(port, _)| port == "cv")
+                        .unwrap()
+                        .1
+                        .raw(),
+                );
+                let mut nodes = vec![note];
+                nodes.extend(
+                    state
+                        .route_synths
+                        .iter()
+                        .filter(|((id, _, _), _)| *id == voice)
+                        .map(|(_, node)| *node),
+                );
+                for group in &groups {
+                    nodes.push(group.node_id);
+                    nodes.extend(group.link_synth_node_id);
+                }
+                (groups, note, audio, control, nodes, Instant::now())
+            };
+            if matches!(owner, ChildOwner::Staged) {
+                runtime.voices.note_off(voice, 60).await.unwrap();
+                assert!(runtime.state.read().await.voices[&voice]
+                    .note_nodes
+                    .is_empty());
+            }
+            let inherited = runtime
+                .state
+                .read()
+                .await
+                .retiring_voices
+                .iter()
+                .find(|entry| entry.released_nodes.contains(&note))
+                .map(|entry| entry.requested_at + entry.grace)
+                .unwrap_or(inherited);
+            nodes.sort_by_key(|node| node.raw());
+            let count = nodes.len();
+            nodes.dedup();
+            assert_eq!(
+                nodes.len(),
+                count,
+                "all original allocations are concurrently distinct"
+            );
+            let start = backend.retirement_calls.lock().unwrap().len();
+            let old_link = groups[2].link_synth_node_id.unwrap();
+            *backend.reparent_fault.lock().unwrap() = Some((old_link, fault));
+            script.groups.get_mut(&ids[2]).unwrap().parent = Some(ids[1]);
+            runtime
+                .send(ReloadMessage::Apply { state: script }.into())
+                .await
+                .unwrap();
+            if matches!(
+                fault,
+                ReparentFault::SuspendFree | ReparentFault::SuspendSync
+            ) {
+                {
+                    let mut tick = Box::pin(runtime.tick());
+                    tokio::select! {
+                        _ = backend.retirement_entered.notified() => {},
+                        _ = &mut tick => panic!("link retirement did not suspend"),
+                    }
+                }
+                // Cancellation reports no invented backend error. The shared
+                // allocation claims, unlike the cancelled stack, must survive.
+                assert!(runtime.pending_errors.is_empty());
+            } else {
+                runtime.tick().await;
+                let error = receipt(&mut runtime).await.unwrap_err().to_string();
+                assert!(
+                    error.contains("reparent_groups") && error.contains("mock error"),
+                    "{error}"
+                );
+                receipt(&mut runtime).await.unwrap();
+            }
+            assert_physical_parent(&backend, groups[2].node_id, groups[1].node_id);
+            assert_eq!(
+                backend.moves.lock().unwrap().last().unwrap().2,
+                if tail {
+                    AddAction::Tail
+                } else {
+                    AddAction::Before
+                }
+            );
+            {
+                let state = runtime.state.read().await;
+                assert_eq!(state.groups[&ids[2]].parent, Some(ids[0]));
+                assert_eq!(state.groups[&ids[2]].link_synth_node_id, Some(old_link));
+                for parent in &groups[..2] {
+                    assert!(state
+                        .audio_bus_owner_nodes(parent.audio_bus)
+                        .any(|node| node == groups[2].node_id));
+                }
+            }
+            assert_eq!(
+                backend.retirement_calls.lock().unwrap()[start..],
+                [RetirementCall::Attempt(old_link)]
+            );
+            runtime.groups = GroupsHandler::new(backend.clone(), runtime.state.clone());
+            if let Some(at) = onset {
+                assert!(
+                    Instant::now() < at,
+                    "future ownership must still precede actual onset {at:?}"
+                );
+            }
+            if empty {
+                apply(&mut runtime, reload::ScriptState::new())
+                    .await
+                    .unwrap();
+            } else {
+                runtime
+                    .send(Message::Group(GroupMessage::Delete { id: ids[1] }))
+                    .await
+                    .unwrap();
+                runtime.tick().await;
+                receipt(&mut runtime).await.unwrap();
+            }
+            {
+                let mut state = runtime.state.write().await;
+                let pending = state
+                    .retiring_groups
+                    .iter()
+                    .find(|entry| entry.group.node_id == groups[1].node_id)
+                    .unwrap();
+                assert_eq!(pending.retired, 0);
+                let held: Vec<_> = (0..nodes.len())
+                    .map(|_| state.alloc_node_id().unwrap())
+                    .collect();
+                assert!(held.iter().all(|node| !nodes.contains(node)));
+                let held: Vec<_> = (0..groups.len() + 1)
+                    .map(|_| state.alloc_audio_bus(2).unwrap())
+                    .collect();
+                assert!(
+                    held.iter()
+                        .all(|bus| *bus != audio
+                            && groups.iter().all(|group| group.audio_bus != *bus))
+                );
+                assert_ne!(state.alloc_control_bus().unwrap(), control);
+                assert!(state.group_retirement_errors.is_empty());
+            }
+            let calls = backend.retirement_calls.lock().unwrap().clone();
+            for node in [Some(groups[1].node_id), groups[1].link_synth_node_id]
+                .into_iter()
+                .flatten()
+            {
+                assert!(!calls[start..].iter().any(|call| matches!(call, RetirementCall::Attempt(id) | RetirementCall::Proof(id) if *id == node)));
+            }
+            assert_physical_parent(&backend, groups[2].node_id, groups[1].node_id);
+            // Independent public work still completes while the destination is pending.
+            let healthy = GroupId::new(61_005);
+            runtime
+                .send(Message::Group(GroupMessage::Create {
+                    id: healthy,
+                    name: "healthy".into(),
+                    parent: None,
+                }))
+                .await
+                .unwrap();
+            runtime.tick().await;
+            let healthy_node = runtime.state.read().await.groups[&healthy].node_id;
+            runtime
+                .send(Message::Group(GroupMessage::Delete { id: healthy }))
+                .await
+                .unwrap();
+            runtime.tick().await;
+            receipt(&mut runtime).await.unwrap();
+            assert!(backend
+                .retirement_calls
+                .lock()
+                .unwrap()
+                .contains(&RetirementCall::Proof(healthy_node)));
+            if !empty {
+                // Use the real whole EMPTY reload to transfer the child's live
+                // or future ownership after observing successful parent deferral.
+                apply(&mut runtime, reload::ScriptState::new())
+                    .await
+                    .unwrap();
+            }
+            let deadline = {
+                let state = runtime.state.read().await;
+                let entry = state
+                    .retiring_voices
+                    .iter()
+                    .find(|entry| entry.released_nodes.contains(&note))
+                    .unwrap();
+                assert_eq!(entry.voice, None);
+                assert!(entry.pending_gates.is_empty());
+                assert!(entry.gate_released_nodes.contains(&note));
+                if let Some(at) = onset {
+                    assert!(entry.requested_at >= at);
+                }
+                let deadline = entry.requested_at + entry.grace;
+                assert!(deadline >= inherited);
+                assert!(entry.grace >= Duration::from_millis(300));
+                deadline
+            };
+            runtime.groups.tick().await.unwrap();
+            assert!(!backend.retirement_calls.lock().unwrap()[start..]
+                .contains(&RetirementCall::Attempt(note)));
+            tokio::time::sleep_until(tokio::time::Instant::from_std(
+                deadline + Duration::from_millis(20),
+            ))
+            .await;
+            // Suspend after the child's link has matching proof. Reconstruct
+            // the handler and require that persisted prefix never repeats.
+            *backend.reparent_fault.lock().unwrap() =
+                Some((groups[2].node_id, ReparentFault::SuspendFree));
+            runtime.voices.tick().await.unwrap();
+            {
+                let handler = &runtime.groups;
+                let mut tick = Box::pin(handler.tick());
+                tokio::select! {
+                    _ = backend.retirement_entered.notified() => {},
+                    result = &mut tick => panic!("child retirement did not suspend: {result:?}"),
+                }
+            }
+            {
+                let state = runtime.state.read().await;
+                let child = state
+                    .retiring_groups
+                    .iter()
+                    .find(|entry| entry.group.node_id == groups[2].node_id)
+                    .unwrap();
+                assert_eq!(child.retired, 1);
+            }
+            runtime.groups = GroupsHandler::new(backend.clone(), runtime.state.clone());
+            for _ in 0..4 {
+                runtime.tick().await;
+            }
+            receipt(&mut runtime).await.unwrap();
+            {
+                let state = runtime.state.read().await;
+                assert!(state.groups.is_empty() && state.voices.is_empty());
+                assert!(state.retiring_groups.is_empty() && state.retiring_voices.is_empty());
+            }
+            let calls = backend.retirement_calls.lock().unwrap().clone();
+            let note_proof = calls[start..]
+                .iter()
+                .position(|call| *call == RetirementCall::Proof(note))
+                .unwrap()
+                + start;
+            let child_proof = calls[start..]
+                .iter()
+                .position(|call| *call == RetirementCall::Proof(groups[2].node_id))
+                .unwrap()
+                + start;
+            for node in &nodes {
+                let proof = calls[start..]
+                    .iter()
+                    .position(|call| *call == RetirementCall::Proof(*node))
+                    .unwrap()
+                    + start;
+                assert_eq!(
+                    calls[start..]
+                        .iter()
+                        .filter(|call| **call == RetirementCall::Proof(*node))
+                        .count(),
+                    1
+                );
+                assert!(!calls[proof + 1..].contains(&RetirementCall::Attempt(*node)));
+                if *node == groups[1].node_id || groups[1].link_synth_node_id == Some(*node) {
+                    let first = calls[start..]
+                        .iter()
+                        .position(|call| *call == RetirementCall::Attempt(*node))
+                        .unwrap()
+                        + start;
+                    assert!(
+                        first > note_proof && first > child_proof,
+                        "destination callbacks require both voice and child-group proofs first"
+                    );
+                }
+            }
+            let (violations, synths, physical_groups, _) = backend.faithful_snapshot();
+            assert!(violations.is_empty(), "{violations:?}");
+            assert!(synths.is_empty() && physical_groups.is_empty());
+            {
+                let mut state = runtime.state.write().await;
+                let reclaimed: Vec<_> = (0..nodes.len() + 3)
+                    .map(|_| state.alloc_node_id().unwrap())
+                    .collect();
+                assert_eq!(
+                    reclaimed.iter().collect::<HashSet<_>>().len(),
+                    reclaimed.len()
+                );
+                for node in &nodes {
+                    assert_eq!(reclaimed.iter().filter(|id| *id == node).count(), 1);
+                }
+                let reclaimed: Vec<_> = (0..groups.len() + 3)
+                    .map(|_| state.alloc_audio_bus(2).unwrap())
+                    .collect();
+                assert_eq!(
+                    reclaimed.iter().collect::<HashSet<_>>().len(),
+                    reclaimed.len()
+                );
+                for bus in groups.iter().map(|group| group.audio_bus).chain([audio]) {
+                    assert_eq!(reclaimed.iter().filter(|id| **id == bus).count(), 1);
+                }
+                let reclaimed: Vec<_> =
+                    (0..3).map(|_| state.alloc_control_bus().unwrap()).collect();
+                assert_eq!(reclaimed.iter().filter(|id| **id == control).count(), 1);
+                assert_eq!(
+                    reclaimed.iter().collect::<HashSet<_>>().len(),
+                    reclaimed.len()
+                );
+            }
+            runtime.tick().await;
+            receipt(&mut runtime).await.unwrap();
+            assert_eq!(*backend.retirement_calls.lock().unwrap(), calls);
+        }
+
+        #[tokio::test]
+        async fn failed_reparent_free_preserves_physical_parent_through_public_delete_and_empty_reload(
+        ) {
+            for tail in [false, true] {
+                for empty in [false, true] {
+                    for owner in [ChildOwner::Live, ChildOwner::Future, ChildOwner::Staged] {
+                        failed_move_case(ReparentFault::Free, tail, empty, owner).await;
+                    }
+                }
+            }
+        }
+
+        #[tokio::test]
+        async fn failed_reparent_sync_preserves_physical_parent_through_public_delete_and_empty_reload(
+        ) {
+            for tail in [false, true] {
+                for empty in [false, true] {
+                    for owner in [ChildOwner::Live, ChildOwner::Future, ChildOwner::Staged] {
+                        failed_move_case(ReparentFault::Sync, tail, empty, owner).await;
+                    }
+                }
+            }
+        }
+
+        #[tokio::test]
+        async fn cancelled_reparent_preserves_shared_physical_parent_and_child_proof_prefix_for_retry(
+        ) {
+            for fault in [ReparentFault::SuspendFree, ReparentFault::SuspendSync] {
+                for tail in [false, true] {
+                    for empty in [false, true] {
+                        failed_move_case(fault, tail, empty, ChildOwner::Future).await;
+                    }
+                }
+            }
+        }
+
+        #[tokio::test]
+        async fn reparent_retries_keep_all_possible_parents_until_success_including_the_old_logical_parent(
+        ) {
+            for destination in [Some(GroupId::new(61_006)), None] {
+                for settle_old_parent in [true, false] {
+                    let (mut runtime, mut script, ids, _) = loaded(false).await;
+                    let backend = runtime.backend.clone();
+                    let original = runtime.state.read().await.groups[&ids[2]].clone();
+                    let old_link = original.link_synth_node_id.unwrap();
+                    *backend.reparent_fault.lock().unwrap() = Some((old_link, ReparentFault::Free));
+                    script.groups.get_mut(&ids[2]).unwrap().parent = Some(ids[1]);
+                    let error = apply(&mut runtime, script.clone())
+                        .await
+                        .unwrap_err()
+                        .to_string();
+                    assert!(error.contains("reparent_groups") && error.contains("mock error"));
+                    if let Some(id) = destination {
+                        script.add_group(
+                            id,
+                            GroupConfig {
+                                name: "second-destination".into(),
+                                ..GroupConfig::default()
+                            },
+                        );
+                    }
+                    *backend.reparent_fault.lock().unwrap() = Some((old_link, ReparentFault::Sync));
+                    script.groups.get_mut(&ids[2]).unwrap().parent = destination;
+                    apply(&mut runtime, script).await.unwrap_err();
+                    {
+                        let state = runtime.state.read().await;
+                        assert_eq!(state.groups[&ids[2]].parent, Some(ids[0]));
+                        for parent in [Some(ids[0]), Some(ids[1]), destination]
+                            .into_iter()
+                            .flatten()
+                        {
+                            assert!(state
+                                .audio_bus_owner_nodes(state.groups[&parent].audio_bus)
+                                .any(|node| node == original.node_id));
+                        }
+                        assert_physical_parent(
+                            &backend,
+                            original.node_id,
+                            destination
+                                .map(|id| state.groups[&id].node_id)
+                                .unwrap_or(NodeId::new(0)),
+                        );
+                    }
+                    let retry = GroupsHandler::new(backend.clone(), runtime.state.clone());
+                    let settled_parent = if settle_old_parent { ids[0] } else { ids[1] };
+                    retry.reparent(ids[2], Some(settled_parent)).await.unwrap();
+                    {
+                        let state = runtime.state.read().await;
+                        assert_physical_parent(
+                            &backend,
+                            original.node_id,
+                            state.groups[&settled_parent].node_id,
+                        );
+                        assert_eq!(
+                            state.node_audio_buses(original.node_id),
+                            [original.audio_bus, state.groups[&settled_parent].audio_bus]
+                        );
+                        assert_eq!(state.groups[&ids[2]].link_synth_node_id, None);
+                    }
+                    let calls = backend.retirement_calls.lock().unwrap().clone();
+                    let proof = calls
+                        .iter()
+                        .position(|call| *call == RetirementCall::Proof(old_link))
+                        .unwrap();
+                    retry.reparent(ids[2], Some(settled_parent)).await.unwrap();
+                    assert_eq!(*backend.retirement_calls.lock().unwrap(), calls);
+                    assert!(!calls[proof + 1..].contains(&RetirementCall::Attempt(old_link)));
+                    runtime.groups = retry;
+                    apply(&mut runtime, reload::ScriptState::new())
+                        .await
+                        .unwrap();
+                    assert!(runtime.state.read().await.retiring_groups.is_empty());
+                    let (violations, _, physical_groups, _) = backend.faithful_snapshot();
+                    assert!(violations.is_empty(), "{violations:?}");
+                    assert!(physical_groups.is_empty());
+                }
+            }
         }
     }
 }
