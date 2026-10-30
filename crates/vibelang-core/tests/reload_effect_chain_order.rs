@@ -2270,63 +2270,215 @@ async fn public_group_immediate_cancelled_with_reader(at_barrier: bool) {
         .unwrap();
     let key = (source, "out".to_string(), RouteDest::Group(deleted.id));
     let reader = runtime.state().read().await.route_synths[&key];
-    let suspended = deleted.node_id;
+
+    let link = deleted.link_synth_node_id.unwrap();
+    let (source_node, source_bus) = {
+        let state = runtime.state().read().await;
+        (
+            state.voices[&source].note_nodes[&60],
+            state.voices[&source].output_buses[0].1,
+        )
+    };
+    assert_eq!(
+        backend.state.tree.lock().unwrap().parent[&reader],
+        groups[1].node_id
+    );
+    let params = backend
+        .state
+        .create_params
+        .lock()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|(node, _)| *node == reader)
+        .unwrap()
+        .1
+        .clone();
+    assert_eq!(params["in_bus"], source_bus.raw() as f32);
+    assert_eq!(params["out_bus"], deleted.audio_bus.raw() as f32);
+
+    // Identify each original allocation by its actual latest backend creation.
+    let epochs: HashMap<_, _> = backend
+        .ops()
+        .into_iter()
+        .enumerate()
+        .filter_map(|(epoch, op)| match op {
+            Op::Create { node, .. } | Op::CreateGroup(node) => Some((node, epoch)),
+            _ => None,
+        })
+        .collect();
+    let observe = |node: NodeId| {
+        let ops = backend.ops();
+        let events = &ops[epochs[&node] + 1..];
+        assert!(
+            !events.iter().any(|op| matches!(op,
+                Op::Create { node: actual, .. } | Op::CreateGroup(actual) if *actual == node
+            )),
+            "original allocation must not be replaced: {node:?}"
+        );
+        if let Some(proof) = events.iter().position(|op| *op == Op::Proof(node)) {
+            assert!(
+                !events[proof + 1..].contains(&Op::Free(node)),
+                "no Free after this allocation's matching Proof: {node:?}"
+            );
+        }
+        (
+            events.iter().filter(|op| **op == Op::Free(node)).count(),
+            events.iter().filter(|op| **op == Op::Proof(node)).count(),
+        )
+    };
+    let first = |node: NodeId, event: Op| {
+        backend
+            .ops()
+            .iter()
+            .enumerate()
+            .skip(epochs[&node] + 1)
+            .find_map(|(index, op)| (*op == event).then_some(index))
+            .unwrap()
+    };
+
     if at_barrier {
-        backend.state.hold_barrier.lock().unwrap().insert(suspended);
+        backend
+            .state
+            .hold_barrier
+            .lock()
+            .unwrap()
+            .insert(deleted.node_id);
     } else {
-        backend.state.hold_free.lock().unwrap().insert(suspended);
+        backend
+            .state
+            .hold_free
+            .lock()
+            .unwrap()
+            .insert(deleted.node_id);
     }
+    // This borrower is physically in the OTHER group; the conservative guard
+    // still defers both parent callbacks until its bus dependency is proved gone.
     runtime
         .send(GroupMessage::Delete { id: deleted.id }.into())
         .await
         .unwrap();
+
+    tokio::time::timeout(std::time::Duration::from_millis(100), runtime.tick())
+        .await
+        .expect(
+            "a live bus reader defers public deletion without entering the armed parent callback",
+        );
+    tokio::time::timeout(std::time::Duration::from_millis(100), receipt(&mut runtime))
+        .await
+        .expect("ordinary dependency pending completes the public receipt")
+        .unwrap();
+    assert_group_owned(&runtime, deleted, 0).await;
+    for node in [link, deleted.node_id, reader] {
+        assert_eq!(observe(node), (0, 0));
+    }
+    let pending_handler = GroupsHandler::new(Arc::new(backend.clone()), runtime.state().clone());
+    pending_handler.tick().await.unwrap();
+    assert_group_owned(&runtime, deleted, 0).await;
+    for node in [link, deleted.node_id] {
+        assert_eq!(observe(node), (0, 0));
+    }
+    // Independent public work progresses while the original bus stays pinned.
+    runtime
+        .send(
+            GroupMessage::SetParam {
+                id: groups[1].id,
+                param: "amp".into(),
+                value: 0.75,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    receipt(&mut runtime).await.unwrap();
+    assert!(backend
+        .sets_of("amp")
+        .contains(&(groups[1].link_synth_node_id.unwrap(), 0.75)));
+    assert_eq!(
+        runtime.state().read().await.groups[&groups[1].id].params["amp"],
+        0.75
+    );
+
+    assert_eq!(runtime.state().read().await.route_synths[&key], reader);
+    assert_eq!(
+        backend.state.tree.lock().unwrap().parent[&reader],
+        groups[1].node_id
+    );
+    backend.state.fail_frees.lock().unwrap().insert(reader);
+    runtime
+        .send(VoiceMessage::Delete { id: source }.into())
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_millis(100), runtime.tick())
+        .await
+        .unwrap();
+    let entry = {
+        let state = runtime.state().read().await;
+        assert!(!state.voices.contains_key(&source));
+        assert!(!state.route_synths.contains_key(&key));
+        let entry = state
+            .retiring_voices
+            .iter()
+            .find(|entry| entry.route_nodes.contains(&reader))
+            .unwrap()
+            .clone();
+        assert_eq!(entry.voice, None);
+        assert!(entry.released_nodes.contains(&source_node));
+        assert!(entry.audio_buses.contains(&(source_bus, 2)));
+        assert!(!entry.retired_nodes.contains(&reader));
+        entry
+    };
+    assert!(observe(reader).0 > 0, "the actual reader Free failed");
+    assert_eq!(observe(reader).1, 0);
+    assert_eq!(
+        backend.state.tree.lock().unwrap().parent[&reader],
+        groups[1].node_id
+    );
+    assert_group_owned(&runtime, deleted, 0).await;
+    {
+        let mut state = runtime.state().write().await;
+        let nodes: Vec<_> = (0..16).map(|_| state.alloc_node_id().unwrap()).collect();
+        let buses: Vec<_> = (0..16).map(|_| state.alloc_audio_bus(2).unwrap()).collect();
+        assert!(entry
+            .released_nodes
+            .iter()
+            .chain(&entry.route_nodes)
+            .all(|node| !nodes.contains(node)));
+        assert!(entry
+            .audio_buses
+            .iter()
+            .all(|(bus, _)| !buses.contains(bus)));
+        for node in nodes {
+            state.free_node_id(node);
+        }
+        for bus in buses {
+            state.free_audio_bus(bus, 2);
+        }
+    }
+    let error = receipt(&mut runtime).await.unwrap_err().to_string();
+    assert!(
+        error.contains("free failure") && error.contains(&reader.raw().to_string()),
+        "{error}"
+    );
+    assert!(!error.contains("dependent nodes"), "{error}");
+    pending_handler.tick().await.unwrap();
+    assert_group_owned(&runtime, deleted, 0).await;
+    for node in [link, deleted.node_id] {
+        assert_eq!(observe(node), (0, 0));
+    }
+    assert_eq!(observe(reader).1, 0);
+
+    backend.state.fail_frees.lock().unwrap().remove(&reader);
+    // Keep the parent hold armed: only the real reader teardown can unblock it.
     assert!(
         tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
             .await
             .is_err()
     );
     assert_group_owned(&runtime, deleted, 1).await;
-    assert!(
-        backend.frees().contains(&suspended),
-        "zero-grace deletion reached reclaim after live removal"
-    );
-    assert!(backend
-        .state
-        .tree
-        .lock()
-        .unwrap()
-        .parent
-        .contains_key(&reader));
-    backend.state.hold_free.lock().unwrap().clear();
-    backend.state.hold_barrier.lock().unwrap().clear();
-    // A separate public handler shares the original owner and its proof prefix.
-    let later_handler = GroupsHandler::new(Arc::new(backend.clone()), runtime.state().clone());
-    let error = later_handler.tick().await.unwrap_err().to_string();
-    assert!(error.contains("dependent nodes"), "{error}");
-    assert_group_owned(&runtime, deleted, 2).await;
-    assert_group_proof(&backend, deleted);
-    backend.state.fail_frees.lock().unwrap().insert(reader);
-    runtime
-        .send(VoiceMessage::Delete { id: source }.into())
-        .await
-        .unwrap();
-    runtime.tick().await;
-    assert_group_owned(&runtime, deleted, 2).await;
-    assert!(backend
-        .state
-        .tree
-        .lock()
-        .unwrap()
-        .parent
-        .contains_key(&reader));
-    let error = receipt(&mut runtime).await.unwrap_err().to_string();
-    assert!(error.contains("dependent nodes"), "{error}");
-    backend.state.fail_frees.lock().unwrap().clear();
-    tokio::time::sleep(std::time::Duration::from_millis(130)).await;
-    runtime.tick().await;
-    runtime.tick().await;
-    assert!(runtime.state().read().await.retiring_groups.is_empty());
-    assert!(backend.ops().contains(&Op::Proof(reader)));
+    assert_eq!(observe(reader).1, 1);
+    assert_eq!(observe(link), (1, 1));
+    assert_eq!(observe(deleted.node_id), (1, 0));
     assert!(!backend
         .state
         .tree
@@ -2334,20 +2486,134 @@ async fn public_group_immediate_cancelled_with_reader(at_barrier: bool) {
         .unwrap()
         .parent
         .contains_key(&reader));
+    assert!(backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .parent
+        .contains_key(&deleted.node_id));
+    let ops = backend.ops();
+    let reader_proof = first(reader, Op::Proof(reader));
+    let link_free = first(link, Op::Free(link));
+    let link_proof = first(link, Op::Proof(link));
+    let parent_free = first(deleted.node_id, Op::Free(deleted.node_id));
+    assert!(reader_proof < link_free && link_free < link_proof && link_proof < parent_free);
+
+    assert!(runtime.state().read().await.retiring_voices.is_empty());
     assert_eq!(
-        group_stage_attempts(&backend, deleted.link_synth_node_id.unwrap()),
-        1
+        backend
+            .state
+            .pending_frees
+            .lock()
+            .unwrap()
+            .contains(&deleted.node_id),
+        at_barrier
     );
-    let attempts = group_stage_attempts(&backend, suspended);
-    runtime.tick().await;
     assert_eq!(
-        group_stage_attempts(&backend, suspended),
-        attempts,
-        "reader wait does not repeat proven group retirement"
+        ops.iter().any(|op| matches!(op, Op::ProofBlocked {
+        node, stage: "held barrier", generic: false
+    } if *node == deleted.node_id)),
+        at_barrier
     );
-    assert_groups_returned_once(&runtime, &groups[..1]).await;
-    assert!(receipt(&mut runtime).await.is_err());
+
+    // A reconstructed handler shares the persisted link proof after cancellation.
+    let later_handler = GroupsHandler::new(Arc::new(backend.clone()), runtime.state().clone());
+    backend.state.hold_free.lock().unwrap().clear();
+    backend.state.hold_barrier.lock().unwrap().clear();
+    later_handler.tick().await.unwrap();
+    assert_group_proof(&backend, deleted);
+    assert_eq!(observe(link), (1, 1));
+    assert_eq!(
+        observe(deleted.node_id),
+        (2, 1),
+        "only the unproved parent stage retries"
+    );
+    assert_eq!(group_stage_attempts(&backend, link), 1);
+    assert_eq!(group_stage_attempts(&backend, deleted.node_id), 2);
+    let error = receipt(&mut runtime).await.unwrap_err().to_string();
+    assert!(
+        error.contains("free failure") && error.contains(&reader.raw().to_string()),
+        "{error}"
+    );
+    assert!(!error.contains("dependent nodes"), "{error}");
     receipt(&mut runtime).await.unwrap();
+    {
+        let state = runtime.state().read().await;
+        assert!(state.retiring_groups.is_empty());
+        assert!(state.retiring_effects.is_empty());
+        assert!(state.retiring_voices.is_empty());
+        assert!(state.route_synths.is_empty());
+        assert_eq!(state.groups[&groups[1].id].node_id, groups[1].node_id);
+        assert_eq!(state.groups[&groups[1].id].audio_bus, groups[1].audio_bus);
+    }
+    for node in [reader, link, deleted.node_id] {
+        assert_eq!(observe(node).1, 1);
+    }
+    assert!(first(reader, Op::Proof(reader)) < first(deleted.node_id, Op::Proof(deleted.node_id)));
+    for node in [groups[1].node_id, groups[1].link_synth_node_id.unwrap()] {
+        assert_eq!(observe(node), (0, 0));
+        assert!(backend
+            .state
+            .tree
+            .lock()
+            .unwrap()
+            .parent
+            .contains_key(&node));
+    }
+
+    let callbacks = || {
+        backend
+            .ops()
+            .into_iter()
+            .filter(|op| matches!(op, Op::Free(_) | Op::Proof(_)))
+            .collect::<Vec<_>>()
+    };
+    let terminal = callbacks();
+    let (nodes, audio, control) = {
+        let mut state = runtime.state().write().await;
+        let nodes: Vec<_> = (0..64).map(|_| state.alloc_node_id().unwrap()).collect();
+        let audio: Vec<_> = (0..64).map(|_| state.alloc_audio_bus(2).unwrap()).collect();
+        let control: Vec<_> = (0..64)
+            .map(|_| state.alloc_control_bus().unwrap())
+            .collect();
+        assert_eq!(nodes.iter().collect::<HashSet<_>>().len(), nodes.len());
+        assert_eq!(audio.iter().collect::<HashSet<_>>().len(), audio.len());
+        assert_eq!(control.iter().collect::<HashSet<_>>().len(), control.len());
+        for node in [link, deleted.node_id] {
+            assert_eq!(nodes.iter().filter(|actual| **actual == node).count(), 1);
+        }
+        assert_eq!(
+            audio
+                .iter()
+                .filter(|actual| **actual == deleted.audio_bus)
+                .count(),
+            1
+        );
+        assert!(!nodes.contains(&groups[1].node_id));
+        assert!(!nodes.contains(&groups[1].link_synth_node_id.unwrap()));
+        assert!(!audio.contains(&groups[1].audio_bus));
+        (nodes, audio, control)
+    };
+
+    assert_voice_return_counts(&[entry.clone()], &nodes, &audio, &control);
+    for node in entry.released_nodes.iter().chain(&entry.route_nodes) {
+        assert_eq!(observe(*node).1, 1);
+    }
+
+    runtime.tick().await;
+    receipt(&mut runtime).await.unwrap();
+    assert_eq!(
+        callbacks(),
+        terminal,
+        "terminal ticks add no retirement callbacks"
+    );
+    later_handler.tick().await.unwrap();
+    assert_eq!(callbacks(), terminal);
+    let mut state = runtime.state().write().await;
+    assert!(!nodes.contains(&state.alloc_node_id().unwrap()));
+    assert!(!audio.contains(&state.alloc_audio_bus(2).unwrap()));
+    assert!(!control.contains(&state.alloc_control_bus().unwrap()));
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -2503,7 +2769,7 @@ async fn public_group_uncertain_create_cancellation_is_owned_before_submission_a
 
 #[tokio::test(flavor = "current_thread")]
 async fn public_group_zero_grace_cancelled_delete_keeps_detached_effect_reader_until_its_proof() {
-    let (mut runtime, backend, groups) = boot_group_messages(1).await;
+    let (mut runtime, backend, groups) = boot_group_messages(2).await;
     let group = &groups[0];
     load_synthdef(&mut runtime, DEF_A).await;
     runtime
@@ -2521,67 +2787,316 @@ async fn public_group_zero_grace_cancelled_delete_keeps_detached_effect_reader_u
         .unwrap();
     runtime.tick().await;
     let reader = fx_node(&runtime, FX_A).await;
-    runtime
-        .send(EffectMessage::Remove { id: FX_A }.into())
-        .await
-        .unwrap();
+
+    let link = group.link_synth_node_id.unwrap();
+    let original = runtime.state().read().await.effects[&FX_A].clone();
+    assert_eq!(original.node_id, reader);
+    assert_eq!(original.audio_bus, group.audio_bus);
+    assert_eq!(
+        backend.state.tree.lock().unwrap().parent[&reader],
+        group.node_id
+    );
+    let params = backend
+        .state
+        .create_params
+        .lock()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|(node, _)| *node == reader)
+        .unwrap()
+        .1
+        .clone();
+    assert_eq!(params["__fx_bus_in"], group.audio_bus.raw() as f32);
+    assert_eq!(params["__fx_bus_out"], group.audio_bus.raw() as f32);
+
+    // Identify each original allocation by its actual latest backend creation.
+    let epochs: HashMap<_, _> = backend
+        .ops()
+        .into_iter()
+        .enumerate()
+        .filter_map(|(epoch, op)| match op {
+            Op::Create { node, .. } | Op::CreateGroup(node) => Some((node, epoch)),
+            _ => None,
+        })
+        .collect();
+    let observe = |node: NodeId| {
+        let ops = backend.ops();
+        let events = &ops[epochs[&node] + 1..];
+        assert!(
+            !events.iter().any(|op| matches!(op,
+                Op::Create { node: actual, .. } | Op::CreateGroup(actual) if *actual == node
+            )),
+            "original allocation must not be replaced: {node:?}"
+        );
+        if let Some(proof) = events.iter().position(|op| *op == Op::Proof(node)) {
+            assert!(
+                !events[proof + 1..].contains(&Op::Free(node)),
+                "no Free after this allocation's matching Proof: {node:?}"
+            );
+        }
+        (
+            events.iter().filter(|op| **op == Op::Free(node)).count(),
+            events.iter().filter(|op| **op == Op::Proof(node)).count(),
+        )
+    };
+    let first = |node: NodeId, event: Op| {
+        backend
+            .ops()
+            .iter()
+            .enumerate()
+            .skip(epochs[&node] + 1)
+            .find_map(|(index, op)| (*op == event).then_some(index))
+            .unwrap()
+    };
+
     backend
         .state
         .hold_free
         .lock()
         .unwrap()
         .insert(group.node_id);
-    backend.state.fail_frees.lock().unwrap().insert(reader);
+    // This reader is physically contained in the deleted parent. Establish the
+    // clean pending receipt while live, before starting its finite fade grace.
     runtime
         .send(GroupMessage::Delete { id: group.id }.into())
         .await
         .unwrap();
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
-            .await
-            .is_err()
+
+    tokio::time::timeout(std::time::Duration::from_millis(100), runtime.tick())
+        .await
+        .expect(
+            "a live bus reader defers public deletion without entering the armed parent callback",
+        );
+    tokio::time::timeout(std::time::Duration::from_millis(100), receipt(&mut runtime))
+        .await
+        .expect("ordinary dependency pending completes the public receipt")
+        .unwrap();
+    assert_group_owned(&runtime, group, 0).await;
+    for node in [link, group.node_id, reader] {
+        assert_eq!(observe(node), (0, 0));
+    }
+    let pending_handler = GroupsHandler::new(Arc::new(backend.clone()), runtime.state().clone());
+    pending_handler.tick().await.unwrap();
+    assert_group_owned(&runtime, group, 0).await;
+    for node in [link, group.node_id] {
+        assert_eq!(observe(node), (0, 0));
+    }
+    // Independent public work progresses while the original bus stays pinned.
+    runtime
+        .send(
+            GroupMessage::SetParam {
+                id: groups[1].id,
+                param: "amp".into(),
+                value: 0.75,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    receipt(&mut runtime).await.unwrap();
+    assert!(backend
+        .sets_of("amp")
+        .contains(&(groups[1].link_synth_node_id.unwrap(), 0.75)));
+    assert_eq!(
+        runtime.state().read().await.groups[&groups[1].id].params["amp"],
+        0.75
     );
-    assert_group_owned(&runtime, group, 1).await;
+
+    backend.state.fail_frees.lock().unwrap().insert(reader);
+    runtime
+        .send(EffectMessage::Remove { id: FX_A }.into())
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_millis(100), runtime.tick())
+        .await
+        .unwrap();
+    {
+        let state = runtime.state().read().await;
+        assert!(!state.effects.contains_key(&FX_A));
+        let owner = &state.retiring_effects[&reader].effect;
+        assert_eq!(owner.id, original.id);
+        assert_eq!(owner.node_id, original.node_id);
+        assert_eq!(owner.group, original.group);
+        assert_eq!(owner.audio_bus, original.audio_bus);
+        assert_eq!(owner.synthdef, original.synthdef);
+        assert_eq!(owner.params, original.params);
+    }
+    removal_due().await;
+    let error = receipt(&mut runtime).await.unwrap_err().to_string();
+    assert!(
+        error.contains("free failure") && error.contains(&reader.raw().to_string()),
+        "{error}"
+    );
+    assert!(error.contains(&format!("effect {}", FX_A.raw())), "{error}");
+    assert!(!error.contains("dependent nodes"), "{error}");
+    assert!(
+        observe(reader).0 > 0,
+        "the real effect Free ran after its actual fade grace"
+    );
+    assert_eq!(observe(reader).1, 0);
+    assert_eq!(
+        backend.state.tree.lock().unwrap().parent[&reader],
+        group.node_id
+    );
     assert_eq!(
         runtime.state().read().await.retiring_effects[&reader]
             .effect
             .audio_bus,
         group.audio_bus
     );
-    backend.state.hold_free.lock().unwrap().clear();
+    assert_group_owned(&runtime, group, 0).await;
+    pending_handler.tick().await.unwrap();
+    assert_group_owned(&runtime, group, 0).await;
+    for node in [link, group.node_id] {
+        assert_eq!(observe(node), (0, 0));
+    }
+    {
+        let mut state = runtime.state().write().await;
+        let nodes: Vec<_> = (0..16).map(|_| state.alloc_node_id().unwrap()).collect();
+        assert!(!nodes.contains(&reader));
+        for node in nodes {
+            state.free_node_id(node);
+        }
+    }
+
+    backend.state.fail_frees.lock().unwrap().remove(&reader);
+    // Keep the parent hold armed: only the real reader teardown can unblock it.
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), runtime.tick())
+            .await
+            .is_err()
+    );
+    assert_group_owned(&runtime, group, 1).await;
+    assert_eq!(observe(reader).1, 1);
+    assert_eq!(observe(link), (1, 1));
+    assert_eq!(observe(group.node_id), (1, 0));
+    assert!(!backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .parent
+        .contains_key(&reader));
+    assert!(backend
+        .state
+        .tree
+        .lock()
+        .unwrap()
+        .parent
+        .contains_key(&group.node_id));
+    let ops = backend.ops();
+    let reader_proof = first(reader, Op::Proof(reader));
+    let link_free = first(link, Op::Free(link));
+    let link_proof = first(link, Op::Proof(link));
+    let parent_free = first(group.node_id, Op::Free(group.node_id));
+    assert!(reader_proof < link_free && link_free < link_proof && link_proof < parent_free);
+
+    assert!(runtime.state().read().await.retiring_effects.is_empty());
+    assert!(!backend
+        .state
+        .pending_frees
+        .lock()
+        .unwrap()
+        .contains(&group.node_id));
+    assert!(!ops
+        .iter()
+        .any(|op| matches!(op, Op::ProofBlocked { node, .. } if *node == group.node_id)));
+
+    // A reconstructed handler shares the persisted link proof after cancellation.
     let later_handler = GroupsHandler::new(Arc::new(backend.clone()), runtime.state().clone());
-    assert!(later_handler
-        .tick()
-        .await
-        .unwrap_err()
-        .to_string()
-        .contains("dependent nodes"));
-    assert_group_owned(&runtime, group, 2).await;
-    removal_due().await;
+    backend.state.hold_free.lock().unwrap().clear();
+    backend.state.hold_barrier.lock().unwrap().clear();
+    later_handler.tick().await.unwrap();
+    assert_group_proof(&backend, group);
+    assert_eq!(observe(link), (1, 1));
+    assert_eq!(
+        observe(group.node_id),
+        (2, 1),
+        "only the unproved parent stage retries"
+    );
+    assert_eq!(group_stage_attempts(&backend, link), 1);
+    assert_eq!(group_stage_attempts(&backend, group.node_id), 2);
     let error = receipt(&mut runtime).await.unwrap_err().to_string();
     assert!(
-        error.contains("free failure") && error.contains("dependent nodes"),
+        error.contains("free failure") && error.contains(&reader.raw().to_string()),
         "{error}"
     );
-    assert_group_owned(&runtime, group, 2).await;
-    backend.state.fail_frees.lock().unwrap().clear();
-    runtime.tick().await;
-    runtime.tick().await;
-    assert!(runtime.state().read().await.retiring_groups.is_empty());
-    assert!(runtime.state().read().await.retiring_effects.is_empty());
-    assert!(backend.ops().contains(&Op::Proof(reader)));
-    assert_eq!(
-        group_stage_attempts(&backend, group.link_synth_node_id.unwrap()),
-        1
-    );
-    assert_eq!(
-        group_stage_attempts(&backend, group.node_id),
-        2,
-        "reader waits do not repeat the proven group stage"
-    );
-    assert_groups_returned_once(&runtime, &groups).await;
-    assert!(receipt(&mut runtime).await.is_err());
+    assert!(!error.contains("dependent nodes"), "{error}");
     receipt(&mut runtime).await.unwrap();
+    {
+        let state = runtime.state().read().await;
+        assert!(state.retiring_groups.is_empty());
+        assert!(state.retiring_effects.is_empty());
+        assert!(state.retiring_voices.is_empty());
+        assert!(state.route_synths.is_empty());
+        assert_eq!(state.groups[&groups[1].id].node_id, groups[1].node_id);
+        assert_eq!(state.groups[&groups[1].id].audio_bus, groups[1].audio_bus);
+    }
+    for node in [reader, link, group.node_id] {
+        assert_eq!(observe(node).1, 1);
+    }
+    assert!(first(reader, Op::Proof(reader)) < first(group.node_id, Op::Proof(group.node_id)));
+    for node in [groups[1].node_id, groups[1].link_synth_node_id.unwrap()] {
+        assert_eq!(observe(node), (0, 0));
+        assert!(backend
+            .state
+            .tree
+            .lock()
+            .unwrap()
+            .parent
+            .contains_key(&node));
+    }
+
+    let callbacks = || {
+        backend
+            .ops()
+            .into_iter()
+            .filter(|op| matches!(op, Op::Free(_) | Op::Proof(_)))
+            .collect::<Vec<_>>()
+    };
+    let terminal = callbacks();
+    let (nodes, audio, control) = {
+        let mut state = runtime.state().write().await;
+        let nodes: Vec<_> = (0..64).map(|_| state.alloc_node_id().unwrap()).collect();
+        let audio: Vec<_> = (0..64).map(|_| state.alloc_audio_bus(2).unwrap()).collect();
+        let control: Vec<_> = (0..64)
+            .map(|_| state.alloc_control_bus().unwrap())
+            .collect();
+        assert_eq!(nodes.iter().collect::<HashSet<_>>().len(), nodes.len());
+        assert_eq!(audio.iter().collect::<HashSet<_>>().len(), audio.len());
+        assert_eq!(control.iter().collect::<HashSet<_>>().len(), control.len());
+        for node in [link, group.node_id] {
+            assert_eq!(nodes.iter().filter(|actual| **actual == node).count(), 1);
+        }
+        assert_eq!(
+            audio
+                .iter()
+                .filter(|actual| **actual == group.audio_bus)
+                .count(),
+            1
+        );
+        assert!(!nodes.contains(&groups[1].node_id));
+        assert!(!nodes.contains(&groups[1].link_synth_node_id.unwrap()));
+        assert!(!audio.contains(&groups[1].audio_bus));
+        (nodes, audio, control)
+    };
+
+    assert_eq!(nodes.iter().filter(|node| **node == reader).count(), 1);
+
+    runtime.tick().await;
+    receipt(&mut runtime).await.unwrap();
+    assert_eq!(
+        callbacks(),
+        terminal,
+        "terminal ticks add no retirement callbacks"
+    );
+    later_handler.tick().await.unwrap();
+    assert_eq!(callbacks(), terminal);
+    let mut state = runtime.state().write().await;
+    assert!(!nodes.contains(&state.alloc_node_id().unwrap()));
+    assert!(!audio.contains(&state.alloc_audio_bus(2).unwrap()));
+    assert!(!control.contains(&state.alloc_control_bus().unwrap()));
 }
 
 #[tokio::test(flavor = "current_thread")]
