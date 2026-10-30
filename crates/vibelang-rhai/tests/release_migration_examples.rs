@@ -2967,8 +2967,8 @@ mod gate_ratio_deadlines {
             let s = f.evaluate(&format!(
                 r#"{PREFIX}
                 let m = melody("line").on(v).notes("C4 D4").gate_ratio(0.2){applied};
-                let q = sequence("song").loop_beats(8.0).clip(0.25..4.25,m.gate_ratio(0.8)).start();
-                q.apply(); sequence("song").apply();
+                let q = sequence("song").loop_beats(8.0).clip(0.25..4.25,m.gate_ratio(0.8));
+                q.start(); q.apply(); sequence("song").apply();
             "#
             ));
             let id = line(&s, "line");
@@ -3264,25 +3264,26 @@ mod gate_ratio_deadlines {
                     vibelang_rhai::context::get_melody_id("_ratio_voice_mel").is_none()
                         && vibelang_rhai::context::get_melody_id("rejected_line").is_none()
                 });
-                baseline.add_import_path(root());
                 baseline.add_import_path(root().join("crates/vibelang-std"));
-                let control = baseline
-                    .execute(
-                        &body
-                            .replace(
-                                &format!("try {{ {operation} }} catch(err) {{ rejected=true; }}"),
-                                "rejected=true;",
-                            )
-                            .replace(
-                                &format!("try {{ {named} }} catch(err) {{ rejected=true; }}"),
-                                "rejected=true;",
-                            )
-                            .replace(
-                                &format!("try {{ {new_named} }} catch(err) {{ rejected=true; }}"),
-                                "rejected=true;",
-                            ),
-                    )
-                    .unwrap();
+                baseline.add_import_path(root());
+                baseline.set_buffer_allocator(f.runtime.state().read().await.buffer_ids.clone());
+                let control_path = f.assets.write(
+                    "gate-ratio-control.vibe",
+                    &body
+                        .replace(
+                            &format!("try {{ {operation} }} catch(err) {{ rejected=true; }}"),
+                            "rejected=true;",
+                        )
+                        .replace(
+                            &format!("try {{ {named} }} catch(err) {{ rejected=true; }}"),
+                            "rejected=true;",
+                        )
+                        .replace(
+                            &format!("try {{ {new_named} }} catch(err) {{ rejected=true; }}"),
+                            "rejected=true;",
+                        ),
+                );
+                let control = baseline.execute_file(control_path).unwrap();
                 assert_eq!(
                     s.melodies, control.melodies,
                     "failed operation leaves config/IDs equal to never attempting it"

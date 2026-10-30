@@ -422,9 +422,41 @@ async fn stale_named_voice_handles_read_current_source_and_drive_pattern_output_
         )
         .unwrap();
     assert_eq!(voice_id(&replacement, "lead"), lead);
-    apply(&mut runtime, replacement.clone()).await.unwrap();
+    runtime.send(TransportMessage::Stop.into()).await.unwrap();
+    runtime
+        .send(
+            TransportMessage::Seek {
+                beat: Beat::from_f64(3.96),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
     backend.clear();
-    play_at(&mut runtime, 4.0).await;
+    apply(&mut runtime, replacement.clone()).await.unwrap();
+    let observed = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            runtime.tick().await;
+            if !triggers(&backend, "authoring_integration_alternate").is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await;
+    let diagnostics = {
+        let state = runtime.state().read().await;
+        format!(
+            "beat={:?} playing={} patterns={:?} voice={:?} creations={:?}",
+            state.current_beat,
+            state.playing,
+            state.patterns,
+            state.voices.get(&lead),
+            backend.calls()
+        )
+    };
+    eprintln!("stale named voice beat 4: {diagnostics}");
+    assert!(observed.is_ok(), "{diagnostics}");
     let played = triggers(&backend, "authoring_integration_alternate");
     assert_eq!(played.len(), 1);
     assert_eq!((played[0].1["amp"], played[0].1["cutoff"]), (0.25, 1234.0));

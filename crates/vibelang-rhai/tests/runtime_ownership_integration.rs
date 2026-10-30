@@ -1323,6 +1323,48 @@ async fn schema_advance_and_late_readers_pin_original_input_and_param_buses_unti
         .next()
         .unwrap();
     let mapped_bus = backend.nodes()[&old_node].maps["cutoff"];
+    use vibelang_core::handlers::{ParamRoute, ParamRouteDiff, ParamRouteTarget, RoutesHandler};
+    let summer_key = (ParamRouteTarget::Voice(reader), "cutoff".to_string());
+    let (param_route, summer, source_bus) = {
+        let state = runtime.state().read().await;
+        let ((source_voice, source_port), _) = state
+            .param_routes_set
+            .iter()
+            .find(|(_, targets)| targets.contains(&summer_key))
+            .unwrap();
+        assert_eq!(*source_voice, source);
+        let source_bus = state.voices[&source]
+            .output_buses
+            .iter()
+            .find(|(port, _)| port == source_port)
+            .unwrap()
+            .1;
+        (
+            ParamRoute {
+                source_voice: *source_voice,
+                source_port: source_port.clone(),
+                target: summer_key.0,
+                target_param: summer_key.1.clone(),
+            },
+            state.param_summers[&summer_key].clone(),
+            source_bus,
+        )
+    };
+    let summer_generation = backend.nodes()[&summer.node].generation;
+    let old_generation = backend.nodes()[&old_node].generation;
+    let router_generation = backend.nodes()[&router].generation;
+    assert_eq!(summer.bus.raw(), mapped_bus);
+    assert_eq!(summer.sources.len(), 1);
+    assert_eq!(summer.sources[0].bus, source_bus);
+    assert_eq!(summer.sources[0].scale, 2.0);
+    assert_eq!(
+        backend.nodes()[&summer.node].params["in_a"],
+        source_bus.raw() as f32
+    );
+    assert_eq!(
+        backend.nodes()[&summer.node].params["out_bus"],
+        mapped_bus as f32
+    );
     let shared_voices = VoicesHandler::new(Arc::new(backend.clone()), runtime.state().clone());
     let onset = Instant::now() + Duration::from_secs(2);
     shared_voices
@@ -1452,11 +1494,163 @@ async fn schema_advance_and_late_readers_pin_original_input_and_param_buses_unti
         1,
         "advanced-schema retry never repeats a confirmed old router"
     );
+    assert_eq!(
+        runtime.state().read().await.param_summers[&summer_key],
+        summer
+    );
+    assert_eq!(backend.nodes()[&summer.node].generation, summer_generation);
+    let replacement_before = backend.nodes()[&replacement].clone();
+    assert_eq!(replacement_before.maps["cutoff"], mapped_bus);
+    let replacement_config = runtime.state().read().await.voices[&reader].config.clone();
+    let before_cleanup = backend.events();
+    let future_generation = before_cleanup
+        .iter()
+        .find_map(|event| match event {
+            Event::Created(node, record) if *node == future && record.onset == Some(onset) => {
+                Some(record.generation)
+            }
+            _ => None,
+        })
+        .unwrap();
+    let reader_proofs: Vec<_> = [
+        (old_node, old_generation),
+        (future, future_generation),
+        (router, router_generation),
+    ]
+    .into_iter()
+    .map(|(node, generation)| {
+        let proofs: Vec<_> = before_cleanup
+            .iter()
+            .enumerate()
+            .filter_map(|(index, event)| {
+                matches!(event, Event::Proven(id, actual) if *id == node && *actual == generation)
+                    .then_some(index)
+            })
+            .collect();
+        assert_eq!(proofs.len(), 1);
+        proofs[0]
+    })
+    .collect();
+    assert!(!before_cleanup.iter().any(|event| matches!(event,
+        Event::FreeAttempted(node, Some(generation), _) | Event::Proven(node, generation)
+        if *node == summer.node && *generation == summer_generation
+    )));
+    {
+        let mut state = runtime.state().write().await;
+        let control = state.alloc_control_bus().unwrap();
+        let node = state.alloc_node_id().unwrap();
+        assert_ne!(control.raw(), mapped_bus);
+        assert_ne!(control.raw(), source_bus.raw());
+        assert_ne!(node, summer.node);
+        assert_ne!(node, replacement);
+        state.free_control_bus(control);
+        state.free_node_id(node);
+    }
+    let routes = RoutesHandler::new(Arc::new(backend.clone()), runtime.state().clone());
+    let removal = ParamRouteDiff {
+        removals: vec![param_route],
+        ..Default::default()
+    };
+    routes
+        .finalize_params(&removal, &Default::default(), &Default::default())
+        .await
+        .unwrap();
+    receipt(&mut runtime).await.unwrap();
+    assert!(!runtime
+        .state()
+        .read()
+        .await
+        .param_summers
+        .contains_key(&summer_key));
+    let after_cleanup = backend.events();
+    let unmap = after_cleanup
+        .iter()
+        .position(|event| {
+            matches!(event, Event::Mapped(node, param, bus)
+            if *node == replacement && param == "cutoff" && *bus == u32::MAX)
+        })
+        .unwrap();
+    let summer_free = after_cleanup
+        .iter()
+        .position(|event| {
+            matches!(event, Event::FreeAttempted(node, Some(generation), _)
+            if *node == summer.node && *generation == summer_generation)
+        })
+        .unwrap();
+    let summer_proof = after_cleanup
+        .iter()
+        .position(|event| {
+            matches!(event, Event::Proven(node, generation)
+            if *node == summer.node && *generation == summer_generation)
+        })
+        .unwrap();
+    assert!(reader_proofs.iter().all(|proof| *proof < unmap));
+    assert!(unmap >= before_cleanup.len());
+    assert!(unmap < summer_free && summer_free < summer_proof);
+    assert!(after_cleanup[unmap + 1..summer_free]
+        .iter()
+        .any(|event| matches!(event, Event::Attempt(Call::Sync))));
+    let original_owners = [
+        (old_node, old_generation),
+        (future, future_generation),
+        (router, router_generation),
+        (summer.node, summer_generation),
+    ];
+    let callbacks = |events: &[Event]| {
+        original_owners.map(|(node, generation)| {
+            (
+                events.iter().filter(|event| matches!(event,
+                    Event::FreeAttempted(id, Some(actual), _) if *id == node && *actual == generation
+                )).count(),
+                events.iter().filter(|event| matches!(event,
+                    Event::Proven(id, actual) if *id == node && *actual == generation
+                )).count(),
+            )
+        })
+    };
+    let completed = callbacks(&after_cleanup);
+    assert_eq!(completed[3], (1, 1));
+    runtime.tick().await;
+    routes
+        .finalize_params(&removal, &Default::default(), &Default::default())
+        .await
+        .unwrap();
+    receipt(&mut runtime).await.unwrap();
+    let retried = backend.events();
+    assert_eq!(callbacks(&retried), completed);
+    assert_eq!(retried.iter().filter(|event| matches!(event,
+        Event::Mapped(node, param, bus) if *node == replacement && param == "cutoff" && *bus == u32::MAX
+    )).count(), 1);
+    assert!(!retried.iter().any(|event| matches!(event,
+        Event::Proven(node, generation) if *node == replacement && *generation == replacement_before.generation
+    )));
+    let replacement_after = backend.nodes()[&replacement].clone();
+    assert_eq!(replacement_after.generation, replacement_before.generation);
+    assert_eq!(replacement_after.def, replacement_before.def);
+    assert_eq!(replacement_after.target, replacement_before.target);
+    assert_eq!(replacement_after.params, replacement_before.params);
+    assert_eq!(replacement_after.maps["cutoff"], u32::MAX);
+    assert_eq!(
+        runtime.state().read().await.voices[&reader].config,
+        replacement_config
+    );
+    assert!(runtime.state().read().await.voices[&reader]
+        .active_nodes
+        .contains(&replacement));
     let mut state = runtime.state().write().await;
     let audio: Vec<_> = (0..64).map(|_| state.alloc_audio_bus(2).unwrap()).collect();
     let control: Vec<_> = (0..64)
         .map(|_| state.alloc_control_bus().unwrap().raw())
         .collect();
+    assert_eq!(audio.iter().collect::<HashSet<_>>().len(), 64);
+    assert_eq!(control.iter().collect::<HashSet<_>>().len(), 64);
+    assert_eq!(
+        control
+            .iter()
+            .filter(|bus| **bus == source_bus.raw())
+            .count(),
+        1
+    );
     assert_eq!(audio.iter().filter(|bus| **bus == old_input).count(), 1);
     assert_eq!(control.iter().filter(|bus| **bus == mapped_bus).count(), 1);
 }
