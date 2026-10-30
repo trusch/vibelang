@@ -2416,9 +2416,9 @@ impl<B: Backend> Runtime<B> {
         Ok(())
     }
 
-    /// Stop affected lookahead schedulers from dispatching, then leave enough
-    /// wall-clock time for every already-sent timed bundle to execute while
-    /// its original voice and parent group still exist.
+    /// Quiesce affected schedulers. Drain structural/untracked work before
+    /// replacing its anchors; deleted owned audio notes instead retain their
+    /// original resources through the existing onset-aware retirement path.
     async fn phase_quiesce_and_drain_schedulers(
         &mut self,
         diff: &reload::ReloadDiff,
@@ -2427,6 +2427,59 @@ impl<B: Backend> Runtime<B> {
         let mut quiesced_looper_patterns = Vec::new();
         let should_drain = {
             let mut state = self.state.write().await;
+            // Deleted audio melodies can hand their queued synths to the
+            // existing voice retirement owner instead of waiting for onset.
+            // Keep the drain for moves/replacements and work whose anchors,
+            // buffers or parameter processors can change during this reload.
+            let owned_deletion_only = structurally_recreated_voices.is_empty()
+                && diff.voices.updated.is_empty()
+                && diff.groups.updated.is_empty()
+                && diff.effects.updated.is_empty()
+                && !diff.samples.has_changes()
+                && !diff.sfz.has_changes()
+                && !diff.buffers.has_changes()
+                && !diff.param_routes_have_changes()
+                && diff.input_routes.is_empty()
+                && !self.param_routes_need_retry
+                && !self.group_links_need_retry
+                && state.input_route_synths.is_empty();
+            let owned_deleted_melodies: std::collections::HashSet<_> = state
+                .melodies
+                .iter()
+                .filter_map(|(id, melody)| {
+                    if !owned_deletion_only || !diff.melodies.deleted.contains(id) {
+                        return None;
+                    }
+                    let voice_id = melody.content.voice?;
+                    let voice = state.voices.get(&voice_id)?;
+                    if !diff.voices.deleted.contains(&voice_id)
+                        || voice.config.sfz_instrument.is_some()
+                        || voice.config.sample_id.is_some()
+                        || !vibelang_dsp::get_synthdef_param_defaults_arc(&voice.config.synthdef)
+                            .is_some_and(|defaults| defaults.contains_key("gate"))
+                    {
+                        return None;
+                    }
+                    #[cfg(feature = "midi")]
+                    if voice.config.midi_output.is_some() || voice.config.midi_output_name.is_some()
+                    {
+                        return None;
+                    }
+                    // Creation publishes allocation/generation and parent-bus
+                    // ownership before dispatch. Never infer ownership from a
+                    // watermark alone (including manually populated state).
+                    let group = state.groups.get(&voice.config.group)?;
+                    voice
+                        .active_nodes
+                        .iter()
+                        .chain(voice.note_nodes.values())
+                        .all(|node| {
+                            state.voice_node_generations.contains_key(node)
+                                && state.node_audio_buses(*node).contains(&group.audio_bus)
+                        })
+                        .then_some(*id)
+                })
+                .collect();
             let mut affected_voices: std::collections::HashSet<VoiceId> = diff
                 .voices
                 .deleted
@@ -2474,7 +2527,8 @@ impl<B: Backend> Runtime<B> {
                         .voice
                         .is_some_and(|voice| affected_voices.contains(&voice));
                 if affected {
-                    drain |= melody.scheduled_until.is_some();
+                    drain |=
+                        melody.scheduled_until.is_some() && !owned_deleted_melodies.contains(id);
                     melody.playing = false;
                 }
             }
@@ -6326,8 +6380,9 @@ mod tests {
     /// synthdef name, target node, add action, and `in_bus`/`out_bus`/
     /// `__fx_bus_in` params (the routing-relevant ones). Tests assert against
     /// this transcript to prove the post-mix invariant.
-    #[derive(Clone)]
+    #[derive(Clone, Debug)]
     struct ScheduledSynth {
+        generation: u64,
         def: String,
         node: NodeId,
         target: NodeId,
@@ -6337,8 +6392,61 @@ mod tests {
         at: Instant,
     }
 
+    #[derive(Clone, Debug)]
+    enum ScheduledOperation {
+        Create(ScheduledSynth),
+        Set {
+            node: NodeId,
+            generation: Option<u64>,
+            param: String,
+            value: f32,
+            submitted: Instant,
+            at: Instant,
+        },
+    }
+
+    impl ScheduledOperation {
+        fn order(&self) -> (Instant, u8) {
+            match self {
+                Self::Create(synth) => (synth.at, 0),
+                Self::Set { at, .. } => (*at, 1),
+            }
+        }
+    }
+
+    #[derive(Clone, Debug)]
+    enum TimelineCall {
+        Create {
+            node: NodeId,
+            generation: u64,
+            requested: Option<Instant>,
+            executed: Instant,
+        },
+        Set {
+            node: NodeId,
+            expected: Option<u64>,
+            generation: Option<u64>,
+            param: String,
+            value: f32,
+            requested: Option<Instant>,
+            submitted: Instant,
+            executed: Instant,
+        },
+        Free {
+            node: NodeId,
+            generation: u64,
+            executed: Instant,
+        },
+        Proof {
+            node: NodeId,
+            generation: Option<u64>,
+            executed: Instant,
+        },
+    }
+
     #[derive(Clone)]
     struct ModeledNode {
+        generation: u64,
         parent: Option<NodeId>,
         def: Option<String>,
         is_group: bool,
@@ -6346,7 +6454,11 @@ mod tests {
 
     struct FaithfulGraph {
         nodes: HashMap<NodeId, ModeledNode>,
-        scheduled: Vec<ScheduledSynth>,
+        scheduled: Vec<ScheduledOperation>,
+        completed_creates: Vec<ScheduledSynth>,
+        next_generation: u64,
+        removed_generations: HashMap<NodeId, u64>,
+        timeline: Vec<TimelineCall>,
         violations: Vec<String>,
         timed_executions: usize,
     }
@@ -6357,14 +6469,126 @@ mod tests {
                 nodes: HashMap::from([(
                     NodeId::new(0),
                     ModeledNode {
+                        generation: 0,
                         parent: None,
                         def: None,
                         is_group: true,
                     },
                 )]),
                 scheduled: Vec::new(),
+                completed_creates: Vec::new(),
+                next_generation: 1,
+                removed_generations: HashMap::new(),
+                timeline: Vec::new(),
                 violations: Vec::new(),
                 timed_executions: 0,
+            }
+        }
+
+        fn allocate_generation(&mut self) -> u64 {
+            let generation = self.next_generation;
+            self.next_generation += 1;
+            generation
+        }
+
+        fn insert_synth(&mut self, synth: &ScheduledSynth, requested: Option<Instant>) -> bool {
+            let Some(parent) = self.parent_for_create(synth.target, synth.action) else {
+                return false;
+            };
+            if self.nodes.contains_key(&synth.node) {
+                self.violations
+                    .push(format!("spawn reused live node {}", synth.node.raw()));
+                return false;
+            }
+            self.nodes.insert(
+                synth.node,
+                ModeledNode {
+                    generation: synth.generation,
+                    parent: Some(parent),
+                    def: Some(synth.def.clone()),
+                    is_group: false,
+                },
+            );
+            self.timeline.push(TimelineCall::Create {
+                node: synth.node,
+                generation: synth.generation,
+                requested,
+                executed: Instant::now(),
+            });
+            true
+        }
+
+        fn parameter_generation(&self, node: NodeId) -> Option<u64> {
+            self.nodes
+                .get(&node)
+                .map(|node| node.generation)
+                .or_else(|| {
+                    self.scheduled.iter().find_map(|operation| match operation {
+                        ScheduledOperation::Create(synth) if synth.node == node => {
+                            Some(synth.generation)
+                        }
+                        _ => None,
+                    })
+                })
+        }
+
+        fn set_parameter(
+            &mut self,
+            node: NodeId,
+            expected: Option<u64>,
+            param: String,
+            value: f32,
+            requested: Option<Instant>,
+            submitted: Instant,
+        ) {
+            let generation = self.nodes.get(&node).map(|node| node.generation);
+            self.timeline.push(TimelineCall::Set {
+                node,
+                expected,
+                generation,
+                param,
+                value,
+                requested,
+                submitted,
+                executed: Instant::now(),
+            });
+            if generation.is_none() {
+                self.violations
+                    .push(format!("parameter set on absent node {}", node.raw()));
+            } else if generation != expected {
+                self.violations.push(format!(
+                    "stale parameter set on node {}: expected {expected:?}, actual {generation:?}",
+                    node.raw()
+                ));
+            }
+        }
+
+        fn execute_due(&mut self) {
+            let now = Instant::now();
+            self.scheduled.sort_by_key(ScheduledOperation::order);
+            let due = self
+                .scheduled
+                .iter()
+                .take_while(|operation| operation.order().0 <= now)
+                .count();
+            let operations: Vec<_> = self.scheduled.drain(..due).collect();
+            for operation in operations {
+                match operation {
+                    ScheduledOperation::Create(synth) => {
+                        self.timed_executions += 1;
+                        if self.insert_synth(&synth, Some(synth.at)) {
+                            self.completed_creates.push(synth);
+                        }
+                    }
+                    ScheduledOperation::Set {
+                        node,
+                        generation,
+                        param,
+                        value,
+                        submitted,
+                        at,
+                    } => self.set_parameter(node, generation, param, value, Some(at), submitted),
+                }
             }
         }
 
@@ -6404,7 +6628,13 @@ mod tests {
                     .filter_map(|(id, child)| (child.parent == Some(parent)).then_some(*id))
                     .collect();
                 stack.extend(children);
-                if self.nodes.remove(&parent).is_some() {
+                if let Some(node) = self.nodes.remove(&parent) {
+                    self.removed_generations.insert(parent, node.generation);
+                    self.timeline.push(TimelineCall::Free {
+                        node: parent,
+                        generation: node.generation,
+                        executed: Instant::now(),
+                    });
                     removed.push(parent);
                 }
             }
@@ -6560,26 +6790,24 @@ mod tests {
             target: NodeId,
             action: AddAction,
             params: &ParamMap,
+            requested: Option<Instant>,
         ) {
             if let Some(graph) = &self.faithful_graph {
                 let mut graph = graph.lock().unwrap();
-                let Some(parent) = graph.parent_for_create(target, action) else {
-                    return;
+                let generation = graph.allocate_generation();
+                let synth = ScheduledSynth {
+                    generation,
+                    def: def.to_string(),
+                    node,
+                    target,
+                    action,
+                    params: params.clone(),
+                    param_buses: Vec::new(),
+                    at: Instant::now(),
                 };
-                if graph.nodes.contains_key(&node) {
-                    graph
-                        .violations
-                        .push(format!("spawn reused live node {}", node.raw()));
+                if !graph.insert_synth(&synth, requested) {
                     return;
                 }
-                graph.nodes.insert(
-                    node,
-                    ModeledNode {
-                        parent: Some(parent),
-                        def: Some(def.to_string()),
-                        is_group: false,
-                    },
-                );
             }
             self.record_synth(def, node, target, action, params);
         }
@@ -6588,33 +6816,22 @@ mod tests {
             let Some(graph) = &self.faithful_graph else {
                 return;
             };
-            let due = {
+            let completed = {
                 let mut graph = graph.lock().unwrap();
-                let now = Instant::now();
-                let mut due = Vec::new();
-                let mut pending = Vec::new();
-                for scheduled in graph.scheduled.drain(..) {
-                    if scheduled.at <= now {
-                        due.push(scheduled);
-                    } else {
-                        pending.push(scheduled);
-                    }
-                }
-                graph.scheduled = pending;
-                graph.timed_executions += due.len();
-                due
+                graph.execute_due();
+                std::mem::take(&mut graph.completed_creates)
             };
-            for scheduled in due {
-                self.insert_modeled_synth(
-                    &scheduled.def,
-                    scheduled.node,
-                    scheduled.target,
-                    scheduled.action,
-                    &scheduled.params,
+            for synth in completed {
+                self.record_synth(
+                    &synth.def,
+                    synth.node,
+                    synth.target,
+                    synth.action,
+                    &synth.params,
                 );
-                for (param, bus) in scheduled.param_buses {
+                for (param, bus) in synth.param_buses {
                     self.map_param_log.lock().unwrap().push(RecordedMap {
-                        node: scheduled.node,
+                        node: synth.node,
                         param,
                         bus,
                     });
@@ -6622,10 +6839,55 @@ mod tests {
             }
         }
 
+        fn wake_timeline(&self, at: Instant) {
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(graph) = &self.faithful_graph {
+                let graph = graph.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep_until(tokio::time::Instant::from_std(at)).await;
+                    graph.lock().unwrap().execute_due();
+                });
+            }
+            #[cfg(target_arch = "wasm32")]
+            let _ = at;
+        }
+
+        fn timeline(&self) -> Vec<TimelineCall> {
+            self.execute_due();
+            self.faithful_graph
+                .as_ref()
+                .unwrap()
+                .lock()
+                .unwrap()
+                .timeline
+                .clone()
+        }
+
+        fn timeline_diagnostics(&self) -> String {
+            self.execute_due();
+            let graph = self.faithful_graph.as_ref().unwrap().lock().unwrap();
+            format!(
+                "timeline={:#?}; pending={:#?}; violations={:#?}",
+                graph.timeline, graph.scheduled, graph.violations
+            )
+        }
+
         fn self_end(&self, node: NodeId) {
             self.execute_due();
             let graph = self.faithful_graph.as_ref().expect("faithful graph");
-            let removed = graph.lock().unwrap().nodes.remove(&node);
+            let removed = {
+                let mut graph = graph.lock().unwrap();
+                let removed = graph.nodes.remove(&node);
+                if let Some(removed) = &removed {
+                    graph.removed_generations.insert(node, removed.generation);
+                    graph.timeline.push(TimelineCall::Free {
+                        node,
+                        generation: removed.generation,
+                        executed: Instant::now(),
+                    });
+                }
+                removed
+            };
             assert!(removed.is_some(), "modeled node {node:?} must be live");
             self.ended_nodes.lock().unwrap().insert(node);
             self.events
@@ -6745,7 +7007,7 @@ mod tests {
             params: &ParamMap,
         ) -> std::result::Result<(), Self::Error> {
             self.execute_due();
-            self.insert_modeled_synth(def, node, target, action, params);
+            self.insert_modeled_synth(def, node, target, action, params, None);
             Ok(())
         }
 
@@ -6762,55 +7024,27 @@ mod tests {
             self.execute_due();
             if let (Some(graph), Some(at)) = (&self.faithful_graph, at) {
                 if at > Instant::now() {
-                    let scheduled = ScheduledSynth {
-                        def: def.to_string(),
-                        node,
-                        target,
-                        action,
-                        params: params.clone(),
-                        param_buses: param_buses.to_vec(),
-                        at,
-                    };
-                    graph.lock().unwrap().scheduled.push(scheduled.clone());
-                    #[cfg(not(target_arch = "wasm32"))]
                     {
-                        let graph = graph.clone();
-                        tokio::spawn(async move {
-                            tokio::time::sleep_until(tokio::time::Instant::from_std(at)).await;
-                            let mut graph = graph.lock().unwrap();
-                            let Some(index) = graph.scheduled.iter().position(|pending| {
-                                pending.node == scheduled.node && pending.at == at
-                            }) else {
-                                return;
-                            };
-                            let scheduled = graph.scheduled.remove(index);
-                            graph.timed_executions += 1;
-                            let Some(parent) =
-                                graph.parent_for_create(scheduled.target, scheduled.action)
-                            else {
-                                return;
-                            };
-                            if graph.nodes.contains_key(&scheduled.node) {
-                                graph.violations.push(format!(
-                                    "timed spawn reused live node {}",
-                                    scheduled.node.raw()
-                                ));
-                                return;
-                            }
-                            graph.nodes.insert(
-                                scheduled.node,
-                                ModeledNode {
-                                    parent: Some(parent),
-                                    def: Some(scheduled.def),
-                                    is_group: false,
-                                },
-                            );
-                        });
+                        let mut graph = graph.lock().unwrap();
+                        let generation = graph.allocate_generation();
+                        graph
+                            .scheduled
+                            .push(ScheduledOperation::Create(ScheduledSynth {
+                                generation,
+                                def: def.to_string(),
+                                node,
+                                target,
+                                action,
+                                params: params.clone(),
+                                param_buses: param_buses.to_vec(),
+                                at,
+                            }));
                     }
+                    self.wake_timeline(at);
                     return Ok(());
                 }
             }
-            self.insert_modeled_synth(def, node, target, action, params);
+            self.insert_modeled_synth(def, node, target, action, params, at);
             for (param, bus) in param_buses {
                 self.map_param_log.lock().unwrap().push(RecordedMap {
                     node,
@@ -6840,14 +7074,22 @@ mod tests {
                         .push(format!("group reused live node {}", node.raw()));
                     return Ok(());
                 }
+                let generation = graph.allocate_generation();
                 graph.nodes.insert(
                     node,
                     ModeledNode {
+                        generation,
                         parent: Some(parent),
                         def: None,
                         is_group: true,
                     },
                 );
+                graph.timeline.push(TimelineCall::Create {
+                    node,
+                    generation,
+                    requested: None,
+                    executed: Instant::now(),
+                });
             }
             self.create_group_log.lock().unwrap().push(node);
             Ok(())
@@ -6927,6 +7169,15 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push(RetirementCall::Proof(node));
+            if let Some(graph) = &self.faithful_graph {
+                let mut graph = graph.lock().unwrap();
+                let generation = graph.removed_generations.get(&node).copied();
+                graph.timeline.push(TimelineCall::Proof {
+                    node,
+                    generation,
+                    executed: Instant::now(),
+                });
+            }
             Ok(())
         }
 
@@ -6945,16 +7196,48 @@ mod tests {
         async fn set_param(
             &self,
             node: NodeId,
-            _param: &str,
-            _value: f32,
+            param: &str,
+            value: f32,
+        ) -> std::result::Result<(), Self::Error> {
+            self.set_param_at(node, param, value, None).await
+        }
+
+        async fn set_param_at(
+            &self,
+            node: NodeId,
+            param: &str,
+            value: f32,
+            at: Option<Instant>,
         ) -> std::result::Result<(), Self::Error> {
             self.execute_due();
             if let Some(graph) = &self.faithful_graph {
-                let mut graph = graph.lock().unwrap();
-                if !graph.nodes.contains_key(&node) {
-                    graph
-                        .violations
-                        .push(format!("parameter set on absent node {}", node.raw()));
+                let submitted = Instant::now();
+                {
+                    let mut graph = graph.lock().unwrap();
+                    graph.execute_due();
+                    let generation = graph.parameter_generation(node);
+                    if let Some(at) = at.filter(|at| *at > submitted) {
+                        graph.scheduled.push(ScheduledOperation::Set {
+                            node,
+                            generation,
+                            param: param.to_string(),
+                            value,
+                            submitted,
+                            at,
+                        });
+                    } else {
+                        graph.set_parameter(
+                            node,
+                            generation,
+                            param.to_string(),
+                            value,
+                            at,
+                            submitted,
+                        );
+                    }
+                }
+                if let Some(at) = at.filter(|at| *at > submitted) {
+                    self.wake_timeline(at);
                 }
             }
             Ok(())
@@ -13645,6 +13928,8 @@ mod tests {
             empty: bool,
             owner: ChildOwner,
         ) {
+            let context = format!("fault={fault:?} tail={tail} empty={empty} owner={owner:?}");
+            eprintln!("R4 failed_move_case {context}");
             let (mut runtime, mut script, ids, voice) = loaded(tail).await;
             let backend = runtime.backend.clone();
             let onset = if matches!(owner, ChildOwner::Future) {
@@ -13946,7 +14231,72 @@ mod tests {
                 }
             }
             let (violations, synths, physical_groups, _) = backend.faithful_snapshot();
-            assert!(violations.is_empty(), "{violations:?}");
+            let diagnostics = format!("{context}: {}", backend.timeline_diagnostics());
+            assert!(violations.is_empty(), "{violations:?}; {diagnostics}");
+            let timeline = backend.timeline();
+            for (index, call) in timeline.iter().enumerate() {
+                if let TimelineCall::Set {
+                    node,
+                    expected,
+                    generation,
+                    requested,
+                    submitted,
+                    executed,
+                    ..
+                } = call
+                {
+                    assert!(
+                        expected.is_some() && expected == generation,
+                        "{diagnostics}"
+                    );
+                    assert!(submitted <= executed, "{diagnostics}");
+                    if let Some(requested) = requested {
+                        assert!(requested <= executed, "{diagnostics}");
+                    }
+                    assert!(timeline[..index].iter().any(|call| matches!(call,
+                        TimelineCall::Create { node: created, generation: created_generation, .. }
+                        if created == node && Some(*created_generation) == *generation
+                    )), "{diagnostics}");
+                    assert!(
+                        !timeline[..index].iter().any(|call| matches!(call,
+                            TimelineCall::Free { node: freed, generation: freed_generation, .. }
+                            if freed == node && Some(*freed_generation) == *generation
+                        )),
+                        "{diagnostics}"
+                    );
+                }
+            }
+            for (index, call) in timeline.iter().enumerate() {
+                if let TimelineCall::Proof {
+                    node,
+                    generation: Some(generation),
+                    executed,
+                } = call
+                {
+                    assert!(timeline[..index].iter().any(|call| matches!(call,
+                        TimelineCall::Free { node: freed, generation: freed_generation, executed: freed_at }
+                        if freed == node && freed_generation == generation && freed_at <= executed
+                    )), "{diagnostics}");
+                }
+            }
+            if let Some(onset) = onset {
+                let created = timeline
+                    .iter()
+                    .position(|call| {
+                        matches!(call,
+                            TimelineCall::Create { node, requested: Some(requested), executed, .. }
+                            if *node == note && *requested == onset && *executed >= onset
+                        )
+                    })
+                    .expect(&diagnostics);
+                let gates: Vec<_> = timeline.iter().enumerate().filter_map(|(index, call)| {
+                    matches!(call, TimelineCall::Set { node, param, value, requested: Some(requested), .. }
+                        if *node == note && param == "gate" && *value == 0.0 && *requested == onset
+                    ).then_some(index)
+                }).collect();
+                assert_eq!(gates.len(), 1, "{diagnostics}");
+                assert!(created < gates[0], "{diagnostics}");
+            }
             assert!(synths.is_empty() && physical_groups.is_empty());
             {
                 let mut state = runtime.state.write().await;
@@ -13981,6 +14331,131 @@ mod tests {
             runtime.tick().await;
             receipt(&mut runtime).await.unwrap();
             assert_eq!(*backend.retirement_calls.lock().unwrap(), calls);
+            if fault == ReparentFault::Free && !tail && empty && matches!(owner, ChildOwner::Future)
+            {
+                let controls = RecordingBackend::faithful();
+                let group = NodeId::new(90_001);
+                let node = NodeId::new(90_002);
+                controls
+                    .create_group(group, NodeId::new(0), AddAction::Tail)
+                    .await
+                    .unwrap();
+                let onset = Instant::now() + Duration::from_millis(20);
+                controls
+                    .create_synth_at(
+                        "timeline_control",
+                        node,
+                        group,
+                        AddAction::Head,
+                        &ParamMap::new(),
+                        &[],
+                        Some(onset),
+                    )
+                    .await
+                    .unwrap();
+                controls
+                    .set_param_at(node, "gate", 0.0, Some(onset))
+                    .await
+                    .unwrap();
+                tokio::time::sleep_until(tokio::time::Instant::from_std(onset)).await;
+                controls.sync().await.unwrap();
+                let trace = controls.timeline();
+                let diagnostics = controls.timeline_diagnostics();
+                assert!(controls.faithful_snapshot().0.is_empty(), "{diagnostics}");
+                let (created, generation) = trace
+                    .iter()
+                    .enumerate()
+                    .find_map(|(index, call)| match call {
+                        TimelineCall::Create {
+                            node: id,
+                            generation,
+                            requested: Some(at),
+                            executed,
+                        } if *id == node && *at == onset && *executed >= onset => {
+                            Some((index, *generation))
+                        }
+                        _ => None,
+                    })
+                    .expect(&diagnostics);
+                let set = trace.iter().position(|call| matches!(call,
+                    TimelineCall::Set { node: id, expected: Some(expected), generation: Some(actual),
+                        requested: Some(at), executed, .. }
+                    if *id == node && *expected == generation && *actual == generation
+                        && *at == onset && *executed >= onset
+                )).expect(&diagnostics);
+                assert!(created < set, "{diagnostics}");
+
+                // A queued control keeps its original creation identity across
+                // real Free+Proof and numeric-ID reuse before its deadline.
+                let stale_at = Instant::now() + Duration::from_millis(20);
+                controls
+                    .set_param_at(node, "gate", 0.0, Some(stale_at))
+                    .await
+                    .unwrap();
+                controls.retire_node(node).await.unwrap();
+                controls
+                    .create_synth(
+                        "replacement",
+                        node,
+                        group,
+                        AddAction::Head,
+                        &ParamMap::new(),
+                    )
+                    .await
+                    .unwrap();
+                tokio::time::sleep_until(tokio::time::Instant::from_std(stale_at)).await;
+                controls.sync().await.unwrap();
+                let violations = controls.faithful_snapshot().0;
+                assert_eq!(violations.len(), 1, "{}", controls.timeline_diagnostics());
+                assert!(
+                    violations[0].contains("stale parameter set"),
+                    "{violations:?}"
+                );
+                assert!(
+                    controls.timeline().iter().any(|call| matches!(call,
+                        TimelineCall::Set { expected: Some(expected), generation: Some(actual),
+                            requested: Some(at), .. }
+                        if *expected == generation && *actual != generation && *at == stale_at
+                    )),
+                    "{}",
+                    controls.timeline_diagnostics()
+                );
+
+                let absent_at = Instant::now() + Duration::from_millis(20);
+                controls
+                    .set_param_at(node, "gate", 0.0, Some(absent_at))
+                    .await
+                    .unwrap();
+                controls.retire_node(node).await.unwrap();
+                tokio::time::sleep_until(tokio::time::Instant::from_std(absent_at)).await;
+                controls.sync().await.unwrap();
+                controls.set_param(node, "gate", 0.0).await.unwrap();
+                let violations = controls.faithful_snapshot().0;
+                assert_eq!(violations.len(), 3, "{}", controls.timeline_diagnostics());
+                assert!(
+                    violations[1..]
+                        .iter()
+                        .all(|violation| violation.contains("parameter set on absent node")),
+                    "{violations:?}"
+                );
+                let trace = controls.timeline();
+                let proof = trace
+                    .iter()
+                    .rposition(|call| {
+                        matches!(call,
+                            TimelineCall::Proof { node: id, generation: Some(_), .. } if *id == node
+                        )
+                    })
+                    .unwrap();
+                assert!(trace[proof + 1..].iter().any(|call| matches!(call,
+                    TimelineCall::Set { node: id, generation: None, requested: Some(at), executed, .. }
+                    if *id == node && *at == absent_at && *executed >= absent_at
+                )), "{}", controls.timeline_diagnostics());
+                controls.retire_node(group).await.unwrap();
+                let (violations, synths, groups, _) = controls.faithful_snapshot();
+                assert_eq!(violations.len(), 3);
+                assert!(synths.is_empty() && groups.is_empty());
+            }
         }
 
         #[tokio::test]
