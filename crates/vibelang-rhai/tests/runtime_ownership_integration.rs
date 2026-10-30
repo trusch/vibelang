@@ -1508,7 +1508,7 @@ mod gate_ratio_ownership {
     }
 
     fn output_allocations(
-        live: &vibelang_core::state::VoiceState,
+        live: &vibelang_core::VoiceState,
     ) -> (Vec<(BusId, u8)>, Vec<ControlBusId>) {
         assert_eq!(live.output_buses.len(), 2);
         let audio = live
