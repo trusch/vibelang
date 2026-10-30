@@ -2869,7 +2869,7 @@ mod gate_ratio_deadlines {
                 "set_time_signature(3,4);",
                 "set_time_signature(6,8);",
             ] {
-                authored_case(&format!(r#"{signature} melody("line").on(v).gate_ratio({ratio}).len(4).add_note(0.25,72,0.6,0.75).add_chord(1.0,[64,67],0.8,0.75).start();"#), &[(72,0.25,49152,0.3),(64,1.0,49152,0.4),(67,1.0,49152,0.4)],4.0).await;
+                authored_case(&format!(r#"{signature} melody("line").on(v).gate_ratio({ratio}).len(4.0).add_note(0.25,72,0.6,0.75).add_chord(1.0,[64,67],0.8,0.75).start();"#), &[(72,0.25,49152,0.3),(64,1.0,49152,0.4),(67,1.0,49152,0.4)],4.0).await;
             }
         }
     }
@@ -2879,7 +2879,7 @@ mod gate_ratio_deadlines {
         let _serial = SERIAL.lock().await;
         for terminal in ["apply", "start", "launch"] {
             authored_case(&format!(r#"
-                let retained = melody("line").on(v).root("C4").scale("minor").gate(0.0).len(8).notes([67,69]).gate_ratio(0.2).start();
+                let retained = melody("line").on(v).root("C4").scale("minor").gate(0.0).len(8.0).notes([67,69]).gate_ratio(0.2).start();
                 retained.apply(); retained.start(); retained.launch();
                 melody("line").notes("1 3").gate_ratio(0.8).{terminal}();
                 melody("line").transpose(12).apply();
@@ -2967,7 +2967,7 @@ mod gate_ratio_deadlines {
             let s = f.evaluate(&format!(
                 r#"{PREFIX}
                 let m = melody("line").on(v).notes("C4 D4").gate_ratio(0.2){applied};
-                let q = sequence("song").loop_beats(8).clip(0.25..4.25,m.gate_ratio(0.8)).start();
+                let q = sequence("song").loop_beats(8.0).clip(0.25..4.25,m.gate_ratio(0.8)).start();
                 q.apply(); sequence("song").apply();
             "#
             ));
@@ -3068,8 +3068,8 @@ mod gate_ratio_deadlines {
                     .collect();
                 authored_case(&format!(r#"let m=melody("line").on(v).notes({notation}).gate_ratio(0.8); set_time_signature({num},{denom}); m.start();"#),&expected,bar).await;
             }
-            authored_case(&format!(r#"set_time_signature({num},{denom}); melody("line").on(v).len(8).notes([60,62,64,65]).gate_ratio(0.8).start();"#),&[(60,0.0,104857,0.5),(62,2.0,104857,0.5),(64,4.0,104857,0.5),(65,6.0,104857,0.5)],8.0).await;
-            authored_case(&format!(r#"set_time_signature({num},{denom}); melody("line").on(v).notes([60,62,64,65]).len(8).gate_ratio(0.8).start();"#),&[60,62,64,65].into_iter().enumerate().map(|(i,p)|(p,i as f64*step,ticks,0.5)).collect::<Vec<_>>(),8.0).await;
+            authored_case(&format!(r#"set_time_signature({num},{denom}); melody("line").on(v).len(8.0).notes([60,62,64,65]).gate_ratio(0.8).start();"#),&[(60,0.0,104857,0.5),(62,2.0,104857,0.5),(64,4.0,104857,0.5),(65,6.0,104857,0.5)],8.0).await;
+            authored_case(&format!(r#"set_time_signature({num},{denom}); melody("line").on(v).notes([60,62,64,65]).len(8.0).gate_ratio(0.8).start();"#),&[60,62,64,65].into_iter().enumerate().map(|(i,p)|(p,i as f64*step,ticks,0.5)).collect::<Vec<_>>(),8.0).await;
         }
         authored_case(
             r#"
@@ -3226,7 +3226,7 @@ mod gate_ratio_deadlines {
                 let body = format!(
                     r#"{PREFIX}
                     melody("line").on(v).notes("C4 D4 E4 F4").gate_ratio(0.8).start();
-                    sequence("song").loop_beats(4).apply();
+                    sequence("song").loop_beats(4.0).apply();
                     pattern("independent").step("x...").apply();
                     let rejected=false; try {{ {operation} }} catch(err) {{ rejected=true; }}
                     if !rejected {{throw "invalid effective duration accepted";}}

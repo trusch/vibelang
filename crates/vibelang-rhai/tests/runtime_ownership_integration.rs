@@ -90,7 +90,7 @@ impl Fixture {
             r#"
             group("rack").body(|| {{
                 let source = voice("source").synth("{}").set_param("cutoff", 200.0).run();
-                let reader = voice("reader").synth("{}").polyphony(8).set_param("cutoff", 200.0).run();
+                let reader = voice("reader").synth("{}").poly(8).set_param("cutoff", 200.0).run();
                 fx("wash").synth("{}").apply();
         "#,
             self.source, self.reader, self.effect
@@ -292,6 +292,57 @@ async fn script_create_failure_keeps_authoritative_params_and_exposes_partial_li
     assert_eq!(
         runtime.state().read().await.script_voice_params[&old],
         proposed.voices[&old].params
+    );
+    let history = backend.events();
+    let creations: Vec<_> = history
+        .iter()
+        .enumerate()
+        .filter_map(|(epoch, event)| match event {
+            Event::Created(node, record)
+                if record.def.as_deref() == Some(fixture.source.as_str()) =>
+            {
+                Some((epoch, *node, record.generation))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(creations.len(), 2, "delivered failed creation and retry");
+    let (failed_epoch, failed_node, failed_generation) = creations[0];
+    let (replacement_epoch, replacement, replacement_generation) = creations[1];
+    assert!(failed_epoch < replacement_epoch);
+    assert_ne!(
+        failed_node, replacement,
+        "unproven failed owner stays reserved"
+    );
+    assert_eq!(
+        runtime.state().read().await.voices[&new].active_nodes,
+        [replacement]
+    );
+    grace_after_gates(&backend).await;
+    receipt(&mut runtime).await.unwrap();
+    let failed_proofs: Vec<_> = backend
+        .events()
+        .into_iter()
+        .skip(failed_epoch + 1)
+        .take_while(|event| !matches!(event, Event::Created(id, _) if *id == failed_node))
+        .filter_map(|event| match event {
+            Event::Proven(id, generation) if id == failed_node => Some(generation),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(failed_proofs, [failed_generation]);
+    assert!(!backend.nodes().contains_key(&failed_node));
+    assert_eq!(
+        backend.nodes()[&replacement].generation,
+        replacement_generation
+    );
+    assert_eq!(
+        backend.nodes()[&replacement].def.as_deref(),
+        Some(fixture.source.as_str())
+    );
+    assert_eq!(
+        runtime.state().read().await.voices[&new].active_nodes,
+        [replacement]
     );
     assert_eq!(
         backend
@@ -1484,10 +1535,6 @@ mod gate_ratio_ownership {
         let onset = record.onset.expect("actual public scheduler onset");
         assert!(onset >= before + Duration::from_millis(43));
         assert!(onset <= after + Duration::from_millis(47));
-        assert!(
-            onset > Instant::now() + Duration::from_millis(20),
-            "future-owned stress requires a still-future actual onset"
-        );
         assert!(record.generation > 0);
         let state = runtime.state().read().await;
         let owner = &state.voices[&original];
@@ -1504,6 +1551,11 @@ mod gate_ratio_ownership {
             .all(|p| !p.starts_with('_') && p != "gate_ratio"));
         assert_eq!(backend.nodes()[&node].generation, record.generation);
         assert_eq!(backend.proofs(node), 0);
+        drop(state);
+        assert!(
+            onset > Instant::now() + Duration::from_millis(20),
+            "future-owned stress requires a still-future actual onset"
+        );
         (node, record)
     }
 
@@ -1609,24 +1661,34 @@ mod gate_ratio_ownership {
             let melody = *s.melodies.keys().next().unwrap();
             assert_eq!(s.melodies[&melody].notes[0].duration.raw(), 52428);
             apply(&mut runtime, s).await.unwrap();
+            // Capture the live voice's actual allocation context before scheduling.
+            // Detached voice=None alone is never treated as owner identity.
+            let (live, original_routes) = {
+                let state = runtime.state().read().await;
+                let routes: Vec<_> = state
+                    .route_synths
+                    .iter()
+                    .filter(|((voice, _, _), _)| *voice == original)
+                    .map(|(_, node)| (*node, backend.nodes()[node].generation))
+                    .collect();
+                (state.voices[&original].clone(), routes)
+            };
+            let (original_audio, original_control) = output_allocations(&live);
+            let release: vibelang_core::Message = if deletion {
+                ReloadMessage::Apply {
+                    state: author.execute("").unwrap(),
+                }
+                .into()
+            } else {
+                MelodyMessage::Stop { id: melody }.into()
+            };
             let (node, allocation) =
                 scheduled(&mut runtime, &backend, &fixture, original, 1.0, 60).await;
+            let release_enqueue_started = Instant::now();
+            runtime.send(release).await.unwrap();
+            let release_enqueued = Instant::now();
+            receipt(&mut runtime).await.unwrap();
             let onset = allocation.onset.unwrap();
-            // Capture the live voice's actual allocation context before delete.
-            // Detached voice=None alone is never treated as owner identity.
-            let live = runtime.state().read().await.voices[&original].clone();
-            let (original_audio, original_control) = output_allocations(&live);
-            if deletion {
-                apply(&mut runtime, author.execute("").unwrap())
-                    .await
-                    .unwrap();
-            } else {
-                runtime
-                    .send(MelodyMessage::Stop { id: melody }.into())
-                    .await
-                    .unwrap();
-                receipt(&mut runtime).await.unwrap();
-            }
             let (audio, control, routes) = {
                 // Select and use the staged index within this ONE write guard.
                 // Generation/creation and original voice-to-owner transfer have
@@ -1664,6 +1726,12 @@ mod gate_ratio_ownership {
                 );
                 let index = owners[0];
                 let owner = state.retiring_voices[index].clone();
+                if deletion {
+                    assert!(original_routes.iter().all(|(route, generation)| {
+                        owner.route_nodes.contains(route)
+                            && backend.nodes()[route].generation == *generation
+                    }));
+                }
                 assert!(owner.gate_released_nodes.contains(&node));
                 assert!(owner.pending_gates.is_empty());
                 assert!(state.test_zero_voice_retirement_grace(index, node));
@@ -1699,15 +1767,21 @@ mod gate_ratio_ownership {
                 )
             };
             let release = gates(&backend, node);
-            assert_eq!(release.len(), 1);
             assert_eq!(
-                release[0].0,
-                Some(onset),
-                "stop/delete cannot release before queued creation"
+                release.len(),
+                1,
+                "delete={deletion} enqueue={release_enqueue_started:?}..={release_enqueued:?} gates={release:?} onset={onset:?}"
             );
             assert!(
                 release[0].1 < onset,
-                "actual stop/delete transfer occurred before onset"
+                "actual stop/delete transfer occurred before onset: delete={deletion} enqueue={release_enqueue_started:?}..={release_enqueued:?} requested={:?} completed={:?} onset={onset:?}",
+                release[0].0, release[0].1
+            );
+            assert_eq!(
+                release[0].0,
+                Some(onset),
+                "stop/delete cannot release before queued creation: delete={deletion} enqueue={release_enqueue_started:?}..={release_enqueued:?} requested={:?} completed={:?} onset={onset:?}",
+                release[0].0, release[0].1
             );
             runtime.tick().await;
             assert!(
