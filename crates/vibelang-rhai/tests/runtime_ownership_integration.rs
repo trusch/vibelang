@@ -1916,6 +1916,20 @@ mod gate_ratio_ownership {
             1,
             "completed tick consumed the one-shot Free fault before its error receipt"
         );
+        let (generation, attempted_at) = backend
+            .events()
+            .into_iter()
+            .find_map(|event| match event {
+                Event::FreeAttempted(id, generation, at) if id == node => Some((generation, at)),
+                _ => None,
+            })
+            .expect("first actual Free callback records its creation generation and time");
+        assert_eq!(generation, Some(allocation.generation));
+        assert!(
+            attempted_at >= release_origin + Duration::from_millis(300),
+            "{mode}: first actual Free must preserve the full .2s release plus .1s margin"
+        );
+        assert!(attempted_at <= attempt_deadline);
         assert_eq!(backend.proofs(node), 0);
         assert_eq!(backend.nodes()[&node].generation, allocation.generation);
         assert!(backend.nodes().contains_key(&node));

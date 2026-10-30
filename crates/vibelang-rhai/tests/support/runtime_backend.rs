@@ -38,6 +38,7 @@ pub struct Node {
 #[derive(Clone, Debug)]
 pub enum Event {
     Attempt(Call),
+    FreeAttempted(NodeId, Option<u64>, Instant),
     Created(NodeId, Node),
     Proven(NodeId, u64),
     GateCompleted(NodeId, Option<Instant>, Instant),
@@ -107,6 +108,12 @@ impl RecordedBackend {
         let hook = {
             let mut state = self.0.lock().unwrap();
             state.events.push(Event::Attempt(call.clone()));
+            if let Call::Free(node) = &call {
+                let generation = state.nodes.get(node).map(|record| record.generation);
+                state
+                    .events
+                    .push(Event::FreeAttempted(*node, generation, Instant::now()));
+            }
             state.suspensions.get(&call).cloned()
         };
         if let Some(hook) = hook {
