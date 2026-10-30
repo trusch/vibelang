@@ -2987,6 +2987,228 @@ mod gate_ratio_deadlines {
             assert!(f.synths("lead_saw").is_empty());
             occurrence(&mut f, target, "lead_saw", 2.0, &[(62, 104857, 0.5)]).await;
         }
+        async fn recipe_context(
+            f: &Fixture,
+            sequence: vibelang_core::SequenceId,
+            cursor: usize,
+        ) -> String {
+            let state = f.runtime.state().read().await;
+            let melodies: Vec<_> = state
+                .melodies
+                .iter()
+                .map(|(id, m)| {
+                    (
+                        id,
+                        &m.content.name,
+                        m.playing,
+                        m.scheduled_until,
+                        &m.content.notes,
+                    )
+                })
+                .collect();
+            let calls = f.backend.calls();
+            format!(
+                "current={:?} sequence={:?} melodies={melodies:?} capture={cursor}..{} ordered={:?}",
+                state.current_beat, state.sequences.get(&sequence), calls.len(),
+                calls.iter().enumerate().collect::<Vec<_>>()
+            )
+        }
+
+        async fn recipe_occurrence(
+            f: &mut Fixture,
+            target: vibelang_core::VoiceId,
+            sequence: vibelang_core::SequenceId,
+            at: f64,
+            boundary: bool,
+            playing: &[MelodyId],
+            expected: &[(u8, i64, f32)],
+        ) {
+            let cursor = f.backend.calls().len();
+            let drive = if boundary { at } else { at - 0.08 };
+            f.runtime.send(TransportMessage::Stop.into()).await.unwrap();
+            f.runtime
+                .send(
+                    TransportMessage::Seek {
+                        beat: Beat::from_f64(drive),
+                    }
+                    .into(),
+                )
+                .await
+                .unwrap();
+            let before = Instant::now();
+            f.runtime.tick().await;
+            let after = Instant::now();
+            let context = recipe_context(f, sequence, cursor).await;
+            let parent = {
+                let state = f.runtime.state().read().await;
+                let q = &state.sequences[&sequence];
+                assert_eq!(state.current_beat, Beat::from_f64(drive), "{context}");
+                assert_eq!(q.position, Beat::from_f64(drive), "{context}");
+                assert_eq!(q.start_beat, Some(Beat::ZERO), "{context}");
+                assert!(q.playing && !q.paused && q.looping, "{context}");
+                assert_eq!(q.config.clips.len(), 5, "{context}");
+                let phase: std::collections::HashSet<_> = q
+                    .config
+                    .clips
+                    .iter()
+                    .filter_map(|clip| match clip {
+                        vibelang_core::traits::Clip::Melody { id, start, end }
+                            if q.position >= *start && q.position < *end =>
+                        {
+                            Some(*id)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                let expected_phase = playing
+                    .iter()
+                    .copied()
+                    .collect::<std::collections::HashSet<_>>();
+                assert_eq!(phase, expected_phase, "{context}");
+                assert_eq!(
+                    state
+                        .melodies
+                        .iter()
+                        .filter(|(_, m)| m.playing)
+                        .map(|(id, _)| *id)
+                        .collect::<std::collections::HashSet<_>>(),
+                    expected_phase,
+                    "{context}"
+                );
+                state.groups[&state.voices[&target].config.group].node_id
+            };
+            let creations = |calls: &[Call]| {
+                calls[cursor..]
+                    .iter()
+                    .filter_map(|c| match c {
+                        Call::Synth(def, node, parent, params, on) if def == "tb303_bass" => {
+                            Some((*node, *parent, params.clone(), *on))
+                        }
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let releases = |calls: &[Call], node| {
+                calls[cursor..]
+                    .iter()
+                    .filter_map(|c| match c {
+                        Call::Set(id, p, 0.0, Some(at)) if *id == node && p == "gate" => Some(*at),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let created = creations(&f.backend.calls());
+            assert_eq!(
+                created.len(),
+                expected.len(),
+                "one creation per actual pitch at {at}: {context}"
+            );
+            let mut allocated = std::collections::HashSet::new();
+            let mut deadlines = Vec::new();
+            for &(pitch, ticks, amplitude) in expected {
+                let frequency = 440.0 * 2.0_f32.powf((pitch as f32 - 69.0) / 12.0);
+                let matching: Vec<_> = created
+                    .iter()
+                    .filter(|(_, _, p, _)| (p["freq"] - frequency).abs() < 0.02)
+                    .collect();
+                assert_eq!(matching.len(), 1, "exact pitch {pitch}: {context}");
+                let (node, actual_parent, params, on) = matching[0];
+                assert!(allocated.insert(*node), "{context}");
+                let on = on.unwrap_or_else(|| panic!("real timestamped onset: {context}"));
+                if boundary {
+                    assert!(
+                        on >= before && on <= after,
+                        "entry tick onset {before:?}..{after:?}: {context}"
+                    );
+                } else {
+                    assert!(on >= before + Duration::from_millis(38), "{context}");
+                    assert!(on <= after + Duration::from_millis(42), "{context}");
+                }
+                assert_eq!(*actual_parent, parent, "{context}");
+                assert!((params["amp"] - amplitude).abs() < 0.0001, "{context}");
+                assert_eq!(
+                    params["gate"], 1.0,
+                    "builder ratios never become synth gate parameters: {context}"
+                );
+                assert!(
+                    params
+                        .keys()
+                        .all(|p| !p.starts_with('_') && p != "gate_ratio" && p != "ratio_span"),
+                    "{context}"
+                );
+                assert_eq!(
+                    f.runtime.state().read().await.voices[&target]
+                        .note_nodes
+                        .get(&pitch),
+                    Some(node),
+                    "{context}"
+                );
+                deadlines.push((
+                    *node,
+                    on,
+                    on + Duration::from_secs_f64(ticks as f64 / 131072.0),
+                ));
+            }
+            f.runtime.tick().await;
+            assert_eq!(
+                creations(&f.backend.calls()).len(),
+                expected.len(),
+                "same window never retriggers: {}",
+                recipe_context(f, sequence, cursor).await
+            );
+            let earliest = deadlines.iter().map(|(_, _, off)| *off).min().unwrap();
+            if earliest > Instant::now() + Duration::from_millis(15) {
+                tokio::time::sleep_until((earliest - Duration::from_millis(12)).into()).await;
+                f.runtime.tick().await;
+                let sampled = Instant::now();
+                if sampled + Duration::from_millis(5) < earliest {
+                    for (node, _, _) in &deadlines {
+                        assert!(
+                            releases(&f.backend.calls(), *node).is_empty(),
+                            "no release before legitimate 5ms submission window: {}",
+                            recipe_context(f, sequence, cursor).await
+                        );
+                    }
+                }
+            }
+            let latest = deadlines.iter().map(|(_, _, off)| *off).max().unwrap();
+            tokio::time::sleep_until((latest + Duration::from_millis(3)).into()).await;
+            f.runtime.tick().await;
+            f.runtime.tick().await;
+            let context = recipe_context(f, sequence, cursor).await;
+            let calls = f.backend.calls();
+            for (node, on, expected_off) in deadlines {
+                let off = releases(&calls, node);
+                assert_eq!(off.len(), 1, "one off for same actual node: {context}");
+                assert!(off[0] >= on, "{context}");
+                assert!(
+                    distance(off[0], expected_off) < Duration::from_millis(2),
+                    "requested deadline {off:?}, literal {expected_off:?}: {context}"
+                );
+                let submitted: Vec<_> = calls[cursor..]
+                    .iter()
+                    .filter_map(|c| match c {
+                        Call::Submitted(id, at) if *id == node => Some(*at),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(
+                    submitted.len(),
+                    1,
+                    "no extra timed or untimed gate-zero submission: {context}"
+                );
+                assert!(
+                    submitted[0] + Duration::from_millis(5) >= off[0],
+                    "recording Instant is distinct from requested deadline: {context}"
+                );
+            }
+            assert_eq!(
+                creations(&calls).len(),
+                expected.len(),
+                "no tie or wait retriggers: {context}"
+            );
+        }
+
         let mut f = Fixture::new().await;
         let script = fence(
             "kb/tickets/api-reference/melody-api/README.md",
@@ -3022,31 +3244,113 @@ mod gate_ratio_deadlines {
             );
         }
         assert_eq!(s.sequences.values().next().unwrap().clips.len(), 5);
+        let sequence = *s.sequences.keys().next().unwrap();
+        let tied = line(&s, "ratio_tied");
+        let beats = line(&s, "ratio_beats");
+        let array = line(&s, "ratio_array");
+        let defaults = line(&s, "ratio_default");
+        let absolute = line(&s, "ratio_absolute");
         f.apply(s).await;
+        {
+            let state = f.runtime.state().read().await;
+            let context = format!(
+                "initial sequence={:?} melodies={:?} calls={:?}",
+                state.sequences[&sequence],
+                state.melodies,
+                f.backend.calls()
+            );
+            assert_eq!(state.sequences[&sequence].position, Beat::ZERO, "{context}");
+            assert_eq!(
+                state.sequences[&sequence].start_beat,
+                Some(Beat::ZERO),
+                "{context}"
+            );
+            assert_eq!(
+                state
+                    .melodies
+                    .iter()
+                    .filter(|(_, m)| m.playing)
+                    .map(|(id, _)| *id)
+                    .collect::<std::collections::HashSet<_>>(),
+                [tied].into_iter().collect(),
+                "{context}"
+            );
+        }
         // The whole recipe's first occurrence is submitted by its real clip.
         let first = f.synths("tb303_bass");
-        assert_eq!(first.len(), 1);
+        let context = recipe_context(&f, sequence, 0).await;
+        assert_eq!(first.len(), 1, "{context}");
         let (node, _, on) = first[0].clone();
-        let on = on.unwrap();
+        let on = on.unwrap_or_else(|| panic!("initial timestamped onset: {context}"));
         tokio::time::sleep_until((on + Duration::from_millis(380)).into()).await;
         f.runtime.tick().await;
-        assert!((offs(&f, node)[0].duration_since(on).as_secs_f64() - 0.375).abs() < 0.002);
-        occurrence(
+        let context = recipe_context(&f, sequence, 0).await;
+        assert_eq!(
+            offs(&f, node).len(),
+            1,
+            "one initial same-node off: {context}"
+        );
+        assert!(
+            (offs(&f, node)[0].duration_since(on).as_secs_f64() - 0.375).abs() < 0.002,
+            "{context}"
+        );
+        recipe_occurrence(
             &mut f,
             target,
-            "tb303_bass",
+            sequence,
             4.0,
+            true,
+            &[beats],
             &[(60, 163840, 1.0), (64, 163840, 1.0)],
         )
         .await;
-        occurrence(&mut f, target, "tb303_bass", 9.0, &[(62, 49152, 1.0)]).await;
-        occurrence(&mut f, target, "tb303_bass", 12.0, &[(67, 131072, 1.0)]).await;
-        occurrence(&mut f, target, "tb303_bass", 12.25, &[(72, 32768, 0.8)]).await;
-        occurrence(
+        recipe_occurrence(
             &mut f,
             target,
-            "tb303_bass",
+            sequence,
+            8.0,
+            true,
+            &[array],
+            &[(60, 49152, 1.0)],
+        )
+        .await;
+        recipe_occurrence(
+            &mut f,
+            target,
+            sequence,
+            9.0,
+            false,
+            &[array],
+            &[(62, 49152, 1.0)],
+        )
+        .await;
+        recipe_occurrence(
+            &mut f,
+            target,
+            sequence,
+            12.0,
+            true,
+            &[defaults, absolute],
+            &[(67, 131072, 1.0)],
+        )
+        .await;
+        recipe_occurrence(
+            &mut f,
+            target,
+            sequence,
+            12.25,
+            false,
+            &[defaults, absolute],
+            &[(72, 32768, 0.8)],
+        )
+        .await;
+        recipe_occurrence(
+            &mut f,
+            target,
+            sequence,
             13.0,
+            false,
+            &[defaults, absolute],
             &[(64, 49152, 0.8), (67, 49152, 0.8)],
         )
         .await;

@@ -1503,6 +1503,40 @@ async fn schema_advance_and_late_readers_pin_original_input_and_param_buses_unti
     assert_eq!(replacement_before.maps["cutoff"], mapped_bus);
     let replacement_config = runtime.state().read().await.voices[&reader].config.clone();
     let before_cleanup = backend.events();
+    let latest_creation = |events: &[Event], node, index: usize| {
+        events[..index]
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(at, event)| match event {
+                Event::Created(id, record) if *id == node => Some((at, record.generation)),
+                _ => None,
+            })
+    };
+    let replacement_creation =
+        latest_creation(&before_cleanup, replacement, before_cleanup.len()).unwrap();
+    assert_eq!(replacement_creation.1, replacement_before.generation);
+    let diagnostic = |events: &[Event], phases: &[(&str, usize, usize)]| {
+        let ordered: Vec<_> = events
+            .iter()
+            .enumerate()
+            .map(|(index, event)| {
+                let phase = phases
+                    .iter()
+                    .find(|(_, start, end)| index >= *start && index < *end)
+                    .map(|(name, _, _)| *name)
+                    .unwrap_or("before cleanup");
+                let incarnation = match event {
+                    Event::Mapped(node, _, _)
+                    | Event::FreeAttempted(node, _, _)
+                    | Event::Proven(node, _) => latest_creation(events, *node, index),
+                    _ => None,
+                };
+                (index, phase, incarnation, event)
+            })
+            .collect();
+        format!("phases={phases:?} replacement_created={replacement_creation:?} before={replacement_before:?} after={:?} original_reader=({old_node:?},{old_generation}) future={future:?} router=({router:?},{router_generation}) summer=({:?},{summer_generation}) ordered={ordered:?}", backend.nodes().get(&replacement), summer.node)
+    };
     let future_generation = before_cleanup
         .iter()
         .find_map(|event| match event {
@@ -1527,14 +1561,18 @@ async fn schema_advance_and_late_readers_pin_original_input_and_param_buses_unti
                     .then_some(index)
             })
             .collect();
-        assert_eq!(proofs.len(), 1);
+        assert_eq!(proofs.len(), 1, "{}", diagnostic(&before_cleanup, &[]));
         proofs[0]
     })
     .collect();
-    assert!(!before_cleanup.iter().any(|event| matches!(event,
-        Event::FreeAttempted(node, Some(generation), _) | Event::Proven(node, generation)
-        if *node == summer.node && *generation == summer_generation
-    )));
+    assert!(
+        !before_cleanup.iter().any(|event| matches!(event,
+            Event::FreeAttempted(node, Some(generation), _) | Event::Proven(node, generation)
+            if *node == summer.node && *generation == summer_generation
+        )),
+        "{}",
+        diagnostic(&before_cleanup, &[])
+    );
     {
         let mut state = runtime.state().write().await;
         let control = state.alloc_control_bus().unwrap();
@@ -1551,11 +1589,15 @@ async fn schema_advance_and_late_readers_pin_original_input_and_param_buses_unti
         removals: vec![param_route],
         ..Default::default()
     };
+    let first_start = backend.events().len();
+    assert_eq!(first_start, before_cleanup.len());
     routes
         .finalize_params(&removal, &Default::default(), &Default::default())
         .await
         .unwrap();
+    let first_end = backend.events().len();
     receipt(&mut runtime).await.unwrap();
+    let first_receipt_end = backend.events().len();
     assert!(!runtime
         .state()
         .read()
@@ -1563,33 +1605,112 @@ async fn schema_advance_and_late_readers_pin_original_input_and_param_buses_unti
         .param_summers
         .contains_key(&summer_key));
     let after_cleanup = backend.events();
-    let unmap = after_cleanup
-        .iter()
-        .position(|event| {
-            matches!(event, Event::Mapped(node, param, bus)
-            if *node == replacement && param == "cutoff" && *bus == u32::MAX)
-        })
-        .unwrap();
+    let first_phases = [
+        ("first removal", first_start, first_end),
+        ("first receipt", first_end, first_receipt_end),
+    ];
+    let context = diagnostic(&after_cleanup, &first_phases);
+    let mapping_events = |events: &[Event], start: usize, end: usize| {
+        events[start..end]
+            .iter()
+            .enumerate()
+            .filter_map(|(offset, event)| match event {
+                Event::Mapped(node, param, bus) if *node == replacement => {
+                    let index = start + offset;
+                    assert_eq!(
+                        latest_creation(events, *node, index),
+                        Some(replacement_creation),
+                        "{}",
+                        diagnostic(events, &[("mapping range", start, end)])
+                    );
+                    Some((index, param.clone(), *bus))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        mapping_events(&after_cleanup, replacement_creation.0 + 1, first_start)
+            .iter()
+            .all(|(_, _, bus)| *bus != u32::MAX),
+        "no earlier unmap of the captured replacement: {context}"
+    );
     let summer_free = after_cleanup
         .iter()
         .position(|event| {
             matches!(event, Event::FreeAttempted(node, Some(generation), _)
             if *node == summer.node && *generation == summer_generation)
         })
-        .unwrap();
+        .unwrap_or_else(|| panic!("missing original summer Free: {context}"));
     let summer_proof = after_cleanup
         .iter()
         .position(|event| {
             matches!(event, Event::Proven(node, generation)
             if *node == summer.node && *generation == summer_generation)
         })
-        .unwrap();
-    assert!(reader_proofs.iter().all(|proof| *proof < unmap));
-    assert!(unmap >= before_cleanup.len());
-    assert!(unmap < summer_free && summer_free < summer_proof);
-    assert!(after_cleanup[unmap + 1..summer_free]
-        .iter()
-        .any(|event| matches!(event, Event::Attempt(Call::Sync))));
+        .unwrap_or_else(|| panic!("missing original summer Proof: {context}"));
+    assert!(
+        first_start <= summer_free && summer_free < summer_proof && summer_proof < first_end,
+        "{context}"
+    );
+    let safety = mapping_events(&after_cleanup, first_start, summer_free);
+    assert_eq!(safety.len(), 1, "exactly one safety unmap: {context}");
+    let unmap = safety[0].0;
+    assert_eq!(
+        (safety[0].1.as_str(), safety[0].2),
+        ("cutoff", u32::MAX),
+        "{context}"
+    );
+    assert!(
+        reader_proofs.iter().all(|proof| *proof < unmap),
+        "{context}"
+    );
+    assert!(unmap >= before_cleanup.len(), "{context}");
+    assert!(
+        unmap < summer_free && summer_free < summer_proof,
+        "{context}"
+    );
+    assert!(
+        after_cleanup[unmap + 1..summer_free]
+            .iter()
+            .any(|event| matches!(event, Event::Attempt(Call::Sync))),
+        "{context}"
+    );
+    assert!(
+        mapping_events(&after_cleanup, summer_free, summer_proof + 1).is_empty(),
+        "{context}"
+    );
+    let baseline = mapping_events(&after_cleanup, summer_proof + 1, first_end);
+    assert_eq!(
+        baseline.len(),
+        1,
+        "one post-proof baseline restoration: {context}"
+    );
+    assert_eq!(
+        (baseline[0].1.as_str(), baseline[0].2),
+        ("cutoff", u32::MAX),
+        "{context}"
+    );
+    let restored = |events: &[Event], start: usize, end: usize| {
+        events[start..end]
+            .iter()
+            .filter_map(|event| match event {
+                Event::Set(node, param, value) if *node == replacement && param == "cutoff" => {
+                    Some(*value)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        restored(&after_cleanup, baseline[0].0 + 1, first_end),
+        [replacement_config.params["cutoff"]],
+        "{context}"
+    );
+    assert!(
+        mapping_events(&after_cleanup, first_end, first_receipt_end).is_empty(),
+        "no receipt unmap: {context}"
+    );
     let original_owners = [
         (old_node, old_generation),
         (future, future_generation),
@@ -1609,34 +1730,98 @@ async fn schema_advance_and_late_readers_pin_original_input_and_param_buses_unti
         })
     };
     let completed = callbacks(&after_cleanup);
-    assert_eq!(completed[3], (1, 1));
+    assert_eq!(completed[3], (1, 1), "{context}");
     runtime.tick().await;
+    let tick_end = backend.events().len();
     routes
         .finalize_params(&removal, &Default::default(), &Default::default())
         .await
         .unwrap();
+    let second_end = backend.events().len();
     receipt(&mut runtime).await.unwrap();
     let retried = backend.events();
-    assert_eq!(callbacks(&retried), completed);
-    assert_eq!(retried.iter().filter(|event| matches!(event,
-        Event::Mapped(node, param, bus) if *node == replacement && param == "cutoff" && *bus == u32::MAX
-    )).count(), 1);
+    let second_receipt_end = retried.len();
+    let phases = [
+        ("first removal", first_start, first_end),
+        ("first receipt", first_end, first_receipt_end),
+        ("ordinary tick", first_receipt_end, tick_end),
+        ("repeated removal", tick_end, second_end),
+        ("second receipt", second_end, second_receipt_end),
+    ];
+    let context = diagnostic(&retried, &phases);
+    assert_eq!(callbacks(&retried), completed, "{context}");
+    assert!(
+        mapping_events(&retried, first_receipt_end, tick_end).is_empty(),
+        "no ordinary-tick unmap: {context}"
+    );
+    let repeated = mapping_events(&retried, tick_end, second_end);
+    assert_eq!(
+        repeated.len(),
+        1,
+        "one explicit repeated-removal baseline reassertion: {context}"
+    );
+    assert_eq!(
+        (repeated[0].1.as_str(), repeated[0].2),
+        ("cutoff", u32::MAX),
+        "{context}"
+    );
+    assert_eq!(
+        restored(&retried, repeated[0].0 + 1, second_end),
+        [replacement_config.params["cutoff"]],
+        "{context}"
+    );
+    assert!(
+        mapping_events(&retried, second_end, second_receipt_end).is_empty(),
+        "no second-receipt unmap: {context}"
+    );
+    assert!(
+        !retried[replacement_creation.0 + 1..]
+            .iter()
+            .any(|event| matches!(event,
+                Event::Created(node, _) | Event::FreeAttempted(node, _, _) if *node == replacement
+            )),
+        "no recreation or Free of the captured replacement: {context}"
+    );
     assert!(!retried.iter().any(|event| matches!(event,
         Event::Proven(node, generation) if *node == replacement && *generation == replacement_before.generation
-    )));
+    )), "{context}");
+    for (node, generation) in original_owners {
+        let proof = retried.iter().position(|event| matches!(event, Event::Proven(id, actual) if *id == node && *actual == generation)).unwrap();
+        assert!(!retried[proof + 1..].iter().any(|event| matches!(event, Event::FreeAttempted(id, Some(actual), _) if *id == node && *actual == generation)), "no Free after matching Proof: {context}");
+    }
     let replacement_after = backend.nodes()[&replacement].clone();
-    assert_eq!(replacement_after.generation, replacement_before.generation);
-    assert_eq!(replacement_after.def, replacement_before.def);
-    assert_eq!(replacement_after.target, replacement_before.target);
-    assert_eq!(replacement_after.params, replacement_before.params);
-    assert_eq!(replacement_after.maps["cutoff"], u32::MAX);
+    assert_eq!(
+        replacement_after.generation, replacement_before.generation,
+        "{context}"
+    );
+    assert_eq!(replacement_after.def, replacement_before.def, "{context}");
+    assert_eq!(
+        replacement_after.target, replacement_before.target,
+        "{context}"
+    );
+    assert_eq!(
+        replacement_after.params, replacement_before.params,
+        "{context}"
+    );
+    assert_eq!(
+        replacement_after.onset, replacement_before.onset,
+        "{context}"
+    );
+    let mut expected_maps = replacement_before.maps.clone();
+    expected_maps.insert("cutoff".into(), u32::MAX);
+    assert_eq!(replacement_after.maps, expected_maps, "{context}");
+    assert_eq!(replacement_after.maps["cutoff"], u32::MAX, "{context}");
     assert_eq!(
         runtime.state().read().await.voices[&reader].config,
-        replacement_config
+        replacement_config,
+        "{context}"
     );
-    assert!(runtime.state().read().await.voices[&reader]
-        .active_nodes
-        .contains(&replacement));
+    assert!(
+        runtime.state().read().await.voices[&reader]
+            .active_nodes
+            .contains(&replacement),
+        "{context}"
+    );
     let mut state = runtime.state().write().await;
     let audio: Vec<_> = (0..64).map(|_| state.alloc_audio_bus(2).unwrap()).collect();
     let control: Vec<_> = (0..64)
