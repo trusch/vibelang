@@ -3315,3 +3315,7 @@ mod gate_ratio_deadlines {
         assert!(error.contains("melody.gate_ratio()"));
     }
 }
+
+#[cfg(all(feature = "native", feature = "midi"))]
+#[path = "runtime_ownership_integration.rs"]
+mod runtime_ownership_integration;

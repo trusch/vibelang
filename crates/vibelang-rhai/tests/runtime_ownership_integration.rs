@@ -1822,9 +1822,11 @@ mod gate_ratio_ownership {
             assert_eq!(gates(&backend, node)[0].0, Some(onset));
         }
         // Whole-script reload deletion composes with natural off/Stop/Delete.
+        let detach_started = Instant::now();
         apply(&mut runtime, author.execute("").unwrap())
             .await
             .unwrap();
+        let detach_observed = Instant::now();
         let release = gates(&backend, node);
         assert_eq!(release.len(), 1);
         let (requested, completed) = release[0];
@@ -1889,9 +1891,33 @@ mod gate_ratio_ownership {
         }
         unavailable(&runtime, Some(node), &held.audio_buses, &held.control_buses).await;
         backend.fail_once(Call::Free(node), "gate-ratio independent cleanup rejected");
-        tokio::time::sleep_until((release_origin + Duration::from_millis(340)).into()).await;
-        runtime.tick().await;
+        // Stop/Delete can transfer a retirement whose requested time is still
+        // the future onset. Its inherited grace is at most the .2s release +
+        // .1s margin plus the onset's remaining lead at detach_started. The
+        // detached request is at most max(onset, detach_observed). Allow 1ms
+        // for f32 release rounding and 100ms for the real-clock polling drive.
+        let attempt_deadline = onset.max(detach_observed)
+            + Duration::from_millis(301)
+            + onset.saturating_duration_since(detach_started)
+            + Duration::from_millis(100);
+        tokio::time::timeout_at(attempt_deadline.into(), async {
+            loop {
+                runtime.tick().await;
+                if backend.attempts(&Call::Free(node)) != 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .expect("actual injected Free failure within the inherited-tail bound");
+        assert_eq!(
+            backend.attempts(&Call::Free(node)),
+            1,
+            "completed tick consumed the one-shot Free fault before its error receipt"
+        );
         assert_eq!(backend.proofs(node), 0);
+        assert_eq!(backend.nodes()[&node].generation, allocation.generation);
         assert!(backend.nodes().contains_key(&node));
         assert!(runtime
             .state()
