@@ -1890,6 +1890,20 @@ impl State {
         self.reclaim_deferred_buses();
     }
 
+    /// Actual allocation owners, including detached nodes and input readers.
+    pub(crate) fn audio_bus_owner_nodes(&self, bus: BusId) -> impl Iterator<Item = NodeId> + '_ {
+        self.node_bus_dependencies
+            .iter()
+            .filter(move |(_, (audio, _))| audio.contains(&bus))
+            .map(|(node, _)| *node)
+            .chain(
+                self.node_input_bus_dependencies
+                    .iter()
+                    .filter(move |(_, buses)| buses.contains(&bus))
+                    .map(|(node, _)| *node),
+            )
+    }
+
     pub(crate) fn audio_bus_has_other_owners(&self, bus: BusId, owned_nodes: &[NodeId]) -> bool {
         self.node_bus_dependencies
             .iter()

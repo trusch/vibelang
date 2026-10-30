@@ -2090,13 +2090,6 @@ impl<B: Backend> Runtime<B> {
         let structurally_recreated_effects = self
             .structurally_recreated_effect_ids(&diff, &new_state)
             .await;
-        let group_teardown_grace = self
-            .reload_group_teardown_grace(
-                &diff,
-                &structurally_recreated_voices,
-                &structurally_recreated_effects,
-            )
-            .await;
 
         // Replacement parents must exist before same-ID voices move out of
         // groups that this reload is about to destroy.
@@ -2127,7 +2120,7 @@ impl<B: Backend> Runtime<B> {
             .phase_remove_structural_effects(&structurally_recreated_effects)
             .await
             .map_err(|error| Self::reload_failure("remove_structural_effects", true, error))?;
-        self.phase_delete_entities(&diff, group_teardown_grace)
+        self.phase_delete_entities(&diff)
             .await
             .map_err(|error| Self::reload_failure("delete_entities", true, error))?;
         self.phase_open_midi_devices(&new_state)
@@ -2541,38 +2534,44 @@ impl<B: Backend> Runtime<B> {
         Ok(quiesced_looper_patterns)
     }
 
-    /// Longest child-removal deadline that a deleted group must outlive.
-    /// This is captured before structural reconciliation detaches the old
-    /// voice/effect state from the maps used to derive it.
+    /// Remaining deadlines of actual child owners after teardown transfers.
+    /// The dependency guard still waits for proof if a pending gate completes
+    /// late or a due backend retirement fails.
     async fn reload_group_teardown_grace(
         &self,
-        diff: &reload::ReloadDiff,
-        structurally_recreated_voices: &[VoiceId],
-        structurally_recreated_effects: &[crate::types::EffectId],
+        id: crate::types::GroupId,
     ) -> crate::compat::Duration {
-        if diff.groups.deleted.is_empty() {
-            return crate::compat::Duration::ZERO;
-        }
-
         let state = self.state.read().await;
+        let Some(group) = state.groups.get(&id) else {
+            return crate::compat::Duration::ZERO;
+        };
+        let owners: std::collections::HashSet<_> =
+            state.audio_bus_owner_nodes(group.audio_bus).collect();
+        let now = crate::compat::Instant::now();
         let mut grace = crate::compat::Duration::ZERO;
-        for id in diff
-            .voices
-            .deleted
-            .iter()
-            .chain(structurally_recreated_voices.iter())
-        {
-            if let Some(voice) = state.voices.get(id) {
-                let sounding = !voice.active_nodes.is_empty() || !voice.note_nodes.is_empty();
-                if sounding && crate::handlers::voice_is_gated(&voice.config) {
-                    grace = grace.max(crate::handlers::voice_release_grace(&voice.config));
-                }
+        for entry in &state.retiring_voices {
+            if entry
+                .released_nodes
+                .iter()
+                .chain(&entry.route_nodes)
+                .any(|node| owners.contains(node))
+            {
+                grace =
+                    grace.max((entry.requested_at + entry.grace).saturating_duration_since(now));
             }
         }
-        if !diff.effects.deleted.is_empty() || !structurally_recreated_effects.is_empty() {
-            grace = grace.max(crate::compat::Duration::from_millis(
-                crate::handlers::EFFECT_GRACE_PERIOD_MS,
-            ));
+        for entry in state.retiring_effects.values() {
+            if owners.contains(&entry.effect.node_id) {
+                let deadline = entry.requested_at
+                    + crate::compat::Duration::from_millis(crate::handlers::EFFECT_GRACE_PERIOD_MS);
+                grace = grace.max(deadline.saturating_duration_since(now));
+            }
+        }
+        for entry in &state.retiring_groups {
+            if entry.nodes.iter().any(|node| owners.contains(node)) {
+                grace =
+                    grace.max((entry.requested_at + entry.grace).saturating_duration_since(now));
+            }
         }
         grace
     }
@@ -2668,11 +2667,7 @@ impl<B: Backend> Runtime<B> {
     }
 
     /// Removes deleted runtime entities and frees script-owned resources.
-    async fn phase_delete_entities(
-        &mut self,
-        diff: &reload::ReloadDiff,
-        group_teardown_grace: crate::compat::Duration,
-    ) -> Result<()> {
+    async fn phase_delete_entities(&mut self, diff: &reload::ReloadDiff) -> Result<()> {
         // Delete effects (they depend on groups)
         for id in &diff.effects.deleted {
             tracing::debug!("Reload: deleting effect {:?}", id);
@@ -2714,15 +2709,16 @@ impl<B: Backend> Runtime<B> {
             self.voices.graceful_delete(*id).await?;
         }
 
-        // Delete groups in correct order (children first). The backend free
-        // is deferred by the release grace computed above so gate-released
-        // child nodes are not truncated by the recursive group free.
+        // Capture actual remaining deadlines after voice/effect transfer.
+        // Children are staged first so their inherited deadlines also protect
+        // ancestors, including tails already absent from the live note maps.
         let ordered_group_deletions = {
             let state = self.state.read().await;
             reload::order_group_deletions(&state.groups, &diff.groups.deleted)
         };
         for id in ordered_group_deletions {
             tracing::debug!("Reload: deleting group {:?}", id);
+            let group_teardown_grace = self.reload_group_teardown_grace(id).await;
             self.groups
                 .delete_with_grace(id, group_teardown_grace)
                 .await?;
@@ -13221,6 +13217,224 @@ mod tests {
             assert_eq!(restarted_live, expected_pair(NEW_NOTE, NEW_VELOCITY));
             assert_balanced(&restarted_live);
             assert_balanced(&restarted_replay);
+        }
+    }
+
+    mod parent_tail_repair {
+        use super::*;
+        use crate::reload::GroupConfig;
+        use crate::traits::{VoiceConfig, Voices};
+
+        async fn loaded(
+            name: &str,
+            faithful: bool,
+        ) -> (
+            Runtime<RecordingBackend>,
+            reload::ScriptState,
+            GroupId,
+            GroupId,
+            VoiceId,
+        ) {
+            let mut runtime = Runtime::new(if faithful {
+                RecordingBackend::faithful()
+            } else {
+                RecordingBackend::new()
+            });
+            register_reload_shape_voice_defaults(name);
+            register_voice_synthdef(&runtime, name, Vec::new()).await;
+            let parent = GroupId::new(51_001);
+            let child = GroupId::new(51_002);
+            let voice = VoiceId::new(51_003);
+            let mut script = reload::ScriptState::new();
+            script.add_group(
+                parent,
+                GroupConfig {
+                    name: "parent".into(),
+                    ..GroupConfig::default()
+                },
+            );
+            script.add_group(
+                child,
+                GroupConfig {
+                    name: "nested".into(),
+                    parent: Some(parent),
+                    ..GroupConfig::default()
+                },
+            );
+            let mut config = VoiceConfig::new("tail", name, child);
+            config.params.insert("release".into(), 0.2);
+            script.add_voice(voice, config);
+            runtime.apply_reload(script.clone()).await.unwrap();
+            (runtime, script, parent, child, voice)
+        }
+
+        #[tokio::test]
+        async fn empty_reload_keeps_staged_tail_and_nested_parents_until_proof_without_holding_replacement(
+        ) {
+            let (mut runtime, script, parent, child, voice) =
+                loaded("parent_tail_staged", true).await;
+            runtime.voices.note_on(voice, 60, 1.0).await.unwrap();
+            let old_node = runtime.state.read().await.voices[&voice].note_nodes[&60];
+            runtime.voices.note_off(voice, 60).await.unwrap();
+            let (old_groups, original_deadline) = {
+                let state = runtime.state.read().await;
+                assert!(state.voices[&voice].note_nodes.is_empty());
+                let entry = state
+                    .retiring_voices
+                    .iter()
+                    .find(|entry| entry.released_nodes.contains(&old_node))
+                    .unwrap();
+                (
+                    [state.groups[&parent].clone(), state.groups[&child].clone()],
+                    entry.requested_at + entry.grace,
+                )
+            };
+
+            runtime
+                .apply_reload(reload::ScriptState::new())
+                .await
+                .unwrap();
+            let deadline = {
+                let state = runtime.state.read().await;
+                assert!(state.voices.is_empty());
+                assert!(state.groups.is_empty());
+                let owner = state
+                    .retiring_voices
+                    .iter()
+                    .find(|entry| entry.released_nodes.contains(&old_node))
+                    .unwrap();
+                assert_eq!(owner.voice, None);
+                let deadline = owner.requested_at + owner.grace;
+                assert!(deadline >= original_deadline);
+                for group in &state.retiring_groups {
+                    assert!(group.requested_at + group.grace >= deadline);
+                    assert_eq!(group.retired, 0);
+                }
+                assert_eq!(state.retiring_groups.len(), 2);
+                deadline
+            };
+            runtime.groups.tick().await.unwrap();
+            assert!(runtime.backend.free_node_log.lock().unwrap().is_empty());
+            let (violations, synths, groups, _) = runtime.backend.faithful_snapshot();
+            assert!(violations.is_empty(), "{violations:?}");
+            assert!(synths.iter().any(|(_, node)| *node == old_node));
+            assert!(old_groups
+                .iter()
+                .all(|group| groups.contains(&group.node_id)));
+
+            // Reusing logical IDs must not attach the replacement to the old
+            // allocation's pending destruction or block its eventual cleanup.
+            runtime.apply_reload(script).await.unwrap();
+            runtime.voices.note_on(voice, 72, 1.0).await.unwrap();
+            let replacement = runtime.state.read().await.voices[&voice].note_nodes[&72];
+            assert_ne!(replacement, old_node);
+            {
+                let state = runtime.state.read().await;
+                for group in &old_groups {
+                    assert_ne!(state.groups[&group.id].node_id, group.node_id);
+                    assert_ne!(state.groups[&group.id].audio_bus, group.audio_bus);
+                }
+            }
+            tokio::time::sleep_until(tokio::time::Instant::from_std(
+                deadline + Duration::from_millis(20),
+            ))
+            .await;
+            runtime.tick().await;
+            {
+                let state = runtime.state.read().await;
+                assert!(state.retiring_voices.is_empty());
+                assert!(state.retiring_groups.is_empty());
+                assert!(state.group_retirement_errors.is_empty());
+                assert_eq!(state.voices[&voice].note_nodes[&72], replacement);
+            }
+            assert!(runtime.pending_errors.is_empty());
+            let frees = runtime.backend.free_node_log.lock().unwrap().clone();
+            let note_free = frees.iter().position(|node| *node == old_node).unwrap();
+            for group in &old_groups {
+                for node in [group.link_synth_node_id.unwrap(), group.node_id] {
+                    assert_eq!(frees.iter().filter(|freed| **freed == node).count(), 1);
+                    assert!(frees.iter().position(|freed| *freed == node).unwrap() > note_free);
+                }
+            }
+            assert_eq!(frees.iter().filter(|node| **node == old_node).count(), 1);
+            let (violations, synths, groups, _) = runtime.backend.faithful_snapshot();
+            assert!(violations.is_empty(), "{violations:?}");
+            assert!(synths.iter().any(|(_, node)| *node == replacement));
+            assert!(old_groups
+                .iter()
+                .all(|group| !groups.contains(&group.node_id)));
+            runtime.tick().await;
+            assert_eq!(*runtime.backend.free_node_log.lock().unwrap(), frees);
+        }
+
+        #[tokio::test]
+        async fn empty_reload_uses_future_onset_and_inherited_remaining_child_grace() {
+            let (mut runtime, _, _, _, voice) = loaded("parent_tail_future", false).await;
+            runtime.voices.note_on(voice, 60, 1.0).await.unwrap();
+            runtime.voices.note_off(voice, 60).await.unwrap();
+            let inherited_deadline = {
+                let state = runtime.state.read().await;
+                let entry = &state.retiring_voices[0];
+                entry.requested_at + entry.grace
+            };
+            runtime
+                .voices
+                .set_param(voice, "release", 0.0)
+                .await
+                .unwrap();
+            let onset = Instant::now() + Duration::from_millis(200);
+            runtime
+                .voices
+                .trigger_at(voice, &ParamMap::new(), Some(onset))
+                .await
+                .unwrap();
+            let future_node = runtime.state.read().await.voices[&voice].active_nodes[0];
+            runtime
+                .apply_reload(reload::ScriptState::new())
+                .await
+                .unwrap();
+            let deadline = {
+                let state = runtime.state.read().await;
+                let entry = state
+                    .retiring_voices
+                    .iter()
+                    .find(|entry| entry.released_nodes.contains(&future_node))
+                    .unwrap();
+                assert_eq!(entry.voice, None);
+                assert!(entry.pending_gates.is_empty());
+                assert!(entry.requested_at >= onset);
+                assert!(entry.grace > Duration::from_millis(100));
+                let deadline = entry.requested_at + entry.grace;
+                assert!(deadline >= inherited_deadline);
+                assert!(deadline > onset + Duration::from_millis(100));
+                for group in &state.retiring_groups {
+                    assert!(group.requested_at + group.grace >= deadline);
+                    assert_eq!(group.retired, 0);
+                }
+                deadline
+            };
+            runtime.groups.tick().await.unwrap();
+            assert!(runtime.backend.free_node_log.lock().unwrap().is_empty());
+            tokio::time::sleep_until(tokio::time::Instant::from_std(
+                deadline + Duration::from_millis(20),
+            ))
+            .await;
+            runtime.tick().await;
+            let state = runtime.state.read().await;
+            assert!(state.retiring_voices.is_empty());
+            assert!(state.retiring_groups.is_empty());
+            assert!(runtime.pending_errors.is_empty());
+            assert_eq!(
+                runtime
+                    .backend
+                    .free_node_log
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|node| **node == future_node)
+                    .count(),
+                1
+            );
         }
     }
 }
