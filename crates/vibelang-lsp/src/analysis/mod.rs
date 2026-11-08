@@ -511,7 +511,14 @@ pub fn get_completion_context(content: &str, line: usize, character: usize) -> C
         None => return CompletionContext::Unknown,
     };
 
-    let prefix = &line_content[..character.min(line_content.len())];
+    let prefix = if crate::data::api_version(content) == 2 {
+        crate::data::api_source_prefix(content, line, character)
+            .rsplit('\n')
+            .next()
+            .unwrap_or("")
+    } else {
+        &line_content[..character.min(line_content.len())]
+    };
 
     // Check for DSP body context (inside define_synthdef/define_fx .body closure)
     if is_inside_dsp_body(content, line, character) {
@@ -572,7 +579,13 @@ pub fn get_completion_context(content: &str, line: usize, character: usize) -> C
     if prefix.trim_end().ends_with('.')
         || (prefix.contains('.') && !prefix.ends_with(')') && !prefix.ends_with(';'))
     {
-        let object_type = detect_object_type(prefix);
+        let object_type = if crate::data::api_version(content) == 2 {
+            let full_prefix = crate::data::api_source_prefix(content, line, character);
+            let dot = full_prefix.rfind('.').unwrap_or(full_prefix.len());
+            crate::data::api_receiver(content, &full_prefix[..dot])
+        } else {
+            detect_object_type(prefix)
+        };
         return CompletionContext::MethodChain { object_type };
     }
 
@@ -596,15 +609,14 @@ fn extract_synthdef_from_chain(content: &str, line: usize) -> Option<String> {
 /// Detect the object type from the prefix for method completion.
 fn detect_object_type(prefix: &str) -> Option<String> {
     if prefix.contains("define_synthdef(") {
-        return Some("SynthdefBuilder".to_string());
+        return Some("SynthDefBuilderHandle".to_string());
     }
     if prefix.contains("define_fx(") {
-        return Some("FxBuilder".to_string());
+        return Some("FxBuilderHandle".to_string());
     }
     if prefix.contains("looper(") || prefix.contains("looper (") {
         return Some("Looper".to_string());
     }
-
     if prefix.contains("voice(") || prefix.contains("voice (") {
         return Some("Voice".to_string());
     }
@@ -621,19 +633,19 @@ fn detect_object_type(prefix: &str) -> Option<String> {
         return Some("Fx".to_string());
     }
     if prefix.contains("group(") || prefix.contains("group (") || prefix.contains("define_group(") {
-        return Some("Group".to_string());
+        return Some("GroupHandle".to_string());
     }
     if prefix.contains("fade(") || prefix.contains("fade (") {
         return Some("Fade".to_string());
     }
     if prefix.contains("sample(") || prefix.contains("sample (") {
-        return Some("Sample".to_string());
+        return Some("SampleHandle".to_string());
     }
     if prefix.contains("record(") || prefix.contains("record (") {
-        return Some("Record".to_string());
+        return Some("RecordHandle".to_string());
     }
     if prefix.contains("envelope(") {
-        return Some("Envelope".to_string());
+        return Some("EnvelopeBuilder".to_string());
     }
     None
 }
@@ -1174,6 +1186,26 @@ mod tests {
             .into_iter()
             .filter(|d| d.severity == Some(DiagnosticSeverity::ERROR))
             .collect()
+    }
+
+    #[test]
+    fn method_chain_detection_uses_canonical_manifest_receiver_names() {
+        for (prefix, receiver) in [
+            ("voice(\"lead\").", "Voice"),
+            ("pattern(\"beat\").", "Pattern"),
+            ("melody(\"lead\").", "Melody"),
+            ("sequence(\"song\").", "Sequence"),
+            ("fx(\"delay\").", "Fx"),
+            ("group(\"mix\").", "GroupHandle"),
+            ("fade(\"intro\").", "Fade"),
+            ("sample(\"kick\", \"kick.wav\").", "SampleHandle"),
+            ("record(\"take\").", "RecordHandle"),
+            ("define_synthdef(\"tone\").", "SynthDefBuilderHandle"),
+            ("define_fx(\"delay\").", "FxBuilderHandle"),
+            ("envelope().", "EnvelopeBuilder"),
+        ] {
+            assert_eq!(detect_object_type(prefix).as_deref(), Some(receiver));
+        }
     }
 
     #[test]

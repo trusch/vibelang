@@ -175,6 +175,20 @@ impl<B: Backend> TransportHandler<B> {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait]
+impl<B: Backend> crate::native_generation::GenerationScheduleClock for TransportHandler<B> {
+    async fn snapshot(&self) -> crate::native_generation::GenerationTransport {
+        let clock = self.clock.read().await;
+        let state = self.state.read().await;
+        crate::native_generation::GenerationTransport {
+            beat: clock.instant_to_beat(Instant::now()),
+            time_signature: state.time_sig,
+            playing: clock.is_running(),
+        }
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 impl<B: Backend> Transport for TransportHandler<B> {
@@ -975,5 +989,37 @@ mod tests {
             assert!(!s.link.enabled);
             assert_eq!(s.link.peers, 0);
         }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct SourceScheduleClock {
+    clock: Arc<RwLock<TransportClock>>,
+    state: Arc<RwLock<State>>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait]
+impl crate::native_generation::GenerationScheduleClock for SourceScheduleClock {
+    async fn snapshot(&self) -> crate::native_generation::GenerationTransport {
+        let clock = self.clock.read().await;
+        let state = self.state.read().await;
+        crate::native_generation::GenerationTransport {
+            beat: clock.instant_to_beat(Instant::now()),
+            time_signature: state.time_sig,
+            playing: clock.is_running(),
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl<B: Backend> TransportHandler<B> {
+    pub(crate) fn generation_schedule_clock(
+        &self,
+    ) -> Arc<dyn crate::native_generation::GenerationScheduleClock> {
+        Arc::new(SourceScheduleClock {
+            clock: self.clock.clone(),
+            state: self.state.clone(),
+        })
     }
 }

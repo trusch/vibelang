@@ -502,13 +502,14 @@ impl LanguageServer for VibeLangServer {
         // Get cached analysis for local definitions
         let analysis = self.analysis_cache.get(&uri);
 
-        let completions = completion::get_completions(
+        let completions = completion::get_completions_for_version(
             &context,
             &known_synthdefs,
             &known_effects,
             &import_paths,
             file_path.as_ref(),
             analysis.as_ref().map(|a| a.value()),
+            crate::data::api_version(&content),
         );
 
         Ok(Some(CompletionResponse::Array(completions)))
@@ -599,14 +600,16 @@ impl LanguageServer for VibeLangServer {
         };
 
         let content = doc.text();
-        // Get the current line
-        let line = content.lines().nth(position.line as usize).unwrap_or("");
+        let prefix = crate::data::api_source_prefix(
+            &content,
+            position.line as usize,
+            position.character as usize,
+        );
 
-        let api_docs: Vec<_> = get_api_docs().values().cloned().collect();
-        Ok(signature_help::get_signature_help(
-            line,
-            position.character,
-            &api_docs,
+        Ok(signature_help::get_signature_help_for_source(
+            &content,
+            prefix,
+            prefix.len() as u32,
         ))
     }
 

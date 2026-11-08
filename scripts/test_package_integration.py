@@ -22,7 +22,7 @@ import urllib.request
 VERSION = "0.5.0"
 OLD_SHA = "a1f2e90ec5c8f8cc4b4388d755bb6f1864e96174"  # v0.4.0 source fixture
 NAMES = {"vibelang-" + suffix for suffix in
-         ("cli", "core", "dsp", "http", "keys", "lsp", "rhai", "sfz", "std")}
+         ("api-manifest", "cli", "core", "dsp", "http", "keys", "lsp", "rhai", "sfz", "std")}
 LOOPER = "processors/loopers/looper_audio.vibe"
 CONTEXT = None
 
@@ -102,7 +102,7 @@ class ArchiveIntegration(unittest.TestCase):
                 files = archive_files(name)
                 source = source_tree(CONTEXT.sha, f"crates/{name}")
                 required = {p: b for p, b in source.items() if p.startswith(
-                    ("src/", "tests/", "examples/", "stdlib/", "ugen_manifests/"))
+                    ("src/", "tests/", "examples/", "stdlib/", "ugen_manifests/", "api/"))
                     or p in ("build.rs", "README.md")
                     or PurePosixPath(p).name.startswith(("LICENSE", "NOTICE", "COPYING"))}
                 self.assertTrue(any(p.startswith("src/") for p in required))
@@ -138,6 +138,11 @@ class ArchiveIntegration(unittest.TestCase):
         rhai = tomllib.loads(archive_files("vibelang-rhai")["Cargo.toml"].decode())
         self.assertIn(('cfg(target_arch = "wasm32")', "dependencies", "vibelang-std"),
                       dependency_semantics(rhai))
+
+    def test_schema_archive_contains_exact_candidate_runtime_metadata(self):
+        files = archive_files("vibelang-api-manifest")
+        for artifact in ("public-api-manifest-v1.json", "public-api-manifest-v2.json", "effective-metadata-v1.json"):
+            self.assertEqual(files["api/" + artifact], git("show", f"{CONTEXT.sha}:api/{artifact}"))
 
     def test_dsp_lsp_manifests_stdlib_and_test_targets_are_actual_archive_inputs(self):
         dsp = archive_files("vibelang-dsp")

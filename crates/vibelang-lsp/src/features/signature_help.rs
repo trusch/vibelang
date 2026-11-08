@@ -14,35 +14,23 @@ pub fn get_signature_help(
     character: u32,
     api_docs: &[ApiFunctionDoc],
 ) -> Option<SignatureHelp> {
-    // Find the function name and parameter index
     let (func_name, param_index) = find_function_context(line, character as usize)?;
 
-    // First, try API docs
-    if let Some(func_doc) = api_docs.iter().find(|f| f.name == func_name) {
-        // Build parameter information (parameters is (name, type, description) tuple)
-        let parameters: Vec<ParameterInformation> = func_doc
+    if let Some(func_doc) = api_docs.iter().find(|function| function.name == func_name) {
+        let parameters = func_doc
             .parameters
             .iter()
-            .map(|(name, _param_type, desc)| ParameterInformation {
-                label: ParameterLabel::Simple(name.to_string()),
+            .map(|(name, _param_type, description)| ParameterInformation {
+                label: ParameterLabel::Simple(name.clone()),
                 documentation: Some(tower_lsp::lsp_types::Documentation::String(
-                    desc.to_string(),
+                    description.clone(),
                 )),
             })
             .collect();
-
-        // Build signature label
-        let param_labels: Vec<String> = func_doc
-            .parameters
-            .iter()
-            .map(|(name, _param_type, _desc)| name.to_string())
-            .collect();
-        let label = format!("{}({})", func_name, param_labels.join(", "));
-
         let signature = SignatureInformation {
-            label,
+            label: func_doc.signature.clone(),
             documentation: Some(tower_lsp::lsp_types::Documentation::String(
-                func_doc.description.to_string(),
+                func_doc.description.clone(),
             )),
             parameters: Some(parameters),
             active_parameter: Some(param_index as u32),
@@ -55,28 +43,61 @@ pub fn get_signature_help(
         });
     }
 
-    // Then, try UGen functions (e.g., sin_osc_ar, lpf_ar, etc.)
-    if let Some(ugen_help) = get_ugen_signature_help(&func_name, param_index) {
-        return Some(ugen_help);
-    }
+    get_ugen_signature_help(&func_name, param_index)
+}
 
-    None
+pub fn get_signature_help_for_source(
+    content: &str,
+    line: &str,
+    character: u32,
+) -> Option<SignatureHelp> {
+    use crate::data::{api_method_at, api_overloads, api_version};
+    let (name, _) = find_function_context(line, character as usize)?;
+    let version = api_version(content);
+    let receiver = api_method_at(
+        content,
+        &line[..(character as usize).min(line.len())],
+        &name,
+    );
+    let docs = api_overloads(version, &name, receiver.as_deref());
+
+    let mut help = get_signature_help(line, character, &docs)?;
+    if let Some(first) = docs.iter().find(|doc| doc.name == name) {
+        help.signatures = docs
+            .iter()
+            .map(|doc| SignatureInformation {
+                label: doc.signature.clone(),
+                documentation: Some(tower_lsp::lsp_types::Documentation::String(
+                    first.description.clone(),
+                )),
+                parameters: Some(
+                    doc.parameters
+                        .iter()
+                        .map(|(name, typ, _)| ParameterInformation {
+                            label: ParameterLabel::Simple(format!("{name}: {typ}")),
+                            documentation: None,
+                        })
+                        .collect(),
+                ),
+                active_parameter: help.active_parameter,
+            })
+            .collect();
+    }
+    Some(help)
 }
 
 /// Find the function being called and which parameter the cursor is in.
 fn find_function_context(line: &str, cursor: usize) -> Option<(String, usize)> {
     let before_cursor = &line[..cursor.min(line.len())];
-
-    // Find the most recent unclosed parenthesis
     let mut paren_depth = 0;
     let mut func_end = None;
 
-    for (i, c) in before_cursor.char_indices().rev() {
-        match c {
+    for (index, character) in before_cursor.char_indices().rev() {
+        match character {
             ')' => paren_depth += 1,
             '(' => {
                 if paren_depth == 0 {
-                    func_end = Some(i);
+                    func_end = Some(index);
                     break;
                 }
                 paren_depth -= 1;
@@ -86,24 +107,18 @@ fn find_function_context(line: &str, cursor: usize) -> Option<(String, usize)> {
     }
 
     let func_end = func_end?;
-
-    // Extract function name (word before the parenthesis)
     let before_paren = &before_cursor[..func_end];
     let func_start = before_paren
-        .rfind(|c: char| !c.is_alphanumeric() && c != '_')
-        .map(|i| i + 1)
+        .rfind(|character: char| !character.is_alphanumeric() && character != '_')
+        .map(|index| index + 1)
         .unwrap_or(0);
     let func_name = before_paren[func_start..].to_string();
-
     if func_name.is_empty() {
         return None;
     }
 
-    // Count commas to determine parameter index
     let inside_parens = &before_cursor[func_end + 1..];
-    let param_index = count_parameters(inside_parens);
-
-    Some((func_name, param_index))
+    Some((func_name, count_parameters(inside_parens)))
 }
 
 /// Count how many parameters we've passed (by counting commas at depth 0).
@@ -115,13 +130,13 @@ fn count_parameters(text: &str) -> usize {
     let mut in_string = false;
     let mut escape_next = false;
 
-    for c in text.chars() {
+    for character in text.chars() {
         if escape_next {
             escape_next = false;
             continue;
         }
 
-        match c {
+        match character {
             '\\' if in_string => escape_next = true,
             '"' => in_string = !in_string,
             _ if in_string => {}
@@ -131,9 +146,7 @@ fn count_parameters(text: &str) -> usize {
             ']' => bracket_depth = bracket_depth.saturating_sub(1),
             '{' => brace_depth += 1,
             '}' => brace_depth = brace_depth.saturating_sub(1),
-            ',' if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 => {
-                count += 1;
-            }
+            ',' if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 => count += 1,
             _ => {}
         }
     }
@@ -141,183 +154,329 @@ fn count_parameters(text: &str) -> usize {
     count
 }
 
-/// Get signatures for common VibeLang functions.
-pub fn get_builtin_signatures() -> Vec<(String, SignatureInformation)> {
-    let signatures = vec![
-        // Voice creation
-        (
-            "voice",
-            "voice(name, synthdef)",
-            "Create a new voice with the given name and synthdef",
-            vec![
-                ("name", "The name of the voice"),
-                ("synthdef", "The synthdef to use"),
-            ],
-        ),
-        // Pattern creation
-        (
-            "pattern",
-            "pattern(name, notation)",
-            "Create a pattern from notation string",
-            vec![
-                ("name", "The name of the pattern"),
-                ("notation", "Pattern notation (e.g., \"x-x- x-x-\")"),
-            ],
-        ),
-        // Melody creation
-        (
-            "melody",
-            "melody(name, notation)",
-            "Create a melody from notation string",
-            vec![
-                ("name", "The name of the melody"),
-                ("notation", "Melody notation (e.g., \"c4 e4 g4\")"),
-            ],
-        ),
-        // Group creation
-        (
-            "define_group",
-            "define_group(name, closure)",
-            "Define a group of voices and patterns",
-            vec![
-                ("name", "The group name"),
-                ("closure", "A closure defining group contents"),
-            ],
-        ),
-        // Transport
-        (
-            "set_tempo",
-            "set_tempo(bpm)",
-            "Set the tempo in beats per minute",
-            vec![("bpm", "Beats per minute (e.g., 120.0)")],
-        ),
-        (
-            "set_time_signature",
-            "set_time_signature(numerator, denominator)",
-            "Set authored meter: one bar = numerator * 4 / denominator quarter-note beats (6/8 = 3). Changing the signature does not change the explicit Link quantum.",
-            vec![
-                ("numerator", "Number of denominator-note units per bar (6 in 6/8)"),
-                ("denominator", "Note value counted by the numerator (4 = quarter note, 8 = eighth note)"),
-            ],
-        ),
-        // Sample loading
-        (
-            "load_sample",
-            "load_sample(name, path)",
-            "Load an audio sample from file",
-            vec![
-                ("name", "Sample name for reference"),
-                ("path", "Path to the audio file"),
-            ],
-        ),
-        // SFZ loading
-        (
-            "load_sfz",
-            "load_sfz(name, path)",
-            "Load an SFZ instrument",
-            vec![
-                ("name", "Instrument name"),
-                ("path", "Path to the .sfz file"),
-            ],
-        ),
-        // Synthdef building
-        (
-            "define_synthdef",
-            "define_synthdef(name, closure)",
-            "Define a custom synthesizer",
-            vec![
-                ("name", "Synthdef name"),
-                ("closure", "A closure defining the synth graph"),
-            ],
-        ),
-        // Effect building
-        (
-            "define_fx",
-            "define_fx(name, closure)",
-            "Define a custom effect",
-            vec![
-                ("name", "Effect name"),
-                ("closure", "A closure defining the effect graph"),
-            ],
-        ),
-        // Sequence
-        (
-            "sequence",
-            "sequence(name, patterns)",
-            "Create a sequence from an array of patterns",
-            vec![
-                ("name", "Sequence name"),
-                ("patterns", "Array of pattern references"),
-            ],
-        ),
-        // Arrangement
-        (
-            "at_bar",
-            "at_bar(bar, closure)",
-            "Schedule actions to run at a specific bar",
-            vec![
-                ("bar", "Bar number (1-based)"),
-                ("closure", "Actions to perform"),
-            ],
-        ),
-        // MIDI
-        (
-            "midi_out",
-            "midi_out(device, channel)",
-            "Create a MIDI output voice",
-            vec![
-                ("device", "MIDI device name or index"),
-                ("channel", "MIDI channel (0-15)"),
-            ],
-        ),
-        (
-            "midi_in",
-            "midi_in(device)",
-            "Enable MIDI input from a device",
-            vec![("device", "MIDI device name or index")],
-        ),
-    ];
-
-    signatures
-        .into_iter()
-        .map(|(name, label, doc, params)| {
-            let parameters: Vec<ParameterInformation> = params
-                .into_iter()
-                .map(|(pname, pdoc)| ParameterInformation {
-                    label: ParameterLabel::Simple(pname.to_string()),
-                    documentation: Some(tower_lsp::lsp_types::Documentation::String(
-                        pdoc.to_string(),
-                    )),
-                })
-                .collect();
-
-            (
-                name.to_string(),
-                SignatureInformation {
-                    label: label.to_string(),
-                    documentation: Some(tower_lsp::lsp_types::Documentation::String(
-                        doc.to_string(),
-                    )),
-                    parameters: Some(parameters),
-                    active_parameter: None,
-                },
-            )
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
+    fn noun_editor_renders_seven_families_and_explicit_paths() {
+        use crate::analysis::{get_completion_context, CompletionContext};
+        use crate::features::{completion, hover};
+        use std::collections::{HashMap, HashSet};
+        use tower_lsp::lsp_types::{HoverContents, Position};
+        for (noun, kind) in [
+            ("voice", "Voice"),
+            ("pattern", "Pattern"),
+            ("melody", "Melody"),
+            ("group", "Group"),
+            ("fade", "Fade"),
+            ("sequence", "Sequence"),
+            ("effect", "Effect"),
+        ] {
+            let top = completion::get_completions_for_version(
+                &CompletionContext::TopLevel,
+                &HashSet::new(),
+                &HashSet::new(),
+                &[],
+                None,
+                None,
+                2,
+            );
+            let factory = top.iter().find(|item| item.label == noun).unwrap();
+            assert!(factory
+                .label_details
+                .as_ref()
+                .unwrap()
+                .detail
+                .as_ref()
+                .unwrap()
+                .contains(&format!("{kind}Handle")));
+            let line = format!("let h = {noun}(\"unit\"); h.");
+            let source = format!("// vibe-api: 2\n{line}");
+            let context = get_completion_context(&source, 1, line.len());
+            assert!(
+                matches!(&context, CompletionContext::MethodChain { object_type: Some(receiver) } if receiver == &format!("{kind}Handle"))
+            );
+            let methods = completion::get_completions_for_version(
+                &context,
+                &HashSet::new(),
+                &HashSet::new(),
+                &[],
+                None,
+                None,
+                2,
+            );
+            let apply = methods.iter().find(|item| item.label == "apply").unwrap();
+            assert!(apply
+                .label_details
+                .as_ref()
+                .unwrap()
+                .detail
+                .as_ref()
+                .unwrap()
+                .ends_with(&format!("-> {kind}Ref")));
+            if noun == "effect" {
+                assert!(!methods.iter().any(|item| item.label == "start"));
+            }
+            if noun == "sequence" {
+                assert!(!methods.iter().any(|item| item.label == "restart"));
+            }
+            let call = format!("{noun}(\"unit\").apply(");
+            let help = get_signature_help_for_source(&source, &call, call.len() as u32).unwrap();
+            assert!(help
+                .signatures
+                .iter()
+                .all(|signature| signature.label.ends_with(&format!("-> {kind}Ref"))));
+            let hovered = hover::get_hover(
+                "apply",
+                &format!("// vibe-api: 2\n{call}"),
+                Position::new(1, call.len() as u32 - 2),
+                &HashMap::new(),
+                &HashMap::new(),
+            )
+            .unwrap();
+            let HoverContents::Markup(markup) = hovered.contents else {
+                panic!("markup hover")
+            };
+            assert!(markup.value.contains(&format!("-> {kind}Ref")));
+            for (suffix, result) in [("_ref", "Ref"), ("_builder", "Builder")] {
+                let call = format!("{noun}{suffix}(");
+                let help =
+                    get_signature_help_for_source(&source, &call, call.len() as u32).unwrap();
+                assert!(help
+                    .signatures
+                    .iter()
+                    .all(|signature| signature.label.ends_with(&format!("-> {kind}{result}"))));
+            }
+        }
+        let source = "// vibe-api: 2\n";
+        let help = get_signature_help_for_source(source, "group(", 6).unwrap();
+        assert_eq!(help.signatures.len(), 2);
+        assert!(help
+            .signatures
+            .iter()
+            .any(|signature| signature.label.contains("Fn")
+                && signature.label.ends_with("-> GroupRef")));
+        for receiver in ["group(\"g\")", "group_ref(\"g\")", "group(\"g\", || {})"] {
+            let call = format!("{receiver}.body(");
+            let help = get_signature_help_for_source(source, &call, call.len() as u32).unwrap();
+            assert_eq!(help.signatures.len(), 2);
+            assert!(help
+                .signatures
+                .iter()
+                .all(|signature| signature.label.contains("string")
+                    && signature.label.contains("Fn")
+                    && !signature.label.contains("NativeCallContext")));
+        }
+        let effect_param = "effect(\"e\").param(";
+        let help =
+            get_signature_help_for_source(source, effect_param, effect_param.len() as u32).unwrap();
+        assert_eq!(
+            help.signatures
+                .iter()
+                .map(|signature| signature.parameters.as_ref().unwrap().len())
+                .collect::<std::collections::BTreeSet<_>>(),
+            std::collections::BTreeSet::from([1, 2])
+        );
+        assert!(help
+            .signatures
+            .iter()
+            .any(|signature| signature.label.ends_with("-> EffectHandle")));
+        assert!(help
+            .signatures
+            .iter()
+            .any(|signature| signature.label.ends_with("-> ParamRouteBuilder")));
+        for unsupported in ["effect(\"e\").start(", "sequence(\"s\").restart("] {
+            assert!(
+                get_signature_help_for_source(source, unsupported, unsupported.len() as u32)
+                    .is_none()
+            );
+        }
+        for noun in ["effect", "fx"] {
+            let hovered = hover::get_hover(
+                noun,
+                source,
+                Position::new(0, 0),
+                &HashMap::new(),
+                &HashMap::new(),
+            )
+            .unwrap();
+            let HoverContents::Markup(markup) = hovered.contents else {
+                panic!("markup hover")
+            };
+            assert!(markup.value.contains("ONE cell"));
+        }
+        let old = get_signature_help_for_source("", "fade(", 5).unwrap();
+        assert!(old
+            .signatures
+            .iter()
+            .any(|signature| signature.label == "fade() -> Fade"));
+    }
+
+    #[test]
+    fn f2_noun_closures_reach_completion_hover_and_signature_providers() {
+        use crate::analysis::{get_completion_context, CompletionContext};
+        use crate::data::{api_receiver, api_source_prefix};
+        use crate::features::{completion, hover};
+        use std::collections::{HashMap, HashSet};
+        use tower_lsp::lsp_types::{HoverContents, Position};
+
+        let closure = r#"|| {
+            let text = "escaped \" ; , . })";
+            let semi = ';';
+            let multiline = `first; , })
+second`;
+            // ignored ; , . }) and let g = voice("fake");
+            /* outer ; }) /* nested , . */ still ignored */
+            group("nested", || { voice("v").synth("sine").apply(); });
+        }"#;
+        for (expression, expected) in [
+            (r#"group("g", || {})"#.to_owned(), "GroupRef"),
+            (
+                r#"group("g", || { voice("v").synth("sine").apply(); })"#.to_owned(),
+                "GroupRef",
+            ),
+            (format!("group(\"g\", {closure})"), "GroupRef"),
+            (
+                format!("group(\"g\").body(\"first\", {closure})"),
+                "GroupHandle",
+            ),
+            (
+                format!("group(\"g\").body(\"first\", 1, {closure}).apply()"),
+                "GroupRef",
+            ),
+            (
+                format!("group(\"g\", {closure})\n.body(\"extra\", {closure})"),
+                "GroupRef",
+            ),
+            (
+                format!("group_ref(\"g\").body(\"extra\", 2, {closure})"),
+                "GroupRef",
+            ),
+            (
+                format!("group_builder(\"g\").body(\"extra\", {closure})"),
+                "GroupBuilder",
+            ),
+            (format!("define_group(\"g\", {closure})"), "GroupRef"),
+            (
+                r#"group("semi; comma, dot. equals= braces})")"#.to_owned(),
+                "GroupHandle",
+            ),
+            (r#"group("é🎵;=,")"#.to_owned(), "GroupHandle"),
+        ] {
+            for bound in [false, true] {
+                let prefix = if bound {
+                    format!(
+                        "// vibe-api: 2\nconst g =\n{expression};\n// let g = voice(\"fake\");\ng."
+                    )
+                } else {
+                    format!("// vibe-api: 2\n{expression}.")
+                };
+                assert_eq!(
+                    api_receiver(&prefix, prefix.trim_end_matches('.')).as_deref(),
+                    Some(expected),
+                    "{prefix}"
+                );
+                let line = prefix.lines().count() - 1;
+                let character = prefix.lines().last().unwrap().encode_utf16().count();
+                let context = get_completion_context(&prefix, line, character);
+                assert!(
+                    matches!(&context, CompletionContext::MethodChain { object_type: Some(kind) } if kind == expected),
+                    "{prefix}: {context:?}"
+                );
+                let methods = completion::get_completions_for_version(
+                    &context,
+                    &HashSet::new(),
+                    &HashSet::new(),
+                    &[],
+                    None,
+                    None,
+                    2,
+                );
+                let bodies: Vec<_> = methods.iter().filter(|item| item.label == "body").collect();
+                assert_eq!(bodies.len(), 2, "{prefix}");
+                assert!(
+                    bodies.iter().all(|item| item
+                        .label_details
+                        .as_ref()
+                        .unwrap()
+                        .detail
+                        .as_ref()
+                        .unwrap()
+                        .ends_with(&format!("-> {expected}"))),
+                    "{prefix}"
+                );
+                let source = format!("{prefix}body(");
+                let end = api_source_prefix(&source, line, character + 5);
+                let help = get_signature_help_for_source(&source, end, end.len() as u32).unwrap();
+                assert_eq!(help.signatures.len(), 2, "{source}");
+                let arities: std::collections::BTreeSet<_> = help
+                    .signatures
+                    .iter()
+                    .map(|signature| signature.parameters.as_ref().unwrap().len())
+                    .collect();
+                assert_eq!(arities, std::collections::BTreeSet::from([2, 3]));
+                assert!(
+                    help.signatures.iter().all(|signature| signature
+                        .label
+                        .ends_with(&format!("-> {expected}"))
+                        && !signature.label.contains("NativeCallContext")),
+                    "{source}"
+                );
+                let hovered = hover::get_hover(
+                    "body",
+                    &source,
+                    Position::new(line as u32, character as u32 + 2),
+                    &HashMap::new(),
+                    &HashMap::new(),
+                )
+                .unwrap();
+                let HoverContents::Markup(markup) = hovered.contents else {
+                    panic!("markup hover")
+                };
+                assert_eq!(
+                    markup.value.matches(&format!("-> {expected}")).count(),
+                    2,
+                    "{source}"
+                );
+            }
+        }
+        for (noun, kind) in [
+            ("voice", "Voice"),
+            ("pattern", "Pattern"),
+            ("melody", "Melody"),
+            ("group", "Group"),
+            ("fade", "Fade"),
+            ("sequence", "Sequence"),
+            ("effect", "Effect"),
+        ] {
+            for (suffix, result) in [("", "Handle"), ("_ref", "Ref"), ("_builder", "Builder")] {
+                let expression = format!("{noun}{suffix}(\"scope/unit;=,}}\")");
+                assert_eq!(
+                    api_receiver("// vibe-api: 2\n", &expression),
+                    Some(format!("{kind}{result}"))
+                );
+                for arguments in ["", "\"unit\", 3, 4"] {
+                    assert_eq!(
+                        api_receiver("// vibe-api: 2\n", &format!("{noun}{suffix}({arguments})")),
+                        None
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn test_find_function_context() {
         let line = r#"voice("kick", kick_synthdef)"#;
-        let result = find_function_context(line, 8);
-        assert_eq!(result, Some(("voice".to_string(), 0)));
-
-        let result = find_function_context(line, 20);
-        assert_eq!(result, Some(("voice".to_string(), 1)));
+        assert_eq!(
+            find_function_context(line, 8),
+            Some(("voice".to_string(), 0))
+        );
+        assert_eq!(
+            find_function_context(line, 20),
+            Some(("voice".to_string(), 1))
+        );
     }
 
     #[test]
@@ -332,8 +491,9 @@ mod tests {
     #[test]
     fn test_nested_parens() {
         let line = r#"voice("kick", fn(x, y))"#;
-        // At position after "kick",
-        let result = find_function_context(line, 14);
-        assert_eq!(result, Some(("voice".to_string(), 1)));
+        assert_eq!(
+            find_function_context(line, 14),
+            Some(("voice".to_string(), 1))
+        );
     }
 }

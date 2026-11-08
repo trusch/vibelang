@@ -14,6 +14,7 @@ pub use ugen_cache::{
     get_ugen_signature_help, init_ugen_cache, to_snake_case, UGenDefinition, UGenInput,
 };
 
+use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -34,582 +35,413 @@ pub struct ParamInfo {
     pub description: Option<String>,
 }
 
-/// API function documentation.
+/// Manifest-generated API function documentation.
 #[derive(Debug, Clone)]
 pub struct ApiFunctionDoc {
-    pub name: &'static str,
-    pub signature: &'static str,
-    pub description: &'static str,
-    pub example: &'static str,
-    pub parameters: &'static [(&'static str, &'static str, &'static str)], // (name, type, description)
+    pub name: String,
+    pub signature: String,
+    pub description: String,
+    pub example: String,
+    pub parameters: Vec<(String, String, String)>,
 }
 
-/// Static cache for API documentation.
-static API_DOCS: OnceLock<HashMap<&'static str, ApiFunctionDoc>> = OnceLock::new();
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ApiLifecycle {
+    pub phase: String,
+    pub terminal: String,
+    pub classification: String,
+}
 
-/// Get API function documentation.
-pub fn get_api_docs() -> &'static HashMap<&'static str, ApiFunctionDoc> {
-    API_DOCS.get_or_init(|| {
-        let docs = vec![
-            ApiFunctionDoc {
-                name: "set_tempo",
-                signature: "(bpm: float)",
-                description: "Set the global tempo in BPM (beats per minute).",
-                example: "set_tempo(128);",
-                parameters: &[("bpm", "float", "Tempo in beats per minute (20-999)")],
-            },
-            ApiFunctionDoc {
-                name: "set_quantization",
-                signature: "(beats: float | int)",
-                description: "Set global quantization in numeric beats.",
-                example: "set_quantization(4);",
-                parameters: &[("beats", "float | int", "Quantization interval in beats")],
-            },
-            ApiFunctionDoc {
-                name: "set_time_signature",
-                signature: "(numerator: int, denominator: int)",
-                description: "Set authored meter: one bar = numerator * 4 / denominator quarter-note beats (6/8 = 3). Changing the signature does not change the explicit Link quantum.",
-                example: "set_time_signature(4, 4);",
-                parameters: &[
-                    ("numerator", "int", "Number of denominator-note units per bar (6 in 6/8)"),
-                    ("denominator", "int", "Note value counted by the numerator (4 = quarter note, 8 = eighth note)"),
-                ],
-            },
-            ApiFunctionDoc {
-                name: "link",
-                signature: "(enabled: bool)",
-                description: "[Native Link feature] Enable or disable Ableton Link. When enabled, tempo, beat phase and start/stop follow the Link session (Bitwig, Ableton Live, any Link peer on the LAN). Scripts that never call link() leave the runtime's Link state untouched across reloads.",
-                example: "link(true);",
-                parameters: &[("enabled", "bool", "true to join the Link session, false to leave it")],
-            },
-            ApiFunctionDoc {
-                name: "link_quantum",
-                signature: "(beats: float)",
-                description: "Set the Ableton Link phase-alignment grid in quarter-note beats, independently of the time signature. Defaults to 4; choose 3 for one 6/8 bar or another grid such as 7. Changing the signature does not rewrite this quantum.",
-                example: "link_quantum(4);",
-                parameters: &[("beats", "float", "Explicit phase grid in quarter-note beats (finite and > 0), independent of the time-signature numerator")],
-            },
-            ApiFunctionDoc {
-                name: "voice",
-                signature: "(name: string) -> Voice",
-                description: "Create a voice builder for a synth or sample voice. Voices are the sound sources that patterns and melodies trigger.",
-                example: "let kick = voice(\"kick\").synth(\"kick_909\").gain(db(-6));",
-                parameters: &[("name", "string", "Unique name for this voice")],
-            },
-            ApiFunctionDoc {
-                name: "pattern",
-                signature: "(name: string) -> Pattern",
-                description: "Create a rhythmic pattern builder. Patterns trigger voices at specified beat positions using step notation.",
-                example: "pattern(\"kick\").on(kick).step(\"x...x...x...x...\").start();",
-                parameters: &[("name", "string", "Unique name for this pattern")],
-            },
-            ApiFunctionDoc {
-                name: "melody",
-                signature: "(name: string) -> Melody",
-                description: "Create a melodic sequence builder. Melodies play pitched notes on voices.",
-                example: "melody(\"bass\").on(bass).notes(\"E1 - - - | G1 - - -\").start();",
-                parameters: &[("name", "string", "Unique name for this melody")],
-            },
-            ApiFunctionDoc {
-                name: "sequence",
-                signature: "(name: string) -> Sequence",
-                description: "Create a sequence builder for arranging patterns, melodies, and fades over time.",
-                example: "sequence(\"intro\").loop_bars(16).clip(0..bars(8), kick_pat).start();",
-                parameters: &[("name", "string", "Unique name for this sequence")],
-            },
-            ApiFunctionDoc {
-                name: "define_group",
-                signature: "(name: string, body: fn) -> GroupHandle",
-                description: "Define a mixer group with hierarchical audio routing. All voices and effects inside are routed through the group. Repeated bodies for the same resolved group append contributions instead of replacing prior content.",
-                example: "define_group(\"Drums\", || {\n    let kick = voice(\"kick\").synth(\"kick_909\");\n});",
-                parameters: &[
-                    ("name", "string", "Group name"),
+/// Manifest-generated method overload documentation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiMethodDoc {
+    pub name: String,
+    pub description: String,
+    pub signature: String,
+    pub receiver: String,
+    pub lifecycle: ApiLifecycle,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct GeneratedApiRow {
+    name: String,
+    description: String,
+    signature: String,
+    example: String,
+    receiver: Option<String>,
+    #[serde(default = "legacy_version")]
+    language_version: u16,
+    #[serde(default)]
+    argument_count: Option<usize>,
+    #[serde(default)]
+    return_type: Option<String>,
+    #[serde(default)]
+    parameters: Vec<GeneratedParameter>,
+    lifecycle: ApiLifecycle,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct GeneratedParameter {
+    name: Option<String>,
+    accepted_types: Vec<String>,
+}
+
+pub fn api_overloads(version: u16, name: &str, receiver: Option<&str>) -> Vec<ApiFunctionDoc> {
+    get_api_rows()
+        .iter()
+        .filter(|row| {
+            row.language_version == version
+                && row.name == name
+                && row.receiver.as_deref() == receiver
+        })
+        .map(|row| ApiFunctionDoc {
+            name: row.name.clone(),
+            signature: row.signature.clone(),
+            description: row.description.clone(),
+            example: row.example.clone(),
+            parameters: row
+                .parameters
+                .iter()
+                .enumerate()
+                .map(|(index, parameter)| {
                     (
-                        "body",
-                        "fn",
-                        "Closure containing group contents; repeated calls for the same resolved group append/merge contributions",
-                    ),
-                ],
-            },
-            ApiFunctionDoc {
-                name: "group",
-                signature: "(name: string) -> GroupHandle",
-                description: "Get a handle to a group by name. Calling .body(...) on repeated handles for the same resolved group appends/merges contributions.",
-                example: "group(\"Drums\").body(|| {\n    fx(\"room\").synth(\"reverb_jpverb\").apply();\n});",
-                parameters: &[("name", "string", "Group name or registered alias")],
-            },
-            ApiFunctionDoc {
-                name: "fx",
-                signature: "(name: string) -> Fx",
-                description: "Create an effect in the current group's FX chain.",
-                example: "fx(\"reverb\").synth(\"reverb\").param(\"mix\", 0.3).apply();",
-                parameters: &[("name", "string", "Effect name")],
-            },
-            ApiFunctionDoc {
-                name: "fade",
-                signature: "(name: string) -> FadeBuilder",
-                description: "Create a parameter fade for smooth transitions.",
-                example: "fade(\"intro\").on_group(\"Drums\").param(\"amp\").from(0).to(1).over_bars(8).start();",
-                parameters: &[("name", "string", "Fade name")],
-            },
-            ApiFunctionDoc {
-                name: "sample",
-                signature: "(name: string, path: string) -> SampleHandle",
-                description: "Load an audio sample from a file.",
-                example: "let kick = sample(\"kick\", \"samples/kick.wav\");",
-                parameters: &[
-                    ("name", "string", "Sample identifier"),
-                    ("path", "string", "Path to audio file"),
-                ],
-            },
-            ApiFunctionDoc {
-                name: "load_sfz",
-                signature: "(name: string, path: string) -> SfzInstrumentHandle",
-                description: "[Native runtime] Load an SFZ instrument from a file.",
-                example: "let piano = load_sfz(\"piano\", \"instruments/piano.sfz\");",
-                parameters: &[
-                    ("name", "string", "Instrument identifier"),
-                    ("path", "string", "Path to SFZ file"),
-                ],
-            },
-            ApiFunctionDoc {
-                name: "define_synthdef",
-                signature: "(name: string) -> SynthDefBuilder",
-                description: "Define a new synthesizer or named-input processor with parameters, mono/stereo audio-rate inputs, and DSP body.",
-                example: "define_synthdef(\"filter\").input(\"in\", 2).param(\"cutoff\", 1200.0).body_map(|p| rlpf_ar(p.inputs.in, p.cutoff, 0.4));",
-                parameters: &[("name", "string", "Synthdef name")],
-            },
-            ApiFunctionDoc {
-                name: "define_fx",
-                signature: "(name: string) -> FxDefBuilder",
-                description: "Define a new effect processor with parameters and DSP body.",
-                example: "define_fx(\"my_reverb\").param(\"mix\", 0.3).body(|input, mix| free_verb_ar(input, mix, 0.5, 0.5));",
-                parameters: &[("name", "string", "Effect name")],
-            },
-            ApiFunctionDoc {
-                name: "db",
-                signature: "(value: float) -> float",
-                description: "Convert decibels to linear amplitude. Use for all gain/volume parameters.",
-                example: "voice(\"kick\").gain(db(-6));  // Half volume",
-                parameters: &[("value", "float", "dB value (negative = quieter)")],
-            },
-            ApiFunctionDoc {
-                name: "bars",
-                signature: "(count: float | int) -> float",
-                description: "Convert bars to beats (based on time signature).",
-                example: "sequence(\"s\").clip(0..bars(8), pattern);",
-                parameters: &[("count", "float", "Number of bars")],
-            },
-            ApiFunctionDoc {
-                name: "note",
-                signature: "(name: string) -> int",
-                description: "Parse a note name into a MIDI note number.",
-                example: "let midi_note = note(\"C4\"); // 60",
-                parameters: &[("name", "string", "Note name including octave, e.g. C4 or Bb3")],
-            },
-            ApiFunctionDoc {
-                name: "record",
-                signature: "(id: string) -> RecordHandle",
-                description: "[Native runtime] Create a recording builder for capturing audio.",
-                example: "let take = record(\"take1\").from_group(\"main\").bars(4).apply();",
-                parameters: &[("id", "string", "Recording identifier")],
-            },
-            ApiFunctionDoc {
-                name: "chord",
-                signature: "(name: string, octave?: int) -> Array",
-                description: "Parse a chord name into MIDI note numbers. Default octave: 4.",
-                example: "let notes = chord(\"Cmaj7\", 4); // [60, 64, 67, 71]",
-                parameters: &[
-                    ("name", "string", "Root and quality together, e.g. Cmaj7 or Dm"),
-                    ("octave", "int", "Optional octave (default 4)"),
-                ],
-            },
-            ApiFunctionDoc {
-                name: "scale",
-                signature: "(root: string, scale_type: string, octave?: int) -> Array",
-                description: "Generate MIDI scale notes in the chosen octave (default 4).",
-                example: "let notes = scale(\"C\", \"minor\", 4);",
-                parameters: &[
-                    ("root", "string", "Root without an octave suffix, e.g. C or F#"),
-                    ("scale_type", "string", "Scale type, e.g. major, minor or dorian"),
-                    ("octave", "int", "Optional octave (default 4), not an octave count"),
-                ],
-            },
-            ApiFunctionDoc {
-                name: "looper",
-                signature: "(name: string) -> Looper",
-                description: "[Native MIDI feature] Unified MIDI/audio looper builder.",
-                example: "looper(\"keys\").quantize(0.125);",
-                parameters: &[("name", "string", "Unique looper name")],
-            },
-            ApiFunctionDoc {
-                name: "envelope",
-                signature: "() -> EnvelopeBuilder",
-                description: "Create an envelope builder for amplitude or filter envelopes.",
-                example: "let env = envelope().adsr(0.01, 0.1, 0.5, 0.2).build();",
-                parameters: &[],
-            },
-            // ================================================================
-            // Filesystem Extension (ext-fs)
-            // ================================================================
-            ApiFunctionDoc {
-                name: "read_file",
-                signature: "(path: string) -> string",
-                description: "[ext-fs] Read entire file contents as a string.",
-                example: "let content = read_file(\"notes.txt\");",
-                parameters: &[("path", "string", "Path to the file to read")],
-            },
-            ApiFunctionDoc {
-                name: "read_lines",
-                signature: "(path: string) -> Array",
-                description: "[ext-fs] Read file contents as an array of lines.",
-                example: "let lines = read_lines(\"playlist.txt\");\nfor line in lines { print(line); }",
-                parameters: &[("path", "string", "Path to the file to read")],
-            },
-            ApiFunctionDoc {
-                name: "write_file",
-                signature: "(path: string, content: string)",
-                description: "[ext-fs] Write content to a file (creates or overwrites).",
-                example: "write_file(\"output.txt\", \"Hello!\");",
-                parameters: &[
-                    ("path", "string", "Path to the file"),
-                    ("content", "string", "Content to write"),
-                ],
-            },
-            ApiFunctionDoc {
-                name: "append_file",
-                signature: "(path: string, content: string)",
-                description: "[ext-fs] Append content to a file.",
-                example: "append_file(\"log.txt\", \"Session started\\n\");",
-                parameters: &[
-                    ("path", "string", "Path to the file"),
-                    ("content", "string", "Content to append"),
-                ],
-            },
-            ApiFunctionDoc {
-                name: "file_exists",
-                signature: "(path: string) -> bool",
-                description: "[ext-fs] Check if a file or directory exists.",
-                example: "if file_exists(\"config.json\") { print(\"found\"); }",
-                parameters: &[("path", "string", "Path to check")],
-            },
-            ApiFunctionDoc {
-                name: "is_dir",
-                signature: "(path: string) -> bool",
-                description: "[ext-fs] Check if path is a directory.",
-                example: "if is_dir(\"samples\") { let files = list_dir(\"samples\"); }",
-                parameters: &[("path", "string", "Path to check")],
-            },
-            ApiFunctionDoc {
-                name: "is_file",
-                signature: "(path: string) -> bool",
-                description: "[ext-fs] Check if path is a regular file.",
-                example: "if is_file(\"song.vibe\") { print(\"found script\"); }",
-                parameters: &[("path", "string", "Path to check")],
-            },
-            ApiFunctionDoc {
-                name: "file_size",
-                signature: "(path: string) -> int",
-                description: "[ext-fs] Get file size in bytes.",
-                example: "let size = file_size(\"audio.wav\");",
-                parameters: &[("path", "string", "Path to the file")],
-            },
-            ApiFunctionDoc {
-                name: "list_dir",
-                signature: "(path: string) -> Array",
-                description: "[ext-fs] List contents of a directory.",
-                example: "let files = list_dir(\"samples/kicks\");\nfor f in files { print(f); }",
-                parameters: &[("path", "string", "Directory path")],
-            },
-            ApiFunctionDoc {
-                name: "create_dir",
-                signature: "(path: string)",
-                description: "[ext-fs] Create a directory.",
-                example: "create_dir(\"output\");",
-                parameters: &[("path", "string", "Directory path to create")],
-            },
-            ApiFunctionDoc {
-                name: "create_dir_all",
-                signature: "(path: string)",
-                description: "[ext-fs] Create a directory and all parent directories.",
-                example: "create_dir_all(\"output/renders/2024\");",
-                parameters: &[("path", "string", "Directory path to create")],
-            },
-            ApiFunctionDoc {
-                name: "remove_dir",
-                signature: "(path: string)",
-                description: "[ext-fs] Remove an empty directory.",
-                example: "remove_dir(\"temp_folder\");",
-                parameters: &[("path", "string", "Directory path to remove")],
-            },
-            ApiFunctionDoc {
-                name: "remove_file",
-                signature: "(path: string)",
-                description: "[ext-fs] Remove a file.",
-                example: "remove_file(\"temp.txt\");",
-                parameters: &[("path", "string", "File path to remove")],
-            },
-            ApiFunctionDoc {
-                name: "copy_file",
-                signature: "(src: string, dst: string) -> int",
-                description: "[ext-fs] Copy a file. Returns bytes copied.",
-                example: "let bytes = copy_file(\"original.wav\", \"backup.wav\");",
-                parameters: &[
-                    ("src", "string", "Source file path"),
-                    ("dst", "string", "Destination file path"),
-                ],
-            },
-            ApiFunctionDoc {
-                name: "rename_file",
-                signature: "(src: string, dst: string)",
-                description: "[ext-fs] Rename or move a file.",
-                example: "rename_file(\"temp.wav\", \"final_mix.wav\");",
-                parameters: &[
-                    ("src", "string", "Current path"),
-                    ("dst", "string", "New path"),
-                ],
-            },
-            ApiFunctionDoc {
-                name: "glob",
-                signature: "(pattern: string) -> Array",
-                description: "[ext-fs] Find files matching a glob pattern. Supports * (any chars), ** (recursive), ? (single char).",
-                example: "let wavs = glob(\"**/*.wav\");",
-                parameters: &[("pattern", "string", "Glob pattern (e.g., \"*.wav\", \"**/*.vibe\")")],
-            },
-            ApiFunctionDoc {
-                name: "path_join",
-                signature: "(base: string, path: string) -> string",
-                description: "[ext-fs] Join path components.",
-                example: "let full = path_join(\"samples\", \"kicks/kick_01.wav\");",
-                parameters: &[
-                    ("base", "string", "Base path"),
-                    ("path", "string", "Path to append"),
-                ],
-            },
-            ApiFunctionDoc {
-                name: "path_parent",
-                signature: "(path: string) -> string",
-                description: "[ext-fs] Get parent directory of a path.",
-                example: "let dir = path_parent(\"/home/user/song.vibe\");  // /home/user",
-                parameters: &[("path", "string", "Path to parse")],
-            },
-            ApiFunctionDoc {
-                name: "path_filename",
-                signature: "(path: string) -> string",
-                description: "[ext-fs] Get filename from a path.",
-                example: "let name = path_filename(\"/path/to/song.wav\");  // song.wav",
-                parameters: &[("path", "string", "Path to parse")],
-            },
-            ApiFunctionDoc {
-                name: "path_extension",
-                signature: "(path: string) -> string",
-                description: "[ext-fs] Get file extension from a path.",
-                example: "let ext = path_extension(\"song.vibe\");  // vibe",
-                parameters: &[("path", "string", "Path to parse")],
-            },
-            ApiFunctionDoc {
-                name: "path_stem",
-                signature: "(path: string) -> string",
-                description: "[ext-fs] Get filename without extension.",
-                example: "let stem = path_stem(\"song.vibe\");  // song",
-                parameters: &[("path", "string", "Path to parse")],
-            },
-            // ================================================================
-            // Shell Execution Extension (ext-exec)
-            // ================================================================
-            ApiFunctionDoc {
-                name: "exec",
-                signature: "(command: string) -> string",
-                description: "[ext-exec] Execute a command and return stdout as string.",
-                example: "let output = exec(\"ls -la\");",
-                parameters: &[("command", "string", "Command to execute (space-separated)")],
-            },
-            ApiFunctionDoc {
-                name: "exec_status",
-                signature: "(command: string) -> int",
-                description: "[ext-exec] Execute a command and return exit status code.",
-                example: "let status = exec_status(\"which ffmpeg\");\nif status == 0 { print(\"installed\"); }",
-                parameters: &[("command", "string", "Command to execute")],
-            },
-            ApiFunctionDoc {
-                name: "exec_lines",
-                signature: "(command: string) -> Array",
-                description: "[ext-exec] Execute a command and return stdout as array of lines.",
-                example: "let files = exec_lines(\"ls\");\nfor f in files { print(f); }",
-                parameters: &[("command", "string", "Command to execute")],
-            },
-            ApiFunctionDoc {
-                name: "exec_with_args",
-                signature: "(program: string, args: Array) -> string",
-                description: "[ext-exec] Execute program with explicit arguments array (safer for special characters).",
-                example: "let result = exec_with_args(\"echo\", [\"Hello\", \"World!\"]);",
-                parameters: &[
-                    ("program", "string", "Program to run"),
-                    ("args", "Array", "Array of arguments"),
-                ],
-            },
-            ApiFunctionDoc {
-                name: "exec_full",
-                signature: "(command: string) -> Map",
-                description: "[ext-exec] Execute command and return full result with stdout, stderr, status, and success.",
-                example: "let r = exec_full(\"make\");\nprint(r.stdout); print(r.stderr); print(r.status);",
-                parameters: &[("command", "string", "Command to execute")],
-            },
-            ApiFunctionDoc {
-                name: "shell",
-                signature: "(script: string) -> string",
-                description: "[ext-exec] Execute script through system shell. Supports pipes, redirects, and shell features.",
-                example: "let count = shell(\"ls *.wav | wc -l\");",
-                parameters: &[("script", "string", "Shell script to execute")],
-            },
-            ApiFunctionDoc {
-                name: "env_var",
-                signature: "(name: string) -> string",
-                description: "[ext-exec] Get environment variable value.",
-                example: "let home = env_var(\"HOME\");",
-                parameters: &[("name", "string", "Variable name")],
-            },
-            ApiFunctionDoc {
-                name: "env_var_or",
-                signature: "(name: string, default: string) -> string",
-                description: "[ext-exec] Get environment variable value with a default.",
-                example: "let editor = env_var_or(\"EDITOR\", \"nano\");",
-                parameters: &[
-                    ("name", "string", "Variable name"),
-                    ("default", "string", "Default value if not set"),
-                ],
-            },
-            ApiFunctionDoc {
-                name: "set_env_var",
-                signature: "(name: string, value: string)",
-                description: "[ext-exec] Set an environment variable.",
-                example: "set_env_var(\"MY_CONFIG\", \"production\");",
-                parameters: &[
-                    ("name", "string", "Variable name"),
-                    ("value", "string", "Value to set"),
-                ],
-            },
-            ApiFunctionDoc {
-                name: "env_vars",
-                signature: "() -> Map",
-                description: "[ext-exec] Get all environment variables as a map.",
-                example: "let vars = env_vars();\nprint(vars[\"PATH\"]);",
-                parameters: &[],
-            },
-            ApiFunctionDoc {
-                name: "cwd",
-                signature: "() -> string",
-                description: "[ext-exec] Get current working directory.",
-                example: "let current = cwd();",
-                parameters: &[],
-            },
-            ApiFunctionDoc {
-                name: "set_cwd",
-                signature: "(path: string)",
-                description: "[ext-exec] Change current working directory.",
-                example: "set_cwd(\"/tmp\");",
-                parameters: &[("path", "string", "Directory to change to")],
-            },
-            ApiFunctionDoc {
-                name: "pid",
-                signature: "() -> int",
-                description: "[ext-exec] Get current process ID.",
-                example: "let process_id = pid();",
-                parameters: &[],
-            },
-            // ================================================================
-            // Networking Extension (ext-net)
-            // ================================================================
-            ApiFunctionDoc {
-                name: "http_get",
-                signature: "(url: string) -> string",
-                description: "[ext-net] Perform HTTP GET request and return body as string.",
-                example: "let html = http_get(\"http://example.com\");",
-                parameters: &[("url", "string", "URL to fetch (http:// only in basic version)")],
-            },
-            ApiFunctionDoc {
-                name: "http_get_lines",
-                signature: "(url: string) -> Array",
-                description: "[ext-net] Perform HTTP GET and return body as array of lines.",
-                example: "let lines = http_get_lines(\"http://example.com/data.txt\");",
-                parameters: &[("url", "string", "URL to fetch")],
-            },
-            ApiFunctionDoc {
-                name: "http_get_json",
-                signature: "(url: string) -> Dynamic",
-                description: "[ext-net] Perform HTTP GET and parse JSON response.",
-                example: "let data = http_get_json(\"http://api.example.com/config\");",
-                parameters: &[("url", "string", "URL to fetch")],
-            },
-            ApiFunctionDoc {
-                name: "http_post",
-                signature: "(url: string, body: string) -> string",
-                description: "[ext-net] Perform HTTP POST with form data.",
-                example: "let result = http_post(\"http://api.example.com/submit\", \"name=test\");",
-                parameters: &[
-                    ("url", "string", "URL to post to"),
-                    ("body", "string", "Form data body"),
-                ],
-            },
-            ApiFunctionDoc {
-                name: "http_post_json",
-                signature: "(url: string, data: Map) -> Dynamic",
-                description: "[ext-net] POST JSON data and parse JSON response.",
-                example: "let r = http_post_json(\"http://api.example.com/save\", #{ title: \"Song\" });",
-                parameters: &[
-                    ("url", "string", "URL to post to"),
-                    ("data", "Map", "Data to send as JSON"),
-                ],
-            },
-            ApiFunctionDoc {
-                name: "url_encode",
-                signature: "(s: string) -> string",
-                description: "[ext-net] URL encode a string.",
-                example: "let encoded = url_encode(\"hello world\");  // hello+world",
-                parameters: &[("s", "string", "String to encode")],
-            },
-            ApiFunctionDoc {
-                name: "url_decode",
-                signature: "(s: string) -> string",
-                description: "[ext-net] URL decode a string.",
-                example: "let decoded = url_decode(\"hello+world\");  // hello world",
-                parameters: &[("s", "string", "String to decode")],
-            },
-            ApiFunctionDoc {
-                name: "parse_url",
-                signature: "(url: string) -> Map",
-                description: "[ext-net] Parse URL into components (scheme, host, port, path, query).",
-                example: "let parts = parse_url(\"http://example.com:8080/path?q=1\");",
-                parameters: &[("url", "string", "URL to parse")],
-            },
-            ApiFunctionDoc {
-                name: "build_query_string",
-                signature: "(params: Map) -> string",
-                description: "[ext-net] Build URL query string from a map.",
-                example: "let query = build_query_string(#{ search: \"test\", limit: 10 });",
-                parameters: &[("params", "Map", "Map of parameters")],
-            },
-            ApiFunctionDoc {
-                name: "json_parse",
-                signature: "(json: string) -> Dynamic",
-                description: "[ext-net] Parse JSON string into Rhai value.",
-                example: "let data = json_parse(`{\"name\": \"test\"}`);",
-                parameters: &[("json", "string", "JSON string to parse")],
-            },
-            ApiFunctionDoc {
-                name: "json_stringify",
-                signature: "(value: Dynamic) -> string",
-                description: "[ext-net] Convert Rhai value to JSON string.",
-                example: "let json = json_stringify(#{ tempo: 128 });",
-                parameters: &[("value", "Dynamic", "Value to convert")],
-            },
-        ];
+                        parameter
+                            .name
+                            .clone()
+                            .unwrap_or_else(|| format!("argument{}", index + 1)),
+                        parameter.accepted_types.join(" | "),
+                        String::new(),
+                    )
+                })
+                .collect(),
+        })
+        .collect()
+}
 
-        docs.into_iter().map(|d| (d.name, d)).collect()
+/// Static cache for rows generated from the canonical public manifest.
+static API_ROWS: OnceLock<Vec<GeneratedApiRow>> = OnceLock::new();
+
+/// Static cache for API documentation generated from the canonical manifest.
+static API_DOCS: OnceLock<HashMap<String, ApiFunctionDoc>> = OnceLock::new();
+static API_DOCS_V2: OnceLock<HashMap<String, ApiFunctionDoc>> = OnceLock::new();
+
+/// Static cache for method overloads generated from the canonical manifest.
+static API_METHODS: OnceLock<Vec<ApiMethodDoc>> = OnceLock::new();
+static API_METHODS_V2: OnceLock<Vec<ApiMethodDoc>> = OnceLock::new();
+
+fn legacy_version() -> u16 {
+    1
+}
+
+fn get_api_rows() -> &'static [GeneratedApiRow] {
+    API_ROWS.get_or_init(|| {
+        serde_json::from_str(include_str!("rhai-api.json"))
+            .expect("generated LSP Rhai API metadata must be valid JSON")
+    })
+}
+
+/// Get manifest-backed global API function documentation.
+pub fn get_api_docs() -> &'static HashMap<String, ApiFunctionDoc> {
+    get_api_docs_for(1)
+}
+
+pub fn api_version(content: &str) -> u16 {
+    vibelang_rhai::select_language(content)
+        .map(|version| version.major())
+        .unwrap_or(1)
+}
+
+pub fn get_api_docs_for(version: u16) -> &'static HashMap<String, ApiFunctionDoc> {
+    let cache = if version == 2 {
+        &API_DOCS_V2
+    } else {
+        &API_DOCS
+    };
+    cache.get_or_init(|| {
+        let mut docs = HashMap::<String, ApiFunctionDoc>::new();
+        for row in get_api_rows() {
+            if row.language_version != version
+                || row.receiver.is_some()
+                || !is_public_identifier(&row.name)
+            {
+                continue;
+            }
+            let doc = docs
+                .entry(row.name.clone())
+                .or_insert_with(|| ApiFunctionDoc {
+                    name: row.name.clone(),
+                    signature: String::new(),
+                    description: row.description.clone(),
+                    example: row.example.clone(),
+                    parameters: Vec::new(),
+                });
+            if doc.signature.is_empty() {
+                doc.signature.clone_from(&row.signature);
+            } else if !doc.signature.split(" | ").any(|part| part == row.signature) {
+                doc.signature.push_str(" | ");
+                doc.signature.push_str(row.signature.as_str());
+            }
+        }
+        docs
+    })
+}
+
+/// Get every supported method overload projected from the canonical manifest.
+pub fn get_api_method_docs() -> &'static [ApiMethodDoc] {
+    get_api_method_docs_for(1)
+}
+
+pub fn get_api_method_docs_for(version: u16) -> &'static [ApiMethodDoc] {
+    let cache = if version == 2 {
+        &API_METHODS_V2
+    } else {
+        &API_METHODS
+    };
+    cache.get_or_init(|| {
+        get_api_rows()
+            .iter()
+            .filter(|row| row.language_version == version)
+            .filter_map(|row| {
+                Some(ApiMethodDoc {
+                    name: row.name.clone(),
+                    description: row.description.clone(),
+                    signature: row.signature.clone(),
+                    receiver: row.receiver.clone()?,
+                    lifecycle: row.lifecycle.clone(),
+                })
+            })
+            .collect()
     })
 }
 
 /// Get documentation for a specific API function.
 pub fn get_api_function_doc(name: &str) -> Option<&'static ApiFunctionDoc> {
     get_api_docs().get(name)
+}
+
+fn receiver_code(source: &str) -> String {
+    let mut code = source.as_bytes().to_vec();
+    let bytes = source.as_bytes();
+    let (mut quote, mut escaped, mut block, mut line) = (0, false, 0, false);
+    let mut index = 0;
+    while index < bytes.len() {
+        let character = bytes[index];
+        let next = bytes.get(index + 1).copied();
+        if line {
+            if character == b'\n' {
+                line = false;
+            } else {
+                code[index] = b' ';
+            }
+        } else if block > 0 {
+            code[index] = b' ';
+            if character == b'/' && next == Some(b'*') {
+                block += 1;
+                index += 1;
+                code[index] = b' ';
+            } else if character == b'*' && next == Some(b'/') {
+                block -= 1;
+                index += 1;
+                code[index] = b' ';
+            }
+        } else if quote != 0 {
+            code[index] = b' ';
+            if escaped {
+                escaped = false;
+            } else if character == b'\\' {
+                escaped = true;
+            } else if character == quote {
+                quote = 0;
+            }
+        } else if character == b'/' && matches!(next, Some(b'/' | b'*')) {
+            line = next == Some(b'/');
+            block = usize::from(!line);
+            code[index] = b' ';
+            index += 1;
+            code[index] = b' ';
+        } else if matches!(character, b'"' | b'\'' | b'`') {
+            quote = character;
+            code[index] = b'?';
+        }
+        index += 1;
+    }
+    String::from_utf8(code).expect("masking complete strings/comments preserves UTF-8")
+}
+
+fn receiver_statements(code: &str) -> Vec<&str> {
+    let (mut nesting, mut start) = (0i32, 0);
+    let mut statements = Vec::new();
+    for (index, character) in code.char_indices() {
+        match character {
+            '(' | '[' | '{' => nesting += 1,
+            ')' | ']' | '}' => nesting -= 1,
+            ';' | '\n' if nesting == 0 => {
+                let statement = code[start..index].trim();
+                if character == '\n'
+                    && (statement.ends_with(['=', '.'])
+                        || code[index + 1..].trim_start().starts_with('.'))
+                {
+                    continue;
+                }
+                if !statement.is_empty() {
+                    statements.push(statement);
+                }
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    let statement = code[start..].trim();
+    if !statement.is_empty() {
+        statements.push(statement);
+    }
+    statements
+}
+
+pub fn api_source_prefix(content: &str, line: usize, character: usize) -> &str {
+    let start = content
+        .split_inclusive('\n')
+        .take(line)
+        .map(str::len)
+        .sum::<usize>();
+    let current = content
+        .get(start..)
+        .unwrap_or("")
+        .split('\n')
+        .next()
+        .unwrap_or("");
+    let mut units = 0;
+    let bytes = current
+        .chars()
+        .take_while(|character_value| {
+            units += character_value.len_utf16();
+            units <= character
+        })
+        .map(char::len_utf8)
+        .sum::<usize>();
+    &content[..start.min(content.len()) + bytes]
+}
+
+/// Resolve the displayed receiver from generated signatures, including terminal return types.
+pub fn api_receiver(content: &str, expression: &str) -> Option<String> {
+    fn resolve(definitions: &str, version: u16, expression: &str, depth: usize) -> Option<String> {
+        if depth > 12 {
+            return None;
+        }
+        let expression = expression.trim().trim_end_matches('.').trim();
+        let statements = receiver_statements(expression);
+        let expression = *statements.last()?;
+        let assignment = regex::Regex::new(r"^(?:let|const)\s+\w+\s*=\s*").ok()?;
+        let expression = assignment.replace(expression, "");
+        let expression = expression.as_ref();
+        let (mut level, mut last_dot) = (0i32, None);
+        for (index, character) in expression.char_indices() {
+            match character {
+                '(' | '[' | '{' => level += 1,
+                ')' | ']' | '}' => level -= 1,
+                '.' if level == 0 => last_dot = Some(index),
+                _ => {}
+            }
+        }
+        let (receiver, call) = if let Some(dot) = last_dot {
+            (
+                Some(resolve(
+                    definitions,
+                    version,
+                    &expression[..dot],
+                    depth + 1,
+                )?),
+                expression[dot + 1..].trim(),
+            )
+        } else {
+            (None, expression)
+        };
+        if let Some((name, arguments)) = call.split_once('(') {
+            let arguments = arguments.strip_suffix(')')?;
+            let (mut nesting, mut arity) = (0i32, usize::from(!arguments.trim().is_empty()));
+            for character in arguments.chars() {
+                match character {
+                    '(' | '[' | '{' => nesting += 1,
+                    ')' | ']' | '}' => nesting -= 1,
+                    ',' if nesting == 0 => arity += 1,
+                    _ => {}
+                }
+            }
+            let mut returns = get_api_rows()
+                .iter()
+                .filter(|row| {
+                    row.language_version == version
+                        && row.name == name.trim()
+                        && row.receiver == receiver
+                        && row.argument_count.is_none_or(|count| count == arity)
+                })
+                .filter_map(|row| {
+                    row.return_type.clone().or_else(|| {
+                        row.signature
+                            .rsplit_once("->")
+                            .map(|(_, result)| result.trim().to_owned())
+                    })
+                });
+            let result = returns.next()?;
+            return returns.all(|other| other == result).then_some(result);
+        }
+        if !is_public_identifier(expression) {
+            return None;
+        }
+        let pattern = regex::Regex::new(&format!(
+            r"\b(?:let|const)\s+{}\s*=",
+            regex::escape(expression)
+        ))
+        .ok()?;
+        let declaration = pattern.find_iter(definitions).last()?;
+        let values = receiver_statements(&definitions[declaration.end()..]);
+        resolve(definitions, version, values.first()?, depth + 1)
+    }
+    resolve(
+        &receiver_code(content),
+        api_version(content),
+        &receiver_code(expression),
+        0,
+    )
+}
+
+pub fn api_method_at(content: &str, prefix: &str, name: &str) -> Option<String> {
+    let code = receiver_code(prefix);
+    let dot = code.rfind(&format!(".{name}"))?;
+    api_receiver(content, &prefix[..dot])
+}
+
+fn is_public_identifier(name: &str) -> bool {
+    let mut characters = name.chars();
+    matches!(characters.next(), Some(first) if first == '_' || first.is_ascii_alphabetic())
+        && characters.all(|character| character == '_' || character.is_ascii_alphanumeric())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn f2_source_prefix_uses_lsp_utf16_coordinates() {
+        let content = "// vibe-api: 2\r\ngroup(\"é🎵\").body(";
+        assert_eq!(
+            api_source_prefix(content, 1, 16),
+            "// vibe-api: 2\r\ngroup(\"é🎵\").bod"
+        );
+        assert_eq!(api_source_prefix(content, 1, 100), content);
+        assert_eq!(
+            api_source_prefix(content, 1, 9),
+            "// vibe-api: 2\r\ngroup(\"é"
+        );
+    }
+
+    #[test]
+    fn generated_api_docs_expose_numeric_quantization_and_real_sample_constructor() {
+        let quantization = get_api_function_doc("set_quantization").unwrap();
+        assert!(quantization.signature.contains("f64"));
+        assert!(quantization.signature.contains("i64"));
+        assert!(!quantization.signature.contains("string"));
+
+        assert!(get_api_function_doc("sample").is_some());
+    }
 }

@@ -80,11 +80,9 @@ use crate::midi::PerNoteStateManager;
 use crate::midi::{LooperAction, LooperClock, LooperManager};
 use crate::reload::LooperConfig;
 use crate::state::{MidiInputRoute, NoteOwner, PatternOwner, State};
-#[cfg(feature = "pipewire-midi2")]
-use crate::traits::Midi;
 #[cfg(feature = "midi")]
 use crate::traits::VoiceConfig;
-use crate::traits::{FadeTarget, MidiOutputCapability};
+use crate::traits::{FadeTarget, Midi, MidiOutputCapability};
 use crate::types::ids::MidiDeviceId;
 use crate::types::{NodeId, VoiceId};
 use crate::{Error, Result};

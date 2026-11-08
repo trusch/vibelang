@@ -43,17 +43,30 @@ use crate::message::MidiMessage;
 use crate::message::RecordingMessage;
 use crate::message::ReloadMessage;
 use crate::message::{
-    EffectMessage, FadeMessage, GroupMessage, MelodyMessage, Message, PatternMessage,
-    SampleMessage, SequenceMessage, SfzMessage, SyncMessage, SynthDefMessage, TransportMessage,
-    VoiceMessage,
+    ContextualMessage, EffectMessage, FadeMessage, GroupMessage, MelodyMessage, Message,
+    MessageClass, PatternMessage, SampleMessage, SequenceMessage, SfzMessage, SyncMessage,
+    SynthDefMessage, TransportMessage, VoiceMessage,
 };
 #[cfg(feature = "midi")]
 use crate::midi::{
     resolve_midi_output_endpoint, MidiOutputEndpoint, QueuedMidiEvent, ScheduledMidiEvent,
 };
+use crate::mutation::{
+    Applied, Atomicity, CommitPhase, ComponentOutcome, ComponentState, Confirmation, Diagnostic,
+    DiagnosticSeverity, EffectiveAt, EventQueryResult, FailurePhase, LedgerConfig, LiveState,
+    MutationContext, MutationEventSink, MutationKind, MutationLedger, MutationReceipt,
+    MutationReplySink, MutationSource, Partial, PlannedComponent, ReceiptState, Rejected,
+    RequestMaterial, RollbackState, Submission, SubmissionResult, SupersessionPolicy,
+    TerminalOutcome, Timestamp,
+};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::native_generation::{AppliedGeneration, NativeGenerationCoordinator};
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+use crate::native_generation::{GenerationOutcome, NativeGenerationPlan};
 use crate::reload;
 #[cfg(feature = "midi")]
 use crate::reload::MidiOutputMessage;
+use crate::resource_manager::ResourceManager;
 use crate::state::{State, VoiceRole};
 #[cfg(feature = "midi")]
 use crate::traits::Midi;
@@ -71,6 +84,7 @@ use crate::types::VoiceId;
 use crate::validation::Validate;
 use crate::{Error, Result};
 use std::sync::Arc;
+use std::time::SystemTime;
 use vibelang_dsp::OutputPort;
 
 #[cfg(feature = "midi")]
@@ -100,6 +114,11 @@ use crate::handlers::MidiHandler;
 ///     // ... other game loop work
 /// }
 /// ```
+#[cfg(not(target_arch = "wasm32"))]
+mod source_reload;
+#[cfg(not(target_arch = "wasm32"))]
+pub use source_reload::{ReloadConfiguration, ReloadObservation, SourceReloadSnapshot};
+
 pub struct Runtime<B: Backend> {
     /// The synthesis backend.
     backend: Arc<B>,
@@ -108,10 +127,32 @@ pub struct Runtime<B: Backend> {
     state: Arc<RwLock<State>>,
 
     /// Message sender (cloned for handles).
-    tx: Sender<Message>,
+    tx: Sender<ContextualMessage>,
 
     /// Message receiver.
-    rx: Receiver<Message>,
+    rx: Receiver<ContextualMessage>,
+
+    /// Canonical receipt ledger shared with every runtime handle.
+    mutation_ledger: MutationLedger,
+
+    /// Explicit v1 best-effort continuation acknowledgement state.
+    mutation_policy: Arc<parking_lot::Mutex<MutationPolicy>>,
+
+    /// Runtime-local physical generation authority used by native v2 plans.
+    /// V1 handlers remain intentionally unmigrated until their family tickets.
+    resource_manager: ResourceManager,
+
+    /// Serialized native graph-generation authority. Holding this async mutex
+    /// spans staging through restoration/commit so one runtime cannot admit
+    /// overlapping generation switches.
+    #[cfg(not(target_arch = "wasm32"))]
+    native_generation_coordinator: Arc<tokio::sync::Mutex<NativeGenerationCoordinator>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    source_reload: Arc<parking_lot::Mutex<source_reload::SourceReloadStore>>,
+
+    /// Native backend barrier currently running off-task. Messages admitted
+    /// after it remain deferred until the barrier terminalizes or times out.
+    async_mutation_in_flight: Arc<parking_lot::Mutex<Option<crate::mutation::AttemptId>>>,
 
     /// Transport state snapshot for lock-free sharing with background threads.
     /// Used by MIDI clock thread and modulator polling thread.
@@ -141,21 +182,21 @@ pub struct Runtime<B: Backend> {
     named_midi_voice_connections: std::collections::HashMap<String, MidiDeviceId>,
 
     /// True while a reload's expensive buffer loads (samples, SFZ) are
-    /// being staged on a side task. While set, incoming reloads queue in
-    /// [`Self::pending_reloads`] and `SyncAndNotify` barriers defer to
-    /// [`Self::deferred_sync_notifies`].
+    /// being staged on a side task. While set, later contextual mutations
+    /// wait in [`Self::deferred_mutations`] until the linked completion has
+    /// terminalized the earlier revision.
     #[cfg(not(target_arch = "wasm32"))]
     reload_staging_in_flight: bool,
 
     /// Reload requests that arrived while a staging was in flight, in
     /// arrival order. Applied strictly in order once staging completes.
     #[cfg(not(target_arch = "wasm32"))]
-    pending_reloads: std::collections::VecDeque<reload::ScriptState>,
+    pending_reloads: std::collections::VecDeque<PendingReload>,
 
-    /// `SyncAndNotify` senders that arrived while a reload was staging.
-    /// Notified (after a backend sync) once all queued reloads applied, so
-    /// `RuntimeHandle::sync_and_wait` keeps its "everything sent before me
-    /// has been fully processed" barrier semantics.
+    /// Ordered work accepted behind an off-task reload or backend barrier.
+    /// V1-compatible independent handlers may execute immediately, but their
+    /// success receipt waits for lower revisions; reload and sync work waits
+    /// in full. Both forms retain admission order here.
     #[cfg(not(target_arch = "wasm32"))]
     deferred_sync_notifies: Vec<crate::compat::OneshotSender<Result<()>>>,
 
@@ -173,11 +214,14 @@ pub struct Runtime<B: Backend> {
     /// A failed spawn may have left a tentative active node in the voice handler.
     /// Clear it through the handler before retrying a script's continuous voice.
     failed_running_voices: std::collections::HashSet<VoiceId>,
+    deferred_mutations: std::collections::VecDeque<DeferredMutation>,
 
     // =========================================================================
     // Feature Handlers
     // =========================================================================
     transport: TransportHandler<B>,
+    #[cfg(not(target_arch = "wasm32"))]
+    source_schedule_clock: Arc<dyn crate::native_generation::GenerationScheduleClock>,
     groups: GroupsHandler<B>,
     voices: Arc<VoicesHandler<B>>,
     patterns: PatternsHandler<B>,
@@ -201,6 +245,37 @@ pub struct Runtime<B: Backend> {
 
     #[cfg(feature = "midi")]
     midi: MidiHandler<B>,
+
+    /// Legacy MIDI callback/hotplug ingress, promoted into contextual runtime
+    /// messages at the start of each tick.
+    #[cfg(feature = "midi")]
+    midi_runtime_rx: Receiver<Message>,
+}
+
+#[derive(Debug, Default)]
+struct MutationPolicy {
+    acknowledged_fence: Option<crate::mutation::AttemptId>,
+}
+
+#[derive(Clone, Debug)]
+struct PendingReload {
+    state: reload::ScriptState,
+    context: MutationContext,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug)]
+enum DeferredMutation {
+    Execute(ContextualMessage),
+    Complete(DeferredCompletion),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug)]
+struct DeferredCompletion {
+    context: MutationContext,
+    component_path: String,
+    action: String,
 }
 
 #[derive(Clone, Debug)]
@@ -233,6 +308,81 @@ impl ReloadStagingPlan {
     fn is_empty(&self) -> bool {
         self.samples.is_empty() && self.sfz.is_empty()
     }
+}
+
+const RELOAD_PHASE_COMPONENTS: [(&str, &str); 16] = [
+    ("reload/transport", "apply_changes"),
+    ("reload/stop_deleted", "stop"),
+    ("reload/delete_entities", "delete"),
+    ("reload/midi_devices", "open"),
+    ("reload/create_entities", "create"),
+    ("reload/update_entities", "update"),
+    ("reload/output_routes", "finalize"),
+    ("reload/input_routes", "finalize"),
+    ("reload/effects", "apply"),
+    ("reload/groups", "finalize"),
+    ("reload/fades", "apply"),
+    ("reload/patterns", "reconcile_playback"),
+    ("reload/voices", "reconcile_running"),
+    ("reload/param_routes", "finalize"),
+    ("reload/midi_routes", "apply"),
+    ("reload/staged_assets", "discard_leftovers"),
+];
+
+#[derive(Debug)]
+struct ReloadPhaseFailure {
+    code: &'static str,
+    message: String,
+}
+
+impl ReloadPhaseFailure {
+    fn new(code: &'static str, error: impl std::fmt::Display) -> Self {
+        Self {
+            code,
+            message: error.to_string(),
+        }
+    }
+}
+
+fn record_reload_result<T, E: std::fmt::Display>(
+    failures: &mut Vec<ReloadPhaseFailure>,
+    code: &'static str,
+    result: std::result::Result<T, E>,
+) -> Option<T> {
+    match result {
+        Ok(value) => Some(value),
+        Err(error) => {
+            failures.push(ReloadPhaseFailure::new(code, error));
+            None
+        }
+    }
+}
+
+#[derive(Debug)]
+struct ReloadPhaseOutcome {
+    path: &'static str,
+    action: &'static str,
+    failures: Vec<ReloadPhaseFailure>,
+    started: bool,
+}
+
+impl ReloadPhaseOutcome {
+    fn pending(path: &'static str, action: &'static str) -> Self {
+        Self {
+            path,
+            action,
+            failures: Vec::new(),
+            started: false,
+        }
+    }
+}
+
+#[derive(Debug)]
+struct ReloadExecution {
+    result: Result<()>,
+    failures: Vec<ReloadPhaseFailure>,
+    staging: Vec<reload::StagedAssetOutcome>,
+    phases: Vec<ReloadPhaseOutcome>,
 }
 
 /// Default value a group param falls back to when removed from the script.
@@ -291,14 +441,57 @@ impl<B: Backend> Runtime<B> {
     }
 
     fn new_with_state(backend: B, state: State) -> Self {
-        let (tx, rx) = channel(1024);
+        Self::new_with_state_and_channel_capacity(backend, state, 1024)
+    }
+
+    #[cfg(test)]
+    fn new_with_channel_capacity(backend: B, capacity: usize) -> Self {
+        Self::new_with_state_and_channel_capacity(backend, State::default(), capacity)
+    }
+
+    fn new_with_state_and_channel_capacity(backend: B, state: State, capacity: usize) -> Self {
+        let (tx, rx) = channel(capacity);
         let backend = Arc::new(backend);
         let state = Arc::new(RwLock::new(state));
         let transport_snapshot = Arc::new(TransportSnapshot::new());
+        let mutation_ledger = MutationLedger::new(LedgerConfig::default())
+            .expect("default mutation ledger configuration must initialize");
+        let mutation_policy = Arc::new(parking_lot::Mutex::new(MutationPolicy::default()));
+        let resource_manager = ResourceManager::new();
+        #[cfg(not(target_arch = "wasm32"))]
+        let native_generation_coordinator = Arc::new(tokio::sync::Mutex::new(
+            NativeGenerationCoordinator::default(),
+        ));
+        let async_mutation_in_flight = Arc::new(parking_lot::Mutex::new(None));
+        #[cfg(not(target_arch = "wasm32"))]
+        let source_reload = {
+            let source_backend = backend.clone();
+            let mut store = source_reload::SourceReloadStore::default();
+            let schedule_backend = backend.clone();
+            store.schedule_status = Some(Arc::new(move || {
+                schedule_backend
+                    .source_generation_driver()
+                    .and_then(|driver| driver.schedule_status())
+            }));
+            let synth_backend = backend.clone();
+            store.confirmed_source_synths = Some(Arc::new(move || {
+                synth_backend
+                    .source_generation_driver()
+                    .and_then(|driver| driver.confirmed_source_synths())
+            }));
+            store.backend_fault = Some(Arc::new(move || {
+                source_backend
+                    .source_generation_driver()
+                    .is_some_and(|driver| driver.generation_completion_fault().is_some())
+            }));
+            Arc::new(parking_lot::Mutex::new(store))
+        };
 
         // Create MIDI handler first so we can share output channels with voices
         #[cfg(feature = "midi")]
-        let midi = MidiHandler::new(backend.clone(), state.clone(), tx.clone());
+        let (midi_runtime_tx, midi_runtime_rx) = channel(1024);
+        #[cfg(feature = "midi")]
+        let midi = MidiHandler::new(backend.clone(), state.clone(), midi_runtime_tx);
 
         // Create voices handler and connect MIDI outputs
         let mut voices_handler = VoicesHandler::new(backend.clone(), state.clone());
@@ -309,15 +502,33 @@ impl<B: Backend> Runtime<B> {
         let voices = Arc::new(voices_handler);
 
         let routes = Arc::new(RoutesHandler::new(backend.clone(), state.clone()));
+        let transport = TransportHandler::new(backend.clone(), state.clone());
+        #[cfg(not(target_arch = "wasm32"))]
+        let source_schedule_clock = transport.generation_schedule_clock();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(driver) = backend.source_generation_driver() {
+            driver.bind_schedule_clock(Arc::downgrade(&source_schedule_clock));
+        }
+
         Self {
             backend: backend.clone(),
             state: state.clone(),
             tx,
             rx,
+            mutation_ledger,
+            mutation_policy,
+            resource_manager,
+            #[cfg(not(target_arch = "wasm32"))]
+            native_generation_coordinator,
+            #[cfg(not(target_arch = "wasm32"))]
+            source_reload,
+            async_mutation_in_flight,
             transport_snapshot,
             #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
             link: None,
-            transport: TransportHandler::new(backend.clone(), state.clone()),
+            transport,
+            #[cfg(not(target_arch = "wasm32"))]
+            source_schedule_clock,
             groups: GroupsHandler::new(backend.clone(), state.clone()),
             voices: voices.clone(),
             patterns: PatternsHandler::new(state.clone(), voices.clone()),
@@ -333,6 +544,8 @@ impl<B: Backend> Runtime<B> {
             synthdefs: SynthDefsHandler::with_routes(backend.clone(), state.clone(), routes),
             #[cfg(feature = "midi")]
             midi,
+            #[cfg(feature = "midi")]
+            midi_runtime_rx,
             #[cfg(feature = "midi")]
             midi_output_endpoints: std::collections::HashMap::new(),
             #[cfg(feature = "midi")]
@@ -353,6 +566,7 @@ impl<B: Backend> Runtime<B> {
             param_routes_need_retry: false,
             group_links_need_retry: false,
             failed_running_voices: std::collections::HashSet::new(),
+            deferred_mutations: std::collections::VecDeque::new(),
         }
     }
 
@@ -362,6 +576,11 @@ impl<B: Backend> Runtime<B> {
     pub fn handle(&self) -> RuntimeHandle {
         RuntimeHandle {
             tx: self.tx.clone(),
+            ledger: self.mutation_ledger.clone(),
+            #[cfg(not(target_arch = "wasm32"))]
+            source_reload: self.source_reload.clone(),
+            policy: self.mutation_policy.clone(),
+            async_mutation_in_flight: self.async_mutation_in_flight.clone(),
         }
     }
 
@@ -385,10 +604,7 @@ impl<B: Backend> Runtime<B> {
     ///
     /// Equivalent to `runtime.handle().send(msg).await`.
     pub async fn send(&self, msg: Message) -> Result<()> {
-        self.tx
-            .send_async(msg)
-            .await
-            .map_err(|_| Error::ChannelClosed)
+        self.handle().send(msg).await
     }
 
     /// Get the transport snapshot for sharing with background threads.
@@ -462,6 +678,24 @@ impl<B: Backend> Runtime<B> {
         Ok(())
     }
 
+    /// Return this runtime's generation-aware Sample, Buffer, and SFZ
+    /// resource authority.
+    #[must_use]
+    pub fn resource_manager(&self) -> ResourceManager {
+        self.resource_manager.clone()
+    }
+
+    /// Return the graph generation whose activation and local commit were
+    /// both confirmed, if this runtime has committed one.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn active_native_generation(&self) -> Option<AppliedGeneration> {
+        self.native_generation_coordinator
+            .lock()
+            .await
+            .active()
+            .cloned()
+    }
+
     /// Run the main loop until the channel is closed.
     ///
     /// This is the primary way to run the runtime on native platforms.
@@ -489,7 +723,7 @@ impl<B: Backend> Runtime<B> {
 
         loop {
             // Process available messages
-            while let Some(msg) = self.rx.try_recv_compat() {
+            while let Some(msg) = self.try_next_contextual_message() {
                 if let Err(e) = self.handle_message(msg).await {
                     tracing::warn!("Message handling error: {}", e);
                 }
@@ -546,7 +780,7 @@ impl<B: Backend> Runtime<B> {
         }
 
         // Process all pending messages
-        while let Some(msg) = self.rx.try_recv_compat() {
+        while let Some(msg) = self.try_next_contextual_message() {
             if let Err(e) = self.handle_message(msg).await {
                 tracing::warn!("Message handling error: {}", e);
             }
@@ -558,6 +792,17 @@ impl<B: Backend> Runtime<B> {
 
     /// Internal tick for handlers.
     async fn tick_internal(&mut self) {
+        self.tick_internal_with_source_notes_only(false).await;
+    }
+
+    async fn tick_internal_with_source_notes_only(&mut self, _notes_only: bool) {
+        #[cfg(feature = "midi")]
+        while let Some(message) = self.midi_runtime_rx.try_recv_compat() {
+            if let Err(error) = self.dispatch_message(message).await {
+                tracing::warn!("MIDI runtime maintenance failed: {}", error);
+            }
+        }
+
         let now = Instant::now();
 
         // Tick transport (updates current beat from clock)
@@ -571,6 +816,9 @@ impl<B: Backend> Runtime<B> {
                 .update(state.current_beat.to_f64(), state.tempo, state.playing);
             state.current_beat
         };
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.tick_source_schedules(_notes_only).await;
 
         // Process sequences first - they may start fades and nested patterns/melodies
         self.sequences.tick(current_beat).await;
@@ -694,29 +942,195 @@ impl<B: Backend> Runtime<B> {
     }
 
     /// Handle a single message.
-    async fn handle_message(&mut self, msg: Message) -> Result<()> {
-        let (msg, notify) = match msg {
-            Message::Pattern(PatternMessage::ApplyAndNotify { message, notify }) => {
-                (Message::Pattern(*message), Some(notify))
-            }
-            Message::Melody(MelodyMessage::ApplyAndNotify { message, notify }) => {
-                (Message::Melody(*message), Some(notify))
-            }
-            msg => (msg, None),
-        };
-        let result = self.handle_message_inner(msg).await;
-        if let Err(error) = &result {
-            self.pending_errors.push(error.clone());
+    /// Handle one context-bearing message and publish its canonical outcome.
+    async fn handle_message(&mut self, envelope: ContextualMessage) -> Result<()> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if (self.reload_staging_in_flight || self.async_mutation_in_flight.lock().is_some())
+            && !matches!(
+                &envelope.message,
+                Message::Reload(reload)
+                    if matches!(reload.as_ref(), ReloadMessage::ApplyStaged { .. })
+            )
+        {
+            return self.handle_during_async_boundary(envelope).await;
         }
-        if let Some(notify) = notify {
-            if let Some(sender) = notify.lock().unwrap().take() {
-                let _ = sender.send(result.clone());
+        let ContextualMessage { context, message } = envelope;
+        let receipt = self
+            .mutation_ledger
+            .receipt(context.attempt_id())
+            .map_err(mutation_ledger_error)?;
+        if matches!(receipt.state, ReceiptState::Evaluating { .. }) {
+            return Err(Error::MutationLedger(
+                "runtime received a mutation before queue admission completed".into(),
+            ));
+        }
+        let context = if let Some(revision) = receipt.revision {
+            context
+                .with_revision(revision)
+                .map_err(Error::MutationLedger)?
+        } else {
+            context
+        };
+        if receipt.state.is_terminal() {
+            return Ok(());
+        }
+        if mutation_is_fenced(&self.mutation_ledger, &self.mutation_policy) {
+            if matches!(
+                &message,
+                Message::Reload(reload)
+                    if matches!(reload.as_ref(), ReloadMessage::ApplyStaged { .. })
+            ) {
+                let Message::Reload(reload) = message else {
+                    unreachable!("the staged reload match above was exact");
+                };
+                let ReloadMessage::ApplyStaged { assets, .. } = *reload else {
+                    unreachable!("the staged reload match above was exact");
+                };
+                return self.finish_fenced_staged_reload(context, assets).await;
             }
+            reject_contextual_admission(
+                &self.mutation_ledger,
+                &context,
+                "runtime_fenced",
+                "a partial or unknown mutation must be acknowledged before continuing",
+                SystemTime::now(),
+            )?;
+            if let Message::Sync(SyncMessage::SyncAndNotify { notify }) = message {
+                let _ = notify.send(Err(Error::RuntimeFenced("runtime_fenced".into())));
+            }
+            return Ok(());
+        }
+
+        match message {
+            Message::Reload(reload) => self.handle_reload_message(*reload, context).await,
+            Message::Sync(sync) => self.handle_sync_message(sync, context).await,
+            message => {
+                let component_path = message.component_path();
+                let action = message.operation().to_lowercase();
+                self.begin_contextual_work(&context, &component_path, &action)?;
+                let result = self.dispatch_message(message).await;
+                if let Err(error) = &result {
+                    self.pending_errors.push(error.clone());
+                }
+                self.finish_contextual_work(
+                    &context,
+                    &component_path,
+                    &action,
+                    result.as_ref().err(),
+                    Confirmation::RuntimeCommit,
+                )?;
+                result
+            }
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn handle_during_async_boundary(&mut self, envelope: ContextualMessage) -> Result<()> {
+        if matches!(&envelope.message, Message::Reload(_) | Message::Sync(_)) {
+            self.deferred_mutations
+                .push_back(DeferredMutation::Execute(envelope));
+            return Ok(());
+        }
+
+        let ContextualMessage { context, message } = envelope;
+        let receipt = self
+            .mutation_ledger
+            .receipt(context.attempt_id())
+            .map_err(mutation_ledger_error)?;
+        if matches!(receipt.state, ReceiptState::Evaluating { .. }) {
+            return Err(Error::MutationLedger(
+                "runtime received a mutation before queue admission completed".into(),
+            ));
+        }
+        let context = if let Some(revision) = receipt.revision {
+            context
+                .with_revision(revision)
+                .map_err(Error::MutationLedger)?
+        } else {
+            context
+        };
+        if receipt.state.is_terminal() {
+            return Ok(());
+        }
+        if mutation_is_fenced(&self.mutation_ledger, &self.mutation_policy) {
+            reject_contextual_admission(
+                &self.mutation_ledger,
+                &context,
+                "runtime_fenced",
+                "a partial or unknown mutation must be acknowledged before continuing",
+                SystemTime::now(),
+            )?;
+            return Ok(());
+        }
+
+        let component_path = message.component_path();
+        let action = message.operation().to_lowercase();
+        self.begin_concurrent_contextual_work(&context, &component_path, &action)?;
+        let result = self.dispatch_message(message).await;
+        if let Err(error) = &result {
+            finish_contextual_receipt(
+                &self.mutation_ledger,
+                &context,
+                &component_path,
+                &action,
+                Some(WorkFailure {
+                    code: error_code(error),
+                    message: error.to_string(),
+                    definitely_no_effect: error_is_pre_effect(error),
+                    phase: FailurePhase::Reconcile,
+                }),
+                Confirmation::RuntimeCommit,
+            )?;
+        } else {
+            self.deferred_mutations
+                .push_back(DeferredMutation::Complete(DeferredCompletion {
+                    context,
+                    component_path,
+                    action,
+                }));
         }
         result
     }
 
-    async fn handle_message_inner(&mut self, msg: Message) -> Result<()> {
+    fn try_next_contextual_message(&mut self) -> Option<ContextualMessage> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if !self.reload_staging_in_flight && self.async_mutation_in_flight.lock().is_none() {
+            loop {
+                match self.deferred_mutations.pop_front() {
+                    Some(DeferredMutation::Execute(message)) => return Some(message),
+                    Some(DeferredMutation::Complete(completion)) => {
+                        if let Err(error) = self.finish_deferred_completion(completion) {
+                            tracing::error!(
+                                "Failed to publish deferred v1 mutation completion: {}",
+                                error
+                            );
+                        }
+                    }
+                    None => break,
+                }
+            }
+        }
+        self.rx.try_recv_compat()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn finish_deferred_completion(&self, completion: DeferredCompletion) -> Result<()> {
+        if mutation_is_fenced(&self.mutation_ledger, &self.mutation_policy) {
+            finish_deferred_effect_after_fence(&self.mutation_ledger, &completion)?;
+        } else {
+            self.finish_contextual_work(
+                &completion.context,
+                &completion.component_path,
+                &completion.action,
+                None,
+                Confirmation::RuntimeCommit,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Dispatch a non-reload, non-sync message to its existing v1 handler.
+    async fn dispatch_message(&mut self, msg: Message) -> Result<()> {
         tracing::trace!("Handling message: {}", msg.type_name());
 
         match msg {
@@ -911,87 +1325,10 @@ impl<B: Backend> Runtime<B> {
             // Reload - apply new script state. On native, expensive buffer
             // loads (samples, SFZ) are staged on a side task first so the
             // tick loop keeps running; the apply itself stays on this task.
-            Message::Reload(reload_msg) => match *reload_msg {
-                ReloadMessage::Apply { state: new_state } => {
-                    #[cfg(not(target_arch = "wasm32"))]
-                    {
-                        self.pending_reloads.push_back(new_state);
-                        self.advance_reload_queue().await;
-                        Ok(())
-                    }
-                    #[cfg(target_arch = "wasm32")]
-                    {
-                        self.apply_reload(new_state).await
-                    }
-                }
-                ReloadMessage::ApplyStaged { state, assets } => {
-                    #[cfg(not(target_arch = "wasm32"))]
-                    {
-                        self.reload_staging_in_flight = false;
-                        if let Err(error) = self.apply_reload_with_assets(state, assets).await {
-                            tracing::error!("Reload apply failed: {}", error);
-                            self.pending_errors.push(error);
-                        }
-                        self.advance_reload_queue().await;
-                        Ok(())
-                    }
-                    #[cfg(target_arch = "wasm32")]
-                    {
-                        self.apply_reload_with_assets(state, assets).await
-                    }
-                }
-            },
+            Message::Reload(_) => unreachable!("reload messages use handle_reload_message"),
 
             // Sync - synchronize with backend and notify caller
-            Message::Sync(sync_msg) => match sync_msg {
-                SyncMessage::SyncAndNotify { notify } => {
-                    #[cfg(not(target_arch = "wasm32"))]
-                    {
-                        if self.reload_staging_in_flight || !self.pending_reloads.is_empty() {
-                            // A reload sent before this sync is still staging
-                            // off-task. Defer the notification until it has
-                            // applied so the sync keeps its barrier meaning.
-                            tracing::debug!("Sync request deferred until staged reload applies");
-                            self.deferred_sync_notifies.push(notify);
-                            return Ok(());
-                        }
-                        self.tick_effect_retirements().await;
-                        self.tick_voice_retirements().await;
-                        self.tick_group_retirements().await;
-                        self.tick_buffer_retirements().await;
-                        self.collect_input_retirement_errors().await;
-                        let backend = self.backend.clone();
-                        #[cfg(feature = "midi")]
-                        self.collect_scheduled_midi_errors();
-                        let failures = std::mem::take(&mut self.pending_errors);
-                        tokio::spawn(async move {
-                            let result = Self::barrier_result(
-                                backend.sync().await.map_err(Error::backend),
-                                failures,
-                            );
-                            let _ = notify.send(result);
-                        });
-                        Ok(())
-                    }
-                    #[cfg(target_arch = "wasm32")]
-                    {
-                        self.tick_effect_retirements().await;
-                        self.tick_voice_retirements().await;
-                        self.tick_group_retirements().await;
-                        self.tick_buffer_retirements().await;
-                        self.collect_input_retirement_errors().await;
-                        #[cfg(feature = "midi")]
-                        self.collect_scheduled_midi_errors();
-                        let failures = std::mem::take(&mut self.pending_errors);
-                        let result = Self::barrier_result(
-                            self.backend.sync().await.map_err(Error::backend),
-                            failures,
-                        );
-                        let _ = notify.send(result);
-                        Ok(())
-                    }
-                }
-            },
+            Message::Sync(_) => unreachable!("sync messages use handle_sync_message"),
 
             // MIDI - send to external devices
             #[cfg(feature = "midi")]
@@ -1057,8 +1394,7 @@ impl<B: Backend> Runtime<B> {
                 MidiMessage::StopRecording { device } => {
                     // Stop recording and discard the recording
                     // The HTTP API will need to use a different approach with shared state
-                    let _ = self.midi.stop_recording(device).await;
-                    Ok(())
+                    self.midi.stop_recording(device).await.map(|_| ())
                 }
 
                 // Clock output
@@ -1136,9 +1472,13 @@ impl<B: Backend> Runtime<B> {
         }
     }
 
-    /// Get read-only access to the state.
-    pub fn state(&self) -> &Arc<RwLock<State>> {
-        &self.state
+    fn begin_contextual_work(
+        &self,
+        context: &MutationContext,
+        component_path: &str,
+        action: &str,
+    ) -> Result<()> {
+        self.begin_contextual_work_inner(context, component_path, action, false)
     }
 
     /// Get a reference to the backend.
@@ -1151,22 +1491,54 @@ impl<B: Backend> Runtime<B> {
         self.midi.audio_activity_sender()
     }
 
-    pub fn backend(&self) -> &Arc<B> {
-        &self.backend
+    #[cfg(not(target_arch = "wasm32"))]
+    fn begin_concurrent_contextual_work(
+        &self,
+        context: &MutationContext,
+        component_path: &str,
+        action: &str,
+    ) -> Result<()> {
+        self.begin_contextual_work_inner(context, component_path, action, true)
     }
 
-    /// Get the MIDI callback notification receiver.
-    ///
-    /// Returns a shared, mutex-guarded receiver that yields one
-    /// [`MidiEventNotification`] per matched script-registered callback firing.
-    /// Used by the CLI's `midi_dispatcher` task to deliver MIDI events into Rhai
-    /// `FnPtr`s registered via `mpk.on_note(...)` etc.
-    #[cfg(feature = "midi")]
-    pub fn midi_callback_receiver(
+    fn begin_contextual_work_inner(
         &self,
-    ) -> Arc<std::sync::Mutex<tokio::sync::mpsc::Receiver<crate::handlers::MidiEventNotification>>>
-    {
-        self.midi.callback_receiver()
+        context: &MutationContext,
+        component_path: &str,
+        action: &str,
+        allow_pending_predecessor: bool,
+    ) -> Result<()> {
+        let now = SystemTime::now();
+        let planned = vec![PlannedComponent {
+            path: component_path.into(),
+            action: action.into(),
+        }];
+        let planning = if allow_pending_predecessor {
+            self.mutation_ledger
+                .begin_concurrent_planning(context.attempt_id(), planned, now)
+        } else {
+            self.mutation_ledger
+                .begin_planning(context.attempt_id(), planned, now)
+        }
+        .map_err(mutation_ledger_error)?;
+        publish_mutation_transition(&self.mutation_ledger, context, &planning, now);
+        let committing = self
+            .mutation_ledger
+            .transition(
+                context.attempt_id(),
+                ReceiptState::Committing {
+                    phase: CommitPhase::Reconcile,
+                },
+                SystemTime::now(),
+            )
+            .map_err(mutation_ledger_error)?;
+        publish_mutation_transition(
+            &self.mutation_ledger,
+            context,
+            &committing,
+            SystemTime::now(),
+        );
+        Ok(())
     }
 
     /// Load all built-in synthdefs from vibelang-dsp.
@@ -1174,14 +1546,28 @@ impl<B: Backend> Runtime<B> {
     /// This should be called during initialization to ensure essential
     /// synthdefs are available for sample playback, SFZ instruments,
     /// MIDI output, recording, and audio routing.
-    pub async fn load_builtins(&self) -> Result<()> {
-        self.synthdefs.load_builtins().await?;
 
-        // Sync with backend to ensure all synthdefs are loaded before continuing
-        tracing::debug!("Syncing with backend after loading builtins");
-        self.backend.sync().await.map_err(Error::backend)?;
-
-        Ok(())
+    fn finish_contextual_work(
+        &self,
+        context: &MutationContext,
+        component_path: &str,
+        action: &str,
+        error: Option<&Error>,
+        confirmation: Confirmation,
+    ) -> Result<MutationReceipt> {
+        finish_contextual_receipt(
+            &self.mutation_ledger,
+            context,
+            component_path,
+            action,
+            error.map(|error| WorkFailure {
+                code: error_code(error),
+                message: error.to_string(),
+                definitely_no_effect: error_is_pre_effect(error),
+                phase: FailurePhase::Reconcile,
+            }),
+            confirmation,
+        )
     }
 
     /// Wait for a required reload barrier. A timeout or backend error aborts apply.
@@ -1190,6 +1576,29 @@ impl<B: Backend> Runtime<B> {
             .sync()
             .await
             .map_err(|error| Error::Backend(format!("{context}: {error}")))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn begin_reload_work(&self, context: &MutationContext, plan: &ReloadStagingPlan) -> Result<()> {
+        let mut planned =
+            Vec::with_capacity(RELOAD_PHASE_COMPONENTS.len() + plan.samples.len() + plan.sfz.len());
+        planned.extend(plan.samples.iter().map(|(id, _)| PlannedComponent {
+            path: format!("reload/staging/sample/{}", id.raw()),
+            action: "load".into(),
+        }));
+        planned.extend(plan.sfz.iter().map(|(id, _)| PlannedComponent {
+            path: format!("reload/staging/sfz/{}", id.raw()),
+            action: "load".into(),
+        }));
+        planned.extend(
+            RELOAD_PHASE_COMPONENTS
+                .iter()
+                .map(|(path, action)| PlannedComponent {
+                    path: (*path).into(),
+                    action: (*action).into(),
+                }),
+        );
+        self.begin_contextual_components(context, planned, !plan.is_empty())
     }
 
     fn barrier_result(sync: Result<()>, mut failures: Vec<Error>) -> Result<()> {
@@ -1241,6 +1650,342 @@ impl<B: Backend> Runtime<B> {
             live_graph_may_have_changed: changed,
             completed_phases,
             source: Box::new(source),
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn begin_reload_work(&self, context: &MutationContext) -> Result<()> {
+        let planned = RELOAD_PHASE_COMPONENTS
+            .iter()
+            .map(|(path, action)| PlannedComponent {
+                path: (*path).into(),
+                action: (*action).into(),
+            })
+            .collect();
+        self.begin_contextual_components(context, planned, false)
+    }
+
+    fn begin_contextual_components(
+        &self,
+        context: &MutationContext,
+        planned: Vec<PlannedComponent>,
+        staging: bool,
+    ) -> Result<()> {
+        let now = SystemTime::now();
+        let total = u32::try_from(planned.len().saturating_sub(RELOAD_PHASE_COMPONENTS.len()))
+            .unwrap_or(u32::MAX);
+        let planning = self
+            .mutation_ledger
+            .begin_planning(context.attempt_id(), planned, now)
+            .map_err(mutation_ledger_error)?;
+        publish_mutation_transition(&self.mutation_ledger, context, &planning, now);
+        let state = if staging {
+            ReceiptState::Staging {
+                completed: 0,
+                total,
+            }
+        } else {
+            ReceiptState::Committing {
+                phase: CommitPhase::Reconcile,
+            }
+        };
+        let transitioned = self
+            .mutation_ledger
+            .transition(context.attempt_id(), state, SystemTime::now())
+            .map_err(mutation_ledger_error)?;
+        publish_mutation_transition(
+            &self.mutation_ledger,
+            context,
+            &transitioned,
+            SystemTime::now(),
+        );
+        Ok(())
+    }
+
+    fn enter_reload_commit(&self, context: &MutationContext) -> Result<()> {
+        let committing = self
+            .mutation_ledger
+            .transition(
+                context.attempt_id(),
+                ReceiptState::Committing {
+                    phase: CommitPhase::Reconcile,
+                },
+                SystemTime::now(),
+            )
+            .map_err(mutation_ledger_error)?;
+        publish_mutation_transition(
+            &self.mutation_ledger,
+            context,
+            &committing,
+            SystemTime::now(),
+        );
+        Ok(())
+    }
+
+    fn finish_reload_work(
+        &self,
+        context: &MutationContext,
+        execution: &ReloadExecution,
+    ) -> Result<MutationReceipt> {
+        finish_reload_receipt(&self.mutation_ledger, context, execution)
+    }
+
+    async fn handle_reload_message(
+        &mut self,
+        message: ReloadMessage,
+        context: MutationContext,
+    ) -> Result<()> {
+        match message {
+            #[cfg(not(target_arch = "wasm32"))]
+            ReloadMessage::ApplyCandidate { candidate } => {
+                self.consume_source_candidate(candidate, context).await
+            }
+            ReloadMessage::Apply { state } => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.pending_reloads
+                        .push_back(PendingReload { state, context });
+                    self.advance_reload_queue().await;
+                    Ok(())
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    self.begin_reload_work(&context)?;
+                    let execution = self
+                        .apply_reload_execution(state, reload::StagedReloadAssets::default())
+                        .await;
+                    self.finish_reload_work(&context, &execution)?;
+                    execution.result
+                }
+            }
+            ReloadMessage::ApplyStaged { state, assets } => {
+                if mutation_is_fenced(&self.mutation_ledger, &self.mutation_policy) {
+                    return self.finish_fenced_staged_reload(context, assets).await;
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.reload_staging_in_flight = false;
+                    self.enter_reload_commit(&context)?;
+                    let execution = self.apply_reload_execution(state, assets).await;
+                    self.finish_reload_work(&context, &execution)?;
+                    self.advance_reload_queue().await;
+                    if let Err(error) = &execution.result {
+                        self.pending_errors.push(error.clone());
+                    }
+                    execution.result
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let execution = self.apply_reload_execution(state, assets).await;
+                    self.finish_reload_work(&context, &execution)?;
+                    execution.result
+                }
+            }
+        }
+    }
+
+    async fn finish_fenced_staged_reload(
+        &mut self,
+        context: MutationContext,
+        mut assets: reload::StagedReloadAssets,
+    ) -> Result<()> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.reload_staging_in_flight = false;
+        }
+        let staging = std::mem::take(&mut assets.outcomes);
+        let cleanup = self.discard_staged_leftovers(assets).await;
+        let mut phases = RELOAD_PHASE_COMPONENTS
+            .iter()
+            .map(|(path, action)| ReloadPhaseOutcome::pending(path, action))
+            .collect::<Vec<_>>();
+        let cleanup_phase = phases
+            .last_mut()
+            .expect("reload phase table always contains staged asset cleanup");
+        cleanup_phase.started = true;
+        cleanup_phase.failures = cleanup
+            .err()
+            .map(|error| ReloadPhaseFailure::new("reload_staged_cleanup_failed", error))
+            .into_iter()
+            .collect();
+        let execution = ReloadExecution {
+            result: Err(Error::RuntimeFenced(
+                "staged reload reached apply after the runtime became fenced".into(),
+            )),
+            failures: vec![ReloadPhaseFailure::new(
+                "reload_apply_fenced",
+                "staged assets were loaded but apply was skipped because the runtime is fenced",
+            )],
+            staging,
+            phases,
+        };
+        self.finish_reload_work(&context, &execution)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.advance_reload_queue().await;
+        execution.result
+    }
+
+    async fn handle_sync_message(
+        &mut self,
+        message: SyncMessage,
+        context: MutationContext,
+    ) -> Result<()> {
+        const COMPONENT: &str = "sync/backend_barrier";
+        const ACTION: &str = "sync_and_wait";
+        self.tick_effect_retirements().await;
+        self.tick_voice_retirements().await;
+        self.tick_group_retirements().await;
+        self.tick_buffer_retirements().await;
+        self.collect_input_retirement_errors().await;
+        let pending_errors = std::mem::take(&mut self.pending_errors);
+        self.begin_contextual_work(&context, COMPONENT, ACTION)?;
+        let SyncMessage::SyncAndNotify { notify } = message;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let attempt_id = context.attempt_id();
+            *self.async_mutation_in_flight.lock() = Some(attempt_id);
+            let backend = self.backend.clone();
+            let ledger = self.mutation_ledger.clone();
+            let async_mutation_in_flight = self.async_mutation_in_flight.clone();
+            tokio::spawn(async move {
+                let result = Self::barrier_result(
+                    backend.sync().await.map_err(Error::backend),
+                    pending_errors,
+                );
+                let failure = result.as_ref().err().map(|error| WorkFailure {
+                    code: "backend_sync_failed",
+                    message: error.to_string(),
+                    definitely_no_effect: false,
+                    phase: FailurePhase::BackendBarrier,
+                });
+                let receipt_result = finish_contextual_receipt(
+                    &ledger,
+                    &context,
+                    COMPONENT,
+                    ACTION,
+                    failure,
+                    Confirmation::BackendBarrier {
+                        backend: "runtime".into(),
+                        token: attempt_id.to_string(),
+                    },
+                );
+                let response = match result {
+                    Ok(()) => receipt_result.map(|_| ()),
+                    Err(error) => Err(error),
+                };
+                clear_async_mutation(&async_mutation_in_flight, attempt_id);
+                let _ = notify.send(response);
+            });
+            Ok(())
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let result = Self::barrier_result(
+                self.backend.sync().await.map_err(Error::backend),
+                pending_errors,
+            );
+            let failure = result.as_ref().err().map(|error| WorkFailure {
+                code: "backend_sync_failed",
+                message: error.to_string(),
+                definitely_no_effect: false,
+                phase: FailurePhase::BackendBarrier,
+            });
+            finish_contextual_receipt(
+                &self.mutation_ledger,
+                &context,
+                COMPONENT,
+                ACTION,
+                failure,
+                Confirmation::BackendBarrier {
+                    backend: "runtime".into(),
+                    token: context.attempt_id().to_string(),
+                },
+            )?;
+            notify.send(result).map_err(|_| Error::ChannelClosed)?;
+            Ok(())
+        }
+    }
+
+    /// Get read-only access to the state.
+    pub fn state(&self) -> &Arc<RwLock<State>> {
+        &self.state
+    }
+
+    /// Get a reference to the backend.
+    pub fn backend(&self) -> &Arc<B> {
+        &self.backend
+    }
+
+    /// Get the MIDI callback notification receiver.
+    ///
+    /// Returns a shared, mutex-guarded receiver that yields one
+    /// [`MidiEventNotification`] per matched script-registered callback firing.
+    /// Used by the CLI's `midi_dispatcher` task to deliver MIDI events into Rhai
+    /// `FnPtr`s registered via `mpk.on_note(...)` etc.
+    #[cfg(feature = "midi")]
+    pub fn midi_callback_receiver(
+        &self,
+    ) -> Arc<std::sync::Mutex<tokio::sync::mpsc::Receiver<crate::handlers::MidiEventNotification>>>
+    {
+        self.midi.callback_receiver()
+    }
+
+    /// Load all built-in synthdefs from vibelang-dsp.
+    ///
+    /// This should be called during initialization to ensure essential
+    /// synthdefs are available for sample playback, SFZ instruments,
+    /// MIDI output, recording, and audio routing.
+    pub async fn load_builtins(&self) -> Result<()> {
+        self.synthdefs.load_builtins().await?;
+
+        // Sync with backend to ensure all synthdefs are loaded before continuing
+        tracing::debug!("Syncing with backend after loading builtins");
+        self.backend.sync().await.map_err(Error::backend)?;
+
+        Ok(())
+    }
+
+    /// Sync with the backend (non-blocking, minimal timeout).
+    ///
+    /// This method wraps backend.sync() with a very short timeout to avoid
+    /// blocking the main tick loop. MIDI clock runs at 24 PPQN so we can't
+    /// afford to block for more than a few milliseconds.
+    ///
+    /// Returns true if sync succeeded, false if it timed out or failed.
+    /// On failure, the system will eventually converge - this is not fatal.
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn sync_with_retry(&self, context: &str) -> bool {
+        // Use minimal timeout (10ms) - MIDI clock must not be delayed
+        // If scsynth doesn't respond in 10ms, continue anyway
+        match timeout(Duration::from_millis(10), self.backend.sync()).await {
+            Ok(Ok(())) => {
+                tracing::trace!("Reload: {} sync succeeded", context);
+                true
+            }
+            Ok(Err(e)) => {
+                tracing::trace!("Reload: {} sync failed: {:?}, continuing", context, e);
+                false
+            }
+            Err(_) => {
+                // Timeout - don't retry, just continue
+                tracing::trace!("Reload: {} sync timed out, continuing", context);
+                false
+            }
+        }
+    }
+
+    /// Sync with the backend (WASM version - no timeout).
+    #[cfg(target_arch = "wasm32")]
+    async fn sync_with_retry(&self, context: &str) -> bool {
+        match self.backend.sync().await {
+            Ok(()) => {
+                tracing::debug!("Reload: {} sync succeeded", context);
+                true
+            }
+            Err(e) => {
+                tracing::warn!("Reload: {} sync failed: {:?}", context, e);
+                false
+            }
         }
     }
 
@@ -1330,6 +2075,13 @@ impl<B: Backend> Runtime<B> {
             || current.sfz_instrument != new.sfz_instrument
     }
 
+    #[cfg(test)]
+    async fn apply_reload(&mut self, new_state: reload::ScriptState) -> Result<()> {
+        self.apply_reload_execution(new_state, reload::StagedReloadAssets::default())
+            .await
+            .result
+    }
+
     async fn structurally_recreated_voice_ids(
         &self,
         diff: &reload::ReloadDiff,
@@ -1351,37 +2103,6 @@ impl<B: Backend> Runtime<B> {
             (
                 new_state
                     .voice_order
-                    .iter()
-                    .position(|ordered| ordered == id)
-                    .unwrap_or(usize::MAX),
-                id.raw(),
-            )
-        });
-        ids
-    }
-
-    async fn structurally_recreated_effect_ids(
-        &self,
-        diff: &reload::ReloadDiff,
-        new_state: &reload::ScriptState,
-    ) -> Vec<crate::types::EffectId> {
-        let state = self.state.read().await;
-        let mut ids: Vec<_> = diff
-            .effects
-            .updated
-            .iter()
-            .filter_map(|(id, new_config)| {
-                let current = state.effects.get(id)?;
-                (current.synthdef != new_config.synthdef
-                    || current.group != new_config.group
-                    || reload::synthdef_body_changed(&state, new_state, &new_config.synthdef))
-                .then_some(*id)
-            })
-            .collect();
-        ids.sort_by_key(|id| {
-            (
-                new_state
-                    .effect_order
                     .iter()
                     .position(|ordered| ordered == id)
                     .unwrap_or(usize::MAX),
@@ -1604,34 +2325,53 @@ impl<B: Backend> Runtime<B> {
     /// reload applies immediately on this task; otherwise the loads are
     /// staged on a side task and the loop stops — the staged apply arrives
     /// later as [`ReloadMessage::ApplyStaged`], which re-enters this queue.
-    /// Once the queue drains with no staging in flight, deferred
-    /// `SyncAndNotify` barriers are released.
+    /// Once the queue drains with no staging in flight, deferred contextual
+    /// messages resume in their original admission order.
     #[cfg(not(target_arch = "wasm32"))]
     async fn advance_reload_queue(&mut self) {
         while !self.reload_staging_in_flight {
             let Some(next) = self.pending_reloads.pop_front() else {
                 break;
             };
-            if let Err(error) = self.validate_reload(&next).await {
-                tracing::error!("Reload validation failed: {}", error);
-                self.pending_errors
-                    .push(Self::reload_failure("validation", false, error));
+            let plan = self.reload_staging_plan(&next.state).await;
+            if let Err(error) = self.begin_reload_work(&next.context, &plan) {
+                tracing::error!("Reload planning receipt transition failed: {}", error);
+                if let Err(terminal_error) = finish_contextual_receipt(
+                    &self.mutation_ledger,
+                    &next.context,
+                    "reload/planning",
+                    "plan",
+                    Some(WorkFailure {
+                        code: "reload_planning_failed",
+                        message: error.to_string(),
+                        definitely_no_effect: true,
+                        phase: FailurePhase::Reconcile,
+                    }),
+                    Confirmation::RuntimeCommit,
+                ) {
+                    tracing::error!(
+                        "Reload planning failure could not be terminalized: {}",
+                        terminal_error
+                    );
+                }
                 continue;
             }
-            let plan = self.reload_staging_plan(&next).await;
             if plan.is_empty() {
                 // Nothing expensive to load — apply directly (the path every
                 // sample-free reload takes, preserving single-tick applies).
-                if let Err(e) = self.apply_reload(next).await {
-                    tracing::error!("Reload apply failed: {}", e);
+                let execution = self
+                    .apply_reload_execution(next.state, reload::StagedReloadAssets::default())
+                    .await;
+                if let Err(error) = self.finish_reload_work(&next.context, &execution) {
+                    tracing::error!("Reload receipt transition failed: {}", error);
+                }
+                if let Err(e) = execution.result {
+                    tracing::warn!("Reload apply failed: {}", e);
                     self.pending_errors.push(e);
                 }
             } else {
-                self.spawn_reload_staging(next, plan);
+                self.spawn_reload_staging(next.state, plan, next.context);
             }
-        }
-        if !self.reload_staging_in_flight {
-            self.drain_deferred_sync_notifies().await;
         }
     }
 
@@ -1681,7 +2421,12 @@ impl<B: Backend> Runtime<B> {
     /// itself (cheap state mutation + OSC sends) still runs on the runtime
     /// task, atomically with respect to ticks.
     #[cfg(not(target_arch = "wasm32"))]
-    fn spawn_reload_staging(&mut self, new_state: reload::ScriptState, plan: ReloadStagingPlan) {
+    fn spawn_reload_staging(
+        &mut self,
+        new_state: reload::ScriptState,
+        plan: ReloadStagingPlan,
+        context: MutationContext,
+    ) {
         tracing::debug!(
             "Reload: staging {} sample(s) and {} SFZ instrument(s) off-task",
             plan.samples.len(),
@@ -1690,7 +2435,10 @@ impl<B: Backend> Runtime<B> {
         self.reload_staging_in_flight = true;
         let samples_handler = SamplesHandler::new(self.backend.clone(), self.state.clone());
         let sfz_handler = SfzHandler::new(self.backend.clone(), self.state.clone());
+        let backend = self.backend.clone();
+        let state = self.state.clone();
         let tx = self.tx.clone();
+        let ledger = self.mutation_ledger.clone();
         tokio::spawn(async move {
             let mut assets = reload::StagedReloadAssets::default();
 
@@ -1700,22 +2448,40 @@ impl<B: Backend> Runtime<B> {
             let loads = plan.samples.into_iter().map(|(id, config)| {
                 let handler = &samples_handler;
                 async move {
+                    let path = format!("reload/staging/sample/{}", id.raw());
                     match handler.stage_load(id, config).await {
-                        Ok(info) => Ok((id, info)),
+                        Ok(info) => (
+                            id,
+                            Some(info),
+                            reload::StagedAssetOutcome {
+                                path,
+                                action: "load".into(),
+                                failure: None,
+                            },
+                        ),
                         Err(e) => {
                             tracing::error!("Reload: staging sample {:?} failed: {}", id, e);
-                            Err(e)
+                            (
+                                id,
+                                None,
+                                reload::StagedAssetOutcome {
+                                    path,
+                                    action: "load".into(),
+                                    failure: Some(reload::StagedAssetFailure {
+                                        code: error_code(&e),
+                                        message: e.to_string(),
+                                    }),
+                                },
+                            )
                         }
                     }
                 }
             });
-            for result in futures::future::join_all(loads).await {
-                match result {
-                    Ok((id, info)) => {
-                        assets.samples.insert(id, info);
-                    }
-                    Err(error) => assets.failures.push(error),
+            for (id, info, outcome) in futures::future::join_all(loads).await {
+                if let Some(info) = info {
+                    assets.samples.insert(id, info);
                 }
+                assets.outcomes.push(outcome);
             }
 
             // SFZ instruments load sequentially: each allocates many buffer
@@ -1725,80 +2491,180 @@ impl<B: Backend> Runtime<B> {
                 match sfz_handler.stage_load(id, &path).await {
                     Ok(instrument) => {
                         assets.sfz.insert(id, instrument);
+                        assets.outcomes.push(reload::StagedAssetOutcome {
+                            path: format!("reload/staging/sfz/{}", id.raw()),
+                            action: "load".into(),
+                            failure: None,
+                        });
                     }
                     Err(e) => {
                         tracing::error!("Reload: staging SFZ instrument {:?} failed: {}", id, e);
-                        assets.failures.push(e);
+                        assets.outcomes.push(reload::StagedAssetOutcome {
+                            path: format!("reload/staging/sfz/{}", id.raw()),
+                            action: "load".into(),
+                            failure: Some(reload::StagedAssetFailure {
+                                code: error_code(&e),
+                                message: e.to_string(),
+                            }),
+                        });
                     }
                 }
             }
 
-            let msg = Message::Reload(Box::new(ReloadMessage::ApplyStaged {
-                state: new_state,
-                assets,
-            }));
-            if tx.send_async(msg).await.is_err() {
+            let completed = u32::try_from(assets.outcomes.len()).unwrap_or(u32::MAX);
+            if let Ok(staging) = ledger.transition(
+                context.attempt_id(),
+                ReceiptState::Staging {
+                    completed,
+                    total: completed,
+                },
+                SystemTime::now(),
+            ) {
+                publish_mutation_transition(&ledger, &context, &staging, SystemTime::now());
+            }
+
+            let msg = ContextualMessage::new(
+                context,
+                Message::Reload(Box::new(ReloadMessage::ApplyStaged {
+                    state: new_state,
+                    assets,
+                })),
+            );
+            if let Err(error) = tx.send_async(msg).await {
                 tracing::warn!("Reload: runtime channel closed before staged reload could apply");
+                let ContextualMessage { context, message } = error.0;
+                let Message::Reload(reload) = message else {
+                    return;
+                };
+                let ReloadMessage::ApplyStaged { assets, .. } = *reload else {
+                    return;
+                };
+                let mut assets = assets;
+                let staging = std::mem::take(&mut assets.outcomes);
+                let cleanup = discard_staged_reload_assets(&backend, &state, assets).await;
+                if let Err(error) = finish_lost_staged_reload(&ledger, &context, staging, cleanup) {
+                    tracing::error!("Failed to record lost staged reload: {}", error);
+                }
             }
         });
     }
 
-    /// Releases deferred `SyncAndNotify` barriers on a side task.
-    #[cfg(not(target_arch = "wasm32"))]
-    async fn drain_deferred_sync_notifies(&mut self) {
-        if self.deferred_sync_notifies.is_empty() {
-            return;
-        }
-        self.tick_effect_retirements().await;
-        self.tick_voice_retirements().await;
-        self.tick_group_retirements().await;
-        self.tick_buffer_retirements().await;
-        self.collect_input_retirement_errors().await;
-        let notifies = std::mem::take(&mut self.deferred_sync_notifies);
-        let backend = self.backend.clone();
-        #[cfg(feature = "midi")]
-        self.collect_scheduled_midi_errors();
-        let failures = std::mem::take(&mut self.pending_errors);
-        tokio::spawn(async move {
-            let result =
-                Self::barrier_result(backend.sync().await.map_err(Error::backend), failures);
-            for notify in notifies {
-                let _ = notify.send(result.clone());
-            }
+    async fn structurally_recreated_effect_ids(
+        &self,
+        diff: &reload::ReloadDiff,
+        new_state: &reload::ScriptState,
+    ) -> Vec<crate::types::EffectId> {
+        let state = self.state.read().await;
+        let mut ids: Vec<_> = diff
+            .effects
+            .updated
+            .iter()
+            .filter_map(|(id, new_config)| {
+                let current = state.effects.get(id)?;
+                (current.synthdef != new_config.synthdef
+                    || current.group != new_config.group
+                    || reload::synthdef_body_changed(&state, new_state, &new_config.synthdef))
+                .then_some(*id)
+            })
+            .collect();
+        ids.sort_by_key(|id| {
+            (
+                new_state
+                    .effect_order
+                    .iter()
+                    .position(|ordered| ordered == id)
+                    .unwrap_or(usize::MAX),
+                id.raw(),
+            )
         });
+        ids
     }
 
-    async fn apply_reload(&mut self, new_state: reload::ScriptState) -> Result<()> {
-        self.apply_reload_with_assets(new_state, reload::StagedReloadAssets::default())
-            .await
-    }
-
-    /// Applies a reload, consuming pre-staged buffer assets where the diff
-    /// wants them. Any staged asset the apply did not consume (state drifted
-    /// between staging and apply) has its buffers freed afterwards.
     async fn apply_reload_with_assets(
         &mut self,
         new_state: reload::ScriptState,
-        mut staged: reload::StagedReloadAssets,
+        staged: reload::StagedReloadAssets,
     ) -> Result<()> {
+        self.apply_reload_execution(new_state, staged).await.result
+    }
+
+    async fn apply_reload_execution(
+        &mut self,
+        new_state: reload::ScriptState,
+        mut staged: reload::StagedReloadAssets,
+    ) -> ReloadExecution {
+        let staging = std::mem::take(&mut staged.outcomes);
+        let mut phases: Vec<_> = RELOAD_PHASE_COMPONENTS
+            .iter()
+            .map(|(path, action)| ReloadPhaseOutcome::pending(path, action))
+            .collect();
         let result = async {
             self.validate_reload(&new_state)
                 .await
                 .map_err(|error| Self::reload_failure("validation", false, error))?;
             self.prepare_reload_assets(&new_state, &mut staged)
                 .await
-                .map_err(|error| Self::reload_failure("asset staging", false, error))?;
-            self.apply_reload_inner(new_state, &mut staged).await
+                .map_err(|error| {
+                    let phase = phases
+                        .iter_mut()
+                        .find(|phase| phase.path == "reload/create_entities")
+                        .unwrap();
+                    phase.started = true;
+                    if staging.iter().any(|outcome| {
+                        outcome.path.starts_with("reload/staging/sample/")
+                            && outcome.failure.is_some()
+                    }) {
+                        phase.failures.push(ReloadPhaseFailure::new(
+                            "reload_sample_create_failed",
+                            &error,
+                        ));
+                    } else if staging.iter().any(|outcome| {
+                        outcome.path.starts_with("reload/staging/sfz/") && outcome.failure.is_some()
+                    }) {
+                        phase
+                            .failures
+                            .push(ReloadPhaseFailure::new("reload_sfz_create_failed", &error));
+                    }
+                    Self::reload_failure("asset staging", false, error)
+                })?;
+            self.apply_reload_inner(new_state, &mut staged, &mut phases)
+                .await
         }
         .await;
         let cleanup = self.discard_staged_leftovers(staged).await;
-        match (result, cleanup) {
-            (Ok(()), Ok(())) => Ok(()),
+        let cleanup_phase = phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/staged_assets")
+            .unwrap();
+        cleanup_phase.started = true;
+        if let Err(error) = &cleanup {
+            cleanup_phase.failures.push(ReloadPhaseFailure::new(
+                "reload_staged_cleanup_failed",
+                error,
+            ));
+        }
+        let result = match (result, cleanup) {
+            (Ok(()), result) => result,
             (Err(error), Ok(())) => Err(error),
-            (Ok(()), Err(error)) => Err(error),
-            (Err(apply), Err(cleanup)) => Err(Error::OperationsFailed {
-                failures: vec![apply, cleanup],
+            (Err(error), Err(cleanup)) => Err(Error::OperationsFailed {
+                failures: vec![error, cleanup],
             }),
+        };
+        let failures = if phases.iter().any(|phase| !phase.failures.is_empty()) {
+            Vec::new()
+        } else {
+            result
+                .as_ref()
+                .err()
+                .map(|error| ReloadPhaseFailure::new("reload_apply_failed", error))
+                .into_iter()
+                .collect()
+        };
+        ReloadExecution {
+            result,
+            failures,
+            staging,
+            phases,
         }
     }
 
@@ -2045,6 +2911,7 @@ impl<B: Backend> Runtime<B> {
         &mut self,
         mut new_state: reload::ScriptState,
         staged: &mut reload::StagedReloadAssets,
+        phases: &mut [ReloadPhaseOutcome],
     ) -> Result<()> {
         #[cfg(feature = "midi")]
         self.prepare_named_midi_voice_outputs(&mut new_state)
@@ -2093,72 +2960,381 @@ impl<B: Backend> Runtime<B> {
 
         // Replacement parents must exist before same-ID voices move out of
         // groups that this reload is about to destroy.
-        self.phase_create_groups(&diff)
-            .await
-            .map_err(|error| Self::reload_failure("create_groups", true, error))?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/create_entities")
+            .unwrap()
+            .started = true;
+        self.phase_create_groups(&diff).await.map_err(|error| {
+            phases
+                .iter_mut()
+                .find(|phase| phase.path == "reload/create_entities")
+                .unwrap()
+                .failures
+                .push(ReloadPhaseFailure::new(
+                    "reload_group_create_failed",
+                    &error,
+                ));
+            Self::reload_failure("create_groups", true, error)
+        })?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/transport")
+            .unwrap()
+            .started = true;
         self.phase_apply_transport_changes(&diff)
             .await
-            .map_err(|error| Self::reload_failure("apply_transport_changes", true, error))?;
+            .map_err(|error| {
+                phases
+                    .iter_mut()
+                    .find(|phase| phase.path == "reload/transport")
+                    .unwrap()
+                    .failures
+                    .push(ReloadPhaseFailure::new(
+                        "reload_apply_transport_changes_failed",
+                        &error,
+                    ));
+                Self::reload_failure("apply_transport_changes", true, error)
+            })?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/stop_deleted")
+            .unwrap()
+            .started = true;
         let quiesced_looper_patterns = self
             .phase_quiesce_and_drain_schedulers(&diff, &structurally_recreated_voices)
             .await
-            .map_err(|error| Self::reload_failure("quiesce_and_drain_schedulers", true, error))?;
+            .map_err(|error| {
+                phases
+                    .iter_mut()
+                    .find(|phase| phase.path == "reload/stop_deleted")
+                    .unwrap()
+                    .failures
+                    .push(ReloadPhaseFailure::new(
+                        "reload_quiesce_and_drain_schedulers_failed",
+                        &error,
+                    ));
+                Self::reload_failure("quiesce_and_drain_schedulers", true, error)
+            })?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/stop_deleted")
+            .unwrap()
+            .started = true;
         self.phase_stop_deleted_entities(&diff)
             .await
-            .map_err(|error| Self::reload_failure("stop_deleted_entities", true, error))?;
+            .map_err(|error| {
+                phases
+                    .iter_mut()
+                    .find(|phase| phase.path == "reload/stop_deleted")
+                    .unwrap()
+                    .failures
+                    .push(ReloadPhaseFailure::new(
+                        "reload_stop_deleted_entities_failed",
+                        &error,
+                    ));
+                Self::reload_failure("stop_deleted_entities", true, error)
+            })?;
         // Before anything is deleted: a group that moved to a new parent has
         // to leave the old parent's subtree while that subtree still exists.
         // `phase_delete_entities` frees the old parent's group node, and
         // scsynth frees a group's children with it.
-        self.phase_reparent_groups(&diff)
-            .await
-            .map_err(|error| Self::reload_failure("reparent_groups", true, error))?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/update_entities")
+            .unwrap()
+            .started = true;
+        self.phase_reparent_groups(&diff).await.map_err(|error| {
+            phases
+                .iter_mut()
+                .find(|phase| phase.path == "reload/update_entities")
+                .unwrap()
+                .failures
+                .push(ReloadPhaseFailure::new(
+                    "reload_reparent_groups_failed",
+                    &error,
+                ));
+            Self::reload_failure("reparent_groups", true, error)
+        })?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/update_entities")
+            .unwrap()
+            .started = true;
         self.phase_recreate_structural_voices(&diff, &structurally_recreated_voices)
             .await
-            .map_err(|error| Self::reload_failure("recreate_structural_voices", true, error))?;
+            .map_err(|error| {
+                phases
+                    .iter_mut()
+                    .find(|phase| phase.path == "reload/update_entities")
+                    .unwrap()
+                    .failures
+                    .push(ReloadPhaseFailure::new(
+                        "reload_recreate_structural_voices_failed",
+                        &error,
+                    ));
+                Self::reload_failure("recreate_structural_voices", true, error)
+            })?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/effects")
+            .unwrap()
+            .started = true;
         let detached_effects = self
             .phase_remove_structural_effects(&structurally_recreated_effects)
             .await
-            .map_err(|error| Self::reload_failure("remove_structural_effects", true, error))?;
-        self.phase_delete_entities(&diff)
-            .await
-            .map_err(|error| Self::reload_failure("delete_entities", true, error))?;
+            .map_err(|error| {
+                phases
+                    .iter_mut()
+                    .find(|phase| phase.path == "reload/effects")
+                    .unwrap()
+                    .failures
+                    .push(ReloadPhaseFailure::new(
+                        "reload_remove_structural_effects_failed",
+                        &error,
+                    ));
+                Self::reload_failure("remove_structural_effects", true, error)
+            })?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/delete_entities")
+            .unwrap()
+            .started = true;
+        self.phase_delete_entities(&diff).await.map_err(|error| {
+            phases
+                .iter_mut()
+                .find(|phase| phase.path == "reload/delete_entities")
+                .unwrap()
+                .failures
+                .push(ReloadPhaseFailure::new(
+                    "reload_delete_entities_failed",
+                    &error,
+                ));
+            Self::reload_failure("delete_entities", true, error)
+        })?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/midi_devices")
+            .unwrap()
+            .started = true;
         self.phase_open_midi_devices(&new_state)
             .await
-            .map_err(|error| Self::reload_failure("open_midi_devices", true, error))?;
+            .map_err(|error| {
+                phases
+                    .iter_mut()
+                    .find(|phase| phase.path == "reload/midi_devices")
+                    .unwrap()
+                    .failures
+                    .push(ReloadPhaseFailure::new(
+                        "reload_open_midi_devices_failed",
+                        &error,
+                    ));
+                Self::reload_failure("open_midi_devices", true, error)
+            })?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/create_entities")
+            .unwrap()
+            .started = true;
         self.phase_create_entities(&diff, &new_state, staged)
             .await
-            .map_err(|error| Self::reload_failure("create_entities", true, error))?;
+            .map_err(|error| {
+                phases
+                    .iter_mut()
+                    .find(|phase| phase.path == "reload/create_entities")
+                    .unwrap()
+                    .failures
+                    .push(ReloadPhaseFailure::new(
+                        "reload_create_entities_failed",
+                        &error,
+                    ));
+                Self::reload_failure("create_entities", true, error)
+            })?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/update_entities")
+            .unwrap()
+            .started = true;
         self.phase_update_entities(&diff, &new_state, &structurally_recreated_voices)
             .await
-            .map_err(|error| Self::reload_failure("update_entities", true, error))?;
+            .map_err(|error| {
+                phases
+                    .iter_mut()
+                    .find(|phase| phase.path == "reload/update_entities")
+                    .unwrap()
+                    .failures
+                    .push(ReloadPhaseFailure::new(
+                        "reload_update_entities_failed",
+                        &error,
+                    ));
+                Self::reload_failure("update_entities", true, error)
+            })?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/output_routes")
+            .unwrap()
+            .started = true;
         self.phase_finalize_output_routes(&diff)
             .await
-            .map_err(|error| Self::reload_failure("finalize_output_routes", true, error))?;
+            .map_err(|error| {
+                phases
+                    .iter_mut()
+                    .find(|phase| phase.path == "reload/output_routes")
+                    .unwrap()
+                    .failures
+                    .push(ReloadPhaseFailure::new(
+                        "reload_finalize_output_routes_failed",
+                        &error,
+                    ));
+                Self::reload_failure("finalize_output_routes", true, error)
+            })?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/input_routes")
+            .unwrap()
+            .started = true;
         self.phase_finalize_input_routes(&input_routes)
             .await
-            .map_err(|error| Self::reload_failure("finalize_input_routes", true, error))?;
+            .map_err(|error| {
+                phases
+                    .iter_mut()
+                    .find(|phase| phase.path == "reload/input_routes")
+                    .unwrap()
+                    .failures
+                    .push(ReloadPhaseFailure::new(
+                        "reload_finalize_input_routes_failed",
+                        &error,
+                    ));
+                Self::reload_failure("finalize_input_routes", true, error)
+            })?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/effects")
+            .unwrap()
+            .started = true;
         self.phase_apply_effects(&diff, &new_state, &detached_effects)
             .await
-            .map_err(|error| Self::reload_failure("apply_effects", true, error))?;
-        self.phase_finalize_groups(&diff)
-            .await
-            .map_err(|error| Self::reload_failure("finalize_groups", true, error))?;
+            .map_err(|error| {
+                phases
+                    .iter_mut()
+                    .find(|phase| phase.path == "reload/effects")
+                    .unwrap()
+                    .failures
+                    .push(ReloadPhaseFailure::new(
+                        "reload_apply_effects_failed",
+                        &error,
+                    ));
+                Self::reload_failure("apply_effects", true, error)
+            })?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/groups")
+            .unwrap()
+            .started = true;
+        self.phase_finalize_groups(&diff).await.map_err(|error| {
+            phases
+                .iter_mut()
+                .find(|phase| phase.path == "reload/groups")
+                .unwrap()
+                .failures
+                .push(ReloadPhaseFailure::new(
+                    "reload_finalize_groups_failed",
+                    &error,
+                ));
+            Self::reload_failure("finalize_groups", true, error)
+        })?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/fades")
+            .unwrap()
+            .started = true;
         self.phase_apply_fades(&diff, &new_state)
             .await
-            .map_err(|error| Self::reload_failure("apply_fades", true, error))?;
+            .map_err(|error| {
+                phases
+                    .iter_mut()
+                    .find(|phase| phase.path == "reload/fades")
+                    .unwrap()
+                    .failures
+                    .push(ReloadPhaseFailure::new("reload_apply_fades_failed", &error));
+                Self::reload_failure("apply_fades", true, error)
+            })?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/patterns")
+            .unwrap()
+            .started = true;
         self.phase_start_running_patterns(&diff, &new_state, &quiesced_looper_patterns)
             .await
-            .map_err(|error| Self::reload_failure("start_running_patterns", true, error))?;
+            .map_err(|error| {
+                phases
+                    .iter_mut()
+                    .find(|phase| phase.path == "reload/patterns")
+                    .unwrap()
+                    .failures
+                    .push(ReloadPhaseFailure::new(
+                        "reload_start_running_patterns_failed",
+                        &error,
+                    ));
+                Self::reload_failure("start_running_patterns", true, error)
+            })?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/voices")
+            .unwrap()
+            .started = true;
         self.phase_trigger_running_voices(&new_state)
             .await
-            .map_err(|error| Self::reload_failure("trigger_running_voices", true, error))?;
+            .map_err(|error| {
+                phases
+                    .iter_mut()
+                    .find(|phase| phase.path == "reload/voices")
+                    .unwrap()
+                    .failures
+                    .push(ReloadPhaseFailure::new(
+                        "reload_trigger_running_voices_failed",
+                        &error,
+                    ));
+                Self::reload_failure("trigger_running_voices", true, error)
+            })?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/param_routes")
+            .unwrap()
+            .started = true;
         self.phase_finalize_param_routes(&diff, &new_state)
             .await
-            .map_err(|error| Self::reload_failure("finalize_param_routes", true, error))?;
+            .map_err(|error| {
+                phases
+                    .iter_mut()
+                    .find(|phase| phase.path == "reload/param_routes")
+                    .unwrap()
+                    .failures
+                    .push(ReloadPhaseFailure::new(
+                        "reload_finalize_param_routes_failed",
+                        &error,
+                    ));
+                Self::reload_failure("finalize_param_routes", true, error)
+            })?;
+        phases
+            .iter_mut()
+            .find(|phase| phase.path == "reload/midi_routes")
+            .unwrap()
+            .started = true;
         self.phase_apply_midi_routes(&new_state)
             .await
-            .map_err(|error| Self::reload_failure("apply_midi_routes", true, error))?;
+            .map_err(|error| {
+                phases
+                    .iter_mut()
+                    .find(|phase| phase.path == "reload/midi_routes")
+                    .unwrap()
+                    .failures
+                    .push(ReloadPhaseFailure::new(
+                        "reload_apply_midi_routes_failed",
+                        &error,
+                    ));
+                Self::reload_failure("apply_midi_routes", true, error)
+            })?;
 
         self.discard_staged_leftovers(std::mem::take(staged))
             .await
@@ -4827,12 +6003,538 @@ impl<B: Backend> Runtime<B> {
     }
 }
 
+async fn discard_staged_reload_assets<B: Backend>(
+    backend: &Arc<B>,
+    state: &Arc<RwLock<State>>,
+    staged: reload::StagedReloadAssets,
+) -> Vec<ReloadPhaseFailure> {
+    let mut failures = Vec::new();
+    if staged.is_empty() {
+        return failures;
+    }
+    let mut buffer_ids: Vec<crate::types::BufferId> =
+        staged.samples.values().map(|info| info.buffer_id).collect();
+    for instrument in staged.sfz.values() {
+        buffer_ids.extend(instrument.regions.iter().map(|region| region.buffer_id));
+    }
+    buffer_ids.sort_by_key(|id| id.raw());
+    buffer_ids.dedup();
+    tracing::debug!(
+        "Reload: freeing {} staged buffer(s) the apply did not consume",
+        buffer_ids.len()
+    );
+    for id in buffer_ids {
+        match backend.free_buffer(id).await {
+            Ok(()) => state.write().await.free_buffer_id(id),
+            Err(error) => {
+                tracing::warn!("Reload: free_buffer({:?}) failed: {}", id, error);
+                failures.push(ReloadPhaseFailure::new(
+                    "staged_asset_cleanup_failed",
+                    format!("free_buffer({}) failed: {}", id.raw(), error),
+                ));
+            }
+        }
+    }
+    failures
+}
+
+struct WorkFailure {
+    code: &'static str,
+    message: String,
+    definitely_no_effect: bool,
+    phase: FailurePhase,
+}
+
+fn finish_contextual_receipt(
+    ledger: &MutationLedger,
+    context: &MutationContext,
+    component_path: &str,
+    action: &str,
+    failure: Option<WorkFailure>,
+    confirmation: Confirmation,
+) -> Result<MutationReceipt> {
+    let current = ledger
+        .receipt(context.attempt_id())
+        .map_err(mutation_ledger_error)?;
+    let previous = current.previous_confirmed_revision;
+    let state = match failure {
+        None => {
+            let effective_at = EffectiveAt {
+                observed_at: Timestamp::from_system_time(SystemTime::now()),
+                musical_beat: None,
+                backend_time_seconds: None,
+            };
+            ReceiptState::Terminal(TerminalOutcome::Applied(Applied {
+                effective_at: effective_at.clone(),
+                confirmations: vec![confirmation.clone()],
+                components: vec![ComponentOutcome {
+                    path: component_path.into(),
+                    action: action.into(),
+                    state: ComponentState::Applied,
+                    effective_at: Some(effective_at),
+                    confirmation: Some(confirmation),
+                    diagnostic: None,
+                }],
+                audible_tail_until: None,
+            }))
+        }
+        Some(failure) if failure.definitely_no_effect => {
+            ReceiptState::Terminal(TerminalOutcome::Rejected(Rejected {
+                phase: failure.phase,
+                code: failure.code.into(),
+                message: failure.message,
+                rollback: RollbackState::NotNeeded,
+                preserved_revision: previous,
+            }))
+        }
+        Some(failure) => ReceiptState::Terminal(TerminalOutcome::Partial(Partial {
+            phase: failure.phase,
+            code: failure.code.into(),
+            components: vec![ComponentOutcome {
+                path: component_path.into(),
+                action: action.into(),
+                state: ComponentState::Uncertain,
+                effective_at: None,
+                confirmation: None,
+                diagnostic: Some(Diagnostic {
+                    severity: DiagnosticSeverity::Error,
+                    code: failure.code.into(),
+                    message: failure.message,
+                    component_path: Some(component_path.into()),
+                    source_span: None,
+                }),
+            }],
+            rollback: RollbackState::Uncertain,
+            fenced: true,
+            last_confirmed_revision: previous,
+        })),
+    };
+    let now = SystemTime::now();
+    let receipt = ledger
+        .transition(context.attempt_id(), state, now)
+        .map_err(mutation_ledger_error)?;
+    publish_mutation_transition(ledger, context, &receipt, now);
+    Ok(receipt)
+}
+
+fn finish_reload_receipt(
+    ledger: &MutationLedger,
+    context: &MutationContext,
+    execution: &ReloadExecution,
+) -> Result<MutationReceipt> {
+    let now = SystemTime::now();
+    let effective_at = EffectiveAt {
+        observed_at: Timestamp::from_system_time(now),
+        musical_beat: None,
+        backend_time_seconds: None,
+    };
+    let mut components = Vec::with_capacity(execution.staging.len() + execution.phases.len());
+    let mut diagnostics = execution
+        .failures
+        .iter()
+        .map(|failure| Diagnostic {
+            severity: DiagnosticSeverity::Error,
+            code: failure.code.into(),
+            message: failure.message.clone(),
+            component_path: None,
+            source_span: None,
+        })
+        .collect::<Vec<_>>();
+    for staged in &execution.staging {
+        let diagnostic = staged.failure.as_ref().map(|failure| Diagnostic {
+            severity: DiagnosticSeverity::Error,
+            code: failure.code.into(),
+            message: failure.message.clone(),
+            component_path: Some(staged.path.clone()),
+            source_span: None,
+        });
+        if let Some(diagnostic) = &diagnostic {
+            diagnostics.push(diagnostic.clone());
+        }
+        components.push(ComponentOutcome {
+            path: staged.path.clone(),
+            action: staged.action.clone(),
+            state: if staged.failure.is_some() {
+                ComponentState::Uncertain
+            } else {
+                ComponentState::Applied
+            },
+            effective_at: staged.failure.is_none().then(|| effective_at.clone()),
+            confirmation: staged
+                .failure
+                .is_none()
+                .then_some(Confirmation::RuntimeCommit),
+            diagnostic,
+        });
+    }
+    for phase in &execution.phases {
+        let failure = phase.failures.first();
+        let diagnostic = failure.map(|failure| Diagnostic {
+            severity: DiagnosticSeverity::Error,
+            code: failure.code.into(),
+            message: failure.message.clone(),
+            component_path: Some(phase.path.into()),
+            source_span: None,
+        });
+        diagnostics.extend(phase.failures.iter().map(|failure| Diagnostic {
+            severity: DiagnosticSeverity::Error,
+            code: failure.code.into(),
+            message: failure.message.clone(),
+            component_path: Some(phase.path.into()),
+            source_span: None,
+        }));
+        components.push(ComponentOutcome {
+            path: phase.path.into(),
+            action: phase.action.into(),
+            state: if !phase.started {
+                ComponentState::NotStarted
+            } else if failure.is_some() {
+                ComponentState::Uncertain
+            } else {
+                ComponentState::Applied
+            },
+            effective_at: (phase.started && failure.is_none()).then(|| effective_at.clone()),
+            confirmation: (phase.started && failure.is_none())
+                .then_some(Confirmation::RuntimeCommit),
+            diagnostic,
+        });
+    }
+    let first_failure = diagnostics
+        .first()
+        .map(|diagnostic| diagnostic.code.clone());
+    let current = ledger
+        .receipt(context.attempt_id())
+        .map_err(mutation_ledger_error)?;
+    let state = if let Some(code) = first_failure {
+        ReceiptState::Terminal(TerminalOutcome::Partial(Partial {
+            phase: FailurePhase::Reconcile,
+            code,
+            components,
+            rollback: RollbackState::Uncertain,
+            fenced: true,
+            last_confirmed_revision: current.previous_confirmed_revision,
+        }))
+    } else {
+        ReceiptState::Terminal(TerminalOutcome::Applied(Applied {
+            effective_at,
+            confirmations: vec![Confirmation::RuntimeCommit],
+            components,
+            audible_tail_until: None,
+        }))
+    };
+    let receipt = ledger
+        .transition_with_diagnostics(context.attempt_id(), state, diagnostics, now)
+        .map_err(mutation_ledger_error)?;
+    publish_mutation_transition(ledger, context, &receipt, now);
+    Ok(receipt)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn finish_lost_staged_reload(
+    ledger: &MutationLedger,
+    context: &MutationContext,
+    staging: Vec<reload::StagedAssetOutcome>,
+    cleanup: Vec<ReloadPhaseFailure>,
+) -> Result<MutationReceipt> {
+    let mut execution = ReloadExecution {
+        result: Err(Error::ChannelClosed),
+        failures: vec![ReloadPhaseFailure {
+            code: "staging_completion_lost",
+            message: "the runtime queue closed before staged assets could be applied".into(),
+        }],
+        staging,
+        phases: RELOAD_PHASE_COMPONENTS
+            .iter()
+            .map(|(path, action)| ReloadPhaseOutcome::pending(path, action))
+            .collect(),
+    };
+    let cleanup_phase = execution
+        .phases
+        .iter_mut()
+        .find(|phase| phase.path == "reload/staged_assets")
+        .unwrap();
+    cleanup_phase.started = true;
+    cleanup_phase.failures = cleanup;
+    finish_reload_receipt(ledger, context, &execution)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn finish_deferred_effect_after_fence(
+    ledger: &MutationLedger,
+    completion: &DeferredCompletion,
+) -> Result<MutationReceipt> {
+    let now = SystemTime::now();
+    let effective_at = EffectiveAt {
+        observed_at: Timestamp::from_system_time(now),
+        musical_beat: None,
+        backend_time_seconds: None,
+    };
+    let current = ledger
+        .receipt(completion.context.attempt_id())
+        .map_err(mutation_ledger_error)?;
+    let receipt = ledger
+        .transition(
+            completion.context.attempt_id(),
+            ReceiptState::Terminal(TerminalOutcome::Partial(Partial {
+                phase: FailurePhase::Reconcile,
+                code: "effect_completed_after_runtime_fence".into(),
+                components: vec![ComponentOutcome {
+                    path: completion.component_path.clone(),
+                    action: completion.action.clone(),
+                    state: ComponentState::Applied,
+                    effective_at: Some(effective_at),
+                    confirmation: Some(Confirmation::RuntimeCommit),
+                    diagnostic: Some(Diagnostic {
+                        severity: DiagnosticSeverity::Error,
+                        code: "effect_completed_after_runtime_fence".into(),
+                        message: "the v1 effect completed while a lower revision became partial"
+                            .into(),
+                        component_path: Some(completion.component_path.clone()),
+                        source_span: None,
+                    }),
+                }],
+                rollback: RollbackState::Uncertain,
+                fenced: true,
+                last_confirmed_revision: current.previous_confirmed_revision,
+            })),
+            now,
+        )
+        .map_err(mutation_ledger_error)?;
+    publish_mutation_transition(ledger, &completion.context, &receipt, now);
+    Ok(receipt)
+}
+
+fn error_code(error: &Error) -> &'static str {
+    match error {
+        Error::Backend(_) => "backend_rejected",
+        Error::BackendNotReady => "backend_not_ready",
+        Error::SynthDefNotFound(_) => "synthdef_not_found",
+        Error::SynthDefRejected { .. } => "synthdef_rejected",
+        Error::SynthDefPreflightFailed { .. } => "synthdef_preflight_failed",
+        Error::SampleNotFound(_) => "sample_not_found",
+        Error::SampleLoadFailed { .. } => "sample_load_failed",
+        Error::SfzNotFound(_) => "sfz_not_found",
+        Error::SfzLoadFailed { .. } => "sfz_load_failed",
+        Error::RecordingNotFound(_) => "recording_not_found",
+        Error::RecordingAlreadyExists(_) => "recording_already_exists",
+        Error::GroupNotFound(_) => "group_not_found",
+        Error::VoiceNotFound(_) => "voice_not_found",
+        Error::PatternNotFound(_) => "pattern_not_found",
+        Error::MelodyNotFound(_) => "melody_not_found",
+        Error::SequenceNotFound(_) => "sequence_not_found",
+        Error::EffectNotFound(_) => "effect_not_found",
+        Error::GroupExists(_) => "group_exists",
+        Error::VoiceExists(_) => "voice_exists",
+        Error::PatternExists(_) => "pattern_exists",
+        Error::MelodyExists(_) => "melody_exists",
+        Error::SequenceExists(_) => "sequence_exists",
+        Error::EffectExists(_) => "effect_exists",
+        Error::InvalidParam { .. } => "invalid_parameter",
+        Error::InvalidConfig(_) => "invalid_configuration",
+        Error::IdsExhausted(_) => "resource_ids_exhausted",
+        Error::ChannelClosed => "queue_closed",
+        Error::ChannelFull => "queue_full",
+        Error::SyncTimeout => "sync_timeout",
+        Error::ReloadTimeout { .. } => "reload_timeout",
+        Error::AcknowledgementLost => "acknowledgement_lost",
+        Error::MutationLedger(_) => "mutation_ledger_error",
+        Error::RuntimeFenced(_) => "runtime_fenced",
+        #[cfg(feature = "midi")]
+        Error::MidiDeviceNotFound(_) => "midi_device_not_found",
+        #[cfg(feature = "midi")]
+        Error::MidiError(_) => "midi_error",
+    }
+}
+
+fn error_is_pre_effect(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::BackendNotReady
+            | Error::SynthDefNotFound(_)
+            | Error::SampleNotFound(_)
+            | Error::SfzNotFound(_)
+            | Error::RecordingNotFound(_)
+            | Error::RecordingAlreadyExists(_)
+            | Error::GroupNotFound(_)
+            | Error::VoiceNotFound(_)
+            | Error::PatternNotFound(_)
+            | Error::MelodyNotFound(_)
+            | Error::SequenceNotFound(_)
+            | Error::EffectNotFound(_)
+            | Error::GroupExists(_)
+            | Error::VoiceExists(_)
+            | Error::PatternExists(_)
+            | Error::MelodyExists(_)
+            | Error::SequenceExists(_)
+            | Error::EffectExists(_)
+            | Error::InvalidParam { .. }
+            | Error::InvalidConfig(_)
+            | Error::ChannelClosed
+            | Error::ChannelFull
+            | Error::SyncTimeout
+            | Error::AcknowledgementLost
+            | Error::RuntimeFenced(_)
+    )
+}
+
+/// One canonical carrier attempt allocated before evaluation or bridge work.
+#[derive(Debug)]
+pub struct MutationAttempt {
+    context: MutationContext,
+    receipt: MutationReceipt,
+    active: bool,
+    pre_admission_effects: Vec<ComponentOutcome>,
+}
+
+impl MutationAttempt {
+    #[must_use]
+    pub fn receipt(&self) -> &MutationReceipt {
+        &self.receipt
+    }
+
+    #[must_use]
+    pub const fn is_active(&self) -> bool {
+        self.active
+    }
+
+    pub fn record_uncertain_effect(
+        &mut self,
+        path: impl Into<String>,
+        action: impl Into<String>,
+        code: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Result<()> {
+        let path = path.into();
+        let code = code.into();
+        let message = message.into();
+        self.record_effect(ComponentOutcome {
+            path: path.clone(),
+            action: action.into(),
+            state: ComponentState::Uncertain,
+            effective_at: None,
+            confirmation: None,
+            diagnostic: Some(Diagnostic {
+                severity: DiagnosticSeverity::Error,
+                code,
+                message,
+                component_path: Some(path),
+                source_span: None,
+            }),
+        })
+    }
+
+    pub fn record_applied_effect(
+        &mut self,
+        path: impl Into<String>,
+        action: impl Into<String>,
+        confirmation: Confirmation,
+    ) -> Result<()> {
+        self.record_effect(ComponentOutcome {
+            path: path.into(),
+            action: action.into(),
+            state: ComponentState::Applied,
+            effective_at: None,
+            confirmation: Some(confirmation),
+            diagnostic: None,
+        })
+    }
+
+    fn record_effect(&mut self, effect: ComponentOutcome) -> Result<()> {
+        if !self.active {
+            return Err(Error::InvalidConfig(
+                "cannot record an effect on a completed mutation attempt".into(),
+            ));
+        }
+        if self
+            .pre_admission_effects
+            .iter()
+            .any(|current| current.path == effect.path)
+        {
+            return Err(Error::InvalidConfig(format!(
+                "pre-admission effect path '{}' is already recorded",
+                effect.path
+            )));
+        }
+        self.pre_admission_effects.push(effect);
+        Ok(())
+    }
+}
+
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+impl Runtime<crate::backends::ScsynthBackend> {
+    /// Execute one deterministic inactive-generation plan against this
+    /// runtime's graph coordinator, resource authority, and scsynth adapter.
+    pub async fn execute_native_generation(&self, plan: NativeGenerationPlan) -> GenerationOutcome {
+        self.native_generation_coordinator
+            .lock()
+            .await
+            .execute(plan, &self.resource_manager, self.backend.as_ref())
+            .await
+    }
+
+    /// Revisit resource generations whose reader claims delayed their
+    /// post-commit release, retaining quarantine on any uncertain free.
+    pub async fn reap_native_resources(&self) -> crate::native_generation::CleanupHealth {
+        self.native_generation_coordinator
+            .lock()
+            .await
+            .reap_retired_resources(&self.resource_manager, self.backend.as_ref())
+            .await
+    }
+}
+
 /// A cloneable handle for sending messages to the runtime.
 ///
 /// Handles are cheap to clone and can be shared across threads.
 #[derive(Clone)]
 pub struct RuntimeHandle {
-    tx: Sender<Message>,
+    tx: Sender<ContextualMessage>,
+    ledger: MutationLedger,
+    #[cfg(not(target_arch = "wasm32"))]
+    source_reload: Arc<parking_lot::Mutex<source_reload::SourceReloadStore>>,
+    policy: Arc<parking_lot::Mutex<MutationPolicy>>,
+    async_mutation_in_flight: Arc<parking_lot::Mutex<Option<crate::mutation::AttemptId>>>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum QueueAdmissionFailure {
+    Full,
+    Closed,
+}
+
+impl QueueAdmissionFailure {
+    const fn code(self) -> &'static str {
+        match self {
+            Self::Full => "queue_full",
+            Self::Closed => "queue_closed",
+        }
+    }
+
+    const fn message(self) -> &'static str {
+        match self {
+            Self::Full => "the runtime mutation queue is full",
+            Self::Closed => "the runtime mutation queue is closed",
+        }
+    }
+
+    const fn error(self) -> Error {
+        match self {
+            Self::Full => Error::ChannelFull,
+            Self::Closed => Error::ChannelClosed,
+        }
+    }
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn classify_wasm_queue_error<T>(
+    error: &futures::channel::mpsc::TrySendError<T>,
+) -> QueueAdmissionFailure {
+    if error.is_full() {
+        QueueAdmissionFailure::Full
+    } else {
+        debug_assert!(error.is_disconnected());
+        QueueAdmissionFailure::Closed
+    }
 }
 
 impl RuntimeHandle {
@@ -4840,10 +6542,231 @@ impl RuntimeHandle {
     ///
     /// Returns an error if the runtime has been dropped.
     pub async fn send(&self, msg: Message) -> Result<()> {
-        self.tx
-            .send_async(msg)
+        let submission = self.legacy_submission(&msg)?;
+        let receipt = self.submit(msg, submission).await?;
+        self.ensure_legacy_admitted(&receipt)
+    }
+
+    /// Submit a message through the canonical v1 best-effort receipt ledger.
+    ///
+    /// The returned receipt is `accepted` (pending) after queue admission. It
+    /// is never a terminal success claim. Runtime handling publishes later
+    /// transitions through the supplied sinks.
+    pub async fn submit(&self, msg: Message, submission: Submission) -> Result<MutationReceipt> {
+        self.submit_with_sinks(
+            msg,
+            submission,
+            MutationReplySink::default(),
+            MutationEventSink::default(),
+        )
+        .await
+    }
+
+    /// Submit with caller-owned receipt and event sinks.
+    pub async fn submit_with_sinks(
+        &self,
+        msg: Message,
+        submission: Submission,
+        reply_sink: MutationReplySink,
+        event_sink: MutationEventSink,
+    ) -> Result<MutationReceipt> {
+        self.ensure_receipt_bearing(&msg)?;
+        let attempt = self.begin_attempt(submission, reply_sink, event_sink)?;
+        self.submit_attempt(msg, attempt).await
+    }
+
+    /// Allocate and publish the one canonical attempt that owns carrier
+    /// evaluation, eager effects, and eventual runtime submission.
+    pub fn begin_attempt(
+        &self,
+        submission: Submission,
+        reply_sink: MutationReplySink,
+        event_sink: MutationEventSink,
+    ) -> Result<MutationAttempt> {
+        let now = SystemTime::now();
+        let submitted = self
+            .ledger
+            .submit(submission, now)
+            .map_err(mutation_ledger_error)?;
+        let receipt = submitted.receipt().clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        if matches!(receipt.request.kind, MutationKind::Candidate { .. }) {
+            self.source_reload.lock().track(&receipt)?;
+        }
+        let context = MutationContext::new(
+            receipt.attempt_id,
+            receipt.runtime_epoch,
+            receipt.request.idempotency_key_present,
+            reply_sink,
+            event_sink,
+        );
+        publish_mutation_transition(&self.ledger, &context, &receipt, now);
+        let mut attempt = MutationAttempt {
+            context,
+            receipt,
+            active: matches!(submitted, SubmissionResult::New(_)),
+            pre_admission_effects: Vec::new(),
+        };
+        if attempt.active && self.is_fenced() {
+            attempt.receipt = self.reject_before_admission(
+                &attempt.context,
+                "runtime_fenced",
+                "a partial or unknown mutation must be acknowledged before continuing",
+                now,
+            )?;
+            attempt.active = false;
+        }
+        Ok(attempt)
+    }
+
+    /// Finish a carrier attempt before queue admission. An effect-free failure
+    /// is rejected; any recorded eager or bridge effect is a fenced Partial.
+    pub fn finish_attempt_failure(
+        &self,
+        attempt: MutationAttempt,
+        phase: FailurePhase,
+        code: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Result<MutationReceipt> {
+        self.finish_attempt_failure_at(attempt, phase, code, message, None)
+    }
+
+    pub fn finish_attempt_failure_at(
+        &self,
+        mut attempt: MutationAttempt,
+        phase: FailurePhase,
+        code: impl Into<String>,
+        message: impl Into<String>,
+        source_span: Option<crate::mutation::SourceSpan>,
+    ) -> Result<MutationReceipt> {
+        if !attempt.active {
+            return self
+                .ledger
+                .receipt(attempt.context.attempt_id())
+                .map_err(mutation_ledger_error);
+        }
+        let code = code.into();
+        let message = message.into();
+        let previous = attempt.receipt.previous_confirmed_revision;
+        let state = if attempt.pre_admission_effects.is_empty() {
+            ReceiptState::Terminal(TerminalOutcome::Rejected(Rejected {
+                phase,
+                code: code.clone(),
+                message: message.clone(),
+                rollback: RollbackState::NotNeeded,
+                preserved_revision: previous,
+            }))
+        } else {
+            ReceiptState::Terminal(TerminalOutcome::Partial(Partial {
+                phase,
+                code: code.clone(),
+                components: std::mem::take(&mut attempt.pre_admission_effects),
+                rollback: RollbackState::Unavailable,
+                fenced: true,
+                last_confirmed_revision: previous,
+            }))
+        };
+        let now = SystemTime::now();
+        let receipt = self
+            .ledger
+            .transition_with_diagnostics(
+                attempt.context.attempt_id(),
+                state,
+                vec![Diagnostic {
+                    severity: DiagnosticSeverity::Error,
+                    code,
+                    message,
+                    component_path: None,
+                    source_span,
+                }],
+                now,
+            )
+            .map_err(mutation_ledger_error)?;
+        publish_mutation_transition(&self.ledger, &attempt.context, &receipt, now);
+        Ok(receipt)
+    }
+
+    /// Submit an already allocated carrier attempt without creating another
+    /// attempt or revision.
+    pub async fn submit_attempt(
+        &self,
+        msg: Message,
+        attempt: MutationAttempt,
+    ) -> Result<MutationReceipt> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if matches!(&msg, Message::Reload(r) if matches!(r.as_ref(), ReloadMessage::ApplyCandidate { .. }))
+        {
+            return self.submit_source_attempt(msg, attempt);
+        }
+        if let Err(error) = self.ensure_receipt_bearing(&msg) {
+            self.finish_attempt_failure(
+                attempt,
+                FailurePhase::Admission,
+                error_code(&error),
+                error.to_string(),
+            )?;
+            return Err(error);
+        }
+        if !attempt.active {
+            return self
+                .ledger
+                .receipt(attempt.context.attempt_id())
+                .map_err(mutation_ledger_error);
+        }
+        if self.is_fenced() {
+            return self.finish_attempt_failure(
+                attempt,
+                FailurePhase::Admission,
+                "runtime_fenced",
+                "a partial or unknown mutation must be acknowledged before continuing",
+            );
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let tx = self.tx.clone();
+            let permit = match tx.reserve().await {
+                Ok(permit) => permit,
+                Err(_) => {
+                    self.finish_attempt_failure(
+                        attempt,
+                        FailurePhase::Admission,
+                        "queue_closed",
+                        "the runtime mutation queue is closed",
+                    )?;
+                    return Err(Error::ChannelClosed);
+                }
+            };
+            if self.is_fenced() {
+                return self.finish_attempt_failure(
+                    attempt,
+                    FailurePhase::Admission,
+                    "runtime_fenced",
+                    "a partial or unknown mutation must be acknowledged before continuing",
+                );
+            }
+            let accepted = self.accept_after_queue_admission(&attempt.context)?;
+            if matches!(accepted.state, ReceiptState::Accepted { .. }) {
+                permit.send(ContextualMessage::new(attempt.context, msg));
+            }
+            return Ok(accepted);
+        }
+        #[cfg(target_arch = "wasm32")]
+        if self
+            .tx
+            .send_async(ContextualMessage::new(attempt.context.clone(), msg))
             .await
-            .map_err(|_| Error::ChannelClosed)
+            .is_err()
+        {
+            self.finish_attempt_failure(
+                attempt,
+                FailurePhase::Admission,
+                "queue_closed",
+                "the runtime mutation queue is closed",
+            )?;
+            return Err(Error::ChannelClosed);
+        }
+        #[cfg(target_arch = "wasm32")]
+        self.accept_after_queue_admission(&attempt.context)
     }
 
     /// Try to send a message without waiting.
@@ -4851,7 +6774,9 @@ impl RuntimeHandle {
     /// Returns an error if the channel is full or closed.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn try_send(&self, msg: Message) -> Result<()> {
-        self.tx.try_send(msg).map_err(|_| Error::ChannelClosed)
+        let submission = self.legacy_submission(&msg)?;
+        let receipt = self.try_submit(msg, submission)?;
+        self.ensure_legacy_admitted(&receipt)
     }
 
     /// Try to send a message without waiting.
@@ -4859,12 +6784,96 @@ impl RuntimeHandle {
     /// Returns an error if the channel is full or closed.
     #[cfg(target_arch = "wasm32")]
     pub fn try_send(&self, msg: Message) -> Result<()> {
-        use futures::Sink;
-        let mut tx = self.tx.clone();
-        // In WASM, try_send is not directly available, but we can use start_send
-        std::pin::Pin::new(&mut tx)
-            .start_send(msg)
-            .map_err(|_| Error::ChannelClosed)
+        let submission = self.legacy_submission(&msg)?;
+        let receipt = self.try_submit(msg, submission)?;
+        self.ensure_legacy_admitted(&receipt)
+    }
+
+    /// Non-blocking receipt-bearing admission with distinct full/closed truth.
+    pub fn try_submit(&self, msg: Message, submission: Submission) -> Result<MutationReceipt> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if matches!(&msg, Message::Reload(r) if matches!(r.as_ref(), ReloadMessage::ApplyCandidate { .. }))
+        {
+            let attempt = self.begin_attempt(
+                submission,
+                MutationReplySink::default(),
+                MutationEventSink::default(),
+            )?;
+            return self.submit_source_attempt(msg, attempt);
+        }
+        self.ensure_receipt_bearing(&msg)?;
+        let now = SystemTime::now();
+        let submitted = self
+            .ledger
+            .submit(submission, now)
+            .map_err(mutation_ledger_error)?;
+        let receipt = submitted.receipt().clone();
+        let context = MutationContext::new(
+            receipt.attempt_id,
+            receipt.runtime_epoch,
+            receipt.request.idempotency_key_present,
+            MutationReplySink::default(),
+            MutationEventSink::default(),
+        );
+        publish_mutation_transition(&self.ledger, &context, &receipt, now);
+        match submitted {
+            SubmissionResult::Rejected(_) | SubmissionResult::Replayed(_) => return Ok(receipt),
+            SubmissionResult::New(_) => {}
+        }
+        if self.is_fenced() {
+            return self.reject_before_admission(
+                &context,
+                "runtime_fenced",
+                "a partial or unknown mutation must be acknowledged before continuing",
+                now,
+            );
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let tx = self.tx.clone();
+            let permit = match tx.try_reserve() {
+                Ok(permit) => permit,
+                Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
+                    return self.fail_queue_admission(
+                        &context,
+                        QueueAdmissionFailure::Full,
+                        SystemTime::now(),
+                    );
+                }
+                Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
+                    return self.fail_queue_admission(
+                        &context,
+                        QueueAdmissionFailure::Closed,
+                        SystemTime::now(),
+                    );
+                }
+            };
+            if self.is_fenced() {
+                return self.reject_before_admission(
+                    &context,
+                    "runtime_fenced",
+                    "a partial or unknown mutation must be acknowledged before continuing",
+                    SystemTime::now(),
+                );
+            }
+            let accepted = self.accept_after_queue_admission(&context)?;
+            if matches!(accepted.state, ReceiptState::Accepted { .. }) {
+                permit.send(ContextualMessage::new(context, msg));
+            }
+            Ok(accepted)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut tx = self.tx.clone();
+            match tx.try_send(ContextualMessage::new(context.clone(), msg)) {
+                Ok(()) => self.accept_after_queue_admission(&context),
+                Err(error) => self.fail_queue_admission(
+                    &context,
+                    classify_wasm_queue_error(&error),
+                    SystemTime::now(),
+                ),
+            }
+        }
     }
 
     /// Send a message, blocking the current thread until it's queued.
@@ -4875,7 +6884,71 @@ impl RuntimeHandle {
     /// Returns an error if the channel is closed.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn blocking_send(&self, msg: Message) -> Result<()> {
-        self.tx.blocking_send(msg).map_err(|_| Error::ChannelClosed)
+        if matches!(&msg, Message::Reload(r) if matches!(r.as_ref(), ReloadMessage::ApplyCandidate { .. }))
+        {
+            let attempt = self.begin_attempt(
+                self.legacy_submission(&msg)?,
+                MutationReplySink::default(),
+                MutationEventSink::default(),
+            )?;
+            let receipt = self.submit_source_attempt(msg, attempt)?;
+            return self.ensure_legacy_admitted(&receipt);
+        }
+        self.ensure_receipt_bearing(&msg)?;
+        let submission = self.legacy_submission(&msg)?;
+        let now = SystemTime::now();
+        let submitted = self
+            .ledger
+            .submit(submission, now)
+            .map_err(mutation_ledger_error)?;
+        let receipt = submitted.receipt().clone();
+        let context = MutationContext::new(
+            receipt.attempt_id,
+            receipt.runtime_epoch,
+            receipt.request.idempotency_key_present,
+            MutationReplySink::default(),
+            MutationEventSink::default(),
+        );
+        publish_mutation_transition(&self.ledger, &context, &receipt, now);
+        if !matches!(submitted, SubmissionResult::New(_)) {
+            return Ok(());
+        }
+        if self.is_fenced() {
+            self.reject_before_admission(
+                &context,
+                "runtime_fenced",
+                "a partial or unknown mutation must be acknowledged before continuing",
+                now,
+            )?;
+            return Err(Error::RuntimeFenced(receipt.attempt_id.to_string()));
+        }
+        let tx = self.tx.clone();
+        let permit = match futures::executor::block_on(tx.reserve()) {
+            Ok(permit) => permit,
+            Err(_) => {
+                self.reject_before_admission(
+                    &context,
+                    "queue_closed",
+                    "the runtime mutation queue is closed",
+                    SystemTime::now(),
+                )?;
+                return Err(Error::ChannelClosed);
+            }
+        };
+        if self.is_fenced() {
+            self.reject_before_admission(
+                &context,
+                "runtime_fenced",
+                "a partial or unknown mutation must be acknowledged before continuing",
+                SystemTime::now(),
+            )?;
+            return Err(Error::RuntimeFenced(receipt.attempt_id.to_string()));
+        }
+        let accepted = self.accept_after_queue_admission(&context)?;
+        if matches!(accepted.state, ReceiptState::Accepted { .. }) {
+            permit.send(ContextualMessage::new(context, msg));
+        }
+        Ok(())
     }
 
     /// Send a sync message and wait for the backend to complete all pending operations.
@@ -4889,15 +6962,379 @@ impl RuntimeHandle {
     /// A failed apply may have changed the live graph; no rollback is implied.
     /// Use this after queueing synthdefs to ensure they're loaded before creating synths.
     pub async fn sync_and_wait(&self) -> Result<()> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            return self.sync_and_wait_timeout(Duration::from_secs(30)).await;
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let (tx, rx) = crate::compat::oneshot();
+            self.send(Message::Sync(SyncMessage::SyncAndNotify { notify: tx }))
+                .await?;
+            rx.await
+                .map_err(|_| Error::ChannelClosed)?
+                .map_err(|error| error)
+        }
+    }
+
+    /// Result-bearing backend barrier with an explicit native deadline.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn sync_and_wait_timeout(&self, deadline: Duration) -> Result<()> {
         let (tx, rx) = crate::compat::oneshot();
-        self.send(Message::Sync(SyncMessage::SyncAndNotify { notify: tx }))
-            .await?;
-        rx.await.map_err(|_| Error::ChannelClosed)?
+        let message = Message::Sync(SyncMessage::SyncAndNotify { notify: tx });
+        let submission = self.legacy_submission(&message)?;
+        let receipt = self.submit(message, submission).await?;
+        self.ensure_legacy_admitted(&receipt)?;
+        match timeout(deadline, rx).await {
+            Ok(Ok(Ok(()))) => Ok(()),
+            Ok(Ok(Err(message))) => {
+                let latest = self.mutation_receipt(receipt.attempt_id)?;
+                if matches!(
+                    &latest.state,
+                    ReceiptState::Terminal(TerminalOutcome::Rejected(rejected))
+                        if rejected.code == "runtime_fenced"
+                ) {
+                    Err(Error::RuntimeFenced(receipt.attempt_id.to_string()))
+                } else {
+                    Err(message)
+                }
+            }
+            Ok(Err(_)) => {
+                self.finish_incomplete_sync(
+                    receipt.attempt_id,
+                    "acknowledgement_lost",
+                    "the backend barrier completed without delivering its acknowledgement",
+                )?;
+                Err(Error::AcknowledgementLost)
+            }
+            Err(_) => {
+                self.finish_incomplete_sync(
+                    receipt.attempt_id,
+                    "sync_timeout",
+                    "the backend barrier did not complete before its deadline",
+                )?;
+                Err(Error::SyncTimeout)
+            }
+        }
+    }
+
+    /// Read the latest canonical receipt for an attempt.
+    pub fn mutation_receipt(
+        &self,
+        attempt_id: crate::mutation::AttemptId,
+    ) -> Result<MutationReceipt> {
+        self.ledger
+            .receipt(attempt_id)
+            .map_err(mutation_ledger_error)
+    }
+
+    /// Read the current mutation/fence status.
+    #[must_use]
+    pub fn mutation_status(&self) -> crate::mutation::RuntimeMutationStatus {
+        self.ledger.status(SystemTime::now())
+    }
+
+    /// Request cancellation of a pending mutation attempt.
+    pub fn cancel_mutation(
+        &self,
+        attempt_id: crate::mutation::AttemptId,
+    ) -> crate::mutation::CancelResult {
+        self.ledger.cancel(attempt_id, SystemTime::now())
+    }
+
+    /// Describe mutation receipt, ordering, and confirmation capabilities.
+    #[must_use]
+    pub fn mutation_capabilities(&self) -> crate::mutation::MutationCapabilities {
+        self.ledger.capabilities()
+    }
+
+    /// Read retained receipt transitions after an event sequence.
+    #[must_use]
+    pub fn mutation_events_after(
+        &self,
+        epoch: crate::mutation::RuntimeEpoch,
+        after: Option<crate::mutation::EventSequence>,
+    ) -> crate::mutation::EventQueryResult {
+        self.ledger.events_after(epoch, after, SystemTime::now())
+    }
+
+    /// Explicitly acknowledge the current fenced partial and permit continued
+    /// v1 best-effort mutation. A later partial establishes a new fence.
+    pub fn continue_best_effort(&self, partial_attempt: crate::mutation::AttemptId) -> Result<()> {
+        let receipt = self
+            .ledger
+            .receipt(partial_attempt)
+            .map_err(mutation_ledger_error)?;
+        let is_fenced_partial = matches!(
+            &receipt.state,
+            ReceiptState::Terminal(TerminalOutcome::Partial(Partial { fenced: true, .. }))
+        );
+        let status_matches = match self.ledger.status(SystemTime::now()).live_state {
+            LiveState::Partial { revision, fenced } => fenced && receipt.revision == Some(revision),
+            LiveState::PreAdmissionPartial { attempt_id, fenced } => {
+                fenced && attempt_id == partial_attempt
+            }
+            LiveState::Clean | LiveState::Unknown { .. } => false,
+        };
+        if !is_fenced_partial || !status_matches {
+            return Err(Error::InvalidConfig(
+                "continue_best_effort requires the current fenced partial receipt".into(),
+            ));
+        }
+        self.policy.lock().acknowledged_fence = Some(partial_attempt);
+        Ok(())
+    }
+
+    fn legacy_submission(&self, msg: &Message) -> Result<Submission> {
+        let semantic = serde_json::json!({ "message_type": msg.type_name() });
+        Ok(Submission {
+            kind: MutationKind::Command {
+                domain: msg.domain(),
+                operation: msg.operation().to_lowercase(),
+            },
+            source: MutationSource::Rhai {
+                engine_id: "compat.vibelang.v1.runtime_handle".into(),
+            },
+            caller_namespace: "compat.vibelang.v1.local".into(),
+            idempotency_key: None,
+            require_idempotency_key: false,
+            retry_epoch: Some(self.ledger.runtime_epoch()),
+            expected_revision: None,
+            atomicity: Atomicity::BestEffort,
+            supersession: SupersessionPolicy::Fifo,
+            material: RequestMaterial::from_values(semantic, None),
+        })
+    }
+
+    fn ensure_receipt_bearing(&self, msg: &Message) -> Result<()> {
+        match msg.class() {
+            MessageClass::ReceiptBearingMutation => Ok(()),
+            MessageClass::ReceiptLinkedCompletion => Err(Error::InvalidConfig(format!(
+                "{} is an internal completion and must retain its parent mutation context",
+                msg.type_name()
+            ))),
+            MessageClass::Internal => Err(Error::InvalidConfig(format!(
+                "{} is runtime maintenance and cannot create a mutation receipt",
+                msg.type_name()
+            ))),
+        }
+    }
+
+    fn ensure_legacy_admitted(&self, receipt: &MutationReceipt) -> Result<()> {
+        match &receipt.state {
+            ReceiptState::Accepted { .. } => Ok(()),
+            ReceiptState::Terminal(TerminalOutcome::Rejected(rejected))
+                if rejected.code == "runtime_fenced" =>
+            {
+                Err(Error::RuntimeFenced(receipt.attempt_id.to_string()))
+            }
+            ReceiptState::Terminal(TerminalOutcome::Rejected(rejected)) => {
+                Err(Error::MutationLedger(format!(
+                    "mutation rejected during admission: {}",
+                    rejected.code
+                )))
+            }
+            state => Err(Error::MutationLedger(format!(
+                "legacy mutation did not reach queue admission: {state:?}"
+            ))),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn finish_incomplete_sync(
+        &self,
+        attempt_id: crate::mutation::AttemptId,
+        code: &'static str,
+        message: &'static str,
+    ) -> Result<()> {
+        clear_async_mutation(&self.async_mutation_in_flight, attempt_id);
+        let receipt = self
+            .ledger
+            .receipt(attempt_id)
+            .map_err(mutation_ledger_error)?;
+        if receipt.state.is_terminal() {
+            return Ok(());
+        }
+        let context = MutationContext::new(
+            receipt.attempt_id,
+            receipt.runtime_epoch,
+            receipt.request.idempotency_key_present,
+            MutationReplySink::default(),
+            MutationEventSink::default(),
+        );
+        let context = match receipt.revision {
+            Some(revision) => context
+                .with_revision(revision)
+                .map_err(Error::MutationLedger)?,
+            None => context,
+        };
+        match finish_contextual_receipt(
+            &self.ledger,
+            &context,
+            "sync/backend_barrier",
+            "sync_and_wait",
+            Some(WorkFailure {
+                code,
+                message: message.into(),
+                definitely_no_effect: false,
+                phase: FailurePhase::BackendBarrier,
+            }),
+            Confirmation::BackendBarrier {
+                backend: "runtime".into(),
+                token: attempt_id.to_string(),
+            },
+        ) {
+            Ok(_) => Ok(()),
+            Err(error) => {
+                let latest = self
+                    .ledger
+                    .receipt(attempt_id)
+                    .map_err(mutation_ledger_error)?;
+                if latest.state.is_terminal() {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
+            }
+        }
+    }
+
+    fn accept_after_queue_admission(&self, context: &MutationContext) -> Result<MutationReceipt> {
+        let now = SystemTime::now();
+        let receipt = self
+            .ledger
+            .accept(context.attempt_id(), None, now)
+            .map_err(mutation_ledger_error)?;
+        publish_mutation_transition(&self.ledger, context, &receipt, now);
+        Ok(receipt)
+    }
+
+    fn reject_before_admission(
+        &self,
+        context: &MutationContext,
+        code: &str,
+        message: &str,
+        now: SystemTime,
+    ) -> Result<MutationReceipt> {
+        reject_contextual_admission(&self.ledger, context, code, message, now)
+    }
+
+    fn fail_queue_admission(
+        &self,
+        context: &MutationContext,
+        failure: QueueAdmissionFailure,
+        now: SystemTime,
+    ) -> Result<MutationReceipt> {
+        self.reject_before_admission(context, failure.code(), failure.message(), now)?;
+        Err(failure.error())
+    }
+
+    fn is_fenced(&self) -> bool {
+        mutation_is_fenced(&self.ledger, &self.policy)
+    }
+}
+
+fn reject_contextual_admission(
+    ledger: &MutationLedger,
+    context: &MutationContext,
+    code: &str,
+    message: &str,
+    now: SystemTime,
+) -> Result<MutationReceipt> {
+    let previous = ledger
+        .receipt(context.attempt_id())
+        .map_err(mutation_ledger_error)?
+        .previous_confirmed_revision;
+    let receipt = ledger
+        .transition(
+            context.attempt_id(),
+            ReceiptState::Terminal(TerminalOutcome::Rejected(Rejected {
+                phase: FailurePhase::Admission,
+                code: code.into(),
+                message: message.into(),
+                rollback: RollbackState::NotNeeded,
+                preserved_revision: previous,
+            })),
+            now,
+        )
+        .map_err(mutation_ledger_error)?;
+    publish_mutation_transition(ledger, context, &receipt, now);
+    Ok(receipt)
+}
+
+fn mutation_is_fenced(
+    ledger: &MutationLedger,
+    policy: &parking_lot::Mutex<MutationPolicy>,
+) -> bool {
+    let status = ledger.status(SystemTime::now());
+    let fenced = match status.live_state {
+        LiveState::Partial { fenced, .. }
+        | LiveState::PreAdmissionPartial { fenced, .. }
+        | LiveState::Unknown { fenced, .. } => fenced,
+        LiveState::Clean => false,
+    };
+    if !fenced {
+        return false;
+    }
+    let acknowledged = policy.lock().acknowledged_fence;
+    acknowledged.is_none_or(|attempt_id| {
+        let Ok(receipt) = ledger.receipt(attempt_id) else {
+            return true;
+        };
+        match status.live_state {
+            LiveState::Partial { revision, fenced } => {
+                !fenced || receipt.revision != Some(revision)
+            }
+            LiveState::PreAdmissionPartial {
+                attempt_id: current,
+                fenced,
+            } => !fenced || current != attempt_id,
+            LiveState::Unknown { .. } => true,
+            LiveState::Clean => false,
+        }
+    })
+}
+
+fn clear_async_mutation(
+    in_flight: &parking_lot::Mutex<Option<crate::mutation::AttemptId>>,
+    attempt_id: crate::mutation::AttemptId,
+) {
+    let mut current = in_flight.lock();
+    if *current == Some(attempt_id) {
+        *current = None;
+    }
+}
+
+fn mutation_ledger_error(error: crate::mutation::LedgerError) -> Error {
+    Error::MutationLedger(error.to_string())
+}
+
+fn publish_mutation_transition(
+    ledger: &MutationLedger,
+    context: &MutationContext,
+    receipt: &MutationReceipt,
+    now: SystemTime,
+) {
+    context.reply(receipt.clone());
+    let after = receipt
+        .event_sequence
+        .get()
+        .checked_sub(1)
+        .and_then(|sequence| crate::mutation::EventSequence::new(sequence).ok());
+    if let EventQueryResult::Events { events } =
+        ledger.events_after(receipt.runtime_epoch, after, now)
+    {
+        if let Some(event) = events
+            .into_iter()
+            .find(|event| event.event_sequence == receipt.event_sequence)
+        {
+            context.event(event);
+        }
     }
 }
 
 #[cfg(test)]
-mod tests {
+mod native_tests {
     use super::*;
     use crate::backend::{AddAction, BufferInfo};
     use crate::handlers::RouteDest;
@@ -14576,5 +17013,6277 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::{AddAction, BufferInfo};
+    use crate::handlers::RouteDest;
+    use crate::reload::ParamRouteKind;
+    use crate::state::GroupState;
+    use crate::traits::SampleConfig;
+    use crate::types::{BufferId, BusId, GroupId, NodeId, ParamMap, SampleId, VoiceId};
+    use std::collections::HashMap;
+    use std::path::Path;
+    use std::sync::{Arc, Mutex};
+    use tracing_subscriber::layer::SubscriberExt;
+
+    /// A mock backend error.
+    #[derive(Debug)]
+    struct MockError;
+
+    impl std::fmt::Display for MockError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "mock error")
+        }
+    }
+
+    impl std::error::Error for MockError {}
+
+    /// A mock backend for testing.
+    struct MockBackend;
+
+    #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+    #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+    impl Backend for MockBackend {
+        type Error = MockError;
+
+        async fn load_synthdef(
+            &self,
+            _name: &str,
+            _data: &[u8],
+        ) -> std::result::Result<(), Self::Error> {
+            Ok(())
+        }
+
+        async fn create_synth(
+            &self,
+            _def: &str,
+            _node: NodeId,
+            _target: NodeId,
+            _action: AddAction,
+            _params: &ParamMap,
+        ) -> std::result::Result<(), Self::Error> {
+            Ok(())
+        }
+
+        async fn create_group(
+            &self,
+            _node: NodeId,
+            _target: NodeId,
+            _action: AddAction,
+        ) -> std::result::Result<(), Self::Error> {
+            Ok(())
+        }
+
+        async fn free_node(&self, _node: NodeId) -> std::result::Result<(), Self::Error> {
+            Ok(())
+        }
+
+        async fn run_node(
+            &self,
+            _node: NodeId,
+            _running: bool,
+        ) -> std::result::Result<(), Self::Error> {
+            Ok(())
+        }
+
+        async fn set_param(
+            &self,
+            _node: NodeId,
+            _param: &str,
+            _value: f32,
+        ) -> std::result::Result<(), Self::Error> {
+            Ok(())
+        }
+
+        async fn map_param_to_bus(
+            &self,
+            _node: NodeId,
+            _param: &str,
+            _bus: u32,
+        ) -> std::result::Result<(), Self::Error> {
+            Ok(())
+        }
+
+        async fn load_buffer(
+            &self,
+            _id: BufferId,
+            _path: &Path,
+        ) -> std::result::Result<BufferInfo, Self::Error> {
+            Ok(BufferInfo {
+                frames: 44100,
+                channels: 2,
+                sample_rate: 44100.0,
+            })
+        }
+
+        async fn alloc_buffer(
+            &self,
+            _id: BufferId,
+            frames: u32,
+            channels: u16,
+        ) -> std::result::Result<BufferInfo, Self::Error> {
+            Ok(BufferInfo {
+                frames,
+                channels,
+                sample_rate: 44100.0,
+            })
+        }
+
+        async fn write_buffer(
+            &self,
+            _id: BufferId,
+            _path: &Path,
+        ) -> std::result::Result<(), Self::Error> {
+            Ok(())
+        }
+
+        async fn free_buffer(&self, _id: BufferId) -> std::result::Result<(), Self::Error> {
+            Ok(())
+        }
+
+        fn current_time(&self) -> Instant {
+            Instant::now()
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct CapturedEvents {
+        lines: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl CapturedEvents {
+        fn lines(&self) -> Vec<String> {
+            self.lines.lock().unwrap().clone()
+        }
+    }
+
+    struct CaptureLayer {
+        sink: CapturedEvents,
+    }
+
+    impl<S> tracing_subscriber::Layer<S> for CaptureLayer
+    where
+        S: tracing::Subscriber,
+    {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _ctx: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            struct Visitor<'a>(&'a mut String);
+
+            impl tracing::field::Visit for Visitor<'_> {
+                fn record_debug(
+                    &mut self,
+                    field: &tracing::field::Field,
+                    value: &dyn std::fmt::Debug,
+                ) {
+                    if field.name() == "message" {
+                        let _ = std::fmt::Write::write_fmt(self.0, format_args!("{:?}", value));
+                    }
+                }
+
+                fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+                    if field.name() == "message" {
+                        self.0.push_str(value);
+                    }
+                }
+            }
+
+            let mut line = String::new();
+            event.record(&mut Visitor(&mut line));
+            self.sink.lines.lock().unwrap().push(line);
+        }
+    }
+
+    fn install_tracing_capture() -> (CapturedEvents, tracing::dispatcher::DefaultGuard) {
+        let captured = CapturedEvents::default();
+        let subscriber = tracing_subscriber::registry().with(CaptureLayer {
+            sink: captured.clone(),
+        });
+        let guard = tracing::subscriber::set_default(subscriber);
+        (captured, guard)
+    }
+
+    async fn register_input_synthdef(
+        runtime: &Runtime<MockBackend>,
+        synthdef: &str,
+        inputs: Vec<vibelang_dsp::InputPort>,
+    ) {
+        let mut sd = vibelang_dsp::SynthDef::new(synthdef.to_string());
+        sd.inputs = inputs;
+
+        let mut state = runtime.state.write().await;
+        state.synthdefs.insert(sd.name.clone());
+        state.synthdef_inputs.insert(sd.name, sd.inputs);
+    }
+
+    async fn add_group(runtime: &Runtime<MockBackend>, group_id: GroupId) {
+        let mut state = runtime.state.write().await;
+        state.groups.insert(
+            group_id,
+            GroupState {
+                id: group_id,
+                name: format!("group_{}", group_id.raw()),
+                parent: None,
+                node_id: NodeId::new(group_id.raw()),
+                audio_bus: BusId::new(32 + group_id.raw() * 2),
+                link_synth_node_id: None,
+                muted: false,
+                soloed: false,
+                params: ParamMap::new(),
+                output_bus: None,
+                output_channels: None,
+            },
+        );
+    }
+
+    fn script_state_with_voice(
+        voice_id: VoiceId,
+        synthdef: &str,
+        group: GroupId,
+    ) -> reload::ScriptState {
+        let mut script_state = reload::ScriptState::new();
+        script_state.add_voice(
+            voice_id,
+            crate::traits::VoiceConfig::new("target", synthdef, group),
+        );
+        script_state
+    }
+
+    #[tokio::test]
+    async fn declared_in_autofeeds_from_parent_group_when_unrouted() {
+        let runtime = Runtime::new(MockBackend);
+        let voice_id = VoiceId::new(1);
+        let group_id = GroupId::new(7);
+        add_group(&runtime, group_id).await;
+        register_input_synthdef(
+            &runtime,
+            "stereo_fx",
+            vec![vibelang_dsp::InputPort::ar("in", 2)],
+        )
+        .await;
+
+        let routes = runtime
+            .effective_input_routes(&script_state_with_voice(voice_id, "stereo_fx", group_id))
+            .await;
+
+        assert_eq!(
+            routes.get(&(voice_id, "in".to_string())),
+            Some(&vec![InputRouteSrc::Group(group_id)])
+        );
+    }
+
+    #[tokio::test]
+    async fn declared_in_explicit_route_overrides_autofeed() {
+        let runtime = Runtime::new(MockBackend);
+        let target = VoiceId::new(1);
+        let source = VoiceId::new(2);
+        let group_id = GroupId::new(7);
+        let explicit_src = InputRouteSrc::Voice(source, "out".to_string());
+        add_group(&runtime, group_id).await;
+        register_input_synthdef(
+            &runtime,
+            "stereo_fx",
+            vec![vibelang_dsp::InputPort::ar("in", 2)],
+        )
+        .await;
+        let mut script_state = script_state_with_voice(target, "stereo_fx", group_id);
+        script_state.set_input_route(target, "in", explicit_src.clone());
+
+        let routes = runtime.effective_input_routes(&script_state).await;
+
+        assert_eq!(
+            routes.get(&(target, "in".to_string())),
+            Some(&vec![explicit_src])
+        );
+    }
+
+    #[tokio::test]
+    async fn declared_in_disconnect_clears_autofeed_and_input_is_silent() {
+        let runtime = Runtime::new(MockBackend);
+        let voice_id = VoiceId::new(1);
+        let group_id = GroupId::new(7);
+        add_group(&runtime, group_id).await;
+        register_input_synthdef(
+            &runtime,
+            "stereo_fx",
+            vec![vibelang_dsp::InputPort::ar("in", 2)],
+        )
+        .await;
+        let mut script_state = script_state_with_voice(voice_id, "stereo_fx", group_id);
+        script_state.set_input_route(voice_id, "in", InputRouteSrc::Silent);
+
+        let routes = runtime.effective_input_routes(&script_state).await;
+
+        assert_eq!(
+            routes.get(&(voice_id, "in".to_string())),
+            Some(&vec![InputRouteSrc::Silent])
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn declared_mono_in_does_not_autofeed_from_stereo_group_logs_warning() {
+        let (captured, _guard) = install_tracing_capture();
+        let runtime = Runtime::new(MockBackend);
+        let voice_id = VoiceId::new(1);
+        let group_id = GroupId::new(7);
+        add_group(&runtime, group_id).await;
+        register_input_synthdef(
+            &runtime,
+            "mono_fx",
+            vec![vibelang_dsp::InputPort::ar("in", 1)],
+        )
+        .await;
+
+        let routes = runtime
+            .effective_input_routes(&script_state_with_voice(voice_id, "mono_fx", group_id))
+            .await;
+
+        assert_eq!(
+            routes.get(&(voice_id, "in".to_string())),
+            Some(&vec![InputRouteSrc::Silent])
+        );
+        assert!(
+            captured.lines().iter().any(|line| {
+                line.contains("Named input 'in'")
+                    && line.contains("mono")
+                    && line.contains("leaving input silent")
+            }),
+            "expected mono autofeed warning, got {:?}",
+            captured.lines()
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn declared_mono_in_with_explicit_route_skips_autofeed_warning() {
+        let (captured, _guard) = install_tracing_capture();
+        let runtime = Runtime::new(MockBackend);
+        let target = VoiceId::new(1);
+        let source = VoiceId::new(2);
+        let group_id = GroupId::new(7);
+        let explicit_src = InputRouteSrc::Voice(source, "out".to_string());
+        add_group(&runtime, group_id).await;
+        register_input_synthdef(
+            &runtime,
+            "mono_fx",
+            vec![vibelang_dsp::InputPort::ar("in", 1)],
+        )
+        .await;
+        let mut script_state = script_state_with_voice(target, "mono_fx", group_id);
+        script_state.set_input_route(target, "in", explicit_src.clone());
+
+        let routes = runtime.effective_input_routes(&script_state).await;
+
+        assert_eq!(
+            routes.get(&(target, "in".to_string())),
+            Some(&vec![explicit_src])
+        );
+        assert!(
+            !captured
+                .lines()
+                .iter()
+                .any(|line| line.contains("Named input 'in'")),
+            "explicit mono input route should not log autofeed warning: {:?}",
+            captured.lines()
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn apply_reload_route_finalize_error_aborts_without_clean_complete_log() {
+        let (captured, _guard) = install_tracing_capture();
+        let mut runtime = Runtime::new(MockBackend);
+        let voice_id = VoiceId::new(1);
+        let group_id = GroupId::new(7);
+
+        {
+            let mut state = runtime.state.write().await;
+            state.synthdefs.insert("kr_src".to_string());
+            state.synthdef_outputs.insert(
+                "kr_src".to_string(),
+                vec![vibelang_dsp::OutputPort::kr("env", 1)],
+            );
+        }
+
+        let mut script_state = reload::ScriptState::new();
+        script_state.add_group(
+            group_id,
+            reload::GroupConfig {
+                name: "mods".to_string(),
+                ..Default::default()
+            },
+        );
+        script_state.add_voice(
+            voice_id,
+            crate::traits::VoiceConfig::new("bad_mod", "kr_src", group_id),
+        );
+        script_state.set_route(voice_id, "env", RouteDest::Group(group_id));
+
+        let err = runtime
+            .apply_reload(script_state)
+            .await
+            .expect_err("kr-to-group route must abort reload");
+
+        assert!(err.to_string().contains("kr-rate"), "err = {err}");
+        assert!(
+            runtime.state.read().await.current_routes.is_empty(),
+            "failed route reload must not advance current_routes"
+        );
+        let lines = captured.lines();
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("routes.finalize failed") && line.contains("aborting")),
+            "expected abort log, got {lines:?}"
+        );
+        assert!(
+            !lines.iter().any(|line| line.contains("Reload: complete")),
+            "failed route reload must not log clean completion: {lines:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn hot_reload_toggle_renaming_port_to_and_from_in_updates_autofeed() {
+        let runtime = Runtime::new(MockBackend);
+        let voice_id = VoiceId::new(1);
+        let group_id = GroupId::new(7);
+        add_group(&runtime, group_id).await;
+        register_input_synthdef(
+            &runtime,
+            "reload_fx",
+            vec![vibelang_dsp::InputPort::ar("other", 2)],
+        )
+        .await;
+        let script_state = script_state_with_voice(voice_id, "reload_fx", group_id);
+
+        let other_routes = runtime.effective_input_routes(&script_state).await;
+        assert_eq!(
+            other_routes.get(&(voice_id, "other".to_string())),
+            Some(&vec![InputRouteSrc::Silent])
+        );
+        assert!(!other_routes.contains_key(&(voice_id, "in".to_string())));
+
+        register_input_synthdef(
+            &runtime,
+            "reload_fx",
+            vec![vibelang_dsp::InputPort::ar("in", 2)],
+        )
+        .await;
+        let in_routes = runtime.effective_input_routes(&script_state).await;
+        assert_eq!(
+            in_routes.get(&(voice_id, "in".to_string())),
+            Some(&vec![InputRouteSrc::Group(group_id)])
+        );
+        assert!(!in_routes.contains_key(&(voice_id, "other".to_string())));
+
+        register_input_synthdef(
+            &runtime,
+            "reload_fx",
+            vec![vibelang_dsp::InputPort::ar("other", 2)],
+        )
+        .await;
+        let renamed_away_routes = runtime.effective_input_routes(&script_state).await;
+        assert_eq!(
+            renamed_away_routes.get(&(voice_id, "other".to_string())),
+            Some(&vec![InputRouteSrc::Silent])
+        );
+        assert!(!renamed_away_routes.contains_key(&(voice_id, "in".to_string())));
+    }
+
+    #[tokio::test]
+    async fn test_runtime_creation() {
+        let runtime = Runtime::new(MockBackend);
+        assert!(!runtime.transport.is_playing().await);
+    }
+
+    #[tokio::test]
+    async fn test_runtime_handle() {
+        let runtime = Runtime::new(MockBackend);
+        let handle = runtime.handle();
+
+        // Can send messages
+        handle
+            .send(Message::Transport(TransportMessage::SetTempo {
+                bpm: 140.0,
+            }))
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_runtime_tick() {
+        let mut runtime = Runtime::new(MockBackend);
+
+        // Send a message
+        runtime
+            .send(Message::Transport(TransportMessage::SetTempo {
+                bpm: 140.0,
+            }))
+            .await
+            .unwrap();
+
+        // Tick to process it
+        runtime.tick().await;
+
+        // Tempo should be updated
+        let state = runtime.state.read().await;
+        assert!((state.tempo - 140.0).abs() < 0.001);
+    }
+
+    // =========================================================================
+    // Integration Tests
+    // =========================================================================
+
+    #[tokio::test]
+    async fn test_group_creation_and_deletion() {
+        use crate::message::GroupMessage;
+        use crate::types::GroupId;
+
+        let mut runtime = Runtime::new(MockBackend);
+
+        // Create a group
+        runtime
+            .send(
+                GroupMessage::Create {
+                    id: GroupId::new(1),
+                    name: "test_group".to_string(),
+                    parent: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Verify group exists
+        {
+            let state = runtime.state.read().await;
+            assert!(state.groups.contains_key(&GroupId::new(1)));
+        }
+
+        // Delete the group
+        runtime
+            .send(
+                GroupMessage::Delete {
+                    id: GroupId::new(1),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Verify group is gone
+        {
+            let state = runtime.state.read().await;
+            assert!(!state.groups.contains_key(&GroupId::new(1)));
+        }
+    }
+
+    #[tokio::test]
+    async fn test_voice_creation_and_triggering() {
+        use crate::message::{GroupMessage, SynthDefMessage, VoiceMessage};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+
+        let mut runtime = Runtime::new(MockBackend);
+
+        // First register the synthdef
+        runtime
+            .send(
+                SynthDefMessage::Load {
+                    name: "simple_sine".to_string(),
+                    data: vec![],
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Create a group
+        runtime
+            .send(
+                GroupMessage::Create {
+                    id: GroupId::new(1),
+                    name: "test_group".to_string(),
+                    parent: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Create a voice
+        let config = VoiceConfig::new("test_voice", "simple_sine", GroupId::new(1));
+        runtime
+            .send(
+                VoiceMessage::Create {
+                    id: VoiceId::new(1),
+                    config: Box::new(config),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Verify voice exists
+        {
+            let state = runtime.state.read().await;
+            assert!(state.voices.contains_key(&VoiceId::new(1)));
+        }
+
+        // Trigger the voice
+        runtime
+            .send(
+                VoiceMessage::Trigger {
+                    id: VoiceId::new(1),
+                    params: ParamMap::new(),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Delete voice
+        runtime
+            .send(
+                VoiceMessage::Delete {
+                    id: VoiceId::new(1),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+    }
+
+    #[tokio::test]
+    async fn test_transport_start_stop() {
+        let mut runtime = Runtime::new(MockBackend);
+
+        // Start transport
+        runtime.send(TransportMessage::Start.into()).await.unwrap();
+        runtime.tick().await;
+
+        assert!(runtime.transport.is_playing().await);
+
+        // Stop transport
+        runtime.send(TransportMessage::Stop.into()).await.unwrap();
+        runtime.tick().await;
+
+        assert!(!runtime.transport.is_playing().await);
+    }
+
+    #[tokio::test]
+    async fn test_tempo_change() {
+        let mut runtime = Runtime::new(MockBackend);
+
+        // Change tempo
+        runtime
+            .send(TransportMessage::SetTempo { bpm: 180.0 }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let tempo = runtime.transport.tempo().await;
+        assert!((tempo - 180.0).abs() < 0.001);
+    }
+
+    #[tokio::test]
+    async fn test_nested_groups() {
+        use crate::message::GroupMessage;
+        use crate::types::GroupId;
+
+        let mut runtime = Runtime::new(MockBackend);
+
+        // Create parent group
+        runtime
+            .send(
+                GroupMessage::Create {
+                    id: GroupId::new(1),
+                    name: "test_group".to_string(),
+                    parent: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Create child group
+        runtime
+            .send(
+                GroupMessage::Create {
+                    id: GroupId::new(2),
+                    name: "child_group".to_string(),
+                    parent: Some(GroupId::new(1)),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Verify both exist with correct parent relationship
+        {
+            let state = runtime.state.read().await;
+            assert!(state.groups.contains_key(&GroupId::new(1)));
+            assert!(state.groups.contains_key(&GroupId::new(2)));
+
+            let child = state.groups.get(&GroupId::new(2)).unwrap();
+            assert_eq!(child.parent, Some(GroupId::new(1)));
+        }
+    }
+
+    #[tokio::test]
+    async fn test_pattern_lifecycle() {
+        use crate::message::{GroupMessage, PatternMessage, SynthDefMessage, VoiceMessage};
+        use crate::traits::{PatternConfig, VoiceConfig};
+        use crate::types::{Beat, GroupId, PatternId, VoiceId};
+
+        let mut runtime = Runtime::new(MockBackend);
+
+        // First register the synthdef
+        runtime
+            .send(
+                SynthDefMessage::Load {
+                    name: "test".to_string(),
+                    data: vec![],
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Setup: create group and voice
+        runtime
+            .send(
+                GroupMessage::Create {
+                    id: GroupId::new(1),
+                    name: "test_group".to_string(),
+                    parent: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime
+            .send(
+                VoiceMessage::Create {
+                    id: VoiceId::new(1),
+                    config: Box::new(VoiceConfig::new("test_voice", "test", GroupId::new(1))),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Create pattern
+        let config = PatternConfig::new("test_pattern", VoiceId::new(1), Beat::from_f64(4.0));
+        runtime
+            .send(
+                PatternMessage::Create {
+                    id: PatternId::new(1),
+                    config,
+                    owner: crate::state::PatternOwner::Script,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Verify pattern exists
+        {
+            let state = runtime.state.read().await;
+            assert!(state.patterns.contains_key(&PatternId::new(1)));
+        }
+
+        // Start pattern
+        runtime
+            .send(
+                PatternMessage::Start {
+                    id: PatternId::new(1),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Stop pattern
+        runtime
+            .send(
+                PatternMessage::Stop {
+                    id: PatternId::new(1),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Delete pattern
+        runtime
+            .send(
+                PatternMessage::Delete {
+                    id: PatternId::new(1),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        {
+            let state = runtime.state.read().await;
+            assert!(!state.patterns.contains_key(&PatternId::new(1)));
+        }
+    }
+
+    #[tokio::test]
+    async fn test_handle_clone() {
+        let runtime = Runtime::new(MockBackend);
+        let handle1 = runtime.handle();
+        let handle2 = handle1.clone();
+
+        // Both handles should work
+        handle1
+            .send(TransportMessage::SetTempo { bpm: 120.0 }.into())
+            .await
+            .unwrap();
+        handle2
+            .send(TransportMessage::SetTempo { bpm: 130.0 }.into())
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_try_send() {
+        let runtime = Runtime::new(MockBackend);
+        let handle = runtime.handle();
+
+        // try_send should work when channel has space
+        handle.try_send(TransportMessage::Start.into()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_state_access() {
+        let runtime = Runtime::new(MockBackend);
+
+        // Should be able to read state
+        let state = runtime.state().read().await;
+        assert_eq!(state.tempo, 120.0); // Default tempo
+    }
+
+    #[tokio::test]
+    async fn test_backend_access() {
+        let runtime = Runtime::new(MockBackend);
+
+        // Should be able to access backend
+        let _backend = runtime.backend();
+    }
+
+    #[tokio::test]
+    async fn test_group_solo() {
+        use crate::message::GroupMessage;
+        use crate::types::GroupId;
+
+        let mut runtime = Runtime::new(MockBackend);
+
+        // Create two groups
+        runtime
+            .send(
+                GroupMessage::Create {
+                    id: GroupId::new(1),
+                    name: "test_group".to_string(),
+                    parent: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime
+            .send(
+                GroupMessage::Create {
+                    id: GroupId::new(2),
+                    name: "test_group2".to_string(),
+                    parent: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Solo group 1
+        runtime
+            .send(
+                GroupMessage::Solo {
+                    id: GroupId::new(1),
+                    solo: true,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Verify group 1 is soloed
+        {
+            let state = runtime.state.read().await;
+            let group1 = state.groups.get(&GroupId::new(1)).unwrap();
+            let group2 = state.groups.get(&GroupId::new(2)).unwrap();
+            assert!(group1.soloed);
+            assert!(!group2.soloed);
+        }
+
+        // Unsolo group 1
+        runtime
+            .send(
+                GroupMessage::Solo {
+                    id: GroupId::new(1),
+                    solo: false,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Verify no groups are soloed
+        {
+            let state = runtime.state.read().await;
+            let group1 = state.groups.get(&GroupId::new(1)).unwrap();
+            assert!(!group1.soloed);
+        }
+    }
+
+    #[tokio::test]
+    async fn test_group_mute() {
+        use crate::message::GroupMessage;
+        use crate::types::GroupId;
+
+        let mut runtime = Runtime::new(MockBackend);
+
+        // Create a group
+        runtime
+            .send(
+                GroupMessage::Create {
+                    id: GroupId::new(1),
+                    name: "test_group".to_string(),
+                    parent: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Mute the group
+        runtime
+            .send(
+                GroupMessage::Mute {
+                    id: GroupId::new(1),
+                    muted: true,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Verify group is muted
+        {
+            let state = runtime.state.read().await;
+            let group = state.groups.get(&GroupId::new(1)).unwrap();
+            assert!(group.muted);
+        }
+
+        // Unmute the group
+        runtime
+            .send(
+                GroupMessage::Mute {
+                    id: GroupId::new(1),
+                    muted: false,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Verify group is unmuted
+        {
+            let state = runtime.state.read().await;
+            let group = state.groups.get(&GroupId::new(1)).unwrap();
+            assert!(!group.muted);
+        }
+    }
+
+    #[tokio::test]
+    async fn test_reload_creates_groups() {
+        use crate::message::ReloadMessage;
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::types::GroupId;
+
+        let mut runtime = Runtime::new(MockBackend);
+
+        // Create a ScriptState with a new group
+        let mut new_state = ScriptState::new().with_tempo(140.0);
+        new_state.add_group(GroupId::new(1), GroupConfig::default());
+
+        // Send reload message
+        runtime
+            .send(ReloadMessage::Apply { state: new_state }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Verify tempo changed
+        let tempo = runtime.transport.tempo().await;
+        assert!((tempo - 140.0).abs() < 0.001);
+
+        // Verify group was created
+        {
+            let state = runtime.state.read().await;
+            assert!(state.groups.contains_key(&GroupId::new(1)));
+        }
+    }
+
+    #[tokio::test]
+    async fn test_reload_updates_group_params() {
+        use crate::message::{GroupMessage, ReloadMessage};
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::types::{GroupId, ParamMap};
+
+        let mut runtime = Runtime::new(MockBackend);
+
+        // First create a group normally
+        runtime
+            .send(
+                GroupMessage::Create {
+                    id: GroupId::new(1),
+                    name: "test_group".to_string(),
+                    parent: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Now reload with updated params
+        let mut new_state = ScriptState::new();
+        let mut params = ParamMap::new();
+        params.insert("amp".to_string(), 0.5);
+        new_state.add_group(
+            GroupId::new(1),
+            GroupConfig {
+                name: "test".to_string(),
+                parent: None,
+                params,
+                effects: Vec::new(),
+                muted: false,
+                soloed: false,
+                output_bus: None,
+                output_channels: None,
+            },
+        );
+
+        runtime
+            .send(ReloadMessage::Apply { state: new_state }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Verify group still exists and params were updated
+        {
+            let state = runtime.state.read().await;
+            let group = state.groups.get(&GroupId::new(1)).unwrap();
+            assert_eq!(group.params.get("amp"), Some(&0.5));
+        }
+    }
+
+    #[tokio::test]
+    async fn test_reload_deletes_groups() {
+        use crate::message::{GroupMessage, ReloadMessage};
+        use crate::reload::ScriptState;
+        use crate::types::GroupId;
+
+        let mut runtime = Runtime::new(MockBackend);
+
+        // First create a group
+        runtime
+            .send(
+                GroupMessage::Create {
+                    id: GroupId::new(1),
+                    name: "test_group".to_string(),
+                    parent: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Verify group exists
+        {
+            let state = runtime.state.read().await;
+            assert!(state.groups.contains_key(&GroupId::new(1)));
+        }
+
+        // Reload with empty state (group should be deleted)
+        let new_state = ScriptState::new();
+        runtime
+            .send(ReloadMessage::Apply { state: new_state }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Verify group was deleted
+        {
+            let state = runtime.state.read().await;
+            assert!(!state.groups.contains_key(&GroupId::new(1)));
+        }
+    }
+
+    #[tokio::test]
+    async fn test_reload_no_changes() {
+        use crate::message::ReloadMessage;
+        use crate::reload::ScriptState;
+
+        let mut runtime = Runtime::new(MockBackend);
+
+        // Reload with default state (should be no-op)
+        let new_state = ScriptState::new(); // Default tempo 120
+        runtime
+            .send(ReloadMessage::Apply { state: new_state }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Verify tempo is still 120 (default)
+        let tempo = runtime.transport.tempo().await;
+        assert!((tempo - 120.0).abs() < 0.001);
+    }
+
+    #[tokio::test]
+    async fn apply_reload_preserves_looper_owned_pattern_on_unrelated_script_change() {
+        use crate::reload::ScriptState;
+        use crate::state::{MelodyState, PatternOwner, PatternState};
+        use crate::traits::{MelodyConfig, NoteEvent, PatternConfig};
+        use crate::types::{MelodyId, PatternId};
+
+        let looper_pattern_id = PatternId::new(101);
+        let melody_id = MelodyId::new(202);
+        let mut runtime = Runtime::new(MockBackend);
+
+        let looper_config =
+            PatternConfig::without_voice("__looper_1_1", crate::types::Beat::from_f64(4.0));
+        let mut looper_pattern =
+            PatternState::with_owner(looper_pattern_id, looper_config, PatternOwner::Looper);
+        looper_pattern.playing = true;
+
+        let original_melody =
+            MelodyConfig::without_voice("script_melody", crate::types::Beat::from_f64(4.0))
+                .with_note(NoteEvent::quarter(0.0, 60, 0.8));
+        {
+            let mut state = runtime.state.write().await;
+            state.patterns.insert(looper_pattern_id, looper_pattern);
+            state
+                .melodies
+                .insert(melody_id, MelodyState::new(melody_id, original_melody));
+        }
+
+        let mut new_state = ScriptState::new();
+        let edited_melody =
+            MelodyConfig::without_voice("script_melody", crate::types::Beat::from_f64(4.0))
+                .with_note(NoteEvent::quarter(0.0, 64, 0.8));
+        new_state.add_melody(melody_id, edited_melody);
+
+        runtime.apply_reload(new_state).await.unwrap();
+
+        let state = runtime.state.read().await;
+        let looper_pattern = state
+            .patterns
+            .get(&looper_pattern_id)
+            .expect("looper-owned pattern should survive reload");
+        assert_eq!(looper_pattern.owner, PatternOwner::Looper);
+        assert!(looper_pattern.playing);
+    }
+
+    #[tokio::test]
+    #[cfg(feature = "midi")]
+    async fn looper_only_reload_reaches_midi_route_reconciliation_phase() {
+        use crate::reload::{LooperConfig, ScriptState};
+        use crate::types::{MidiDeviceId, VoiceId};
+
+        let mut runtime = Runtime::new(MockBackend);
+        let mut old_state = ScriptState::new();
+        old_state.loopers.push(LooperConfig {
+            device_id: MidiDeviceId::new(1),
+            voice_id: VoiceId::new(1),
+            channel: Some(0),
+            silence_bars: 1.0,
+            quantize_beats: 0.0,
+        });
+        runtime.midi.mark_script_routes_applied(&old_state);
+
+        let mut new_state = ScriptState::new();
+        new_state.loopers.push(LooperConfig {
+            device_id: MidiDeviceId::new(1),
+            voice_id: VoiceId::new(1),
+            channel: Some(1),
+            silence_bars: 1.0,
+            quantize_beats: 0.0,
+        });
+
+        assert!(runtime.midi.script_routes_changed(&new_state));
+
+        runtime.apply_reload(new_state.clone()).await.unwrap();
+
+        assert!(
+            !runtime.midi.script_routes_changed(&new_state),
+            "looper-only reload must not early-return before MIDI route reconciliation"
+        );
+    }
+
+    // =========================================================================
+    // Multi-output Story 7: post-mix invariant tests
+    //
+    // These tests pin the SC tree spawn order during apply_reload:
+    //   voices' synth nodes (Head)
+    //     -> routes' mixer synths (RoutesHandler::finalize)
+    //     -> group's effect chain (EffectsHandler::add)
+    //     -> group bus (link synth created by GroupsHandler::finalize)
+    //     -> main bus
+    //
+    // The runtime must invoke `effects.add` strictly *after* `routes.finalize`
+    // so that an effect's `In.ar(group_audio_bus)` reads the post-sum signal
+    // that the route mixers have just deposited on the bus.
+    // =========================================================================
+
+    /// Recording backend used by the Story 7 finalize-ordering tests.
+    ///
+    /// Captures every `create_synth` call in invocation order along with the
+    /// synthdef name, target node, add action, and `in_bus`/`out_bus`/
+    /// `__fx_bus_in` params (the routing-relevant ones). Tests assert against
+    /// this transcript to prove the post-mix invariant.
+    struct RecordingBackend {
+        create_synth_log: std::sync::Mutex<Vec<RecordedSynth>>,
+        create_group_log: std::sync::Mutex<Vec<NodeId>>,
+        free_node_log: std::sync::Mutex<Vec<NodeId>>,
+        map_param_log: std::sync::Mutex<Vec<RecordedMap>>,
+        /// Unified create/free event stream — preserves ordering across both
+        /// op kinds so reload-reconciler tests can resolve "what is alive at
+        /// node N after free+respawn" even when the ID pool recycles a freed
+        /// id back into the next create.
+        events: std::sync::Mutex<Vec<BackendEvent>>,
+        fail_create_group: std::sync::atomic::AtomicBool,
+        load_buffer_log: std::sync::Mutex<Vec<BufferId>>,
+        free_buffer_log: std::sync::Mutex<Vec<BufferId>>,
+        load_mode: std::sync::atomic::AtomicU8,
+        loads_started: std::sync::atomic::AtomicU32,
+        load_release: tokio::sync::Notify,
+        sync_mode: std::sync::atomic::AtomicU8,
+        sync_release: tokio::sync::Notify,
+    }
+
+    #[derive(Clone, Debug)]
+    #[allow(dead_code)]
+    enum BackendEvent {
+        Create {
+            def: String,
+            node: NodeId,
+            link_outbus: Option<f32>,
+        },
+        Free {
+            node: NodeId,
+        },
+    }
+
+    #[derive(Clone, Debug)]
+    #[allow(dead_code)]
+    struct RecordedSynth {
+        def: String,
+        node: NodeId,
+        target: NodeId,
+        action: AddAction,
+        in_bus: Option<f32>,
+        out_bus: Option<f32>,
+        fx_bus_in: Option<f32>,
+        fx_bus_out: Option<f32>,
+        /// `outbus` param from `system_link_audio*` synths (no underscore).
+        link_outbus: Option<f32>,
+        params: ParamMap,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    struct RecordedMap {
+        node: NodeId,
+        param: String,
+        bus: u32,
+    }
+
+    impl RecordingBackend {
+        fn new() -> Self {
+            Self {
+                create_synth_log: std::sync::Mutex::new(Vec::new()),
+                create_group_log: std::sync::Mutex::new(Vec::new()),
+                free_node_log: std::sync::Mutex::new(Vec::new()),
+                map_param_log: std::sync::Mutex::new(Vec::new()),
+                events: std::sync::Mutex::new(Vec::new()),
+                fail_create_group: std::sync::atomic::AtomicBool::new(false),
+                load_buffer_log: std::sync::Mutex::new(Vec::new()),
+                free_buffer_log: std::sync::Mutex::new(Vec::new()),
+                load_mode: std::sync::atomic::AtomicU8::new(0),
+                loads_started: std::sync::atomic::AtomicU32::new(0),
+                load_release: tokio::sync::Notify::new(),
+                sync_mode: std::sync::atomic::AtomicU8::new(0),
+                sync_release: tokio::sync::Notify::new(),
+            }
+        }
+
+        fn synths(&self) -> Vec<RecordedSynth> {
+            self.create_synth_log.lock().unwrap().clone()
+        }
+
+        fn maps(&self) -> Vec<RecordedMap> {
+            self.map_param_log.lock().unwrap().clone()
+        }
+
+        fn created_groups(&self) -> Vec<NodeId> {
+            self.create_group_log.lock().unwrap().clone()
+        }
+
+        /// Link synths (`system_link_audio*`) that are still alive — i.e. the
+        /// most recent op for each node id is a `Create`. Walks the unified
+        /// event log so it stays correct across IDPool reuse (free + alloc
+        /// can return the same id, and we still want to see the surviving
+        /// synth attributed to the latest spawn).
+        fn alive_link_synths(&self) -> Vec<(String, NodeId, Option<f32>)> {
+            use std::collections::HashMap;
+            let events = self.events.lock().unwrap();
+            // Map node_id -> latest create attributes, cleared on Free.
+            let mut latest: HashMap<NodeId, (String, Option<f32>)> = HashMap::new();
+            for ev in events.iter() {
+                match ev {
+                    BackendEvent::Create {
+                        def,
+                        node,
+                        link_outbus,
+                    } => {
+                        if def.starts_with("system_link_audio") {
+                            latest.insert(*node, (def.clone(), *link_outbus));
+                        }
+                    }
+                    BackendEvent::Free { node } => {
+                        latest.remove(node);
+                    }
+                }
+            }
+            let mut alive: Vec<_> = latest
+                .into_iter()
+                .map(|(n, (def, outbus))| (def, n, outbus))
+                .collect();
+            alive.sort_by_key(|(_, n, _)| n.0);
+            alive
+        }
+
+        fn alive_synths(&self) -> Vec<(String, NodeId)> {
+            use std::collections::HashMap;
+            let events = self.events.lock().unwrap();
+            let mut latest: HashMap<NodeId, String> = HashMap::new();
+            for ev in events.iter() {
+                match ev {
+                    BackendEvent::Create { def, node, .. } => {
+                        latest.insert(*node, def.clone());
+                    }
+                    BackendEvent::Free { node } => {
+                        latest.remove(node);
+                    }
+                }
+            }
+            let mut alive: Vec<_> = latest.into_iter().map(|(node, def)| (def, node)).collect();
+            alive.sort_by_key(|(_, node)| node.0);
+            alive
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+    #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+    impl Backend for RecordingBackend {
+        type Error = MockError;
+
+        async fn load_synthdef(
+            &self,
+            _name: &str,
+            _data: &[u8],
+        ) -> std::result::Result<(), Self::Error> {
+            Ok(())
+        }
+
+        async fn create_synth(
+            &self,
+            def: &str,
+            node: NodeId,
+            target: NodeId,
+            action: AddAction,
+            params: &ParamMap,
+        ) -> std::result::Result<(), Self::Error> {
+            let link_outbus = params.get("outbus").copied();
+            self.create_synth_log.lock().unwrap().push(RecordedSynth {
+                def: def.to_string(),
+                node,
+                target,
+                action,
+                in_bus: params.get("in_bus").copied(),
+                out_bus: params.get("out_bus").copied(),
+                fx_bus_in: params.get("__fx_bus_in").copied(),
+                fx_bus_out: params.get("__fx_bus_out").copied(),
+                link_outbus,
+                params: params.clone(),
+            });
+            self.events.lock().unwrap().push(BackendEvent::Create {
+                def: def.to_string(),
+                node,
+                link_outbus,
+            });
+            Ok(())
+        }
+
+        async fn create_group(
+            &self,
+            node: NodeId,
+            _target: NodeId,
+            _action: AddAction,
+        ) -> std::result::Result<(), Self::Error> {
+            if self
+                .fail_create_group
+                .load(std::sync::atomic::Ordering::SeqCst)
+            {
+                return Err(MockError);
+            }
+            self.create_group_log.lock().unwrap().push(node);
+            Ok(())
+        }
+
+        async fn free_node(&self, node: NodeId) -> std::result::Result<(), Self::Error> {
+            self.free_node_log.lock().unwrap().push(node);
+            self.events
+                .lock()
+                .unwrap()
+                .push(BackendEvent::Free { node });
+            Ok(())
+        }
+
+        async fn run_node(
+            &self,
+            _node: NodeId,
+            _running: bool,
+        ) -> std::result::Result<(), Self::Error> {
+            Ok(())
+        }
+
+        async fn set_param(
+            &self,
+            _node: NodeId,
+            _param: &str,
+            _value: f32,
+        ) -> std::result::Result<(), Self::Error> {
+            Ok(())
+        }
+
+        async fn map_param_to_bus(
+            &self,
+            node: NodeId,
+            param: &str,
+            bus: u32,
+        ) -> std::result::Result<(), Self::Error> {
+            self.map_param_log.lock().unwrap().push(RecordedMap {
+                node,
+                param: param.to_string(),
+                bus,
+            });
+            Ok(())
+        }
+
+        async fn load_buffer(
+            &self,
+            id: BufferId,
+            _path: &Path,
+        ) -> std::result::Result<BufferInfo, Self::Error> {
+            self.load_buffer_log.lock().unwrap().push(id);
+            self.loads_started
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            match self.load_mode.load(std::sync::atomic::Ordering::SeqCst) {
+                0 => {}
+                1 => return Err(MockError),
+                2 => self.load_release.notified().await,
+                mode => panic!("unsupported test load mode {mode}"),
+            }
+            Ok(BufferInfo {
+                frames: 44100,
+                channels: 2,
+                sample_rate: 44100.0,
+            })
+        }
+
+        async fn alloc_buffer(
+            &self,
+            _id: BufferId,
+            frames: u32,
+            channels: u16,
+        ) -> std::result::Result<BufferInfo, Self::Error> {
+            Ok(BufferInfo {
+                frames,
+                channels,
+                sample_rate: 44100.0,
+            })
+        }
+
+        async fn write_buffer(
+            &self,
+            _id: BufferId,
+            _path: &Path,
+        ) -> std::result::Result<(), Self::Error> {
+            Ok(())
+        }
+
+        async fn free_buffer(&self, id: BufferId) -> std::result::Result<(), Self::Error> {
+            self.free_buffer_log.lock().unwrap().push(id);
+            Ok(())
+        }
+
+        fn current_time(&self) -> Instant {
+            Instant::now()
+        }
+
+        async fn sync(&self) -> std::result::Result<(), Self::Error> {
+            match self.sync_mode.load(std::sync::atomic::Ordering::SeqCst) {
+                0 => Ok(()),
+                1 => Err(MockError),
+                2 => std::future::pending().await,
+                3 => {
+                    self.sync_release.notified().await;
+                    Ok(())
+                }
+                mode => panic!("unsupported test sync mode {mode}"),
+            }
+        }
+    }
+
+    /// Pre-register a synthdef name with explicit OutputPort descriptors so
+    /// that the voice handler allocates one audio bus per port.
+    async fn register_voice_synthdef(
+        runtime: &Runtime<RecordingBackend>,
+        name: &str,
+        ports: Vec<vibelang_dsp::OutputPort>,
+    ) {
+        vibelang_dsp::register_synthdef_outputs(name.to_string(), ports.clone());
+        let mut state = runtime.state.write().await;
+        state.synthdefs.insert(name.to_string());
+        state.synthdef_outputs.insert(name.to_string(), ports);
+    }
+
+    /// Pre-register an effect synthdef name (no port descriptors needed).
+    async fn register_effect_synthdef(runtime: &Runtime<RecordingBackend>, name: &str) {
+        runtime
+            .state
+            .write()
+            .await
+            .synthdefs
+            .insert(name.to_string());
+    }
+
+    #[tokio::test]
+    async fn apply_reload_source_first_set_param_routes_emit_live_n_map() {
+        use crate::handlers::{ParamRouteTarget, RouteDest};
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+        use vibelang_dsp::{OutputPort, PortRate};
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        let source_synth = "mixed_audio_cv_source";
+        let target_synth = "param_target";
+        register_voice_synthdef(
+            &runtime,
+            source_synth,
+            vec![
+                OutputPort {
+                    name: "audio".to_string(),
+                    channels: 2,
+                    rate: PortRate::Ar,
+                },
+                OutputPort {
+                    name: "env".to_string(),
+                    channels: 1,
+                    rate: PortRate::Kr,
+                },
+                OutputPort {
+                    name: "dummy".to_string(),
+                    channels: 1,
+                    rate: PortRate::Kr,
+                },
+            ],
+        )
+        .await;
+        register_voice_synthdef(
+            &runtime,
+            target_synth,
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: PortRate::Ar,
+            }],
+        )
+        .await;
+
+        let group = GroupId::new(1);
+        let src = VoiceId::new(10);
+        let target_a = VoiceId::new(20);
+        let target_b = VoiceId::new(21);
+
+        let mut base = ScriptState::new();
+        base.add_group(group, GroupConfig::default());
+        base.add_voice(src, VoiceConfig::new("src", source_synth, group));
+        base.add_voice(target_a, VoiceConfig::new("target_a", target_synth, group));
+        base.add_voice(target_b, VoiceConfig::new("target_b", target_synth, group));
+        base.set_route(src, "audio", RouteDest::Group(group));
+        base.set_route(src, "dummy", RouteDest::Muted);
+
+        runtime.apply_reload(base.clone()).await.unwrap();
+
+        let mut routed = base;
+        routed
+            .add_param_route(
+                ParamRouteKind::Set,
+                src,
+                "env",
+                ParamRouteTarget::Voice(target_a),
+                "cutoff",
+            )
+            .unwrap();
+        routed
+            .add_param_route(
+                ParamRouteKind::Set,
+                src,
+                "env",
+                ParamRouteTarget::Voice(target_b),
+                "pitch",
+            )
+            .unwrap();
+        routed.running_voices.insert(target_a);
+        routed.running_voices.insert(target_b);
+
+        runtime.apply_reload(routed).await.unwrap();
+
+        let state = runtime.state.read().await;
+        let target_a_node = state.voices.get(&target_a).unwrap().active_nodes[0];
+        let target_b_node = state.voices.get(&target_b).unwrap().active_nodes[0];
+        let bus_a = state
+            .param_summers
+            .get(&(ParamRouteTarget::Voice(target_a), "cutoff".to_string()))
+            .expect("source-first SET route should create target_a summer")
+            .bus
+            .raw();
+        let bus_b = state
+            .param_summers
+            .get(&(ParamRouteTarget::Voice(target_b), "pitch".to_string()))
+            .expect("source-first SET fan-out should create target_b summer")
+            .bus
+            .raw();
+        drop(state);
+
+        let maps = runtime.backend.maps();
+        assert!(maps.contains(&RecordedMap {
+            node: target_a_node,
+            param: "cutoff".to_string(),
+            bus: bus_a,
+        }));
+        assert!(maps.contains(&RecordedMap {
+            node: target_b_node,
+            param: "pitch".to_string(),
+            bus: bus_b,
+        }));
+
+        let summer_count = runtime
+            .backend
+            .synths()
+            .iter()
+            .filter(|s| s.def == "param_kr_modulate_1")
+            .count();
+        assert_eq!(
+            summer_count, 2,
+            "fan-out should spawn one SET summer per target param"
+        );
+    }
+
+    #[tokio::test]
+    async fn apply_reload_target_first_bend_routes_emit_live_n_map_with_fan_in() {
+        use crate::handlers::ParamRouteTarget;
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+        use vibelang_dsp::{OutputPort, PortRate};
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        let source_synth = "kr_source";
+        let target_synth = "bend_target";
+        register_voice_synthdef(
+            &runtime,
+            source_synth,
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 1,
+                rate: PortRate::Kr,
+            }],
+        )
+        .await;
+        register_voice_synthdef(
+            &runtime,
+            target_synth,
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: PortRate::Ar,
+            }],
+        )
+        .await;
+
+        let group = GroupId::new(1);
+        let src_a = VoiceId::new(30);
+        let src_b = VoiceId::new(31);
+        let target = VoiceId::new(40);
+
+        let mut base = ScriptState::new();
+        base.add_group(group, GroupConfig::default());
+        base.add_voice(src_a, VoiceConfig::new("src_a", source_synth, group));
+        base.add_voice(src_b, VoiceConfig::new("src_b", source_synth, group));
+        base.add_voice(target, VoiceConfig::new("target", target_synth, group));
+
+        runtime.apply_reload(base.clone()).await.unwrap();
+
+        let mut routed = base;
+        routed
+            .add_param_route(
+                ParamRouteKind::Bend,
+                src_a,
+                "out",
+                ParamRouteTarget::Voice(target),
+                "cutoff",
+            )
+            .unwrap();
+        routed
+            .add_param_route(
+                ParamRouteKind::Bend,
+                src_b,
+                "out",
+                ParamRouteTarget::Voice(target),
+                "cutoff",
+            )
+            .unwrap();
+        routed.running_voices.insert(target);
+
+        runtime.apply_reload(routed).await.unwrap();
+
+        let state = runtime.state.read().await;
+        let target_node = state.voices.get(&target).unwrap().active_nodes[0];
+        let summer_bus = state
+            .param_summers
+            .get(&(ParamRouteTarget::Voice(target), "cutoff".to_string()))
+            .expect("target-first BEND fan-in should create one summer")
+            .bus
+            .raw();
+        drop(state);
+
+        assert!(runtime.backend.maps().contains(&RecordedMap {
+            node: target_node,
+            param: "cutoff".to_string(),
+            bus: summer_bus,
+        }));
+        assert_eq!(
+            runtime
+                .backend
+                .synths()
+                .iter()
+                .filter(|s| s.def == "param_kr_modulate_2")
+                .count(),
+            1,
+            "two target-first BEND sources should fan into one modulate_2 summer"
+        );
+    }
+
+    #[tokio::test]
+    async fn note_on_after_set_route_materialization_inherits_existing_param_summer() {
+        use crate::handlers::ParamRouteTarget;
+        use crate::message::VoiceMessage;
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+        use vibelang_dsp::{OutputPort, PortRate};
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        register_voice_synthdef(
+            &runtime,
+            "late_set_source",
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 1,
+                rate: PortRate::Kr,
+            }],
+        )
+        .await;
+        register_voice_synthdef(
+            &runtime,
+            "late_set_target",
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: PortRate::Ar,
+            }],
+        )
+        .await;
+
+        let group = GroupId::new(1);
+        let src = VoiceId::new(10);
+        let target = VoiceId::new(20);
+
+        let mut routed = ScriptState::new();
+        routed.add_group(group, GroupConfig::default());
+        routed.add_voice(src, VoiceConfig::new("src", "late_set_source", group));
+        routed.add_voice(target, VoiceConfig::new("target", "late_set_target", group));
+        routed.running_voices.insert(src);
+        routed.running_voices.insert(target);
+        routed
+            .add_param_route(
+                ParamRouteKind::Set,
+                src,
+                "out",
+                ParamRouteTarget::Voice(target),
+                "freq",
+            )
+            .unwrap();
+        routed.set_param_route_set_scale(src, "out", ParamRouteTarget::Voice(target), "freq", 2.0);
+        routed.set_param_route_set_offset(src, "out", ParamRouteTarget::Voice(target), "freq", 3.0);
+
+        runtime.apply_reload(routed).await.unwrap();
+
+        let (summer_bus, summer_node, initial_summer_count) = {
+            let state = runtime.state.read().await;
+            let summer = state
+                .param_summers
+                .get(&(ParamRouteTarget::Voice(target), "freq".to_string()))
+                .expect("SET route should materialize one summer");
+            assert_eq!(summer.sources[0].scale, 2.0);
+            assert_eq!(summer.sources[0].offset, 3.0);
+            (
+                summer.bus.raw(),
+                summer.node,
+                runtime
+                    .backend
+                    .synths()
+                    .iter()
+                    .filter(|s| s.def == "param_kr_modulate_1")
+                    .count(),
+            )
+        };
+
+        runtime
+            .send(
+                VoiceMessage::NoteOn {
+                    voice: target,
+                    note: 60,
+                    velocity: 0.8,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let new_node = {
+            let state = runtime.state.read().await;
+            let summer = state
+                .param_summers
+                .get(&(ParamRouteTarget::Voice(target), "freq".to_string()))
+                .expect("late note_on must reuse the existing summer");
+            assert_eq!(summer.node, summer_node);
+            state.voices.get(&target).unwrap().note_nodes[&60]
+        };
+        assert_eq!(
+            runtime
+                .backend
+                .synths()
+                .iter()
+                .filter(|s| s.def == "param_kr_modulate_1")
+                .count(),
+            initial_summer_count,
+            "late note_on must not respawn the voice-target-scoped summer"
+        );
+        assert!(runtime.backend.maps().contains(&RecordedMap {
+            node: new_node,
+            param: "freq".to_string(),
+            bus: summer_bus,
+        }));
+    }
+
+    #[tokio::test]
+    async fn trigger_after_bend_route_materialization_inherits_existing_param_summer() {
+        use crate::handlers::ParamRouteTarget;
+        use crate::message::VoiceMessage;
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+        use vibelang_dsp::{OutputPort, PortRate};
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        register_voice_synthdef(
+            &runtime,
+            "late_bend_source",
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 1,
+                rate: PortRate::Kr,
+            }],
+        )
+        .await;
+        register_voice_synthdef(
+            &runtime,
+            "late_bend_target",
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: PortRate::Ar,
+            }],
+        )
+        .await;
+
+        let group = GroupId::new(1);
+        let src = VoiceId::new(30);
+        let target = VoiceId::new(40);
+
+        let mut routed = ScriptState::new();
+        routed.add_group(group, GroupConfig::default());
+        routed.add_voice(src, VoiceConfig::new("src", "late_bend_source", group));
+        let mut target_config = VoiceConfig::new("target", "late_bend_target", group);
+        target_config.params.insert("freq".to_string(), 220.0);
+        routed.add_voice(target, target_config);
+        routed.running_voices.insert(src);
+        routed.running_voices.insert(target);
+        routed
+            .add_param_route(
+                ParamRouteKind::Bend,
+                src,
+                "out",
+                ParamRouteTarget::Voice(target),
+                "freq",
+            )
+            .unwrap();
+        routed.set_param_route_bend_scale(src, "out", ParamRouteTarget::Voice(target), "freq", 4.0);
+        routed.set_param_route_bend_offset(
+            src,
+            "out",
+            ParamRouteTarget::Voice(target),
+            "freq",
+            5.0,
+        );
+
+        runtime.apply_reload(routed).await.unwrap();
+
+        let (summer_bus, initial_summer_count) = {
+            let state = runtime.state.read().await;
+            let summer = state
+                .param_summers
+                .get(&(ParamRouteTarget::Voice(target), "freq".to_string()))
+                .expect("BEND route should materialize one summer");
+            assert_eq!(summer.sources[0].scale, 4.0);
+            assert_eq!(summer.sources[0].offset, 5.0);
+            (
+                summer.bus.raw(),
+                runtime
+                    .backend
+                    .synths()
+                    .iter()
+                    .filter(|s| s.def == "param_kr_modulate_1")
+                    .count(),
+            )
+        };
+
+        runtime
+            .send(
+                VoiceMessage::Trigger {
+                    id: target,
+                    params: ParamMap::new(),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let new_node = {
+            let state = runtime.state.read().await;
+            *state
+                .voices
+                .get(&target)
+                .unwrap()
+                .active_nodes
+                .last()
+                .unwrap()
+        };
+        assert_eq!(
+            runtime
+                .backend
+                .synths()
+                .iter()
+                .filter(|s| s.def == "param_kr_modulate_1")
+                .count(),
+            initial_summer_count,
+            "late trigger must not respawn the voice-target-scoped summer"
+        );
+        assert!(runtime.backend.maps().contains(&RecordedMap {
+            node: new_node,
+            param: "freq".to_string(),
+            bus: summer_bus,
+        }));
+    }
+
+    #[tokio::test]
+    async fn note_on_after_trigger_route_materialization_inherits_existing_trigger_link() {
+        use crate::handlers::ParamRouteTarget;
+        use crate::message::VoiceMessage;
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+        use vibelang_dsp::{OutputPort, PortRate};
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        register_voice_synthdef(
+            &runtime,
+            "late_trigger_source",
+            vec![OutputPort {
+                name: "trig".to_string(),
+                channels: 1,
+                rate: PortRate::Tr,
+            }],
+        )
+        .await;
+        register_voice_synthdef(
+            &runtime,
+            "late_trigger_target",
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: PortRate::Ar,
+            }],
+        )
+        .await;
+
+        let group = GroupId::new(1);
+        let src = VoiceId::new(50);
+        let target = VoiceId::new(60);
+
+        let mut routed = ScriptState::new();
+        routed.add_group(group, GroupConfig::default());
+        routed.add_voice(src, VoiceConfig::new("src", "late_trigger_source", group));
+        routed.add_voice(
+            target,
+            VoiceConfig::new("target", "late_trigger_target", group),
+        );
+        routed.running_voices.insert(src);
+        routed.running_voices.insert(target);
+        routed
+            .add_param_route(
+                ParamRouteKind::Trigger,
+                src,
+                "trig",
+                ParamRouteTarget::Voice(target),
+                "gate",
+            )
+            .unwrap();
+
+        runtime.apply_reload(routed).await.unwrap();
+
+        let (link_bus, link_node, initial_link_count) = {
+            let state = runtime.state.read().await;
+            let (link_node, link_bus) = state
+                .param_triggers
+                .get(&(ParamRouteTarget::Voice(target), "gate".to_string()))
+                .copied()
+                .expect("TRIGGER route should materialize one link");
+            (
+                link_bus.raw(),
+                link_node,
+                runtime
+                    .backend
+                    .synths()
+                    .iter()
+                    .filter(|s| s.def == "port_tr_to_param_link_1")
+                    .count(),
+            )
+        };
+
+        runtime
+            .send(
+                VoiceMessage::NoteOn {
+                    voice: target,
+                    note: 67,
+                    velocity: 0.7,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let new_node = {
+            let state = runtime.state.read().await;
+            let (current_link, _) = state
+                .param_triggers
+                .get(&(ParamRouteTarget::Voice(target), "gate".to_string()))
+                .copied()
+                .expect("late note_on must reuse the existing trigger link");
+            assert_eq!(current_link, link_node);
+            state.voices.get(&target).unwrap().note_nodes[&67]
+        };
+        assert_eq!(
+            runtime
+                .backend
+                .synths()
+                .iter()
+                .filter(|s| s.def == "port_tr_to_param_link_1")
+                .count(),
+            initial_link_count,
+            "late note_on must not respawn the voice-target-scoped trigger link"
+        );
+        assert!(runtime.backend.maps().contains(&RecordedMap {
+            node: new_node,
+            param: "gate".to_string(),
+            bus: link_bus,
+        }));
+    }
+
+    #[tokio::test]
+    async fn apply_reload_threads_param_route_shaping_and_route_only_updates() {
+        use crate::handlers::ParamRouteTarget;
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+        use vibelang_dsp::{OutputPort, PortRate};
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        register_voice_synthdef(
+            &runtime,
+            "shape_source",
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 1,
+                rate: PortRate::Kr,
+            }],
+        )
+        .await;
+        register_voice_synthdef(
+            &runtime,
+            "shape_target",
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: PortRate::Ar,
+            }],
+        )
+        .await;
+
+        let group = GroupId::new(1);
+        let src = VoiceId::new(10);
+        let target = VoiceId::new(20);
+
+        let mut base = ScriptState::new();
+        base.add_group(group, GroupConfig::default());
+        base.add_voice(src, VoiceConfig::new("src", "shape_source", group));
+        let mut target_config = VoiceConfig::new("target", "shape_target", group);
+        target_config.params.insert("freq".to_string(), 220.0);
+        base.add_voice(target, target_config);
+        base.running_voices.insert(target);
+        runtime.apply_reload(base.clone()).await.unwrap();
+
+        let mut routed = base.clone();
+        routed
+            .add_param_route(
+                ParamRouteKind::Set,
+                src,
+                "out",
+                ParamRouteTarget::Voice(target),
+                "freq",
+            )
+            .unwrap();
+        routed.set_param_route_set_scale(
+            src,
+            "out",
+            ParamRouteTarget::Voice(target),
+            "freq",
+            700.0,
+        );
+        routed.set_param_route_set_offset(
+            src,
+            "out",
+            ParamRouteTarget::Voice(target),
+            "freq",
+            110.0,
+        );
+        runtime.apply_reload(routed.clone()).await.unwrap();
+
+        let first_summer = {
+            let state = runtime.state.read().await;
+            let summer = state
+                .param_summers
+                .get(&(ParamRouteTarget::Voice(target), "freq".to_string()))
+                .expect("SET route should create a shaped summer");
+            assert_eq!(summer.sources[0].scale, 700.0);
+            assert_eq!(summer.sources[0].offset, 110.0);
+            summer.node
+        };
+        let first_create = runtime
+            .backend
+            .synths()
+            .into_iter()
+            .rev()
+            .find(|s| s.def == "param_kr_modulate_1")
+            .expect("SET should spawn modulate_1");
+        assert_eq!(first_create.params.get("scale_a"), Some(&700.0));
+        assert_eq!(first_create.params.get("offset_a"), Some(&110.0));
+
+        routed.set_param_route_set_scale(
+            src,
+            "out",
+            ParamRouteTarget::Voice(target),
+            "freq",
+            500.0,
+        );
+        runtime.apply_reload(routed).await.unwrap();
+
+        let updated_create = runtime
+            .backend
+            .synths()
+            .into_iter()
+            .rev()
+            .find(|s| s.def == "param_kr_modulate_1")
+            .expect("shaping-only reload should respawn modulate_1");
+        assert_eq!(updated_create.params.get("scale_a"), Some(&500.0));
+        assert_eq!(updated_create.params.get("offset_a"), Some(&110.0));
+        assert!(
+            runtime
+                .backend
+                .free_node_log
+                .lock()
+                .unwrap()
+                .contains(&first_summer),
+            "shaping-only reload should free the stale summer"
+        );
+    }
+
+    #[tokio::test]
+    async fn apply_reload_bend_fan_in_preserves_per_source_shaping_and_shrinks() {
+        use crate::handlers::ParamRouteTarget;
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+        use vibelang_dsp::{OutputPort, PortRate};
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        register_voice_synthdef(
+            &runtime,
+            "bend_shape_source",
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 1,
+                rate: PortRate::Kr,
+            }],
+        )
+        .await;
+        register_voice_synthdef(
+            &runtime,
+            "bend_shape_target",
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: PortRate::Ar,
+            }],
+        )
+        .await;
+
+        let group = GroupId::new(1);
+        let src_a = VoiceId::new(10);
+        let src_b = VoiceId::new(11);
+        let target = VoiceId::new(20);
+
+        let mut base = ScriptState::new();
+        base.add_group(group, GroupConfig::default());
+        base.add_voice(src_a, VoiceConfig::new("src_a", "bend_shape_source", group));
+        base.add_voice(src_b, VoiceConfig::new("src_b", "bend_shape_source", group));
+        let mut target_config = VoiceConfig::new("target", "bend_shape_target", group);
+        target_config.params.insert("freq".to_string(), 220.0);
+        base.add_voice(target, target_config);
+        base.running_voices.insert(target);
+        runtime.apply_reload(base.clone()).await.unwrap();
+
+        let mut two = base.clone();
+        two.add_param_route(
+            ParamRouteKind::Bend,
+            src_a,
+            "out",
+            ParamRouteTarget::Voice(target),
+            "freq",
+        )
+        .unwrap();
+        two.set_param_route_bend_scale(src_a, "out", ParamRouteTarget::Voice(target), "freq", 30.0);
+        two.set_param_route_bend_offset(src_a, "out", ParamRouteTarget::Voice(target), "freq", 3.0);
+        two.add_param_route(
+            ParamRouteKind::Bend,
+            src_b,
+            "out",
+            ParamRouteTarget::Voice(target),
+            "freq",
+        )
+        .unwrap();
+        two.set_param_route_bend_scale(src_b, "out", ParamRouteTarget::Voice(target), "freq", 40.0);
+        two.set_param_route_bend_offset(src_b, "out", ParamRouteTarget::Voice(target), "freq", 4.0);
+        runtime.apply_reload(two).await.unwrap();
+
+        let two_summer = {
+            let state = runtime.state.read().await;
+            let summer = state
+                .param_summers
+                .get(&(ParamRouteTarget::Voice(target), "freq".to_string()))
+                .expect("two BEND sources should create a summer");
+            assert_eq!(summer.sources.len(), 2);
+            assert_eq!(
+                summer
+                    .sources
+                    .iter()
+                    .map(|source| (source.scale, source.offset))
+                    .collect::<Vec<_>>(),
+                vec![(30.0, 3.0), (40.0, 4.0)]
+            );
+            summer.node
+        };
+        let fan_in_create = runtime
+            .backend
+            .synths()
+            .into_iter()
+            .rev()
+            .find(|s| s.def == "param_kr_modulate_2")
+            .expect("BEND fan-in should spawn modulate_2");
+        assert_eq!(fan_in_create.params.get("scale_a"), Some(&30.0));
+        assert_eq!(fan_in_create.params.get("offset_a"), Some(&3.0));
+        assert_eq!(fan_in_create.params.get("scale_b"), Some(&40.0));
+        assert_eq!(fan_in_create.params.get("offset_b"), Some(&4.0));
+
+        let mut one = base.clone();
+        one.add_param_route(
+            ParamRouteKind::Bend,
+            src_a,
+            "out",
+            ParamRouteTarget::Voice(target),
+            "freq",
+        )
+        .unwrap();
+        one.set_param_route_bend_scale(src_a, "out", ParamRouteTarget::Voice(target), "freq", 30.0);
+        one.set_param_route_bend_offset(src_a, "out", ParamRouteTarget::Voice(target), "freq", 3.0);
+        runtime.apply_reload(one).await.unwrap();
+        assert!(
+            runtime
+                .backend
+                .free_node_log
+                .lock()
+                .unwrap()
+                .contains(&two_summer),
+            "N=2 to N=1 should free the old BEND summer"
+        );
+        let one_summer = {
+            let state = runtime.state.read().await;
+            state
+                .param_summers
+                .get(&(ParamRouteTarget::Voice(target), "freq".to_string()))
+                .expect("N=1 BEND route should keep one summer")
+                .node
+        };
+
+        runtime.apply_reload(base).await.unwrap();
+        let state = runtime.state.read().await;
+        assert!(
+            !state
+                .param_summers
+                .contains_key(&(ParamRouteTarget::Voice(target), "freq".to_string())),
+            "N=1 to N=0 should remove the BEND summer"
+        );
+        drop(state);
+        assert!(
+            runtime
+                .backend
+                .free_node_log
+                .lock()
+                .unwrap()
+                .contains(&one_summer),
+            "N=1 to N=0 should free the stale BEND summer"
+        );
+    }
+
+    #[tokio::test]
+    async fn apply_reload_trigger_route_removal_unmaps_and_frees_link() {
+        use crate::handlers::ParamRouteTarget;
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+        use vibelang_dsp::{OutputPort, PortRate};
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        register_voice_synthdef(
+            &runtime,
+            "trigger_source",
+            vec![OutputPort {
+                name: "trig".to_string(),
+                channels: 1,
+                rate: PortRate::Tr,
+            }],
+        )
+        .await;
+        register_voice_synthdef(
+            &runtime,
+            "trigger_target",
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: PortRate::Ar,
+            }],
+        )
+        .await;
+
+        let group = GroupId::new(1);
+        let src = VoiceId::new(10);
+        let target = VoiceId::new(20);
+
+        let mut base = ScriptState::new();
+        base.add_group(group, GroupConfig::default());
+        base.add_voice(src, VoiceConfig::new("src", "trigger_source", group));
+        base.add_voice(target, VoiceConfig::new("target", "trigger_target", group));
+        base.running_voices.insert(target);
+        runtime.apply_reload(base.clone()).await.unwrap();
+
+        let mut routed = base.clone();
+        routed
+            .add_param_route(
+                ParamRouteKind::Trigger,
+                src,
+                "trig",
+                ParamRouteTarget::Voice(target),
+                "trig",
+            )
+            .unwrap();
+        runtime.apply_reload(routed).await.unwrap();
+
+        let (target_node, link_node) = {
+            let state = runtime.state.read().await;
+            let target_node = state.voices.get(&target).unwrap().active_nodes[0];
+            let (link_node, _) = state
+                .param_triggers
+                .get(&(ParamRouteTarget::Voice(target), "trig".to_string()))
+                .copied()
+                .expect("TRIGGER route should create a link");
+            (target_node, link_node)
+        };
+        assert!(runtime
+            .backend
+            .synths()
+            .iter()
+            .any(|s| s.def == "port_tr_to_param_link_1"));
+
+        runtime.apply_reload(base).await.unwrap();
+        assert!(
+            runtime.backend.maps().contains(&RecordedMap {
+                node: target_node,
+                param: "trig".to_string(),
+                bus: u32::MAX,
+            }),
+            "TRIGGER route removal should unmap the target param"
+        );
+        assert!(
+            runtime
+                .backend
+                .free_node_log
+                .lock()
+                .unwrap()
+                .contains(&link_node),
+            "TRIGGER route removal should free the link synth"
+        );
+    }
+
+    #[tokio::test]
+    async fn apply_reload_deleting_set_source_tears_down_summer_and_adapter() {
+        use crate::handlers::ParamRouteTarget;
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+        use vibelang_dsp::{OutputPort, PortRate};
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        register_voice_synthdef(
+            &runtime,
+            "delete_set_source",
+            vec![OutputPort {
+                name: "env".to_string(),
+                channels: 1,
+                rate: PortRate::Ar,
+            }],
+        )
+        .await;
+        register_voice_synthdef(
+            &runtime,
+            "delete_set_target",
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: PortRate::Ar,
+            }],
+        )
+        .await;
+
+        let group = GroupId::new(1);
+        let src = VoiceId::new(110);
+        let target = VoiceId::new(120);
+
+        let mut routed = ScriptState::new();
+        routed.add_group(group, GroupConfig::default());
+        routed.add_voice(src, VoiceConfig::new("src", "delete_set_source", group));
+        routed.add_voice(
+            target,
+            VoiceConfig::new("target", "delete_set_target", group),
+        );
+        routed.running_voices.insert(target);
+        routed
+            .add_param_route(
+                ParamRouteKind::Set,
+                src,
+                "env",
+                ParamRouteTarget::Voice(target),
+                "cutoff",
+            )
+            .unwrap();
+        runtime.apply_reload(routed).await.unwrap();
+
+        let (target_node, summer_node, adapter_node) = {
+            let state = runtime.state.read().await;
+            let target_node = state.voices[&target].active_nodes[0];
+            let summer_node = state
+                .param_summers
+                .get(&(ParamRouteTarget::Voice(target), "cutoff".to_string()))
+                .expect("SET route should create a summer")
+                .node;
+            let (adapter_node, _) = state.ar_to_kr_adapters[&(src, "env".to_string())];
+            (target_node, summer_node, adapter_node)
+        };
+
+        let mut source_deleted = ScriptState::new();
+        source_deleted.add_group(group, GroupConfig::default());
+        source_deleted.add_voice(
+            target,
+            VoiceConfig::new("target", "delete_set_target", group),
+        );
+        source_deleted.running_voices.insert(target);
+        runtime.apply_reload(source_deleted).await.unwrap();
+
+        let state = runtime.state.read().await;
+        assert!(!state.voices.contains_key(&src));
+        assert!(state.param_routes_set.is_empty());
+        assert!(state.param_summers.is_empty());
+        assert!(state.ar_to_kr_adapters.is_empty());
+        drop(state);
+
+        let frees = runtime.backend.free_node_log.lock().unwrap().clone();
+        assert!(frees.contains(&summer_node));
+        assert!(frees.contains(&adapter_node));
+        assert!(runtime.backend.maps().contains(&RecordedMap {
+            node: target_node,
+            param: "cutoff".to_string(),
+            bus: u32::MAX,
+        }));
+    }
+
+    #[tokio::test]
+    async fn apply_reload_deleting_one_bend_source_rebuilds_fan_in_summer() {
+        use crate::handlers::ParamRouteTarget;
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+        use vibelang_dsp::{OutputPort, PortRate};
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        register_voice_synthdef(
+            &runtime,
+            "delete_bend_source",
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 1,
+                rate: PortRate::Kr,
+            }],
+        )
+        .await;
+        register_voice_synthdef(
+            &runtime,
+            "delete_bend_target",
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: PortRate::Ar,
+            }],
+        )
+        .await;
+
+        let group = GroupId::new(1);
+        let src_a = VoiceId::new(130);
+        let src_b = VoiceId::new(131);
+        let target = VoiceId::new(140);
+
+        let mut two_sources = ScriptState::new();
+        two_sources.add_group(group, GroupConfig::default());
+        two_sources.add_voice(
+            src_a,
+            VoiceConfig::new("src_a", "delete_bend_source", group),
+        );
+        two_sources.add_voice(
+            src_b,
+            VoiceConfig::new("src_b", "delete_bend_source", group),
+        );
+        two_sources.add_voice(
+            target,
+            VoiceConfig::new("target", "delete_bend_target", group),
+        );
+        two_sources.running_voices.insert(target);
+        two_sources
+            .add_param_route(
+                ParamRouteKind::Bend,
+                src_a,
+                "out",
+                ParamRouteTarget::Voice(target),
+                "cutoff",
+            )
+            .unwrap();
+        two_sources
+            .add_param_route(
+                ParamRouteKind::Bend,
+                src_b,
+                "out",
+                ParamRouteTarget::Voice(target),
+                "cutoff",
+            )
+            .unwrap();
+        runtime.apply_reload(two_sources).await.unwrap();
+
+        let old_summer_node = {
+            let state = runtime.state.read().await;
+            state
+                .param_summers
+                .get(&(ParamRouteTarget::Voice(target), "cutoff".to_string()))
+                .expect("BEND fan-in should create a summer")
+                .node
+        };
+
+        let mut one_source = ScriptState::new();
+        one_source.add_group(group, GroupConfig::default());
+        one_source.add_voice(
+            src_b,
+            VoiceConfig::new("src_b", "delete_bend_source", group),
+        );
+        one_source.add_voice(
+            target,
+            VoiceConfig::new("target", "delete_bend_target", group),
+        );
+        one_source.running_voices.insert(target);
+        one_source
+            .add_param_route(
+                ParamRouteKind::Bend,
+                src_b,
+                "out",
+                ParamRouteTarget::Voice(target),
+                "cutoff",
+            )
+            .unwrap();
+        runtime.apply_reload(one_source).await.unwrap();
+
+        let state = runtime.state.read().await;
+        assert!(!state.voices.contains_key(&src_a));
+        assert!(!state
+            .param_routes_bend
+            .contains_key(&(src_a, "out".to_string())));
+        let src_b_bus = state.voices[&src_b]
+            .output_buses
+            .iter()
+            .find(|(name, _)| name == "out")
+            .map(|(_, bus)| *bus)
+            .unwrap();
+        let summer = state
+            .param_summers
+            .get(&(ParamRouteTarget::Voice(target), "cutoff".to_string()))
+            .expect("surviving BEND source should get a rebuilt summer");
+        assert_eq!(summer.sources.len(), 1);
+        assert_eq!(summer.sources[0].bus, src_b_bus);
+        drop(state);
+
+        assert!(runtime
+            .backend
+            .free_node_log
+            .lock()
+            .unwrap()
+            .contains(&old_summer_node));
+        assert!(runtime
+            .backend
+            .alive_synths()
+            .iter()
+            .any(|(def, _)| def == "param_kr_modulate_1"));
+    }
+
+    #[tokio::test]
+    async fn apply_reload_deleting_trigger_target_frees_link_without_unmapping_freed_node() {
+        use crate::handlers::ParamRouteTarget;
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+        use vibelang_dsp::{OutputPort, PortRate};
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        register_voice_synthdef(
+            &runtime,
+            "delete_trigger_source",
+            vec![OutputPort {
+                name: "trig".to_string(),
+                channels: 1,
+                rate: PortRate::Tr,
+            }],
+        )
+        .await;
+        register_voice_synthdef(
+            &runtime,
+            "delete_trigger_target",
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: PortRate::Ar,
+            }],
+        )
+        .await;
+
+        let group = GroupId::new(1);
+        let src = VoiceId::new(150);
+        let target = VoiceId::new(160);
+
+        let mut routed = ScriptState::new();
+        routed.add_group(group, GroupConfig::default());
+        routed.add_voice(src, VoiceConfig::new("src", "delete_trigger_source", group));
+        routed.add_voice(
+            target,
+            VoiceConfig::new("target", "delete_trigger_target", group),
+        );
+        routed.running_voices.insert(target);
+        routed
+            .add_param_route(
+                ParamRouteKind::Trigger,
+                src,
+                "trig",
+                ParamRouteTarget::Voice(target),
+                "gate",
+            )
+            .unwrap();
+        runtime.apply_reload(routed).await.unwrap();
+
+        let (target_node, link_node) = {
+            let state = runtime.state.read().await;
+            let target_node = state.voices[&target].active_nodes[0];
+            let (link_node, _) =
+                state.param_triggers[&(ParamRouteTarget::Voice(target), "gate".to_string())];
+            (target_node, link_node)
+        };
+
+        let mut target_deleted = ScriptState::new();
+        target_deleted.add_group(group, GroupConfig::default());
+        target_deleted.add_voice(src, VoiceConfig::new("src", "delete_trigger_source", group));
+        runtime.apply_reload(target_deleted).await.unwrap();
+
+        let state = runtime.state.read().await;
+        assert!(!state.voices.contains_key(&target));
+        assert!(state.param_routes_trigger.is_empty());
+        assert!(state.param_triggers.is_empty());
+        drop(state);
+
+        assert!(runtime
+            .backend
+            .free_node_log
+            .lock()
+            .unwrap()
+            .contains(&link_node));
+        assert!(!runtime.backend.maps().contains(&RecordedMap {
+            node: target_node,
+            param: "gate".to_string(),
+            bus: u32::MAX,
+        }));
+    }
+
+    #[tokio::test]
+    async fn apply_reload_structural_recreate_rebinds_unchanged_set_route() {
+        use crate::handlers::ParamRouteTarget;
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+        use vibelang_dsp::{OutputPort, PortRate};
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        register_voice_synthdef(
+            &runtime,
+            "recreate_set_source",
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 1,
+                rate: PortRate::Kr,
+            }],
+        )
+        .await;
+        register_voice_synthdef(
+            &runtime,
+            "recreate_set_target",
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: PortRate::Ar,
+            }],
+        )
+        .await;
+
+        let group_a = GroupId::new(1);
+        let group_b = GroupId::new(2);
+        let src = VoiceId::new(170);
+        let target = VoiceId::new(180);
+
+        let mut initial = ScriptState::new();
+        initial.add_group(group_a, GroupConfig::default());
+        initial.add_group(group_b, GroupConfig::default());
+        initial.add_voice(src, VoiceConfig::new("src", "recreate_set_source", group_a));
+        initial.add_voice(
+            target,
+            VoiceConfig::new("target", "recreate_set_target", group_a),
+        );
+        initial.running_voices.insert(target);
+        initial
+            .add_param_route(
+                ParamRouteKind::Set,
+                src,
+                "out",
+                ParamRouteTarget::Voice(target),
+                "cutoff",
+            )
+            .unwrap();
+        runtime.apply_reload(initial).await.unwrap();
+
+        let old_summer_node = {
+            let state = runtime.state.read().await;
+            state
+                .param_summers
+                .get(&(ParamRouteTarget::Voice(target), "cutoff".to_string()))
+                .expect("SET route should create a summer")
+                .node
+        };
+
+        let mut recreated = ScriptState::new();
+        recreated.add_group(group_a, GroupConfig::default());
+        recreated.add_group(group_b, GroupConfig::default());
+        recreated.add_voice(src, VoiceConfig::new("src", "recreate_set_source", group_b));
+        recreated.add_voice(
+            target,
+            VoiceConfig::new("target", "recreate_set_target", group_b),
+        );
+        recreated.running_voices.insert(target);
+        recreated
+            .add_param_route(
+                ParamRouteKind::Set,
+                src,
+                "out",
+                ParamRouteTarget::Voice(target),
+                "cutoff",
+            )
+            .unwrap();
+        runtime.apply_reload(recreated).await.unwrap();
+
+        let state = runtime.state.read().await;
+        let target_node = state.voices[&target].active_nodes[0];
+        let summer_bus = state
+            .param_summers
+            .get(&(ParamRouteTarget::Voice(target), "cutoff".to_string()))
+            .expect("unchanged SET route should be rebound after recreate")
+            .bus
+            .raw();
+        drop(state);
+
+        assert!(runtime
+            .backend
+            .free_node_log
+            .lock()
+            .unwrap()
+            .contains(&old_summer_node));
+        assert_eq!(
+            runtime
+                .backend
+                .synths()
+                .iter()
+                .filter(|s| s.def == "param_kr_modulate_1")
+                .count(),
+            2,
+            "hard recreate should respawn the unchanged SET route summer"
+        );
+        assert!(runtime.backend.maps().contains(&RecordedMap {
+            node: target_node,
+            param: "cutoff".to_string(),
+            bus: summer_bus,
+        }));
+    }
+
+    #[tokio::test]
+    async fn apply_reload_output_port_flip_ar_to_kr_frees_audio_route_adapter_and_respawns_param_route(
+    ) {
+        use crate::handlers::{ParamRouteTarget, RouteDest};
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+        use vibelang_dsp::{OutputPort, PortRate};
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        let source_synth = "flip_ar_to_kr_source";
+        let target_synth = "flip_ar_to_kr_target";
+        register_voice_synthdef(
+            &runtime,
+            source_synth,
+            vec![
+                OutputPort {
+                    name: "env".to_string(),
+                    channels: 1,
+                    rate: PortRate::Ar,
+                },
+                OutputPort {
+                    name: "out".to_string(),
+                    channels: 2,
+                    rate: PortRate::Ar,
+                },
+            ],
+        )
+        .await;
+        register_voice_synthdef(
+            &runtime,
+            target_synth,
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: PortRate::Ar,
+            }],
+        )
+        .await;
+
+        let group = GroupId::new(1);
+        let src = VoiceId::new(10);
+        let target = VoiceId::new(20);
+
+        let mut old_state = ScriptState::new();
+        old_state.add_group(group, GroupConfig::default());
+        old_state.add_voice(src, VoiceConfig::new("src", source_synth, group));
+        old_state.add_voice(target, VoiceConfig::new("target", target_synth, group));
+        old_state.running_voices.insert(target);
+        old_state.set_route(src, "env", RouteDest::Group(group));
+        old_state
+            .add_param_route(
+                ParamRouteKind::Set,
+                src,
+                "env",
+                ParamRouteTarget::Voice(target),
+                "cutoff",
+            )
+            .unwrap();
+        runtime.apply_reload(old_state.clone()).await.unwrap();
+
+        let (old_env_bus, old_route_node, old_adapter_node, old_summer_node) = {
+            let state = runtime.state.read().await;
+            let old_env_bus = state.voices[&src]
+                .output_buses
+                .iter()
+                .find(|(name, _)| name == "env")
+                .map(|(_, bus)| *bus)
+                .unwrap();
+            let old_route_node =
+                state.route_synths[&(src, "env".to_string(), RouteDest::Group(group))];
+            let (old_adapter_node, _) = state.ar_to_kr_adapters[&(src, "env".to_string())];
+            let old_summer_node = state
+                .param_summers
+                .get(&(ParamRouteTarget::Voice(target), "cutoff".to_string()))
+                .unwrap()
+                .node;
+            (
+                old_env_bus,
+                old_route_node,
+                old_adapter_node,
+                old_summer_node,
+            )
+        };
+        assert!(old_env_bus.raw() < 1000);
+
+        vibelang_dsp::register_synthdef_outputs(
+            source_synth.to_string(),
+            vec![
+                OutputPort {
+                    name: "env".to_string(),
+                    channels: 1,
+                    rate: PortRate::Kr,
+                },
+                OutputPort {
+                    name: "out".to_string(),
+                    channels: 2,
+                    rate: PortRate::Ar,
+                },
+            ],
+        );
+
+        let mut new_state = old_state;
+        new_state.routes.remove(&(src, "env".to_string()));
+        new_state
+            .add_param_route(
+                ParamRouteKind::Set,
+                src,
+                "env",
+                ParamRouteTarget::Voice(target),
+                "cutoff",
+            )
+            .unwrap();
+        runtime.apply_reload(new_state).await.unwrap();
+
+        let state = runtime.state.read().await;
+        let new_env_bus = state.voices[&src]
+            .output_buses
+            .iter()
+            .find(|(name, _)| name == "env")
+            .map(|(_, bus)| *bus)
+            .unwrap();
+        assert!(new_env_bus.raw() >= 1000);
+        assert!(!state.route_synths.contains_key(&(
+            src,
+            "env".to_string(),
+            RouteDest::Group(group)
+        )));
+        assert!(!state
+            .ar_to_kr_adapters
+            .contains_key(&(src, "env".to_string())));
+        assert!(state
+            .param_routes_set
+            .contains_key(&(src, "env".to_string())));
+        let new_summer = state
+            .param_summers
+            .get(&(ParamRouteTarget::Voice(target), "cutoff".to_string()))
+            .unwrap();
+        assert_eq!(new_summer.sources[0].bus, new_env_bus);
+        let registered = state.synthdef_outputs(source_synth);
+        assert_eq!(
+            registered.iter().find(|p| p.name == "env").unwrap().rate,
+            PortRate::Kr
+        );
+        drop(state);
+
+        let frees = runtime.backend.free_node_log.lock().unwrap().clone();
+        assert!(frees.contains(&old_route_node));
+        assert!(frees.contains(&old_adapter_node));
+        assert!(frees.contains(&old_summer_node));
+        assert!(runtime
+            .backend
+            .alive_synths()
+            .iter()
+            .any(|(def, _)| def == "param_kr_modulate_1"));
+    }
+
+    #[tokio::test]
+    async fn apply_reload_output_port_flip_kr_to_ar_frees_control_summer_and_materializes_audio() {
+        use crate::handlers::{ParamRouteTarget, RouteDest};
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+        use vibelang_dsp::{OutputPort, PortRate};
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        let source_synth = "flip_kr_to_ar_source";
+        let target_synth = "flip_kr_to_ar_target";
+        register_voice_synthdef(
+            &runtime,
+            source_synth,
+            vec![OutputPort {
+                name: "env".to_string(),
+                channels: 1,
+                rate: PortRate::Kr,
+            }],
+        )
+        .await;
+        register_voice_synthdef(
+            &runtime,
+            target_synth,
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: PortRate::Ar,
+            }],
+        )
+        .await;
+
+        let group = GroupId::new(1);
+        let src = VoiceId::new(30);
+        let target = VoiceId::new(40);
+        let mut old_state = ScriptState::new();
+        old_state.add_group(group, GroupConfig::default());
+        old_state.add_voice(src, VoiceConfig::new("src", source_synth, group));
+        old_state.add_voice(target, VoiceConfig::new("target", target_synth, group));
+        old_state.running_voices.insert(target);
+        old_state
+            .add_param_route(
+                ParamRouteKind::Set,
+                src,
+                "env",
+                ParamRouteTarget::Voice(target),
+                "cutoff",
+            )
+            .unwrap();
+        runtime.apply_reload(old_state.clone()).await.unwrap();
+
+        let (old_env_bus, old_summer_node) = {
+            let state = runtime.state.read().await;
+            let old_env_bus = state.voices[&src]
+                .output_buses
+                .iter()
+                .find(|(name, _)| name == "env")
+                .map(|(_, bus)| *bus)
+                .unwrap();
+            let old_summer_node = state
+                .param_summers
+                .get(&(ParamRouteTarget::Voice(target), "cutoff".to_string()))
+                .unwrap()
+                .node;
+            (old_env_bus, old_summer_node)
+        };
+        assert!(old_env_bus.raw() >= 1000);
+
+        vibelang_dsp::register_synthdef_outputs(
+            source_synth.to_string(),
+            vec![OutputPort {
+                name: "env".to_string(),
+                channels: 1,
+                rate: PortRate::Ar,
+            }],
+        );
+
+        let mut new_state = old_state;
+        new_state.set_route(src, "env", RouteDest::Group(group));
+        new_state
+            .add_param_route(
+                ParamRouteKind::Set,
+                src,
+                "env",
+                ParamRouteTarget::Voice(target),
+                "cutoff",
+            )
+            .unwrap();
+        runtime.apply_reload(new_state).await.unwrap();
+
+        let state = runtime.state.read().await;
+        let new_env_bus = state.voices[&src]
+            .output_buses
+            .iter()
+            .find(|(name, _)| name == "env")
+            .map(|(_, bus)| *bus)
+            .unwrap();
+        assert!(new_env_bus.raw() < 1000);
+        assert!(state.route_synths.contains_key(&(
+            src,
+            "env".to_string(),
+            RouteDest::Group(group)
+        )));
+        assert!(state
+            .ar_to_kr_adapters
+            .contains_key(&(src, "env".to_string())));
+        assert!(state
+            .param_routes_set
+            .contains_key(&(src, "env".to_string())));
+        let new_summer = state
+            .param_summers
+            .get(&(ParamRouteTarget::Voice(target), "cutoff".to_string()))
+            .unwrap();
+        assert_eq!(new_summer.sources.len(), 1);
+        assert_eq!(
+            state
+                .synthdef_outputs(source_synth)
+                .iter()
+                .find(|p| p.name == "env")
+                .unwrap()
+                .rate,
+            PortRate::Ar
+        );
+        drop(state);
+
+        let frees = runtime.backend.free_node_log.lock().unwrap().clone();
+        assert!(frees.contains(&old_summer_node));
+        assert!(runtime
+            .backend
+            .alive_synths()
+            .iter()
+            .any(|(def, _)| def == "a2k_adapter_1"));
+        assert!(runtime
+            .backend
+            .alive_synths()
+            .iter()
+            .any(|(def, _)| def.starts_with("port_to_group_link_")));
+    }
+
+    #[tokio::test]
+    async fn apply_reload_output_port_flip_kr_to_tr_tears_down_summer_and_spawns_trigger_link() {
+        use crate::handlers::ParamRouteTarget;
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+        use vibelang_dsp::{OutputPort, PortRate};
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        let source_synth = "flip_kr_to_tr_source";
+        let target_synth = "flip_kr_to_tr_target";
+        register_voice_synthdef(
+            &runtime,
+            source_synth,
+            vec![OutputPort {
+                name: "env".to_string(),
+                channels: 1,
+                rate: PortRate::Kr,
+            }],
+        )
+        .await;
+        register_voice_synthdef(
+            &runtime,
+            target_synth,
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: PortRate::Ar,
+            }],
+        )
+        .await;
+
+        let group = GroupId::new(1);
+        let src = VoiceId::new(50);
+        let target = VoiceId::new(60);
+        let mut old_state = ScriptState::new();
+        old_state.add_group(group, GroupConfig::default());
+        old_state.add_voice(src, VoiceConfig::new("src", source_synth, group));
+        old_state.add_voice(target, VoiceConfig::new("target", target_synth, group));
+        old_state.running_voices.insert(target);
+        old_state
+            .add_param_route(
+                ParamRouteKind::Set,
+                src,
+                "env",
+                ParamRouteTarget::Voice(target),
+                "gate",
+            )
+            .unwrap();
+        runtime.apply_reload(old_state.clone()).await.unwrap();
+
+        let old_summer_node = {
+            let state = runtime.state.read().await;
+            state
+                .param_summers
+                .get(&(ParamRouteTarget::Voice(target), "gate".to_string()))
+                .unwrap()
+                .node
+        };
+
+        vibelang_dsp::register_synthdef_outputs(
+            source_synth.to_string(),
+            vec![OutputPort {
+                name: "env".to_string(),
+                channels: 1,
+                rate: PortRate::Tr,
+            }],
+        );
+
+        let mut new_state = old_state;
+        new_state.param_routes_set.remove(&(src, "env".to_string()));
+        new_state
+            .add_param_route(
+                ParamRouteKind::Trigger,
+                src,
+                "env",
+                ParamRouteTarget::Voice(target),
+                "gate",
+            )
+            .unwrap();
+        runtime.apply_reload(new_state).await.unwrap();
+
+        let state = runtime.state.read().await;
+        assert!(!state
+            .param_routes_set
+            .contains_key(&(src, "env".to_string())));
+        assert!(state
+            .param_routes_trigger
+            .contains_key(&(src, "env".to_string())));
+        assert!(!state
+            .param_summers
+            .contains_key(&(ParamRouteTarget::Voice(target), "gate".to_string())));
+        assert!(state
+            .param_triggers
+            .contains_key(&(ParamRouteTarget::Voice(target), "gate".to_string())));
+        assert_eq!(
+            state
+                .synthdef_outputs(source_synth)
+                .iter()
+                .find(|p| p.name == "env")
+                .unwrap()
+                .rate,
+            PortRate::Tr
+        );
+        drop(state);
+
+        let frees = runtime.backend.free_node_log.lock().unwrap().clone();
+        assert!(frees.contains(&old_summer_node));
+        assert!(runtime
+            .backend
+            .alive_synths()
+            .iter()
+            .any(|(def, _)| def == "port_tr_to_param_link_1"));
+    }
+
+    #[tokio::test]
+    async fn apply_reload_output_port_flip_tr_to_kr_tears_down_trigger_link_and_spawns_summer() {
+        use crate::handlers::ParamRouteTarget;
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+        use vibelang_dsp::{OutputPort, PortRate};
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        let source_synth = "flip_tr_to_kr_source";
+        let target_synth = "flip_tr_to_kr_target";
+        register_voice_synthdef(
+            &runtime,
+            source_synth,
+            vec![OutputPort {
+                name: "env".to_string(),
+                channels: 1,
+                rate: PortRate::Tr,
+            }],
+        )
+        .await;
+        register_voice_synthdef(
+            &runtime,
+            target_synth,
+            vec![OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: PortRate::Ar,
+            }],
+        )
+        .await;
+
+        let group = GroupId::new(1);
+        let src = VoiceId::new(70);
+        let target = VoiceId::new(80);
+        let mut old_state = ScriptState::new();
+        old_state.add_group(group, GroupConfig::default());
+        old_state.add_voice(src, VoiceConfig::new("src", source_synth, group));
+        old_state.add_voice(target, VoiceConfig::new("target", target_synth, group));
+        old_state.running_voices.insert(target);
+        old_state
+            .add_param_route(
+                ParamRouteKind::Trigger,
+                src,
+                "env",
+                ParamRouteTarget::Voice(target),
+                "gate",
+            )
+            .unwrap();
+        runtime.apply_reload(old_state.clone()).await.unwrap();
+
+        let old_trigger_node = {
+            let state = runtime.state.read().await;
+            state
+                .param_triggers
+                .get(&(ParamRouteTarget::Voice(target), "gate".to_string()))
+                .unwrap()
+                .0
+        };
+
+        vibelang_dsp::register_synthdef_outputs(
+            source_synth.to_string(),
+            vec![OutputPort {
+                name: "env".to_string(),
+                channels: 1,
+                rate: PortRate::Kr,
+            }],
+        );
+
+        let mut new_state = old_state;
+        new_state
+            .param_routes_trigger
+            .remove(&(src, "env".to_string()));
+        new_state
+            .add_param_route(
+                ParamRouteKind::Set,
+                src,
+                "env",
+                ParamRouteTarget::Voice(target),
+                "gate",
+            )
+            .unwrap();
+        runtime.apply_reload(new_state).await.unwrap();
+
+        let state = runtime.state.read().await;
+        assert!(!state
+            .param_routes_trigger
+            .contains_key(&(src, "env".to_string())));
+        assert!(state
+            .param_routes_set
+            .contains_key(&(src, "env".to_string())));
+        assert!(!state
+            .param_triggers
+            .contains_key(&(ParamRouteTarget::Voice(target), "gate".to_string())));
+        assert!(state
+            .param_summers
+            .contains_key(&(ParamRouteTarget::Voice(target), "gate".to_string())));
+        assert_eq!(
+            state
+                .synthdef_outputs(source_synth)
+                .iter()
+                .find(|p| p.name == "env")
+                .unwrap()
+                .rate,
+            PortRate::Kr
+        );
+        drop(state);
+
+        let frees = runtime.backend.free_node_log.lock().unwrap().clone();
+        assert!(frees.contains(&old_trigger_node));
+        assert!(runtime
+            .backend
+            .alive_synths()
+            .iter()
+            .any(|(def, _)| def == "param_kr_modulate_1"));
+    }
+
+    fn add_body_contribution(
+        state: &mut reload::ScriptState,
+        target_group: GroupId,
+        target_path: &str,
+        ordinal: u64,
+        source: &str,
+    ) {
+        state.body_contributions.push(reload::BodyContribution {
+            id: ordinal,
+            target_group,
+            target_path: target_path.to_string(),
+            ordinal,
+            source: Some(source.to_string()),
+            include_stack: vec![source.to_string()],
+            line: None,
+            column: None,
+        });
+    }
+
+    #[tokio::test]
+    async fn finalize_ordering_two_default_routed_ports_hit_group_reverb_post_sum() {
+        // A voice declares two stereo ports `a` and `b`. Both ports are
+        // explicitly routed to the same group `main`, which has a reverb
+        // effect. The post-mix invariant says that *both* port signals must
+        // pass through the reverb — i.e. the reverb's `__fx_bus_in` equals
+        // the group's audio bus, and the route mixers for both ports write
+        // to that same bus, *before* the reverb runs.
+        use crate::handlers::RouteDest;
+        use crate::message::ReloadMessage;
+        use crate::reload::{EffectConfig, GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{EffectId, GroupId, ParamMap, VoiceId};
+
+        let backend = RecordingBackend::new();
+        let mut runtime = Runtime::new(backend);
+
+        let synthdef_name = "two_port_synth";
+        register_voice_synthdef(
+            &runtime,
+            synthdef_name,
+            vec![
+                vibelang_dsp::OutputPort {
+                    name: "a".to_string(),
+                    channels: 2,
+                    rate: vibelang_dsp::PortRate::Ar,
+                },
+                vibelang_dsp::OutputPort {
+                    name: "b".to_string(),
+                    channels: 2,
+                    rate: vibelang_dsp::PortRate::Ar,
+                },
+            ],
+        )
+        .await;
+        register_effect_synthdef(&runtime, "reverb").await;
+
+        // Build the script state: one group with reverb, one voice with both
+        // ports default-routed (we set the routes explicitly to simulate the
+        // default-route insertion that Story 6c performs at voice create).
+        let group_id = GroupId::new(1);
+        let voice_id = VoiceId::new(1);
+        let effect_id = EffectId::new(1);
+
+        let mut new_state = ScriptState::new();
+        new_state.add_group(group_id, GroupConfig::default());
+        new_state.add_voice(voice_id, VoiceConfig::new("v", synthdef_name, group_id));
+        new_state.add_effect(
+            effect_id,
+            EffectConfig {
+                group: group_id,
+                synthdef: "reverb".to_string(),
+                params: ParamMap::new(),
+            },
+        );
+        new_state.set_route(voice_id, "a", RouteDest::Group(group_id));
+        new_state.set_route(voice_id, "b", RouteDest::Group(group_id));
+
+        runtime
+            .send(ReloadMessage::Apply { state: new_state }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Resolve the group's audio bus to compare against in/out_bus params.
+        let group_audio_bus = runtime
+            .state
+            .read()
+            .await
+            .groups
+            .get(&group_id)
+            .expect("group exists after reload")
+            .audio_bus
+            .0 as f32;
+
+        // Resolve each port's bus on the voice — both must be distinct from
+        // the group bus, and both mixer synths must write to the group bus.
+        let port_buses: HashMap<String, f32> = runtime
+            .state
+            .read()
+            .await
+            .voices
+            .get(&voice_id)
+            .expect("voice exists after reload")
+            .output_buses
+            .iter()
+            .map(|(name, bus)| (name.clone(), bus.0 as f32))
+            .collect();
+        assert_eq!(port_buses.len(), 2, "voice has two declared ports");
+
+        let log = runtime.backend.synths();
+
+        // Find indices of the route mixers and the reverb effect synth.
+        let mixer_indices: Vec<usize> = log
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.def == "port_to_group_link_2")
+            .map(|(i, _)| i)
+            .collect();
+        let reverb_idx = log
+            .iter()
+            .position(|r| r.def == "reverb")
+            .expect("reverb effect was created");
+
+        assert_eq!(
+            mixer_indices.len(),
+            2,
+            "two route mixers spawned (one per port), got log: {:?}",
+            log.iter().map(|r| r.def.clone()).collect::<Vec<_>>()
+        );
+
+        // Post-mix invariant — both mixers run before the reverb, so the
+        // reverb sees the post-sum signal. This is what the runtime's
+        // output-route finalization before effect creation guarantees.
+        for &mi in &mixer_indices {
+            assert!(
+                mi < reverb_idx,
+                "route mixer at log[{}] must precede reverb at log[{}] — got: {:?}",
+                mi,
+                reverb_idx,
+                log.iter().map(|r| r.def.clone()).collect::<Vec<_>>()
+            );
+        }
+
+        // Both mixers write to the group's audio bus (the reverb's input).
+        for &mi in &mixer_indices {
+            let m = &log[mi];
+            assert_eq!(
+                m.out_bus.unwrap(),
+                group_audio_bus,
+                "mixer at log[{}] must write to group audio bus",
+                mi
+            );
+            // And reads from one of the voice's port buses.
+            let in_bus = m.in_bus.expect("mixer has in_bus param");
+            assert!(
+                port_buses
+                    .values()
+                    .any(|&b| (b - in_bus).abs() < f32::EPSILON),
+                "mixer in_bus {} did not match any voice port bus {:?}",
+                in_bus,
+                port_buses,
+            );
+        }
+
+        // Reverb reads from and writes to the same group audio bus — i.e. it
+        // processes the summed signal that the mixers just produced.
+        let reverb = &log[reverb_idx];
+        assert_eq!(
+            reverb.fx_bus_in.unwrap(),
+            group_audio_bus,
+            "reverb's __fx_bus_in must equal group's audio bus"
+        );
+        assert_eq!(
+            reverb.fx_bus_out.unwrap(),
+            group_audio_bus,
+            "reverb's __fx_bus_out must equal group's audio bus"
+        );
+
+        // The link synth runs last and reads from the group bus.
+        let link_idx = log
+            .iter()
+            .position(|r| r.def == "system_link_audio")
+            .expect("link synth was created by group finalization");
+        assert!(
+            reverb_idx < link_idx,
+            "reverb must precede link synth — got: {:?}",
+            log.iter().map(|r| r.def.clone()).collect::<Vec<_>>()
+        );
+    }
+
+    #[tokio::test]
+    async fn finalize_ordering_explicit_even_route_through_fx_group_only() {
+        // Voice has four mono ports: sine, sub, even, odd.
+        //   - sine, sub default-routed to "main"          (bypass reverb)
+        //   - even explicitly routed to "fx_evens"        (through reverb)
+        //   - odd is muted (no mixer)
+        // Group "fx_evens" has reverb, "main" has none. The reverb must read
+        // from fx_evens.audio_bus, *not* main.audio_bus, so sine/sub bypass
+        // the reverb at the bus level.
+        use crate::handlers::RouteDest;
+        use crate::message::ReloadMessage;
+        use crate::reload::{EffectConfig, GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{EffectId, GroupId, ParamMap, VoiceId};
+
+        let backend = RecordingBackend::new();
+        let mut runtime = Runtime::new(backend);
+
+        let synthdef_name = "spectraphon_lite";
+        register_voice_synthdef(
+            &runtime,
+            synthdef_name,
+            vec![
+                vibelang_dsp::OutputPort {
+                    name: "sine".to_string(),
+                    channels: 1,
+                    rate: vibelang_dsp::PortRate::Ar,
+                },
+                vibelang_dsp::OutputPort {
+                    name: "sub".to_string(),
+                    channels: 1,
+                    rate: vibelang_dsp::PortRate::Ar,
+                },
+                vibelang_dsp::OutputPort {
+                    name: "even".to_string(),
+                    channels: 1,
+                    rate: vibelang_dsp::PortRate::Ar,
+                },
+                vibelang_dsp::OutputPort {
+                    name: "odd".to_string(),
+                    channels: 1,
+                    rate: vibelang_dsp::PortRate::Ar,
+                },
+            ],
+        )
+        .await;
+        register_effect_synthdef(&runtime, "reverb").await;
+
+        let main_id = GroupId::new(1);
+        let fx_evens_id = GroupId::new(2);
+        let voice_id = VoiceId::new(1);
+        let effect_id = EffectId::new(1);
+
+        let mut new_state = ScriptState::new();
+        new_state.add_group(main_id, GroupConfig::default());
+        new_state.add_group(fx_evens_id, GroupConfig::default());
+        new_state.add_voice(voice_id, VoiceConfig::new("v", synthdef_name, main_id));
+        new_state.add_effect(
+            effect_id,
+            EffectConfig {
+                group: fx_evens_id,
+                synthdef: "reverb".to_string(),
+                params: ParamMap::new(),
+            },
+        );
+        // sine + sub default-route to main; even routes to fx_evens; odd muted.
+        new_state.set_route(voice_id, "sine", RouteDest::Group(main_id));
+        new_state.set_route(voice_id, "sub", RouteDest::Group(main_id));
+        new_state.set_route(voice_id, "even", RouteDest::Group(fx_evens_id));
+        new_state.set_route(voice_id, "odd", RouteDest::Muted);
+
+        runtime
+            .send(ReloadMessage::Apply { state: new_state }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let (main_bus, fx_bus) = {
+            let s = runtime.state.read().await;
+            (
+                s.groups.get(&main_id).unwrap().audio_bus.0 as f32,
+                s.groups.get(&fx_evens_id).unwrap().audio_bus.0 as f32,
+            )
+        };
+        assert_ne!(main_bus, fx_bus, "groups must have distinct audio buses");
+
+        let port_buses: HashMap<String, f32> = runtime
+            .state
+            .read()
+            .await
+            .voices
+            .get(&voice_id)
+            .unwrap()
+            .output_buses
+            .iter()
+            .map(|(n, b)| (n.clone(), b.0 as f32))
+            .collect();
+
+        let log = runtime.backend.synths();
+
+        // Three mono mixers — one per non-muted route. The muted "odd" port
+        // produces no mixer.
+        let mixers: Vec<&RecordedSynth> = log
+            .iter()
+            .filter(|r| r.def == "port_to_group_link_1")
+            .collect();
+        assert_eq!(
+            mixers.len(),
+            3,
+            "three mono mixers expected (sine, sub, even); odd is muted. log: {:?}",
+            log.iter().map(|r| r.def.clone()).collect::<Vec<_>>()
+        );
+
+        // Look up which port each mixer corresponds to via the in_bus param.
+        let bus_to_port: HashMap<u32, String> = port_buses
+            .iter()
+            .map(|(n, b)| (*b as u32, n.clone()))
+            .collect();
+        let mut mixer_dest_for_port: HashMap<String, f32> = HashMap::new();
+        for m in &mixers {
+            let in_bus = m.in_bus.unwrap() as u32;
+            let port = bus_to_port
+                .get(&in_bus)
+                .unwrap_or_else(|| panic!("mixer in_bus {} does not match any port", in_bus));
+            mixer_dest_for_port.insert(port.clone(), m.out_bus.unwrap());
+        }
+
+        // sine + sub mix into main; even mixes into fx_evens; odd has no mixer.
+        assert_eq!(mixer_dest_for_port.get("sine").copied(), Some(main_bus));
+        assert_eq!(mixer_dest_for_port.get("sub").copied(), Some(main_bus));
+        assert_eq!(mixer_dest_for_port.get("even").copied(), Some(fx_bus));
+        assert!(
+            !mixer_dest_for_port.contains_key("odd"),
+            "muted port must not get a mixer"
+        );
+
+        // The reverb reads from fx_evens.audio_bus — i.e. only the even
+        // signal flows through it. sine/sub bypass at the bus level since
+        // they were summed onto a different group bus.
+        let reverb = log
+            .iter()
+            .find(|r| r.def == "reverb")
+            .expect("reverb effect was created");
+        assert_eq!(
+            reverb.fx_bus_in.unwrap(),
+            fx_bus,
+            "reverb processes fx_evens bus, not main bus — sine/sub bypass"
+        );
+        assert_eq!(reverb.fx_bus_out.unwrap(), fx_bus);
+
+        // Ordering invariant — the reverb spawns after every mixer that feeds
+        // a bus the reverb might read; specifically, the even-port mixer must
+        // precede the reverb so the post-sum signal is on fx_bus when the
+        // reverb runs.
+        let reverb_idx = log.iter().position(|r| r.def == "reverb").unwrap();
+        for (i, m) in log.iter().enumerate() {
+            if m.def == "port_to_group_link_1" {
+                assert!(
+                    i < reverb_idx,
+                    "mixer at log[{}] must precede reverb at log[{}]",
+                    i,
+                    reverb_idx
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn reload_running_voice_synthdef_change_frees_old_node() {
+        use crate::message::ReloadMessage;
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+
+        let backend = RecordingBackend::new();
+        let mut runtime = Runtime::new(backend);
+
+        register_voice_synthdef(
+            &runtime,
+            "line_in_stereo",
+            vec![vibelang_dsp::OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: vibelang_dsp::PortRate::Ar,
+            }],
+        )
+        .await;
+        register_voice_synthdef(
+            &runtime,
+            "line_in",
+            vec![vibelang_dsp::OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: vibelang_dsp::PortRate::Ar,
+            }],
+        )
+        .await;
+
+        let group_id = GroupId::new(1);
+        let voice_id = VoiceId::new(1);
+
+        let mut initial = ScriptState::new();
+        initial.add_group(group_id, GroupConfig::default());
+        initial.add_voice(
+            voice_id,
+            VoiceConfig::new("drums_in", "line_in_stereo", group_id),
+        );
+        initial.running_voices.insert(voice_id);
+        runtime
+            .send(ReloadMessage::Apply { state: initial }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let first_line_node = runtime
+            .backend
+            .alive_synths()
+            .into_iter()
+            .find_map(|(def, node)| (def == "line_in_stereo").then_some(node))
+            .expect("initial running line_in_stereo node exists");
+
+        let mut replacement = ScriptState::new();
+        replacement.add_group(group_id, GroupConfig::default());
+        replacement.add_voice(voice_id, VoiceConfig::new("drums_in", "line_in", group_id));
+        replacement.running_voices.insert(voice_id);
+        runtime
+            .send(ReloadMessage::Apply { state: replacement }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let frees = runtime.backend.free_node_log.lock().unwrap().clone();
+        assert!(
+            frees.contains(&first_line_node),
+            "old running line_in_stereo node {:?} must be freed on synthdef reload; frees: {:?}",
+            first_line_node,
+            frees
+        );
+
+        let alive_line_nodes: Vec<_> = runtime
+            .backend
+            .alive_synths()
+            .into_iter()
+            .filter(|(def, _)| def == "line_in" || def == "line_in_stereo")
+            .collect();
+        assert!(
+            matches!(alive_line_nodes.as_slice(), [(def, _)] if def == "line_in"),
+            "only the replacement running voice should remain alive"
+        );
+    }
+
+    #[tokio::test]
+    async fn reload_merged_group_body_changes_keep_single_group_and_link() {
+        use crate::message::ReloadMessage;
+        use crate::reload::{EffectConfig, GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{EffectId, GroupId, VoiceId};
+
+        let backend = RecordingBackend::new();
+        let mut runtime = Runtime::new(backend);
+
+        for synthdef in ["kick_synth", "snare_synth", "hat_synth"] {
+            register_voice_synthdef(
+                &runtime,
+                synthdef,
+                vec![vibelang_dsp::OutputPort {
+                    name: "out".to_string(),
+                    channels: 2,
+                    rate: vibelang_dsp::PortRate::Ar,
+                }],
+            )
+            .await;
+        }
+        for synthdef in ["body_a_fx", "body_b_fx", "body_c_fx"] {
+            register_effect_synthdef(&runtime, synthdef).await;
+        }
+
+        let group_id = GroupId::new(10);
+        let kick_id = VoiceId::new(1);
+        let snare_id = VoiceId::new(2);
+        let hat_id = VoiceId::new(3);
+        let body_a_effect = EffectId::new(1);
+        let body_b_effect = EffectId::new(2);
+        let body_c_effect = EffectId::new(3);
+
+        let mut initial = ScriptState::new();
+        initial.add_group(
+            group_id,
+            GroupConfig {
+                name: "Drums".to_string(),
+                ..GroupConfig::default()
+            },
+        );
+        add_body_contribution(&mut initial, group_id, "main/Drums", 0, "main.vibe");
+        initial.add_voice(kick_id, VoiceConfig::new("kick", "kick_synth", group_id));
+        initial.add_effect(
+            body_a_effect,
+            EffectConfig {
+                group: group_id,
+                synthdef: "body_a_fx".to_string(),
+                params: ParamMap::new(),
+            },
+        );
+        initial
+            .groups
+            .get_mut(&group_id)
+            .unwrap()
+            .effects
+            .push(body_a_effect);
+        add_body_contribution(&mut initial, group_id, "main/Drums", 1, "fills.vibe");
+        initial.add_voice(snare_id, VoiceConfig::new("snare", "snare_synth", group_id));
+        initial.add_effect(
+            body_b_effect,
+            EffectConfig {
+                group: group_id,
+                synthdef: "body_b_fx".to_string(),
+                params: ParamMap::new(),
+            },
+        );
+        initial
+            .groups
+            .get_mut(&group_id)
+            .unwrap()
+            .effects
+            .push(body_b_effect);
+        initial.running_voices.insert(kick_id);
+        initial.running_voices.insert(snare_id);
+
+        runtime
+            .send(ReloadMessage::Apply { state: initial }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let (initial_group_node, initial_link_node) = {
+            let state = runtime.state.read().await;
+            let group = state.groups.get(&group_id).expect("merged group exists");
+            (
+                group.node_id,
+                group
+                    .link_synth_node_id
+                    .expect("merged group has one link synth"),
+            )
+        };
+
+        let initial_snare_node = runtime
+            .backend
+            .alive_synths()
+            .into_iter()
+            .find_map(|(def, node)| (def == "snare_synth").then_some(node))
+            .expect("second body running voice is alive");
+
+        let initial_synths = runtime.backend.synths();
+        let body_a_fx_idx = initial_synths
+            .iter()
+            .position(|synth| synth.def == "body_a_fx")
+            .expect("first body effect was created");
+        let body_b_fx_idx = initial_synths
+            .iter()
+            .position(|synth| synth.def == "body_b_fx")
+            .expect("second body effect was created");
+        assert!(
+            body_a_fx_idx < body_b_fx_idx,
+            "merged-body effects should be created in ScriptState.effect_order"
+        );
+
+        let mut reloaded = ScriptState::new();
+        reloaded.add_group(
+            group_id,
+            GroupConfig {
+                name: "Drums".to_string(),
+                ..GroupConfig::default()
+            },
+        );
+        add_body_contribution(&mut reloaded, group_id, "main/Drums", 0, "main.vibe");
+        reloaded.add_voice(kick_id, VoiceConfig::new("kick", "kick_synth", group_id));
+        reloaded.add_effect(
+            body_a_effect,
+            EffectConfig {
+                group: group_id,
+                synthdef: "body_a_fx".to_string(),
+                params: ParamMap::new(),
+            },
+        );
+        reloaded
+            .groups
+            .get_mut(&group_id)
+            .unwrap()
+            .effects
+            .push(body_a_effect);
+        add_body_contribution(&mut reloaded, group_id, "main/Drums", 1, "fills.vibe");
+        reloaded.add_voice(hat_id, VoiceConfig::new("hat", "hat_synth", group_id));
+        reloaded.add_effect(
+            body_c_effect,
+            EffectConfig {
+                group: group_id,
+                synthdef: "body_c_fx".to_string(),
+                params: ParamMap::new(),
+            },
+        );
+        reloaded
+            .groups
+            .get_mut(&group_id)
+            .unwrap()
+            .effects
+            .push(body_c_effect);
+        reloaded.running_voices.insert(kick_id);
+        reloaded.running_voices.insert(hat_id);
+
+        runtime
+            .send(ReloadMessage::Apply { state: reloaded }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let state = runtime.state.read().await;
+        assert_eq!(
+            state.groups.len(),
+            1,
+            "merged bodies keep one group identity"
+        );
+        let group = state.groups.get(&group_id).expect("merged group remains");
+        assert_eq!(
+            group.node_id, initial_group_node,
+            "changing one body must not recreate the shared group"
+        );
+        assert_eq!(
+            group.link_synth_node_id,
+            Some(initial_link_node),
+            "unchanged merged group must keep its single link synth"
+        );
+        drop(state);
+
+        assert_eq!(
+            runtime.backend.created_groups(),
+            vec![initial_group_node],
+            "reload must not spawn a duplicate group node for the second body"
+        );
+        assert_eq!(
+            runtime.backend.alive_link_synths().len(),
+            1,
+            "only one group link synth should be alive after merged-body reload"
+        );
+
+        let alive_defs = runtime
+            .backend
+            .alive_synths()
+            .into_iter()
+            .map(|(def, _)| def)
+            .collect::<Vec<_>>();
+        assert!(
+            alive_defs.iter().any(|def| def == "kick_synth"),
+            "unchanged first body voice remains alive"
+        );
+        assert!(
+            alive_defs.iter().any(|def| def == "hat_synth"),
+            "new second body voice is alive"
+        );
+        assert!(
+            !alive_defs.iter().any(|def| def == "snare_synth"),
+            "removed second body voice must not stay alive"
+        );
+
+        let frees = runtime.backend.free_node_log.lock().unwrap().clone();
+        assert!(
+            frees.contains(&initial_snare_node),
+            "removed body voice node {:?} must be freed on reload; frees: {:?}",
+            initial_snare_node,
+            frees
+        );
+    }
+
+    #[tokio::test]
+    async fn reload_repeated_saved_handle_bodies_inside_current_group_keep_one_runtime_group() {
+        use crate::message::ReloadMessage;
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+
+        let backend = RecordingBackend::new();
+        let mut runtime = Runtime::new(backend);
+
+        for synthdef in ["kick_synth", "snare_synth", "pad_synth"] {
+            register_voice_synthdef(
+                &runtime,
+                synthdef,
+                vec![vibelang_dsp::OutputPort {
+                    name: "out".to_string(),
+                    channels: 2,
+                    rate: vibelang_dsp::PortRate::Ar,
+                }],
+            )
+            .await;
+        }
+
+        let drums_id = GroupId::new(60);
+        let song_id = GroupId::new(61);
+        let kick_id = VoiceId::new(60);
+        let snare_id = VoiceId::new(61);
+        let pad_id = VoiceId::new(62);
+
+        let mut state = ScriptState::new();
+        state.add_group(
+            drums_id,
+            GroupConfig {
+                name: "Drums".to_string(),
+                ..GroupConfig::default()
+            },
+        );
+        state.add_group(
+            song_id,
+            GroupConfig {
+                name: "Song".to_string(),
+                ..GroupConfig::default()
+            },
+        );
+        add_body_contribution(&mut state, song_id, "main/Song", 0, "song.vibe");
+        add_body_contribution(&mut state, drums_id, "main/Drums", 1, "song.vibe");
+        state.add_voice(kick_id, VoiceConfig::new("kick", "kick_synth", drums_id));
+        add_body_contribution(&mut state, drums_id, "main/Drums", 2, "song.vibe");
+        state.add_voice(snare_id, VoiceConfig::new("snare", "snare_synth", drums_id));
+        state.add_voice(pad_id, VoiceConfig::new("pad", "pad_synth", song_id));
+        state.running_voices.insert(kick_id);
+        state.running_voices.insert(snare_id);
+        state.running_voices.insert(pad_id);
+
+        runtime
+            .send(ReloadMessage::Apply { state }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let state = runtime.state.read().await;
+        assert_eq!(
+            state.groups.len(),
+            2,
+            "saved Drums handle bodies inside Song must not create a sibling or child Drums group"
+        );
+        let drums = state.groups.get(&drums_id).expect("Drums group exists");
+        let song = state.groups.get(&song_id).expect("Song group exists");
+        assert_eq!(drums.name, "Drums");
+        assert_eq!(song.name, "Song");
+        assert_eq!(
+            drums.parent, None,
+            "Drums must remain anchored at main/Drums, not main/Song/Drums"
+        );
+        assert_eq!(song.parent, None);
+        assert_eq!(state.voices.get(&kick_id).unwrap().config.group, drums_id);
+        assert_eq!(state.voices.get(&snare_id).unwrap().config.group, drums_id);
+        assert_eq!(state.voices.get(&pad_id).unwrap().config.group, song_id);
+        assert!(drums.link_synth_node_id.is_some());
+        assert!(song.link_synth_node_id.is_some());
+        drop(state);
+
+        assert_eq!(
+            runtime.backend.created_groups().len(),
+            2,
+            "runtime should allocate one group node per logical group"
+        );
+        assert_eq!(
+            runtime.backend.alive_link_synths().len(),
+            2,
+            "runtime should keep one group link synth per logical group"
+        );
+
+        let alive_route_links = runtime
+            .backend
+            .alive_synths()
+            .into_iter()
+            .filter(|(def, _)| def.starts_with("port_to_group_link_"))
+            .count();
+        assert_eq!(
+            alive_route_links, 3,
+            "each running voice should have exactly one default route into its resolved group"
+        );
+    }
+
+    #[tokio::test]
+    async fn reload_removing_effect_body_keeps_voice_body() {
+        use crate::message::ReloadMessage;
+        use crate::reload::{EffectConfig, GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{EffectId, GroupId, VoiceId};
+
+        let backend = RecordingBackend::new();
+        let mut runtime = Runtime::new(backend);
+
+        register_voice_synthdef(
+            &runtime,
+            "kick_synth",
+            vec![vibelang_dsp::OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: vibelang_dsp::PortRate::Ar,
+            }],
+        )
+        .await;
+        register_effect_synthdef(&runtime, "body_fx").await;
+
+        let group_id = GroupId::new(30);
+        let voice_id = VoiceId::new(30);
+        let effect_id = EffectId::new(30);
+
+        let mut initial = ScriptState::new();
+        initial.add_group(
+            group_id,
+            GroupConfig {
+                name: "Drums".to_string(),
+                ..GroupConfig::default()
+            },
+        );
+        add_body_contribution(&mut initial, group_id, "main/Drums", 0, "voices.vibe");
+        initial.add_voice(voice_id, VoiceConfig::new("kick", "kick_synth", group_id));
+        initial.running_voices.insert(voice_id);
+        add_body_contribution(&mut initial, group_id, "main/Drums", 1, "effects.vibe");
+        initial.add_effect(
+            effect_id,
+            EffectConfig {
+                group: group_id,
+                synthdef: "body_fx".to_string(),
+                params: ParamMap::new(),
+            },
+        );
+        initial
+            .groups
+            .get_mut(&group_id)
+            .unwrap()
+            .effects
+            .push(effect_id);
+
+        runtime
+            .send(ReloadMessage::Apply { state: initial }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let (initial_group_node, initial_link_node) = {
+            let state = runtime.state.read().await;
+            let group = state.groups.get(&group_id).expect("merged group exists");
+            (
+                group.node_id,
+                group.link_synth_node_id.expect("group has link synth"),
+            )
+        };
+        let initial_effect_node = runtime
+            .backend
+            .alive_synths()
+            .into_iter()
+            .find_map(|(def, node)| (def == "body_fx").then_some(node))
+            .expect("effect body node is alive before removal");
+
+        let mut reloaded = ScriptState::new();
+        reloaded.add_group(
+            group_id,
+            GroupConfig {
+                name: "Drums".to_string(),
+                ..GroupConfig::default()
+            },
+        );
+        add_body_contribution(&mut reloaded, group_id, "main/Drums", 0, "voices.vibe");
+        reloaded.add_voice(voice_id, VoiceConfig::new("kick", "kick_synth", group_id));
+        reloaded.running_voices.insert(voice_id);
+
+        runtime
+            .send(ReloadMessage::Apply { state: reloaded }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let state = runtime.state.read().await;
+        let group = state
+            .groups
+            .get(&group_id)
+            .expect("voice body group remains");
+        assert_eq!(
+            group.node_id, initial_group_node,
+            "removing an effects body must not recreate the shared group"
+        );
+        assert_eq!(
+            group.link_synth_node_id,
+            Some(initial_link_node),
+            "remaining voice body keeps the existing group link"
+        );
+        assert!(
+            state.effects.get(&effect_id).is_none(),
+            "removed effects body should remove its effect config"
+        );
+        assert!(
+            state.voices.get(&voice_id).is_some(),
+            "voice body should survive effect-body removal"
+        );
+        drop(state);
+
+        assert!(
+            runtime
+                .backend
+                .alive_synths()
+                .into_iter()
+                .any(|(def, _)| def == "kick_synth"),
+            "remaining voice body keeps its running synth"
+        );
+
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        runtime.tick().await;
+        let frees = runtime.backend.free_node_log.lock().unwrap().clone();
+        assert!(
+            frees.contains(&initial_effect_node),
+            "removed effect node {:?} should be freed after its grace period; frees: {:?}",
+            initial_effect_node,
+            frees
+        );
+    }
+
+    #[tokio::test]
+    async fn reload_removing_voice_body_keeps_effect_body() {
+        use crate::message::ReloadMessage;
+        use crate::reload::{EffectConfig, GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{EffectId, GroupId, VoiceId};
+
+        let backend = RecordingBackend::new();
+        let mut runtime = Runtime::new(backend);
+
+        register_voice_synthdef(
+            &runtime,
+            "snare_synth",
+            vec![vibelang_dsp::OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: vibelang_dsp::PortRate::Ar,
+            }],
+        )
+        .await;
+        register_effect_synthdef(&runtime, "shared_reverb").await;
+
+        let group_id = GroupId::new(40);
+        let voice_id = VoiceId::new(40);
+        let effect_id = EffectId::new(40);
+
+        let mut initial = ScriptState::new();
+        initial.add_group(
+            group_id,
+            GroupConfig {
+                name: "Drums".to_string(),
+                ..GroupConfig::default()
+            },
+        );
+        add_body_contribution(&mut initial, group_id, "main/Drums", 0, "voices.vibe");
+        initial.add_voice(voice_id, VoiceConfig::new("snare", "snare_synth", group_id));
+        initial.running_voices.insert(voice_id);
+        add_body_contribution(&mut initial, group_id, "main/Drums", 1, "effects.vibe");
+        initial.add_effect(
+            effect_id,
+            EffectConfig {
+                group: group_id,
+                synthdef: "shared_reverb".to_string(),
+                params: ParamMap::new(),
+            },
+        );
+        initial
+            .groups
+            .get_mut(&group_id)
+            .unwrap()
+            .effects
+            .push(effect_id);
+
+        runtime
+            .send(ReloadMessage::Apply { state: initial }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let (initial_group_node, initial_link_node) = {
+            let state = runtime.state.read().await;
+            let group = state.groups.get(&group_id).expect("merged group exists");
+            (
+                group.node_id,
+                group.link_synth_node_id.expect("group has link synth"),
+            )
+        };
+        let initial_voice_node = runtime
+            .backend
+            .alive_synths()
+            .into_iter()
+            .find_map(|(def, node)| (def == "snare_synth").then_some(node))
+            .expect("voice body node is alive before removal");
+        let initial_effect_node = runtime
+            .backend
+            .alive_synths()
+            .into_iter()
+            .find_map(|(def, node)| (def == "shared_reverb").then_some(node))
+            .expect("effect body node is alive before voice removal");
+
+        let mut reloaded = ScriptState::new();
+        reloaded.add_group(
+            group_id,
+            GroupConfig {
+                name: "Drums".to_string(),
+                ..GroupConfig::default()
+            },
+        );
+        add_body_contribution(&mut reloaded, group_id, "main/Drums", 0, "effects.vibe");
+        reloaded.add_effect(
+            effect_id,
+            EffectConfig {
+                group: group_id,
+                synthdef: "shared_reverb".to_string(),
+                params: ParamMap::new(),
+            },
+        );
+        reloaded
+            .groups
+            .get_mut(&group_id)
+            .unwrap()
+            .effects
+            .push(effect_id);
+
+        runtime
+            .send(ReloadMessage::Apply { state: reloaded }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let state = runtime.state.read().await;
+        let group = state
+            .groups
+            .get(&group_id)
+            .expect("effect body group remains");
+        assert_eq!(
+            group.node_id, initial_group_node,
+            "removing a voice body must not recreate the shared group"
+        );
+        assert_eq!(
+            group.link_synth_node_id,
+            Some(initial_link_node),
+            "remaining effect body keeps the existing group link"
+        );
+        let effect = state
+            .effects
+            .get(&effect_id)
+            .expect("effect body should survive voice-body removal");
+        assert_eq!(
+            effect.node_id, initial_effect_node,
+            "unchanged effect body should not be respawned"
+        );
+        assert!(
+            state.voices.get(&voice_id).is_none(),
+            "removed voice body should delete its voice config"
+        );
+        drop(state);
+
+        let frees = runtime.backend.free_node_log.lock().unwrap().clone();
+        assert!(
+            frees.contains(&initial_voice_node),
+            "removed voice node {:?} should be freed; frees: {:?}",
+            initial_voice_node,
+            frees
+        );
+        assert!(
+            runtime
+                .backend
+                .alive_synths()
+                .into_iter()
+                .any(|(def, node)| def == "shared_reverb" && node == initial_effect_node),
+            "remaining effect body stays alive"
+        );
+    }
+
+    #[tokio::test]
+    async fn reload_removing_last_body_tears_down_group() {
+        use crate::message::ReloadMessage;
+        use crate::reload::{EffectConfig, GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{EffectId, GroupId, VoiceId};
+
+        let backend = RecordingBackend::new();
+        let mut runtime = Runtime::new(backend);
+
+        register_voice_synthdef(
+            &runtime,
+            "line_in",
+            vec![vibelang_dsp::OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: vibelang_dsp::PortRate::Ar,
+            }],
+        )
+        .await;
+        register_effect_synthdef(&runtime, "last_fx").await;
+
+        let group_id = GroupId::new(50);
+        let voice_id = VoiceId::new(50);
+        let effect_id = EffectId::new(50);
+
+        let mut initial = ScriptState::new();
+        initial.add_group(
+            group_id,
+            GroupConfig {
+                name: "Drums".to_string(),
+                ..GroupConfig::default()
+            },
+        );
+        add_body_contribution(&mut initial, group_id, "main/Drums", 0, "main.vibe");
+        initial.add_voice(voice_id, VoiceConfig::new("line", "line_in", group_id));
+        initial.running_voices.insert(voice_id);
+        initial.add_effect(
+            effect_id,
+            EffectConfig {
+                group: group_id,
+                synthdef: "last_fx".to_string(),
+                params: ParamMap::new(),
+            },
+        );
+        initial
+            .groups
+            .get_mut(&group_id)
+            .unwrap()
+            .effects
+            .push(effect_id);
+
+        runtime
+            .send(ReloadMessage::Apply { state: initial }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let (group_node, link_node) = {
+            let state = runtime.state.read().await;
+            let group = state.groups.get(&group_id).expect("group exists");
+            (
+                group.node_id,
+                group.link_synth_node_id.expect("group has link synth"),
+            )
+        };
+        let voice_node = runtime
+            .backend
+            .alive_synths()
+            .into_iter()
+            .find_map(|(def, node)| (def == "line_in").then_some(node))
+            .expect("voice node is alive before final body removal");
+        let effect_node = runtime
+            .backend
+            .alive_synths()
+            .into_iter()
+            .find_map(|(def, node)| (def == "last_fx").then_some(node))
+            .expect("effect node is alive before final body removal");
+
+        runtime
+            .send(
+                ReloadMessage::Apply {
+                    state: ScriptState::new(),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let state = runtime.state.read().await;
+        assert!(state.groups.get(&group_id).is_none());
+        assert!(state.voices.get(&voice_id).is_none());
+        assert!(state.effects.get(&effect_id).is_none());
+        drop(state);
+
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        runtime.tick().await;
+        let frees = runtime.backend.free_node_log.lock().unwrap().clone();
+        for node in [voice_node, effect_node, link_node, group_node] {
+            assert!(
+                frees.contains(&node),
+                "removing the last body should free node {:?}; frees: {:?}",
+                node,
+                frees
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn reload_group_rename_frees_old_group_link_and_running_voice_nodes() {
+        use crate::message::ReloadMessage;
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, VoiceId};
+
+        let backend = RecordingBackend::new();
+        let mut runtime = Runtime::new(backend);
+
+        register_voice_synthdef(
+            &runtime,
+            "line_in",
+            vec![vibelang_dsp::OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: vibelang_dsp::PortRate::Ar,
+            }],
+        )
+        .await;
+
+        let old_group_id = GroupId::new(20);
+        let new_group_id = GroupId::new(21);
+        let old_voice_id = VoiceId::new(20);
+        let new_voice_id = VoiceId::new(21);
+
+        let mut initial = ScriptState::new();
+        initial.add_group(
+            old_group_id,
+            GroupConfig {
+                name: "Drums".to_string(),
+                ..GroupConfig::default()
+            },
+        );
+        add_body_contribution(&mut initial, old_group_id, "main/Drums", 0, "main.vibe");
+        initial.add_voice(
+            old_voice_id,
+            VoiceConfig::new("drums_in", "line_in", old_group_id),
+        );
+        initial.running_voices.insert(old_voice_id);
+
+        runtime
+            .send(ReloadMessage::Apply { state: initial }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let (old_group_node, old_link_node) = {
+            let state = runtime.state.read().await;
+            let group = state.groups.get(&old_group_id).expect("old group exists");
+            (
+                group.node_id,
+                group.link_synth_node_id.expect("old group has link synth"),
+            )
+        };
+        let old_voice_node = runtime
+            .backend
+            .alive_synths()
+            .into_iter()
+            .find_map(|(def, node)| (def == "line_in").then_some(node))
+            .expect("old running voice exists");
+
+        let mut renamed = ScriptState::new();
+        renamed.add_group(
+            new_group_id,
+            GroupConfig {
+                name: "DrumsRenamed".to_string(),
+                ..GroupConfig::default()
+            },
+        );
+        add_body_contribution(
+            &mut renamed,
+            new_group_id,
+            "main/DrumsRenamed",
+            0,
+            "main.vibe",
+        );
+        renamed.add_voice(
+            new_voice_id,
+            VoiceConfig::new("drums_in", "line_in", new_group_id),
+        );
+        renamed.running_voices.insert(new_voice_id);
+
+        runtime
+            .send(ReloadMessage::Apply { state: renamed }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let frees = runtime.backend.free_node_log.lock().unwrap().clone();
+        for node in [old_voice_node, old_link_node, old_group_node] {
+            assert!(
+                frees.contains(&node),
+                "group rename reload must free stale node {:?}; frees: {:?}",
+                node,
+                frees
+            );
+        }
+
+        let alive_links = runtime.backend.alive_link_synths();
+        assert_eq!(
+            alive_links.len(),
+            1,
+            "only the renamed group's link synth should survive"
+        );
+
+        let alive_line_nodes: Vec<_> = runtime
+            .backend
+            .alive_synths()
+            .into_iter()
+            .filter(|(def, _)| def == "line_in")
+            .collect();
+        assert_eq!(
+            alive_line_nodes.len(),
+            1,
+            "only the renamed group's running line_in should survive"
+        );
+
+        let state = runtime.state.read().await;
+        assert!(!state.groups.contains_key(&old_group_id));
+        assert!(state.groups.contains_key(&new_group_id));
+        assert!(!state.voices.contains_key(&old_voice_id));
+        assert!(state.voices.contains_key(&new_voice_id));
+    }
+
+    // =========================================================================
+    // Task D: reload reconciler handles `output_channels` delta
+    //
+    // These tests pin the four mono/stereo transitions exercised when a
+    // hot-reload flips a group's hardware routing. The reload reconciler
+    // (`apply_reload` group update) tears down the old link synth
+    // on any (output_bus, output_channels) change; `groups.finalize`
+    // then respawns the variant matching the new
+    // channel count, routed at the new bus.
+    //
+    // After reload we assert: exactly one `system_link_audio*` synth is
+    // alive, with the synthdef name and `outbus` matching the new
+    // routing, and the live node id matches `GroupState.link_synth_node_id`.
+    // =========================================================================
+
+    fn build_routing_config(output_bus: u32, output_channels: u32) -> reload::GroupConfig {
+        reload::GroupConfig {
+            name: "g".to_string(),
+            parent: None,
+            params: ParamMap::new(),
+            effects: Vec::new(),
+            muted: false,
+            soloed: false,
+            output_bus: Some(output_bus),
+            output_channels: Some(output_channels),
+        }
+    }
+
+    fn expected_link_def(channels: u32) -> &'static str {
+        match channels {
+            1 => "system_link_audio_mono",
+            _ => "system_link_audio",
+        }
+    }
+
+    /// Drive a runtime through an initial reload (creating one routed group)
+    /// then a second reload that flips its routing, and assert that exactly
+    /// one link synth survives with the right variant and outbus.
+    async fn assert_routing_reload_transition(
+        initial_bus: u32,
+        initial_channels: u32,
+        new_bus: u32,
+        new_channels: u32,
+    ) {
+        use crate::message::ReloadMessage;
+        use crate::reload::ScriptState;
+        use crate::types::GroupId;
+
+        let backend = RecordingBackend::new();
+        let mut runtime = Runtime::new(backend);
+        let group_id = GroupId::new(1);
+
+        // Initial reload — create the group with its starting routing.
+        let mut s0 = ScriptState::new();
+        s0.add_group(
+            group_id,
+            build_routing_config(initial_bus, initial_channels),
+        );
+        runtime
+            .send(ReloadMessage::Apply { state: s0 }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Sanity: initial finalize spawned the right starting variant.
+        let initial_alive = runtime.backend.alive_link_synths();
+        assert_eq!(
+            initial_alive.len(),
+            1,
+            "initial finalize should spawn exactly one link synth, got {:?}",
+            initial_alive
+        );
+        assert_eq!(
+            initial_alive[0].0,
+            expected_link_def(initial_channels),
+            "initial variant must match starting output_channels"
+        );
+        assert_eq!(
+            initial_alive[0].2,
+            Some(initial_bus as f32),
+            "initial outbus must match starting hardware bus"
+        );
+        let initial_link_node = initial_alive[0].1;
+
+        // Second reload — flip routing on the same group.
+        let mut s1 = ScriptState::new();
+        s1.add_group(group_id, build_routing_config(new_bus, new_channels));
+        runtime
+            .send(ReloadMessage::Apply { state: s1 }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // After reload: exactly one link synth alive, matching the new
+        // routing. The old one has been freed (verified via the unified
+        // event log inside `alive_link_synths`).
+        let alive = runtime.backend.alive_link_synths();
+        assert_eq!(
+            alive.len(),
+            1,
+            "exactly one link synth alive after reload (transition {}ch@{} -> {}ch@{}); got {:?}",
+            initial_channels,
+            initial_bus,
+            new_channels,
+            new_bus,
+            alive
+        );
+        let (def, node, outbus) = alive[0].clone();
+        assert_eq!(
+            def,
+            expected_link_def(new_channels),
+            "post-reload variant must match new output_channels"
+        );
+        assert_eq!(
+            outbus,
+            Some(new_bus as f32),
+            "post-reload outbus must match new hardware bus"
+        );
+
+        // The old link node must have been freed at least once.
+        let frees = runtime.backend.free_node_log.lock().unwrap().clone();
+        assert!(
+            frees.contains(&initial_link_node),
+            "old link node {:?} must be freed during reload (frees: {:?})",
+            initial_link_node,
+            frees
+        );
+
+        // The live node id matches what's stored on GroupState.
+        let state_link = {
+            let s = runtime.state.read().await;
+            s.groups
+                .get(&group_id)
+                .and_then(|g| g.link_synth_node_id)
+                .expect("group has link_synth_node_id after reload")
+        };
+        assert_eq!(
+            state_link, node,
+            "GroupState.link_synth_node_id points at the alive link synth"
+        );
+
+        // GroupState reflects the new routing fields.
+        let (state_bus, state_channels) = {
+            let s = runtime.state.read().await;
+            let g = s.groups.get(&group_id).unwrap();
+            (g.output_bus, g.output_channels)
+        };
+        assert_eq!(state_bus, Some(new_bus));
+        assert_eq!(state_channels, Some(new_channels));
+    }
+
+    #[tokio::test]
+    async fn test_reload_stereo_bus_change() {
+        // Regression: stereo [2,3] → stereo [4,5]. Same variant, new bus.
+        assert_routing_reload_transition(2, 2, 4, 2).await;
+    }
+
+    #[tokio::test]
+    async fn test_reload_stereo_to_mono_same_bus() {
+        // Variant swap: stereo [2,3] → mono (2). Old `system_link_audio`
+        // must be freed; only `system_link_audio_mono` survives at bus 2.
+        assert_routing_reload_transition(2, 2, 2, 1).await;
+    }
+
+    #[tokio::test]
+    async fn test_reload_mono_to_stereo_same_bus() {
+        // Variant swap back: mono (2) → stereo [2,3]. Old
+        // `system_link_audio_mono` must be freed; only `system_link_audio`
+        // survives at bus 2.
+        assert_routing_reload_transition(2, 1, 2, 2).await;
+    }
+
+    #[tokio::test]
+    async fn test_reload_mono_bus_change() {
+        // Bus change, same mono variant: (2) → (3). Even though the
+        // variant is unchanged, the diff path still tears down + respawns
+        // (collapses all four cases into one). Only one mono link
+        // survives, at bus 3.
+        assert_routing_reload_transition(2, 1, 3, 1).await;
+    }
+
+    // Regression: a poly(1) MIDI-output voice driven by a keyboard route must
+    // forward its NoteOn through the runtime to the device's output sender —
+    // i.e. the id `voice.config.midi_output` is registered as `note_on` ->
+    // `send_midi_event_now` -> `get_midi_sender` look it up, not silently lost
+    // to the (deploy-dead) synthdef fallback. This exercises one level above
+    // the `handlers::voices` mock-sink unit tests: VoiceMessage::NoteOn (what a
+    // keyboard route sends) -> Runtime dispatch -> VoicesHandler -> the sender
+    // registered in the runtime's MIDI output-channel map.
+    #[cfg(feature = "midi")]
+    #[tokio::test]
+    async fn midi_output_voice_note_on_reaches_device_sender() {
+        use crate::message::{GroupMessage, VoiceMessage};
+        use crate::midi::QueuedMidiEvent;
+        use crate::traits::VoiceConfig;
+        use crate::types::{GroupId, MidiDeviceId, VoiceId};
+
+        let mut runtime = Runtime::new(MockBackend);
+
+        // Register a fake output sender under the device id the voice will use.
+        const DEV: u32 = 5;
+        let (tx, rx) = crossbeam_channel::unbounded::<crate::midi::ScheduledMidiEvent>();
+        runtime
+            .midi
+            .output_channels()
+            .lock()
+            .unwrap()
+            .insert(MidiDeviceId::new(DEV), tx);
+
+        // Group + a poly(1) MIDI-output voice on that device.
+        runtime
+            .send(
+                GroupMessage::Create {
+                    id: GroupId::new(1),
+                    name: "g".to_string(),
+                    parent: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let vid = VoiceId::new(1);
+        let cfg = VoiceConfig::new("lead", "", GroupId::new(1))
+            .with_midi_output(MidiDeviceId::new(DEV), 0)
+            .with_polyphony(1);
+        runtime
+            .send(
+                VoiceMessage::Create {
+                    id: vid,
+                    config: Box::new(cfg),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        // Simulate the keyboard route firing (handlers::midi sends exactly this).
+        runtime
+            .send(
+                VoiceMessage::NoteOn {
+                    voice: vid,
+                    note: 60,
+                    velocity: 1.0,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let scheduled = rx
+            .try_recv()
+            .expect("poly(1) MIDI-output voice must forward its NoteOn to the device sender");
+        match scheduled.event {
+            QueuedMidiEvent::NoteOn {
+                channel,
+                note,
+                velocity,
+            } => {
+                assert_eq!(channel, 0);
+                assert_eq!(note, 60);
+                assert_eq!(velocity, 127);
+            }
+            other => panic!("expected NoteOn, got {other:?}"),
+        }
+        assert!(
+            rx.try_recv().is_err(),
+            "a single keyboard note should produce exactly one device event"
+        );
+    }
+
+    fn disable_test_midi_threads<B: Backend>(runtime: &mut Runtime<B>) {
+        #[cfg(feature = "midi")]
+        {
+            runtime.clock_thread_started = true;
+        }
+    }
+
+    #[tokio::test]
+    async fn receipt_submission_returns_accepted_before_runtime_work_and_preserves_context() {
+        let mut runtime = Runtime::new(MockBackend);
+        disable_test_midi_threads(&mut runtime);
+        let handle = runtime.handle();
+        let replies = Arc::new(Mutex::new(Vec::<MutationReceipt>::new()));
+        let events = Arc::new(Mutex::new(Vec::<crate::mutation::ReceiptEvent>::new()));
+        let reply_capture = replies.clone();
+        let event_capture = events.clone();
+        let message = Message::Transport(TransportMessage::SetTempo { bpm: 137.0 });
+        let submission = handle.legacy_submission(&message).unwrap();
+
+        let accepted = handle
+            .submit_with_sinks(
+                message,
+                submission,
+                MutationReplySink::new(move |receipt| {
+                    reply_capture.lock().unwrap().push(receipt);
+                }),
+                MutationEventSink::new(move |event| {
+                    event_capture.lock().unwrap().push(event);
+                }),
+            )
+            .await
+            .unwrap();
+
+        assert!(matches!(accepted.state, ReceiptState::Accepted { .. }));
+        assert_eq!(
+            handle.mutation_receipt(accepted.attempt_id).unwrap().state,
+            accepted.state
+        );
+        runtime.tick().await;
+
+        let replies = replies.lock().unwrap().clone();
+        assert_eq!(replies.len(), 5);
+        assert!(matches!(replies[0].state, ReceiptState::Evaluating { .. }));
+        assert!(matches!(replies[1].state, ReceiptState::Accepted { .. }));
+        assert!(matches!(replies[2].state, ReceiptState::Planning));
+        assert!(matches!(replies[3].state, ReceiptState::Committing { .. }));
+        assert!(matches!(
+            replies[4].state,
+            ReceiptState::Terminal(TerminalOutcome::Applied(_))
+        ));
+        assert!(replies
+            .iter()
+            .all(|receipt| receipt.attempt_id == accepted.attempt_id));
+        assert!(replies[1..]
+            .iter()
+            .all(|receipt| receipt.revision == accepted.revision));
+        let events = events.lock().unwrap().clone();
+        assert_eq!(events.len(), replies.len());
+        assert!(events
+            .iter()
+            .all(|event| event.receipt.attempt_id == accepted.attempt_id));
+    }
+
+    #[tokio::test]
+    async fn preallocated_attempt_submits_one_identity_and_one_revision() {
+        let mut runtime = Runtime::new(MockBackend);
+        disable_test_midi_threads(&mut runtime);
+        let handle = runtime.handle();
+        let replies = Arc::new(Mutex::new(Vec::<MutationReceipt>::new()));
+        let reply_capture = Arc::clone(&replies);
+        let message = Message::Transport(TransportMessage::SetTempo { bpm: 139.0 });
+        let submission = handle.legacy_submission(&message).unwrap();
+        let attempt = handle
+            .begin_attempt(
+                submission,
+                MutationReplySink::new(move |receipt| {
+                    reply_capture.lock().unwrap().push(receipt);
+                }),
+                MutationEventSink::default(),
+            )
+            .unwrap();
+        let attempt_id = attempt.receipt().attempt_id;
+
+        assert!(attempt.is_active());
+        assert!(attempt.receipt().revision.is_none());
+        let accepted = handle.submit_attempt(message, attempt).await.unwrap();
+        assert_eq!(accepted.attempt_id, attempt_id);
+        let revision = accepted
+            .revision
+            .expect("queue admission allocates revision");
+
+        runtime.tick().await;
+        let terminal = handle.mutation_receipt(attempt_id).unwrap();
+        assert!(matches!(
+            terminal.state,
+            ReceiptState::Terminal(TerminalOutcome::Applied(_))
+        ));
+        assert_eq!(terminal.revision, Some(revision));
+        let replies = replies.lock().unwrap();
+        assert!(replies
+            .iter()
+            .all(|receipt| receipt.attempt_id == attempt_id));
+        assert!(replies
+            .iter()
+            .filter_map(|receipt| receipt.revision)
+            .all(|current| current == revision));
+    }
+
+    #[test]
+    fn preallocated_effect_free_failure_is_rejected_without_revision() {
+        let runtime = Runtime::new(MockBackend);
+        let handle = runtime.handle();
+        let message = Message::Transport(TransportMessage::Start);
+        let attempt = handle
+            .begin_attempt(
+                handle.legacy_submission(&message).unwrap(),
+                MutationReplySink::default(),
+                MutationEventSink::default(),
+            )
+            .unwrap();
+        let attempt_id = attempt.receipt().attempt_id;
+
+        let receipt = handle
+            .finish_attempt_failure(
+                attempt,
+                FailurePhase::Parse,
+                "script_parse_failed",
+                "unexpected token at line 1",
+            )
+            .unwrap();
+
+        assert_eq!(receipt.attempt_id, attempt_id);
+        assert!(receipt.revision.is_none());
+        let ReceiptState::Terminal(TerminalOutcome::Rejected(rejected)) = receipt.state else {
+            panic!("effect-free carrier failure must be rejected");
+        };
+        assert_eq!(rejected.phase, FailurePhase::Parse);
+        assert_eq!(rejected.code, "script_parse_failed");
+        assert_eq!(rejected.message, "unexpected token at line 1");
+    }
+
+    #[test]
+    fn preallocated_eager_effect_failure_is_fenced_partial_without_revision() {
+        let runtime = Runtime::new(MockBackend);
+        let handle = runtime.handle();
+        let message = Message::Transport(TransportMessage::Start);
+        let mut attempt = handle
+            .begin_attempt(
+                handle.legacy_submission(&message).unwrap(),
+                MutationReplySink::default(),
+                MutationEventSink::default(),
+            )
+            .unwrap();
+        let attempt_id = attempt.receipt().attempt_id;
+        attempt
+            .record_uncertain_effect(
+                "carrier/evaluation",
+                "evaluate",
+                "extension_effect_uncertain",
+                "an eager extension ran before the script failed",
+            )
+            .unwrap();
+
+        let receipt = handle
+            .finish_attempt_failure(
+                attempt,
+                FailurePhase::Evaluate,
+                "script_evaluation_failed",
+                "script aborted",
+            )
+            .unwrap();
+
+        assert_eq!(receipt.attempt_id, attempt_id);
+        assert!(receipt.revision.is_none());
+        let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = receipt.state else {
+            panic!("failure after an eager effect must be partial");
+        };
+        assert!(partial.fenced);
+        assert_eq!(partial.phase, FailurePhase::Evaluate);
+        assert_eq!(partial.code, "script_evaluation_failed");
+        assert_eq!(partial.components.len(), 1);
+        assert_eq!(partial.components[0].path, "carrier/evaluation");
+        assert_eq!(partial.components[0].state, ComponentState::Uncertain);
+    }
+
+    #[tokio::test]
+    async fn preallocated_effectful_queue_failure_retains_partial_receipt() {
+        let runtime = Runtime::new(MockBackend);
+        let handle = runtime.handle();
+        let message = Message::Transport(TransportMessage::Start);
+        let mut attempt = handle
+            .begin_attempt(
+                handle.legacy_submission(&message).unwrap(),
+                MutationReplySink::default(),
+                MutationEventSink::default(),
+            )
+            .unwrap();
+        let attempt_id = attempt.receipt().attempt_id;
+        attempt
+            .record_applied_effect(
+                "carrier/bridge/synthdef/test",
+                "load",
+                Confirmation::ExternalAcknowledgment {
+                    system: "test_bridge".into(),
+                    token: "test".into(),
+                },
+            )
+            .unwrap();
+        drop(runtime);
+
+        assert!(matches!(
+            handle.submit_attempt(message, attempt).await,
+            Err(Error::ChannelClosed)
+        ));
+        let receipt = handle.mutation_receipt(attempt_id).unwrap();
+        let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = receipt.state else {
+            panic!("queue failure after bridge delivery must remain partial");
+        };
+        assert!(partial.fenced);
+        assert_eq!(partial.code, "queue_closed");
+        assert_eq!(partial.components[0].state, ComponentState::Applied);
+    }
+
+    #[tokio::test]
+    async fn queue_full_and_closed_are_distinct_and_never_allocate_failed_revision() {
+        let runtime = Runtime::new_with_channel_capacity(MockBackend, 1);
+        let handle = runtime.handle();
+        let first = Message::Transport(TransportMessage::Start);
+        let first_receipt = handle
+            .try_submit(first.clone(), handle.legacy_submission(&first).unwrap())
+            .unwrap();
+        assert!(matches!(first_receipt.state, ReceiptState::Accepted { .. }));
+        let accepted_through = handle.mutation_status().accepted_through;
+
+        let full = Message::Transport(TransportMessage::Stop);
+        assert!(matches!(
+            handle.try_submit(full.clone(), handle.legacy_submission(&full).unwrap()),
+            Err(Error::ChannelFull)
+        ));
+        assert_eq!(handle.mutation_status().accepted_through, accepted_through);
+
+        let closed_runtime = Runtime::new_with_channel_capacity(MockBackend, 1);
+        let closed_handle = closed_runtime.handle();
+        drop(closed_runtime);
+        let closed_replies = Arc::new(Mutex::new(Vec::<MutationReceipt>::new()));
+        let reply_capture = closed_replies.clone();
+        let closed = Message::Transport(TransportMessage::Start);
+        let closed_submission = closed_handle.legacy_submission(&closed).unwrap();
+        assert!(matches!(
+            closed_handle
+                .submit_with_sinks(
+                    closed,
+                    closed_submission,
+                    MutationReplySink::new(move |receipt| {
+                        reply_capture.lock().unwrap().push(receipt);
+                    }),
+                    MutationEventSink::default(),
+                )
+                .await,
+            Err(Error::ChannelClosed)
+        ));
+        assert_eq!(closed_handle.mutation_status().accepted_through, None);
+        let closed_replies = closed_replies.lock().unwrap();
+        let ReceiptState::Terminal(TerminalOutcome::Rejected(rejected)) =
+            &closed_replies.last().unwrap().state
+        else {
+            panic!("closed queue must publish a rejected receipt");
+        };
+        assert_eq!(rejected.code, "queue_closed");
+    }
+
+    #[test]
+    fn wasm_queue_faults_publish_distinct_canonical_codes_and_errors() {
+        let (mut full_tx, _full_rx) = futures::channel::mpsc::channel(0);
+        full_tx.try_send(()).unwrap();
+        let full = classify_wasm_queue_error(&full_tx.try_send(()).unwrap_err());
+
+        let (mut closed_tx, closed_rx) = futures::channel::mpsc::channel(0);
+        drop(closed_rx);
+        let closed = classify_wasm_queue_error(&closed_tx.try_send(()).unwrap_err());
+
+        let runtime = Runtime::new(MockBackend);
+        let handle = runtime.handle();
+        for (failure, expected_code, expected_message) in [
+            (full, "queue_full", "the runtime mutation queue is full"),
+            (
+                closed,
+                "queue_closed",
+                "the runtime mutation queue is closed",
+            ),
+        ] {
+            let message = Message::Transport(TransportMessage::Start);
+            let attempt = handle
+                .begin_attempt(
+                    handle.legacy_submission(&message).unwrap(),
+                    MutationReplySink::default(),
+                    MutationEventSink::default(),
+                )
+                .unwrap();
+            let attempt_id = attempt.receipt().attempt_id;
+            let context = attempt.context.clone();
+
+            let error = handle
+                .fail_queue_admission(&context, failure, SystemTime::now())
+                .unwrap_err();
+            match failure {
+                QueueAdmissionFailure::Full => assert!(matches!(error, Error::ChannelFull)),
+                QueueAdmissionFailure::Closed => assert!(matches!(error, Error::ChannelClosed)),
+            }
+
+            let receipt = handle.mutation_receipt(attempt_id).unwrap();
+            assert_eq!(receipt.attempt_id, attempt_id);
+            assert!(receipt.revision.is_none());
+            let ReceiptState::Terminal(TerminalOutcome::Rejected(rejected)) = receipt.state else {
+                panic!("WASM queue admission failure must be rejected");
+            };
+            assert_eq!(rejected.phase, FailurePhase::Admission);
+            assert_eq!(rejected.code, expected_code);
+            assert_eq!(rejected.message, expected_message);
+        }
+    }
+
+    #[cfg(feature = "midi")]
+    #[test]
+    fn internal_and_linked_messages_cannot_create_public_receipts() {
+        let runtime = Runtime::new(MockBackend);
+        let handle = runtime.handle();
+        let internal = Message::Midi(MidiMessage::ReconcileInputs {
+            present: std::collections::HashSet::new(),
+        });
+        assert!(matches!(
+            handle.try_send(internal),
+            Err(Error::InvalidConfig(_))
+        ));
+        let linked = Message::Reload(Box::new(ReloadMessage::ApplyStaged {
+            state: reload::ScriptState::new(),
+            assets: reload::StagedReloadAssets::default(),
+        }));
+        assert!(matches!(
+            handle.try_send(linked),
+            Err(Error::InvalidConfig(_))
+        ));
+        assert_eq!(handle.mutation_status().accepted_through, None);
+    }
+
+    #[tokio::test]
+    async fn handler_failures_reject_pre_effect_or_fence_uncertain_backend_effects() {
+        let mut pre_effect_runtime = Runtime::new(MockBackend);
+        disable_test_midi_threads(&mut pre_effect_runtime);
+        let pre_effect_handle = pre_effect_runtime.handle();
+        let missing = Message::Group(GroupMessage::Delete {
+            id: GroupId::new(404),
+        });
+        let missing_receipt = pre_effect_handle
+            .submit(
+                missing.clone(),
+                pre_effect_handle.legacy_submission(&missing).unwrap(),
+            )
+            .await
+            .unwrap();
+        pre_effect_runtime.tick().await;
+        let missing_receipt = pre_effect_handle
+            .mutation_receipt(missing_receipt.attempt_id)
+            .unwrap();
+        let ReceiptState::Terminal(TerminalOutcome::Rejected(rejected)) = missing_receipt.state
+        else {
+            panic!("missing group must be rejected before effect");
+        };
+        assert_eq!(rejected.code, "group_not_found");
+        assert!(matches!(
+            pre_effect_handle.mutation_status().live_state,
+            LiveState::Clean
+        ));
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        disable_test_midi_threads(&mut runtime);
+        runtime
+            .backend
+            .fail_create_group
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let handle = runtime.handle();
+        let create = Message::Group(GroupMessage::Create {
+            id: GroupId::new(1),
+            name: "faulted".into(),
+            parent: None,
+        });
+        let accepted = handle
+            .submit(create.clone(), handle.legacy_submission(&create).unwrap())
+            .await
+            .unwrap();
+        runtime.tick().await;
+        let partial = handle.mutation_receipt(accepted.attempt_id).unwrap();
+        let ReceiptState::Terminal(TerminalOutcome::Partial(partial_outcome)) = &partial.state
+        else {
+            panic!("backend create failure must be partial");
+        };
+        assert!(partial_outcome.fenced);
+        assert_eq!(partial_outcome.code, "backend_rejected");
+
+        let blocked = Message::Transport(TransportMessage::Start);
+        let blocked = handle
+            .submit(blocked.clone(), handle.legacy_submission(&blocked).unwrap())
+            .await
+            .unwrap();
+        let ReceiptState::Terminal(TerminalOutcome::Rejected(rejected)) = blocked.state else {
+            panic!("mutation while fenced must be rejected");
+        };
+        assert_eq!(rejected.code, "runtime_fenced");
+        let legacy_blocked = Message::Transport(TransportMessage::Stop);
+        assert!(matches!(
+            handle.try_send(legacy_blocked),
+            Err(Error::RuntimeFenced(_))
+        ));
+        let legacy_blocked = Message::Transport(TransportMessage::Start);
+        assert!(matches!(
+            handle.send(legacy_blocked).await,
+            Err(Error::RuntimeFenced(_))
+        ));
+
+        handle.continue_best_effort(partial.attempt_id).unwrap();
+        runtime
+            .backend
+            .fail_create_group
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        let resumed = Message::Transport(TransportMessage::SetTempo { bpm: 123.0 });
+        let resumed = handle
+            .submit(resumed.clone(), handle.legacy_submission(&resumed).unwrap())
+            .await
+            .unwrap();
+        assert!(matches!(resumed.state, ReceiptState::Accepted { .. }));
+        runtime.tick().await;
+        assert!(matches!(
+            handle.mutation_receipt(resumed.attempt_id).unwrap().state,
+            ReceiptState::Terminal(TerminalOutcome::Applied(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn lower_boundary_applied_then_higher_partial_preserves_newer_fence() {
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        disable_test_midi_threads(&mut runtime);
+        runtime
+            .backend
+            .sync_mode
+            .store(3, std::sync::atomic::Ordering::SeqCst);
+        runtime
+            .backend
+            .fail_create_group
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let handle = runtime.handle();
+        let sync_waiter = {
+            let handle = handle.clone();
+            tokio::spawn(async move { handle.sync_and_wait_timeout(Duration::from_secs(1)).await })
+        };
+        let lower_attempt = wait_for_one_pending(&handle).await;
+        runtime.tick().await;
+
+        let create = Message::Group(GroupMessage::Create {
+            id: GroupId::new(1),
+            name: "faulted".into(),
+            parent: None,
+        });
+        let higher = handle
+            .submit(create.clone(), handle.legacy_submission(&create).unwrap())
+            .await
+            .unwrap();
+
+        runtime.backend.sync_release.notify_one();
+        sync_waiter.await.unwrap().unwrap();
+        let lower = handle.mutation_receipt(lower_attempt).unwrap();
+        assert!(matches!(
+            lower.state,
+            ReceiptState::Terminal(TerminalOutcome::Applied(_))
+        ));
+        runtime.tick().await;
+
+        let higher = handle.mutation_receipt(higher.attempt_id).unwrap();
+        assert!(matches!(
+            higher.state,
+            ReceiptState::Terminal(TerminalOutcome::Partial(Partial { fenced: true, .. }))
+        ));
+        let status = handle.mutation_status();
+        assert_eq!(status.last_confirmed_revision, lower.revision);
+        assert_eq!(
+            status.live_state,
+            LiveState::Partial {
+                revision: higher.revision.unwrap(),
+                fenced: true,
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn higher_partial_then_lower_boundary_applied_requires_exact_acknowledgement() {
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        disable_test_midi_threads(&mut runtime);
+        runtime
+            .backend
+            .sync_mode
+            .store(3, std::sync::atomic::Ordering::SeqCst);
+        runtime
+            .backend
+            .fail_create_group
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let handle = runtime.handle();
+        let sync_waiter = {
+            let handle = handle.clone();
+            tokio::spawn(async move { handle.sync_and_wait_timeout(Duration::from_secs(1)).await })
+        };
+        let lower_attempt = wait_for_one_pending(&handle).await;
+        runtime.tick().await;
+
+        let transitions = Arc::new(Mutex::new(Vec::<MutationReceipt>::new()));
+        let transition_capture = transitions.clone();
+        let create = Message::Group(GroupMessage::Create {
+            id: GroupId::new(1),
+            name: "faulted".into(),
+            parent: None,
+        });
+        let higher = handle
+            .submit_with_sinks(
+                create.clone(),
+                handle.legacy_submission(&create).unwrap(),
+                MutationReplySink::new(move |receipt| {
+                    transition_capture.lock().unwrap().push(receipt);
+                }),
+                MutationEventSink::default(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let transitions = transitions.lock().unwrap().clone();
+        assert_eq!(transitions.len(), 5);
+        assert!(matches!(
+            transitions[0].state,
+            ReceiptState::Evaluating { .. }
+        ));
+        assert!(matches!(
+            transitions[1].state,
+            ReceiptState::Accepted { .. }
+        ));
+        assert!(matches!(transitions[2].state, ReceiptState::Planning));
+        assert!(matches!(
+            transitions[3].state,
+            ReceiptState::Committing {
+                phase: CommitPhase::Reconcile
+            }
+        ));
+        assert!(matches!(
+            transitions[4].state,
+            ReceiptState::Terminal(TerminalOutcome::Partial(Partial { fenced: true, .. }))
+        ));
+
+        runtime.backend.sync_release.notify_one();
+        sync_waiter.await.unwrap().unwrap();
+        let lower = handle.mutation_receipt(lower_attempt).unwrap();
+        assert!(matches!(
+            lower.state,
+            ReceiptState::Terminal(TerminalOutcome::Applied(_))
+        ));
+        let status = handle.mutation_status();
+        assert_eq!(status.last_confirmed_revision, lower.revision);
+        assert_eq!(
+            status.live_state,
+            LiveState::Partial {
+                revision: higher.revision.unwrap(),
+                fenced: true,
+            }
+        );
+
+        let blocked = Message::Transport(TransportMessage::Start);
+        let blocked = handle
+            .submit(blocked.clone(), handle.legacy_submission(&blocked).unwrap())
+            .await
+            .unwrap();
+        assert!(matches!(
+            blocked.state,
+            ReceiptState::Terminal(TerminalOutcome::Rejected(Rejected { ref code, .. }))
+                if code == "runtime_fenced"
+        ));
+
+        handle.continue_best_effort(higher.attempt_id).unwrap();
+        runtime
+            .backend
+            .fail_create_group
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        let resumed = Message::Transport(TransportMessage::SetTempo { bpm: 123.0 });
+        let resumed = handle
+            .submit(resumed.clone(), handle.legacy_submission(&resumed).unwrap())
+            .await
+            .unwrap();
+        runtime.tick().await;
+        let resumed = handle.mutation_receipt(resumed.attempt_id).unwrap();
+        assert!(matches!(
+            resumed.state,
+            ReceiptState::Terminal(TerminalOutcome::Applied(_))
+        ));
+        let status = handle.mutation_status();
+        assert_eq!(status.last_confirmed_revision, resumed.revision);
+        assert_eq!(status.live_state, LiveState::Clean);
+    }
+
+    #[tokio::test]
+    async fn older_applied_completion_cannot_regress_confirmed_revision() {
+        let runtime = Runtime::new(MockBackend);
+        let handle = runtime.handle();
+        let lower_message = Message::Transport(TransportMessage::SetTempo { bpm: 120.0 });
+        let higher_message = Message::Transport(TransportMessage::Start);
+        let lower = handle
+            .submit(
+                lower_message.clone(),
+                handle.legacy_submission(&lower_message).unwrap(),
+            )
+            .await
+            .unwrap();
+        let higher = handle
+            .submit(
+                higher_message.clone(),
+                handle.legacy_submission(&higher_message).unwrap(),
+            )
+            .await
+            .unwrap();
+
+        let lower_path = lower_message.component_path();
+        let lower_action = lower_message.operation().to_lowercase();
+        let higher_path = higher_message.component_path();
+        let higher_action = higher_message.operation().to_lowercase();
+        handle
+            .ledger
+            .begin_planning(
+                lower.attempt_id,
+                vec![PlannedComponent {
+                    path: lower_path.clone(),
+                    action: lower_action.clone(),
+                }],
+                SystemTime::now(),
+            )
+            .unwrap();
+        handle
+            .ledger
+            .transition(
+                lower.attempt_id,
+                ReceiptState::Committing {
+                    phase: CommitPhase::Reconcile,
+                },
+                SystemTime::now(),
+            )
+            .unwrap();
+        handle
+            .ledger
+            .begin_concurrent_planning(
+                higher.attempt_id,
+                vec![PlannedComponent {
+                    path: higher_path.clone(),
+                    action: higher_action.clone(),
+                }],
+                SystemTime::now(),
+            )
+            .unwrap();
+        handle
+            .ledger
+            .transition(
+                higher.attempt_id,
+                ReceiptState::Committing {
+                    phase: CommitPhase::Reconcile,
+                },
+                SystemTime::now(),
+            )
+            .unwrap();
+
+        let applied = |path: String, action: String| {
+            let effective_at = EffectiveAt {
+                observed_at: Timestamp::from_system_time(SystemTime::now()),
+                musical_beat: None,
+                backend_time_seconds: None,
+            };
+            ReceiptState::Terminal(TerminalOutcome::Applied(Applied {
+                effective_at: effective_at.clone(),
+                confirmations: vec![Confirmation::RuntimeCommit],
+                components: vec![ComponentOutcome {
+                    path,
+                    action,
+                    state: ComponentState::Applied,
+                    effective_at: Some(effective_at),
+                    confirmation: Some(Confirmation::RuntimeCommit),
+                    diagnostic: None,
+                }],
+                audible_tail_until: None,
+            }))
+        };
+        handle
+            .ledger
+            .transition(
+                higher.attempt_id,
+                applied(higher_path, higher_action),
+                SystemTime::now(),
+            )
+            .unwrap();
+        handle
+            .ledger
+            .transition(
+                lower.attempt_id,
+                applied(lower_path, lower_action),
+                SystemTime::now(),
+            )
+            .unwrap();
+
+        let status = handle.mutation_status();
+        assert_eq!(status.last_confirmed_revision, higher.revision);
+        assert_eq!(status.live_state, LiveState::Clean);
+    }
+
+    #[tokio::test]
+    async fn every_reload_phase_failure_has_direct_fenced_partial_receipt_coverage() {
+        for (failed_index, &(failed_path, failed_action)) in
+            RELOAD_PHASE_COMPONENTS.iter().enumerate()
+        {
+            let runtime = Runtime::new(MockBackend);
+            let handle = runtime.handle();
+            let message = Message::Reload(Box::new(ReloadMessage::Apply {
+                state: reload::ScriptState::new(),
+            }));
+            let accepted = handle
+                .submit(message.clone(), handle.legacy_submission(&message).unwrap())
+                .await
+                .unwrap();
+            let context = MutationContext::new(
+                accepted.attempt_id,
+                accepted.runtime_epoch,
+                accepted.request.idempotency_key_present,
+                MutationReplySink::default(),
+                MutationEventSink::default(),
+            )
+            .with_revision(accepted.revision.unwrap())
+            .unwrap();
+            runtime
+                .begin_contextual_components(
+                    &context,
+                    RELOAD_PHASE_COMPONENTS
+                        .iter()
+                        .map(|(path, action)| PlannedComponent {
+                            path: (*path).into(),
+                            action: (*action).into(),
+                        })
+                        .collect(),
+                    false,
+                )
+                .unwrap();
+            let mut execution = ReloadExecution {
+                result: Ok(()),
+                failures: Vec::new(),
+                staging: Vec::new(),
+                phases: RELOAD_PHASE_COMPONENTS
+                    .iter()
+                    .map(|(path, action)| ReloadPhaseOutcome {
+                        path,
+                        action,
+                        failures: Vec::new(),
+                        started: true,
+                    })
+                    .collect(),
+            };
+            execution.phases[failed_index]
+                .failures
+                .push(ReloadPhaseFailure::new(
+                    "injected_reload_phase_failure",
+                    failed_path,
+                ));
+
+            let receipt = runtime.finish_reload_work(&context, &execution).unwrap();
+            let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = &receipt.state else {
+                panic!("{failed_path} failure must produce a partial receipt");
+            };
+            assert!(partial.fenced, "{failed_path} failure must fence");
+            assert_eq!(partial.code, "injected_reload_phase_failure");
+            assert_eq!(partial.components.len(), RELOAD_PHASE_COMPONENTS.len());
+            let failed = &partial.components[failed_index];
+            assert_eq!(failed.path, failed_path);
+            assert_eq!(failed.action, failed_action);
+            assert_eq!(failed.state, ComponentState::Uncertain);
+            assert_eq!(
+                failed.diagnostic.as_ref().unwrap().code,
+                "injected_reload_phase_failure"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn reload_failure_reports_exact_phase_components_and_fences() {
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        disable_test_midi_threads(&mut runtime);
+        runtime
+            .backend
+            .fail_create_group
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let handle = runtime.handle();
+        let mut state = reload::ScriptState::new();
+        state.add_group(GroupId::new(1), reload::GroupConfig::default());
+        let reload = Message::Reload(Box::new(ReloadMessage::Apply { state }));
+        let accepted = handle
+            .submit(reload.clone(), handle.legacy_submission(&reload).unwrap())
+            .await
+            .unwrap();
+        runtime.tick().await;
+        let receipt = handle.mutation_receipt(accepted.attempt_id).unwrap();
+        let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = receipt.state else {
+            panic!("reload backend failure must be partial");
+        };
+        assert!(partial.fenced);
+        assert_eq!(partial.components.len(), RELOAD_PHASE_COMPONENTS.len());
+        for (component, (path, action)) in partial.components.iter().zip(RELOAD_PHASE_COMPONENTS) {
+            assert_eq!(component.path, path);
+            assert_eq!(component.action, action);
+        }
+        let create = partial
+            .components
+            .iter()
+            .find(|component| component.path == "reload/create_entities")
+            .unwrap();
+        assert_eq!(create.state, ComponentState::Uncertain);
+        assert_eq!(
+            create.diagnostic.as_ref().unwrap().code,
+            "reload_group_create_failed"
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn sample_reload_message(ids: &[u32]) -> Message {
+        let mut state = reload::ScriptState::new();
+        for id in ids {
+            state.add_sample(
+                SampleId::new(*id),
+                SampleConfig::new(format!("/test/sample_{id}.wav")),
+            );
+        }
+        Message::Reload(Box::new(ReloadMessage::Apply { state }))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn tick_until_receipt_terminal<B: Backend>(
+        runtime: &mut Runtime<B>,
+        handle: &RuntimeHandle,
+        attempt_id: crate::mutation::AttemptId,
+    ) -> MutationReceipt {
+        for _ in 0..1000 {
+            runtime.tick().await;
+            let receipt = handle.mutation_receipt(attempt_id).unwrap();
+            if receipt.state.is_terminal() {
+                return receipt;
+            }
+            tokio::task::yield_now().await;
+        }
+        panic!("mutation receipt did not become terminal");
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn wait_for_staged_loads(runtime: &mut Runtime<RecordingBackend>, expected: u32) {
+        for _ in 0..1000 {
+            runtime.tick().await;
+            if runtime
+                .backend
+                .loads_started
+                .load(std::sync::atomic::Ordering::SeqCst)
+                == expected
+            {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+        panic!("staging did not start {expected} buffer load(s)");
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn direct_staging_load_failure_preserves_its_code_and_cleanup() {
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        disable_test_midi_threads(&mut runtime);
+        runtime
+            .backend
+            .load_mode
+            .store(1, std::sync::atomic::Ordering::SeqCst);
+        let handle = runtime.handle();
+        let message = sample_reload_message(&[7]);
+        let accepted = handle
+            .submit(message.clone(), handle.legacy_submission(&message).unwrap())
+            .await
+            .unwrap();
+
+        let receipt = tick_until_receipt_terminal(&mut runtime, &handle, accepted.attempt_id).await;
+        let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = &receipt.state else {
+            panic!("a direct staging load failure must be partial");
+        };
+        assert_eq!(partial.code, "sample_load_failed");
+        assert_eq!(
+            receipt
+                .diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.code.as_str())
+                .collect::<Vec<_>>(),
+            vec!["sample_load_failed", "reload_sample_create_failed"]
+        );
+        let staging = partial
+            .components
+            .iter()
+            .find(|component| component.path == "reload/staging/sample/7")
+            .unwrap();
+        assert_eq!(staging.state, ComponentState::Uncertain);
+        assert_eq!(
+            staging.diagnostic.as_ref().unwrap().code,
+            "sample_load_failed"
+        );
+        let loads = runtime.backend.load_buffer_log.lock().unwrap().clone();
+        let frees = runtime.backend.free_buffer_log.lock().unwrap().clone();
+        assert_eq!(
+            loads.len(),
+            2,
+            "apply retries a failed staged sample inline"
+        );
+        assert_eq!(
+            frees, loads,
+            "each failed load's buffer ID must be reclaimed"
+        );
+    }
+
+    #[tokio::test]
+    async fn reload_receipt_preserves_multiple_failures_in_one_phase() {
+        let runtime = Runtime::new(MockBackend);
+        let handle = runtime.handle();
+        let message = Message::Reload(Box::new(ReloadMessage::Apply {
+            state: reload::ScriptState::new(),
+        }));
+        let accepted = handle
+            .submit(message.clone(), handle.legacy_submission(&message).unwrap())
+            .await
+            .unwrap();
+        let context = MutationContext::new(
+            accepted.attempt_id,
+            accepted.runtime_epoch,
+            accepted.request.idempotency_key_present,
+            MutationReplySink::default(),
+            MutationEventSink::default(),
+        )
+        .with_revision(accepted.revision.unwrap())
+        .unwrap();
+        runtime
+            .begin_contextual_components(
+                &context,
+                RELOAD_PHASE_COMPONENTS
+                    .iter()
+                    .map(|(path, action)| PlannedComponent {
+                        path: (*path).into(),
+                        action: (*action).into(),
+                    })
+                    .collect(),
+                false,
+            )
+            .unwrap();
+        let mut execution = ReloadExecution {
+            result: Ok(()),
+            failures: Vec::new(),
+            staging: Vec::new(),
+            phases: RELOAD_PHASE_COMPONENTS
+                .iter()
+                .map(|(path, action)| ReloadPhaseOutcome {
+                    path,
+                    action,
+                    failures: Vec::new(),
+                    started: true,
+                })
+                .collect(),
+        };
+        execution.phases[4].failures = vec![
+            ReloadPhaseFailure::new("first_handler_failure", "first failure"),
+            ReloadPhaseFailure::new("second_handler_failure", "second failure"),
+        ];
+
+        let receipt = runtime.finish_reload_work(&context, &execution).unwrap();
+        assert_eq!(
+            receipt
+                .diagnostics
+                .iter()
+                .map(|diagnostic| (diagnostic.code.as_str(), diagnostic.message.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("first_handler_failure", "first failure"),
+                ("second_handler_failure", "second failure"),
+            ]
+        );
+        let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = receipt.state else {
+            panic!("multiple phase failures must produce a partial receipt");
+        };
+        let create = partial
+            .components
+            .iter()
+            .find(|component| component.path == "reload/create_entities")
+            .unwrap();
+        assert_eq!(create.diagnostic.as_ref().unwrap().message, "first failure");
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn staged_apply_after_newer_fence_is_truthful_partial() {
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        disable_test_midi_threads(&mut runtime);
+        runtime
+            .backend
+            .load_mode
+            .store(2, std::sync::atomic::Ordering::SeqCst);
+        let handle = runtime.handle();
+        let reload = sample_reload_message(&[11]);
+        let lower = handle
+            .submit(reload.clone(), handle.legacy_submission(&reload).unwrap())
+            .await
+            .unwrap();
+        wait_for_staged_loads(&mut runtime, 1).await;
+
+        runtime
+            .backend
+            .fail_create_group
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let create = Message::Group(GroupMessage::Create {
+            id: GroupId::new(1),
+            name: "newer-fence".into(),
+            parent: None,
+        });
+        let higher = handle
+            .submit(create.clone(), handle.legacy_submission(&create).unwrap())
+            .await
+            .unwrap();
+        runtime.tick().await;
+        assert!(matches!(
+            handle.mutation_receipt(higher.attempt_id).unwrap().state,
+            ReceiptState::Terminal(TerminalOutcome::Partial(Partial { fenced: true, .. }))
+        ));
+
+        runtime.backend.load_release.notify_waiters();
+        let receipt = tick_until_receipt_terminal(&mut runtime, &handle, lower.attempt_id).await;
+        let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = &receipt.state else {
+            panic!("a fenced staged apply must remain partial, never rejected");
+        };
+        assert_eq!(partial.code, "reload_apply_fenced");
+        assert_eq!(receipt.diagnostics[0].code, "reload_apply_fenced");
+        let staging = partial
+            .components
+            .iter()
+            .find(|component| component.path == "reload/staging/sample/11")
+            .unwrap();
+        assert_eq!(staging.state, ComponentState::Applied);
+        for component in partial
+            .components
+            .iter()
+            .filter(|component| component.path != "reload/staged_assets")
+            .filter(|component| !component.path.starts_with("reload/staging/"))
+        {
+            assert_eq!(component.state, ComponentState::NotStarted);
+        }
+        let cleanup = partial
+            .components
+            .iter()
+            .find(|component| component.path == "reload/staged_assets")
+            .unwrap();
+        assert_eq!(cleanup.state, ComponentState::Applied);
+        assert!(runtime.state.read().await.samples.is_empty());
+        assert_eq!(
+            *runtime.backend.free_buffer_log.lock().unwrap(),
+            *runtime.backend.load_buffer_log.lock().unwrap()
+        );
+        assert_eq!(
+            handle.mutation_status().live_state,
+            LiveState::Partial {
+                revision: higher.revision.unwrap(),
+                fenced: true,
+            }
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn lost_staged_apply_frees_every_buffer_in_deterministic_order() {
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        disable_test_midi_threads(&mut runtime);
+        runtime
+            .backend
+            .load_mode
+            .store(2, std::sync::atomic::Ordering::SeqCst);
+        let handle = runtime.handle();
+        let reload = sample_reload_message(&[30, 10, 20]);
+        let accepted = handle
+            .submit(reload.clone(), handle.legacy_submission(&reload).unwrap())
+            .await
+            .unwrap();
+        wait_for_staged_loads(&mut runtime, 3).await;
+        let backend = runtime.backend.clone();
+        let state = runtime.state.clone();
+        backend.load_release.notify_waiters();
+        drop(runtime);
+
+        let mut terminal = None;
+        for _ in 0..1000 {
+            let receipt = handle.mutation_receipt(accepted.attempt_id).unwrap();
+            if receipt.state.is_terminal() {
+                terminal = Some(receipt);
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        let receipt = terminal.expect("lost staged reload receipt did not become terminal");
+        let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = &receipt.state else {
+            panic!("a staged apply lost with the runtime queue must be partial");
+        };
+        assert_eq!(partial.code, "staging_completion_lost");
+        let loaded = backend.load_buffer_log.lock().unwrap().clone();
+        let freed = backend.free_buffer_log.lock().unwrap().clone();
+        let mut expected = loaded.clone();
+        expected.sort_by_key(|id| id.raw());
+        expected.dedup();
+        assert_eq!(freed, expected);
+        assert_eq!(freed.len(), 3);
+        let reclaimed = {
+            let mut state = state.write().await;
+            let reclaimed = (0..3)
+                .map(|_| state.alloc_buffer_id().unwrap())
+                .collect::<Vec<_>>();
+            for id in &reclaimed {
+                state.free_buffer_id(*id);
+            }
+            reclaimed
+        };
+        assert_eq!(reclaimed, expected);
+        let cleanup = partial
+            .components
+            .iter()
+            .find(|component| component.path == "reload/staged_assets")
+            .unwrap();
+        assert_eq!(cleanup.state, ComponentState::Applied);
+        assert!(cleanup.diagnostic.is_none());
+    }
+
+    async fn wait_for_one_pending(handle: &RuntimeHandle) -> crate::mutation::AttemptId {
+        for _ in 0..100 {
+            if let Some(pending) = handle.mutation_status().pending.first() {
+                return pending.attempt_id;
+            }
+            tokio::task::yield_now().await;
+        }
+        panic!("mutation was not admitted");
+    }
+
+    #[tokio::test]
+    async fn sync_and_wait_reports_backend_failure_timeout_and_ack_loss() {
+        let mut failed_runtime = Runtime::new(RecordingBackend::new());
+        disable_test_midi_threads(&mut failed_runtime);
+        failed_runtime
+            .backend
+            .sync_mode
+            .store(1, std::sync::atomic::Ordering::SeqCst);
+        let failed_handle = failed_runtime.handle();
+        let failed_waiter = {
+            let handle = failed_handle.clone();
+            tokio::spawn(async move { handle.sync_and_wait_timeout(Duration::from_secs(1)).await })
+        };
+        wait_for_one_pending(&failed_handle).await;
+        let after_failed_sync = Message::Transport(TransportMessage::SetTempo { bpm: 111.0 });
+        let after_failed_sync = failed_handle
+            .submit(
+                after_failed_sync.clone(),
+                failed_handle.legacy_submission(&after_failed_sync).unwrap(),
+            )
+            .await
+            .unwrap();
+        failed_runtime.tick().await;
+        assert!(matches!(
+            failed_waiter.await.unwrap(),
+            Err(Error::Backend(_))
+        ));
+        assert!(matches!(
+            failed_handle.mutation_status().live_state,
+            LiveState::Partial { fenced: true, .. }
+        ));
+        failed_runtime.tick().await;
+        let after_failed_sync = failed_handle
+            .mutation_receipt(after_failed_sync.attempt_id)
+            .unwrap();
+        assert!(matches!(
+            after_failed_sync.state,
+            ReceiptState::Terminal(TerminalOutcome::Partial(Partial {
+                ref code,
+                fenced: true,
+                ..
+            })) if code == "effect_completed_after_runtime_fence"
+        ));
+
+        let mut timeout_runtime = Runtime::new(RecordingBackend::new());
+        disable_test_midi_threads(&mut timeout_runtime);
+        timeout_runtime
+            .backend
+            .sync_mode
+            .store(2, std::sync::atomic::Ordering::SeqCst);
+        let timeout_handle = timeout_runtime.handle();
+        let timeout_waiter = {
+            let handle = timeout_handle.clone();
+            tokio::spawn(async move {
+                handle
+                    .sync_and_wait_timeout(Duration::from_millis(10))
+                    .await
+            })
+        };
+        wait_for_one_pending(&timeout_handle).await;
+        timeout(Duration::from_millis(100), timeout_runtime.tick())
+            .await
+            .expect("a native backend barrier must not block the runtime tick");
+        assert!(matches!(
+            timeout_waiter.await.unwrap(),
+            Err(Error::SyncTimeout)
+        ));
+        assert!(matches!(
+            timeout_handle.mutation_status().live_state,
+            LiveState::Partial { fenced: true, .. }
+        ));
+
+        let mut ack_runtime = Runtime::new(RecordingBackend::new());
+        disable_test_midi_threads(&mut ack_runtime);
+        let ack_handle = ack_runtime.handle();
+        let ack_waiter = {
+            let handle = ack_handle.clone();
+            tokio::spawn(async move { handle.sync_and_wait_timeout(Duration::from_secs(1)).await })
+        };
+        let ack_attempt = wait_for_one_pending(&ack_handle).await;
+        let _ = ack_handle.ledger.cancel(ack_attempt, SystemTime::now());
+        ack_runtime.tick().await;
+        assert!(matches!(
+            ack_waiter.await.unwrap(),
+            Err(Error::AcknowledgementLost)
+        ));
     }
 }

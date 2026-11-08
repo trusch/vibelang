@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/vibelang-api-manifest",
     "crates/vibelang-core",
     "crates/vibelang-dsp",
     "crates/vibelang-sfz",
@@ -10,6 +11,7 @@ members = [
     "crates/vibelang-http",
     "crates/vibelang-rhai",
     "crates/vibelang-wasm",
+    "xtask",
 ]
 default-members = ["crates/vibelang-cli"]
 resolver = "2"
@@ -21,6 +23,7 @@ getrandom = { version = "0.3", features = ["wasm_js"] }
 
 # Patch crates.io dependencies with local versions for development
 [patch.crates-io]
+vibelang-api-manifest = { path = "crates/vibelang-api-manifest" }
 vibelang-core = { path = "crates/vibelang-core" }
 vibelang-dsp = { path = "crates/vibelang-dsp" }
 vibelang-sfz = { path = "crates/vibelang-sfz" }

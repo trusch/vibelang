@@ -18,7 +18,7 @@ import urllib.error
 import urllib.request
 
 VERSION = "0.5.0"
-CRATES = ["dsp", "keys", "std", "sfz", "core", "rhai", "http", "lsp", "cli"]
+CRATES = ["api-manifest", "dsp", "keys", "std", "sfz", "core", "rhai", "http", "lsp", "cli"]
 GIB = 1024 ** 3
 
 
@@ -100,7 +100,7 @@ def inspect_archive(archive, candidate, commit, destination):
         required = []
         for path in filter(None, tracked):
             relative = Path(path).relative_to(Path("crates") / name).as_posix()
-            if relative.startswith(("src/", "tests/", "examples/", "stdlib/", "ugen_manifests/")) \
+            if relative.startswith(("src/", "tests/", "examples/", "stdlib/", "ugen_manifests/", "api/")) \
                     or relative in ["build.rs", "README.md"] \
                     or Path(relative).name.startswith(("LICENSE", "COPYING", "NOTICE")):
                 require(relative in files, f"missing actual archive input: {name}/{relative}")
@@ -108,6 +108,10 @@ def inspect_archive(archive, candidate, commit, destination):
                         f"archive bytes differ: {name}/{relative}")
                 required.append(relative)
         require(any(p.startswith("src/") for p in required), "no tracked archive source inputs found")
+        if name == "vibelang-api-manifest":
+            for artifact in ("public-api-manifest-v1.json", "public-api-manifest-v2.json", "effective-metadata-v1.json"):
+                require(files.get("api/" + artifact) == (candidate / "api" / artifact).read_bytes(),
+                        f"packaged API differs from candidate: {artifact}")
         require("pkg/vibelang_wasm.js" not in files, "stale generated WASM packaged")
         tar.extractall(destination, filter="data")
     return manifest, files, required
@@ -352,7 +356,7 @@ def main():
            "CARGO_INCREMENTAL": "0", "CARGO_BUILD_JOBS": "2", "TMPDIR": str(stage / "tmp"),
            "XDG_DATA_HOME": str(stage / "test-data"), "CARGO_TERM_COLOR": "never"}
     # The bootstrap uses Cargo's multi-package overlay; missing dependencies remain fatal.
-    run_logged("package-bootstrap", ["cargo", "package", "--workspace", "--exclude", "vibelang-wasm",
+    run_logged("package-bootstrap", ["cargo", "package", "--workspace", "--exclude", "vibelang-wasm", "--exclude", "xtask",
                                      "--no-verify", "--locked", "-j", "2"],
                candidate, env, stage, target)
     evidence = []

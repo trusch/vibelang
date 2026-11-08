@@ -27,11 +27,15 @@ export class VibelangHoverProvider implements vscode.HoverProvider {
         }
 
         // 1. Check Rhai API
-        const rhaiApi = DataLoader.loadRhaiApi(this.extensionPath);
-        const func = rhaiApi.find(f => f.name === word);
+        const rhaiApi = DataLoader.loadRhaiApi(this.extensionPath, document.getText());
+        const prefix = document.getText().slice(0, document.offsetAt(range.start));
+        const method = rhaiApi.some(row => row.language_version === 2) && prefix.endsWith('.');
+        const receiver = method ? DataLoader.resolveRhaiReceiver(rhaiApi, document.getText(), prefix.slice(0, -1)) : undefined;
+        const matches = rhaiApi.filter(f => f.name === word && (!method || (receiver && f.receiver === receiver)));
+        const func = matches[0];
         if (func) {
             const markdown = new vscode.MarkdownString();
-            markdown.appendCodeblock(func.signature, 'vibe');
+            markdown.appendCodeblock(matches.map(row => row.signature).join('\n'), 'vibe');
             markdown.appendMarkdown(`\n\n${func.description}\n\n`);
             if (func.example) {
                 markdown.appendMarkdown(`**Example:**\n\`\`\`vibe\n${func.example}\n\`\`\``);

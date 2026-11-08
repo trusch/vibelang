@@ -4,20 +4,22 @@ The native candidate is **0.5.0, UNQUALIFIED / HOLD** until the frozen commit's
 required suites, actual package archives, clean installation, stdlib upgrade,
 and independent review pass. A version bump or workspace build is insufficient.
 Preparation does not authorize publishing, tags, pushes, or deployment.
-The separate M00–M14 Builder/Ref/revision program is outside this candidate.
+Only the accepted noun/reload prerequisite closure is included from the separate
+M00–M14 program; unrelated browser execution work remains outside this candidate.
 
 ## Identities and shipped inputs
 
-All ten workspace packages and every internal normal, target, and versioned dev
-dependency use `0.5.0`. `Cargo.lock` contains the ten matching local identities.
+All eleven release workspace packages and every internal normal, target, and versioned dev
+dependency use `0.5.0`. `Cargo.lock` contains the eleven matching local identities.
 The WASM source npm descriptor, editor extension, and landing-page source package
 and lock-root identities also use `0.5.0`. This describes source identity only;
 it does not certify an npm/VSIX/browser artifact. Ignored generated WASM/glue/pkg
 files remain stale and must not be packaged or advertised. No wasm32 build is
 permitted on this host.
 
-The current lock edit changes only the ten workspace versions, preserving every
-third-party resolution and dependency list. The final sole verifier must first
+The current lock edit changes the workspace versions and accepted dependency closure, preserving existing
+third-party versions/checksums and adding the accepted closure's real dependencies
+and feature-unified lock edges. The final sole verifier must first
 revalidate it with `--locked`. If Cargo requires regeneration, stop and record
 that exact failure. A separately admitted nonbuilding `cargo generate-lockfile`
 step must be serialized, retain its full log, and review the complete resulting
@@ -50,14 +52,95 @@ The new private Result-returning refresh seam supports focused error regressions
 without changing that public contract. Actual installed-CLI and independent
 upgrade/error qualification remain required.
 
+## Combined source checkpoint and pending generated artifacts
+
+The combined source carries native `b2c0fff3` (including `f3b89290` and
+`f6e80daa`) and the accepted seven-noun/production-reload prerequisite closure
+from `a799c87e`. Native and full-release qualification remain **HOLD**. The
+accepted isolated noun and reload results are retained; they do not qualify this
+composition. Accepted configuration and applied native generation remain separate;
+rejected, partial and superseded are canonical terminal outcomes.
+
+This is a build-free source checkpoint. The inherited generated contract, editor
+and packaged catalog bytes retain their original provenance and are **pending
+candidate-bound regeneration**. In particular, there is no generated
+`api/public-api-manifest-current-v1.json` or
+`api/http-api-snapshot-current-v1.json` yet. Do not publish or qualify this source
+checkpoint as a final candidate. No hashes have been manually advanced.
+
+The dedicated combined executor must use a **new isolated checkout** of this
+source checkpoint after explicit dispatch and resource readiness. Use the existing
+xtask and public-artifact flow, with the candidate's own newly compiled generator:
+
+```sh
+cargo run --locked -p xtask -- public-api generate
+cargo run --locked -p xtask -- effective-metadata generate
+# Capture the checkpoint-built CLI's --help/run/render/devices/lsp output using
+# the existing scripts/public-artifacts.sh capture format, then pass its path:
+cargo run --locked -p xtask -- public-artifacts generate <candidate-cli-help-snapshot>
+cargo run --locked -p xtask -- public-api check
+cargo run --locked -p xtask -- effective-metadata check
+cargo run --locked -p xtask -- public-artifacts check <candidate-cli-help-snapshot>
+```
+
+The existing `scripts/public-artifacts.sh generate/check` also owns the actual
+editor compilation/provider checks. Its builds and npm installation are not part
+of build-free preparation; execute only within the later authorized qualification
+scope. Retain its existing resource controls. Commit only genuinely derived
+artifact changes, then freeze the exact final commit **before** qualification.
+
+`scripts/v1-baselines.py historical-check` authenticates the unchanged M00
+baseline and its manifest/HTTP/editor/WASM/CLI/docs/fixture bytes. Its
+`historical-test-drift` mode rejects byte changes in that authority and archived
+surfaces. The original `check`/`test-drift` modes and M04 source-seam oracles are
+retained for their original lineage, which implements a different browser
+receipt carrier. They must not be relabeled as current native browser evidence.
+The public-artifact workflow uses historical authentication plus the exact
+current generator checks and native browser tests. Native browser evaluation,
+queue delivery and pending application remain distinct; no receipt API is added.
+
+The current legacy golden harness applies a finite native expectation delta in
+source for effectful Pattern parameters, publication of supplied clips, invalid
+Group output rejection and the shared buffer ledger. Historical `.snapshot` bytes
+are immutable. The original harness and the seven contrary historical buffer /
+swallowed-body-error oracles are also retained verbatim under
+`tests/fixtures/api-unification/v1/source-oracles/`; those historical behaviors
+are not asserted as current native behavior. All original native regression
+sources and the accepted v2 noun / reload tests remain present. The MIDI fixture
+harness requires the MIDI feature because it accesses that feature's state.
+
+Historical `api/public-api-manifest-v1.json`,
+`api/http-api-snapshot-v1.json` and M00 authority digests stay immutable. The
+current v1 projection explicitly admits the native authoring/resource signature
+repairs, gate ratio, Link, unified looper and its stdlib definitions/helper, while retaining exact
+historical signature checks outside that finite delta. The current snapshot
+checks every entry/overload/parameter/availability, including those native keys.
+Editor v1 rows derive from that current surface; their historical projection is
+still authenticated against the original baseline. Current CLI and HTTP
+references use `*-current` output paths. Effective-contract outputs remain the
+existing v2 manifest, coverage, compatibility diff/debt and package index paths.
+
+`vibelang-api-manifest` is a real `0.5.0` archive dependency of core and Rhai.
+Its `api/` members contain exact copies of the frozen authority, current v2
+manifest and effective metadata. Existing xtask generate/check commands synchronize
+and compare those bytes. Archive qualification checks them against the final
+candidate's root API artifacts. No external `../api` installation dependency or
+unpublished registry availability is assumed. The package rehearsal stages all ten
+native archives, including schema/catalog, before pristine resolution/install.
+
+All existing SAME11, combined interaction, feature/profile, migration/editor,
+package/install/upgrade, ignored NRT and independent release-review requirements
+remain UNRUN for this checkpoint. Source formatting and static graph checks are
+not behavior qualification.
+
 ## Dependency and development-cycle order
 
 | Stage | Packages | Internal edges relevant to packaging |
 | --- | --- | --- |
-| 1 | `vibelang-dsp`, `vibelang-keys` | No internal normal dependencies |
+| 1 | `vibelang-api-manifest`, `vibelang-dsp`, `vibelang-keys` | No internal normal dependencies |
 | 2 | `vibelang-sfz` | DSP |
-| 3 | `vibelang-core` | DSP, SFZ |
-| 4 | **stdlib/Rhai coordinated group** | stdlib dev → DSP and Rhai; Rhai normal → core/DSP; Rhai wasm32 → stdlib |
+| 3 | `vibelang-core` | schema/catalog, DSP, SFZ |
+| 4 | **stdlib/Rhai coordinated group** | stdlib dev → DSP and Rhai; Rhai normal → schema/catalog/core/DSP; Rhai wasm32 → stdlib |
 | 5 | `vibelang-http` | core, DSP (may follow stage 3) |
 | 6 | `vibelang-lsp` | core, Rhai, DSP, stdlib |
 | 7 | `vibelang-cli` | core, Rhai, DSP, stdlib, optional LSP/HTTP |
@@ -117,8 +200,8 @@ systemd-run --user --scope -p CPUQuota=300% \
 The harness executes these Cargo operations **sequentially**, using an isolated
 Cargo home and explicit configuration:
 
-1. `cargo package --workspace --exclude vibelang-wasm --no-verify --locked -j 2`
-   creates nine real native archives. This skips the automatic package build
+1. `cargo package --workspace --exclude vibelang-wasm --exclude xtask --no-verify --locked -j 2`
+   creates ten real native archives. This skips the automatic package build
    **only for bootstrap**, and is never called a passing build. `cargo package`
    has no `--release` option; no compilation is admitted in this bootstrap.
 2. Verify archive identities, full required input bytes, clean exact VCS SHA,
@@ -148,7 +231,7 @@ Cargo home and explicit configuration:
    same version preserves a local edit. This path starts no audio/MIDI backend.
 
 Evidence includes each Cargo command/cwd/full combined log/exit status in
-`logs/`, nine copied `.crate` files, extracted package sources, registry config
+`logs/`, ten copied `.crate` files, extracted package sources, registry config
 and fetched index records, archive checksums/content/notice inventories,
 installed binary, isolated upgraded data, two LSP transcripts/exit codes, and
 `qualification.json` only after every gate succeeds. A failed command retains
@@ -160,7 +243,7 @@ later real-registry installation gate. See [Cargo package](https://doc.rust-lang
 and [Cargo install](https://doc.rust-lang.org/cargo/commands/cargo-install.html).
 
 The independent `scripts/test_package_integration.py` gates run automatically
-before `qualification.json` can be written. They require the actual nine archives
+before `qualification.json` can be written. They require the actual ten archives
 and installed binary; missing prerequisites fail rather than skip. Four archive
 cases compare source bytes against immutable Git objects, original/normalized
 dependency semantics (including dev/target edges), extracted files, build inputs,

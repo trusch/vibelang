@@ -7,7 +7,11 @@ use axum::{
     Json,
 };
 use std::sync::Arc;
-use vibelang_core::{GroupId, GroupMessage};
+use vibelang_core::{
+    traits::{FadeConfig, FadeTarget},
+    types::Duration,
+    FadeMessage, GroupId, GroupMessage, Message,
+};
 
 use crate::{
     models::{ErrorResponse, Group, GroupUpdate, JsonObject, ParamSet},

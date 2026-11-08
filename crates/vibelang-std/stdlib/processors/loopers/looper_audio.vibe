@@ -41,6 +41,7 @@
 // pre-roll is available for the first take of a loop. Re-recording over an
 // existing loop starts exactly at the edge (no back-dating into stale audio).
 
+/// @vibelang-api export=import_callable_internal support=unsupported
 fn _looper_audio_graph(p, in_chans, nch) {
     let sr = sample_rate_ir();
     let frames = buf_frames_kr(p.bufnum);

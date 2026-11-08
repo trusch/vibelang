@@ -15,15 +15,21 @@
 //! ```
 
 use crate::backend::{AddAction, Backend, BufferInfo};
+use crate::candidate::StartMode;
+use crate::native_generation::{
+    ActivationAcknowledgement, ActivationSwitch, BackendCorrelation, GenerationAllocation,
+    NativeGenerationDriver, NativeGenerationPlan, NativePlanComponent, NativeStageOperation,
+};
+use crate::resource_manager::PhysicalResourceId;
 use crate::types::{BufferId, NodeId, ParamMap};
 use async_trait::async_trait;
 use rosc::{decoder, encoder, OscBundle, OscMessage, OscPacket, OscTime, OscType};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::net::UdpSocket;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -92,6 +98,7 @@ impl From<rosc::OscError> for ScsynthError {
 
 const SYNTHDEF_LOAD_TIMEOUT: Duration = Duration::from_secs(5);
 const D_RECV_MAX_BYTES: usize = 32 * 1024;
+static BACKEND_INSTANCE_COUNTER: AtomicU64 = AtomicU64::new(1);
 static TEMP_SYNTHDEF_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 struct PendingSynthDefLoad {
@@ -103,6 +110,475 @@ struct PendingSynthDefLoad {
 enum SynthDefLoadReply {
     Done,
     Fail { reason: String },
+}
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+enum GenerationEvidence {
+    Node(&'static str, NodeId, NodeId),
+    Definition(i32),
+    BufferDone(String, u32),
+    BufferInfo(u32, u32, u16, u32),
+    BufferData(u32, u32, Vec<u32>),
+    Probe(&'static str, NodeId, NodeId),
+    Tree(NodeId, Vec<GenerationTreeNode>),
+    Controls(NodeId, BTreeMap<String, u32>),
+}
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+struct GenerationTreeNode {
+    node: NodeId,
+    parent: NodeId,
+    definition: Option<String>,
+    controls: BTreeMap<String, u32>,
+    mappings: BTreeMap<String, u32>,
+}
+
+fn generation_controls(args: &[OscType]) -> Option<BTreeMap<String, u32>> {
+    if args.len() % 2 != 0 {
+        return None;
+    }
+    let mut controls = BTreeMap::new();
+    for pair in args.chunks_exact(2) {
+        let (OscType::String(name), OscType::Float(value)) = (&pair[0], &pair[1]) else {
+            return None;
+        };
+        if !value.is_finite() || controls.insert(name.clone(), value.to_bits()).is_some() {
+            return None;
+        }
+    }
+    Some(controls)
+}
+
+fn generation_tree(args: &[OscType]) -> Option<GenerationEvidence> {
+    fn integer(args: &[OscType], index: &mut usize) -> Option<i32> {
+        let OscType::Int(value) = args.get(*index)? else {
+            return None;
+        };
+        *index += 1;
+        Some(*value)
+    }
+    fn visit(
+        args: &[OscType],
+        index: &mut usize,
+        parent: NodeId,
+        nodes: &mut Vec<GenerationTreeNode>,
+        depth: usize,
+    ) -> Option<()> {
+        if depth > 128 || nodes.len() >= 512 {
+            return None;
+        }
+        let node = NodeId::new(u32::try_from(integer(args, index)?).ok()?);
+        if nodes.iter().any(|n| n.node == node) {
+            return None;
+        }
+        let count = integer(args, index)?;
+        let mut mappings = BTreeMap::new();
+        let (definition, controls) = if count == -1 {
+            let OscType::String(name) = args.get(*index)? else {
+                return None;
+            };
+            *index += 1;
+            let length = usize::try_from(integer(args, index)?)
+                .ok()?
+                .checked_mul(2)?;
+            let end = index.checked_add(length)?;
+            let pairs = args.get(*index..end)?;
+            let mut numeric = Vec::new();
+            let mut keys = HashSet::new();
+            for pair in pairs.chunks_exact(2) {
+                let OscType::String(key) = &pair[0] else {
+                    return None;
+                };
+                if !keys.insert(key) {
+                    return None;
+                }
+                if let OscType::String(value) = &pair[1] {
+                    let digits = value.strip_prefix('c')?;
+                    let bus = digits.parse::<u32>().ok()?;
+                    if value != &format!("c{bus}") {
+                        return None;
+                    }
+                    mappings.insert(key.clone(), bus);
+                } else {
+                    numeric.extend_from_slice(pair);
+                }
+            }
+            let controls = generation_controls(&numeric)?;
+            *index = end;
+            (Some(name.clone()), controls)
+        } else {
+            (None, BTreeMap::new())
+        };
+        nodes.push(GenerationTreeNode {
+            node,
+            parent,
+            definition,
+            controls,
+            mappings,
+        });
+        if count != -1 {
+            for _ in 0..usize::try_from(count).ok()? {
+                visit(args, index, node, nodes, depth + 1)?;
+            }
+        }
+        Some(())
+    }
+    if args.first() != Some(&OscType::Int(1)) {
+        return None;
+    }
+    let mut index = 1;
+    let mut nodes = Vec::new();
+    visit(args, &mut index, NodeId::new(0), &mut nodes, 0)?;
+    (index == args.len()).then(|| GenerationEvidence::Tree(nodes[0].node, nodes))
+}
+
+struct PendingGenerationOperation {
+    correlation: BackendCorrelation,
+    identity: String,
+    remaining: HashSet<GenerationEvidence>,
+    tx: oneshot::Sender<Result<(), String>>,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum DefinitionRootPhase {
+    Staging,
+    Inactive,
+    Active,
+    Ended,
+}
+
+#[derive(Clone, Copy)]
+struct GenerationStart {
+    mode: StartMode,
+    beat: Option<i64>,
+}
+
+impl GenerationStart {
+    fn elapsed_ticks(
+        self,
+        local_ticks: f64,
+        transport: Option<crate::native_generation::GenerationTransport>,
+    ) -> Option<f64> {
+        match self.mode {
+            StartMode::Immediate => Some(local_ticks),
+            StartMode::Normal => {
+                let clock = transport?;
+                let elapsed = clock.beat.raw().checked_sub(self.beat?)?;
+                (clock.playing && elapsed >= 0).then_some(elapsed as f64)
+            }
+            StartMode::Continuous => None,
+        }
+    }
+}
+
+struct GenerationFade {
+    start: GenerationStart,
+    started: bool,
+    node: NodeId,
+    parameter: String,
+    from: f32,
+    to: f32,
+    duration_ticks: i64,
+    marker_definition: String,
+    complete: bool,
+}
+
+impl GenerationFade {
+    fn value(&self, elapsed: Duration, tempo: f64) -> (f32, bool) {
+        let beats = elapsed.as_secs_f64() * tempo / 60.0;
+        self.value_ticks(beats * crate::types::Beat::ONE.raw() as f64)
+    }
+
+    fn value_ticks(&self, ticks: f64) -> (f32, bool) {
+        let progress = (ticks / self.duration_ticks as f64).clamp(0.0, 1.0);
+        let value =
+            (f64::from(self.from) + (f64::from(self.to) - f64::from(self.from)) * progress) as f32;
+        (
+            if progress == 1.0 { self.to } else { value },
+            progress == 1.0,
+        )
+    }
+}
+
+struct GenerationNotes {
+    start: GenerationStart,
+    definition: String,
+    target: NodeId,
+    length_ticks: i64,
+    looping: bool,
+    events: Vec<crate::native_generation::NativeNoteEvent>,
+    next: usize,
+    cycle: u64,
+    active: Option<(NodeId, Option<f64>)>,
+    started: u64,
+    released: u64,
+    clock_ticks: f64,
+}
+
+impl GenerationNotes {
+    fn next_tick(&self) -> f64 {
+        if !self.looping && self.cycle > 0 {
+            f64::INFINITY
+        } else {
+            self.cycle as f64 * self.length_ticks as f64 + self.events[self.next].beat_ticks as f64
+        }
+    }
+}
+
+struct DefinitionRoot {
+    allocation: GenerationAllocation,
+    phase: DefinitionRootPhase,
+    definitions: HashSet<String>,
+    probes: HashSet<NodeId>,
+    nodes: Vec<GenerationTreeNode>,
+    updated_controls: HashSet<(NodeId, String)>,
+    switch_started: bool,
+    audio_buses: HashSet<u32>,
+    control_buses: HashSet<u32>,
+    fades: Vec<GenerationFade>,
+    notes: Vec<GenerationNotes>,
+    note_clock_ticks: f64,
+    note_clock_last: Option<Instant>,
+    schedules_started: Option<Instant>,
+    last_schedule_tick: Option<Instant>,
+}
+
+impl DefinitionRoot {
+    fn confirmed_live_synths(&self) -> usize {
+        self.nodes
+            .iter()
+            .filter(|node| node.definition.is_some() && !self.probes.contains(&node.node))
+            .count()
+            + self
+                .notes
+                .iter()
+                .filter(|notes| notes.active.is_some())
+                .count()
+    }
+
+    fn tree(&self) -> Vec<GenerationTreeNode> {
+        fn children(
+            parent: NodeId,
+            nodes: &[GenerationTreeNode],
+            result: &mut Vec<GenerationTreeNode>,
+        ) {
+            for node in nodes.iter().filter(|node| node.parent == parent) {
+                result.push(node.clone());
+                children(node.node, nodes, result);
+            }
+        }
+        let mut result = vec![GenerationTreeNode {
+            node: self.allocation.root,
+            parent: NodeId::new(0),
+            definition: None,
+            controls: BTreeMap::new(),
+            mappings: BTreeMap::new(),
+        }];
+        children(self.allocation.root, &self.nodes, &mut result);
+        result
+    }
+}
+
+struct SourceBufferRecord {
+    plan: crate::native_generation::NativeBufferPlan,
+    attempted: bool,
+    verified: bool,
+}
+
+#[derive(Default)]
+struct GenerationAcknowledgements {
+    clock: Option<std::sync::Weak<dyn crate::native_generation::GenerationScheduleClock>>,
+    roots: HashMap<NodeId, DefinitionRoot>,
+    source_buffers: HashMap<u32, SourceBufferRecord>,
+    used_correlations: HashSet<BackendCorrelation>,
+    pending: Option<PendingGenerationOperation>,
+    // One active schedule may progress while a different, inactive root stages.
+    schedule_pending: Option<PendingGenerationOperation>,
+    fault: Option<String>,
+}
+
+impl GenerationAcknowledgements {
+    fn pending_operations(&self) -> impl Iterator<Item = &PendingGenerationOperation> {
+        self.pending.iter().chain(self.schedule_pending.iter())
+    }
+
+    fn observe(&mut self, msg: &OscMessage) {
+        if msg.addr == "/fail" {
+            // /fail has no operation ID. Never guess its owner from send order.
+            let fault = format!("unattributable scsynth failure: {:?}", msg.args);
+            self.fault.get_or_insert(fault);
+        }
+        let evidence = if msg.addr == "/done" && msg.args.len() == 2 {
+            match (&msg.args[0], &msg.args[1]) {
+                (OscType::String(command), OscType::Int(id)) if *id >= 0 => {
+                    Some(GenerationEvidence::BufferDone(command.clone(), *id as u32))
+                }
+                _ => None,
+            }
+        } else if msg.addr == "/b_info" && msg.args.len() == 4 {
+            match (&msg.args[0], &msg.args[1], &msg.args[2], &msg.args[3]) {
+                (
+                    OscType::Int(id),
+                    OscType::Int(frames),
+                    OscType::Int(channels),
+                    OscType::Float(rate),
+                ) if *id >= 0
+                    && *frames > 0
+                    && (1..=16).contains(channels)
+                    && rate.is_finite()
+                    && *rate > 0.0 =>
+                {
+                    Some(GenerationEvidence::BufferInfo(
+                        *id as u32,
+                        *frames as u32,
+                        *channels as u16,
+                        rate.to_bits(),
+                    ))
+                }
+                _ => None,
+            }
+        } else if msg.addr == "/b_setn" && msg.args.len() >= 3 {
+            match (&msg.args[0], &msg.args[1], &msg.args[2]) {
+                (OscType::Int(id), OscType::Int(start), OscType::Int(count))
+                    if *id >= 0
+                        && *start >= 0
+                        && *count > 0
+                        && msg.args.len() == *count as usize + 3 =>
+                {
+                    msg.args[3..]
+                        .iter()
+                        .map(|v| match v {
+                            OscType::Float(v) if v.is_finite() => Some(v.to_bits()),
+                            _ => None,
+                        })
+                        .collect::<Option<Vec<_>>>()
+                        .map(|values| {
+                            GenerationEvidence::BufferData(*id as u32, *start as u32, values)
+                        })
+                }
+                _ => None,
+            }
+        } else if msg.addr == "/g_queryTree.reply" {
+            generation_tree(&msg.args)
+        } else if msg.addr == "/n_set" {
+            ScsynthBackend::get_int(&msg.args, 0).and_then(|node| {
+                generation_controls(&msg.args[1..]).map(|controls| {
+                    GenerationEvidence::Controls(NodeId::new(node as u32), controls)
+                })
+            })
+        } else if msg.addr == "/synced" && msg.args.len() == 1 {
+            ScsynthBackend::get_int(&msg.args, 0).map(GenerationEvidence::Definition)
+        } else if matches!(msg.addr.as_str(), "/n_go" | "/n_end" | "/n_off" | "/n_on") {
+            if msg.args.iter().any(|a| !matches!(a, OscType::Int(_))) {
+                return;
+            }
+            let group = ScsynthBackend::get_int(&msg.args, 4);
+            let shape_valid = match group {
+                Some(1) => msg.args.len() == 7,
+                Some(0) => msg.args.len() == 5,
+                _ => false,
+            };
+            if !shape_valid {
+                return;
+            }
+            let node = NodeId::new(ScsynthBackend::get_int(&msg.args, 0).unwrap() as u32);
+            let parent = NodeId::new(ScsynthBackend::get_int(&msg.args, 1).unwrap() as u32);
+            let path = match msg.addr.as_str() {
+                "/n_go" => "/n_go",
+                "/n_end" => "/n_end",
+                "/n_on" => "/n_on",
+                _ => "/n_off",
+            };
+            if path == "/n_end" {
+                let expected_child = group == Some(0)
+                    && self.pending_operations().any(|p| {
+                        p.remaining
+                            .contains(&GenerationEvidence::Probe("/n_end", node, parent))
+                    });
+                if expected_child {
+                    for root in self.roots.values_mut() {
+                        root.nodes
+                            .retain(|n| !(n.node == node && n.parent == parent));
+                    }
+                }
+                for root in self.roots.values() {
+                    if root
+                        .nodes
+                        .iter()
+                        .any(|n| n.node == node && n.parent == parent)
+                        && root.phase != DefinitionRootPhase::Ended
+                        && !self.pending_operations().any(|p| {
+                            p.remaining.contains(&GenerationEvidence::Node(
+                                "/n_end",
+                                root.allocation.root,
+                                root.allocation.parent,
+                            ))
+                        })
+                    {
+                        self.fault
+                            .get_or_insert("generation child ended outside root cleanup".into());
+                    }
+                }
+            }
+            if path == "/n_go"
+                && self.roots.get(&parent).is_some_and(|r| {
+                    r.phase == DefinitionRootPhase::Active
+                        && !r.probes.contains(&node)
+                        && !r.nodes.iter().any(|n| n.node == node)
+                })
+            {
+                self.fault
+                    .get_or_insert("unexpected child in active generation root".into());
+            }
+            if group == Some(1) {
+                let event = GenerationEvidence::Node(path, node, parent);
+                if path == "/n_end" {
+                    let expected = self
+                        .pending_operations()
+                        .any(|p| p.remaining.contains(&event));
+                    if let Some(root) = self.roots.get_mut(&node) {
+                        if root.allocation.parent != parent {
+                            return;
+                        }
+                        if expected {
+                            // Commit irreversible proof before waking the task;
+                            // duplicates may arrive before its next poll.
+                            root.phase = DefinitionRootPhase::Ended;
+                        } else if root.phase != DefinitionRootPhase::Ended {
+                            self.fault.get_or_insert(
+                                "generation root ended outside confirmed cleanup".into(),
+                            );
+                        }
+                    }
+                }
+                Some(event)
+            } else {
+                Some(GenerationEvidence::Probe(path, node, parent))
+            }
+        } else {
+            None
+        };
+        if let Some(fault) = &self.fault {
+            for slot in [&mut self.pending, &mut self.schedule_pending] {
+                if let Some(pending) = slot.take() {
+                    let _ = pending
+                        .tx
+                        .send(Err(format!("{}: {fault}", pending.identity)));
+                }
+            }
+            return;
+        }
+        if let Some(evidence) = evidence {
+            for slot in [&mut self.pending, &mut self.schedule_pending] {
+                if let Some(pending) = slot {
+                    if pending.remaining.remove(&evidence) && pending.remaining.is_empty() {
+                        let pending = slot.take().unwrap();
+                        let _ = pending.tx.send(Ok(()));
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// OSC response message from scsynth.
@@ -361,6 +837,7 @@ struct NodeIdentities {
     logical: HashMap<NodeId, NodeId>,
     ended: HashSet<NodeId>,
     retired: HashSet<NodeId>,
+    source_nodes: HashSet<NodeId>,
 }
 
 impl Default for NodeIdentities {
@@ -371,6 +848,7 @@ impl Default for NodeIdentities {
             logical: HashMap::new(),
             ended: HashSet::new(),
             retired: HashSet::new(),
+            source_nodes: HashSet::new(),
         }
     }
 }
@@ -385,6 +863,9 @@ impl NodeIdentities {
             return Err(ScsynthError::ConnectionFailed(
                 "node ID still owns an unconfirmed creation".into(),
             ));
+        }
+        while self.source_nodes.contains(&NodeId(self.next_wire)) {
+            self.next_wire += 1;
         }
         if self.next_wire > i32::MAX as u32 {
             return Err(ScsynthError::ConnectionFailed(
@@ -402,6 +883,26 @@ impl NodeIdentities {
         Ok(wire)
     }
 
+    fn reserve_source(&mut self, node: NodeId) -> bool {
+        if self.source_nodes.contains(&node) {
+            return true;
+        }
+        if node.raw() < self.next_wire || node.raw() > i32::MAX as u32 {
+            return false;
+        }
+        if let Some(old) = self.current.get(&node).copied() {
+            if !self.ended.contains(&old) {
+                return false;
+            }
+            self.current.remove(&node);
+            self.logical.remove(&old);
+            self.ended.remove(&old);
+            self.retired.remove(&old);
+        }
+        self.source_nodes.insert(node);
+        true
+    }
+
     fn wire(&self, logical: NodeId) -> NodeId {
         self.current.get(&logical).copied().unwrap_or(logical)
     }
@@ -409,7 +910,8 @@ impl NodeIdentities {
     fn logical(&self, wire: NodeId) -> Option<NodeId> {
         self.logical.get(&wire).copied().or_else(|| {
             // Root and externally managed system nodes are never allocated here.
-            (wire.raw() < 1000 || wire.raw() >= self.next_wire).then_some(wire)
+            (self.source_nodes.contains(&wire) || wire.raw() < 1000 || wire.raw() >= self.next_wire)
+                .then_some(wire)
         })
     }
 
@@ -487,6 +989,7 @@ pub struct ScsynthBackend {
     socket: Arc<UdpSocket>,
     /// Target server address.
     addr: String,
+    correlation_namespace: u64,
     /// Whether the listener thread should keep running.
     running: Arc<AtomicBool>,
     /// Channel sender for node end events (freed nodes, doneActions).
@@ -514,6 +1017,9 @@ pub struct ScsynthBackend {
     graph_integrity: Arc<Mutex<GraphIntegrity>>,
     /// Server status (updated by listener).
     server_ready: Arc<AtomicBool>,
+    generation_acknowledgements: Arc<Mutex<GenerationAcknowledgements>>,
+    // Activation/deletion must drain the active tick before changing root ownership.
+    generation_schedule_gate: tokio::sync::Mutex<()>,
 }
 
 impl std::fmt::Debug for ScsynthBackend {
@@ -523,6 +1029,25 @@ impl std::fmt::Debug for ScsynthBackend {
             .field("server_ready", &self.server_ready.load(Ordering::Relaxed))
             .finish_non_exhaustive()
     }
+}
+
+fn is_static_audio_bus_control(parameter: &str) -> bool {
+    matches!(
+        parameter,
+        "out"
+            | "out0"
+            | "in"
+            | "__fx_bus_in"
+            | "__fx_bus_out"
+            | "__in0"
+            | "__in1"
+            | "__in2"
+            | "__in3"
+            | "__in4"
+            | "__in5"
+            | "__in6"
+            | "__in7"
+    )
 }
 
 impl ScsynthBackend {
@@ -561,12 +1086,15 @@ impl ScsynthBackend {
         let node_identities = Arc::new(Mutex::new(NodeIdentities::default()));
         let node_ended = Arc::new(Notify::new());
         let graph_integrity = Arc::new(Mutex::new(GraphIntegrity::default()));
+        let generation_acknowledgements =
+            Arc::new(Mutex::new(GenerationAcknowledgements::default()));
 
         let socket = Arc::new(socket);
 
         let backend = Self {
             socket: socket.clone(),
             addr: addr.to_string(),
+            correlation_namespace: BACKEND_INSTANCE_COUNTER.fetch_add(1, Ordering::SeqCst),
             running: running.clone(),
             node_end_tx,
             pending_buffer_info: pending_buffer_info.clone(),
@@ -581,6 +1109,8 @@ impl ScsynthBackend {
             node_ended: node_ended.clone(),
             graph_integrity: graph_integrity.clone(),
             server_ready: server_ready.clone(),
+            generation_acknowledgements: generation_acknowledgements.clone(),
+            generation_schedule_gate: tokio::sync::Mutex::new(()),
         };
 
         backend.on_wire_response(Arc::new(move |response| match response {
@@ -644,6 +1174,7 @@ impl ScsynthBackend {
             pending_done.clone(),
             pending_synthdef_load.clone(),
             pending_node_tree.clone(),
+            generation_acknowledgements,
             callbacks.clone(),
             server_ready.clone(),
         );
@@ -717,6 +1248,7 @@ impl ScsynthBackend {
         pending_done: Arc<Mutex<HashMap<String, oneshot::Sender<()>>>>,
         pending_synthdef_load: Arc<Mutex<Option<PendingSynthDefLoad>>>,
         pending_node_tree: Arc<Mutex<Option<oneshot::Sender<Vec<TreeSynth>>>>>,
+        generation_acknowledgements: Arc<Mutex<GenerationAcknowledgements>>,
         callbacks: Arc<Mutex<Vec<OscCallback>>>,
         server_ready: Arc<AtomicBool>,
     ) {
@@ -740,6 +1272,7 @@ impl ScsynthBackend {
                                 &pending_done,
                                 &pending_synthdef_load,
                                 &pending_node_tree,
+                                &generation_acknowledgements,
                                 &callbacks,
                                 &server_ready,
                             );
@@ -772,6 +1305,7 @@ impl ScsynthBackend {
         pending_done: &Arc<Mutex<HashMap<String, oneshot::Sender<()>>>>,
         pending_synthdef_load: &Arc<Mutex<Option<PendingSynthDefLoad>>>,
         pending_node_tree: &Arc<Mutex<Option<oneshot::Sender<Vec<TreeSynth>>>>>,
+        generation_acknowledgements: &Arc<Mutex<GenerationAcknowledgements>>,
         callbacks: &Arc<Mutex<Vec<OscCallback>>>,
         server_ready: &Arc<AtomicBool>,
     ) {
@@ -785,6 +1319,7 @@ impl ScsynthBackend {
                     pending_done,
                     pending_synthdef_load,
                     pending_node_tree,
+                    generation_acknowledgements,
                     callbacks,
                     server_ready,
                 );
@@ -799,6 +1334,7 @@ impl ScsynthBackend {
                         pending_done,
                         pending_synthdef_load,
                         pending_node_tree,
+                        generation_acknowledgements,
                         callbacks,
                         server_ready,
                     );
@@ -816,6 +1352,7 @@ impl ScsynthBackend {
         pending_done: &Arc<Mutex<HashMap<String, oneshot::Sender<()>>>>,
         pending_synthdef_load: &Arc<Mutex<Option<PendingSynthDefLoad>>>,
         pending_node_tree: &Arc<Mutex<Option<oneshot::Sender<Vec<TreeSynth>>>>>,
+        generation_acknowledgements: &Arc<Mutex<GenerationAcknowledgements>>,
         callbacks: &Arc<Mutex<Vec<OscCallback>>>,
         server_ready: &Arc<AtomicBool>,
     ) {
@@ -826,6 +1363,9 @@ impl ScsynthBackend {
                 Self::summarize_osc_args(&msg.args)
             )
         });
+        if let Ok(mut acknowledgements) = generation_acknowledgements.lock() {
+            acknowledgements.observe(&msg);
+        }
         let response = match msg.addr.as_str() {
             "/status.reply" => {
                 // Parse status response
@@ -1546,6 +2086,14 @@ impl ScsynthBackend {
         args
     }
 
+    fn g_new_args(node: NodeId, target: NodeId, action: AddAction) -> Vec<OscType> {
+        vec![
+            OscType::Int(node.0 as i32),
+            OscType::Int(action.to_sc_int()),
+            OscType::Int(target.0 as i32),
+        ]
+    }
+
     async fn send_msg_and_await_done(
         &self,
         path: &str,
@@ -1690,24 +2238,1299 @@ impl ScsynthBackend {
     /// continuing. Useful for ensuring groups exist before creating synths
     /// that target them.
     pub async fn sync(&self) -> Result<(), ScsynthError> {
-        // Get a unique sync ID
-        let sync_id = self.next_sync_id.fetch_add(1, Ordering::SeqCst);
+        let correlation = self.reserve_generation_correlation()?;
+        self.sync_reserved(&correlation).await.map(|_| ())
+    }
+
+    fn schedule_mode_supported(&self, mode: StartMode) -> bool {
+        mode == StartMode::Immediate
+            || (mode == StartMode::Normal
+                && self.generation_acknowledgements.lock().is_ok_and(|state| {
+                    state
+                        .clock
+                        .as_ref()
+                        .and_then(|clock| clock.upgrade())
+                        .is_some()
+                }))
+    }
+
+    fn generation_error(message: impl Into<String>) -> ScsynthError {
+        ScsynthError::ConnectionFailed(message.into())
+    }
+
+    fn generation_health(&self) -> Result<(), ScsynthError> {
+        let state = self
+            .generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?;
+        match &state.fault {
+            Some(fault) => Err(Self::generation_error(fault.clone())),
+            None => Ok(()),
+        }
+    }
+
+    fn definition_root(
+        &self,
+        root: NodeId,
+        phase: DefinitionRootPhase,
+    ) -> Result<GenerationAllocation, ScsynthError> {
+        self.generation_health()?;
+        let state = self
+            .generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?;
+        state
+            .roots
+            .get(&root)
+            .filter(|r| r.phase == phase)
+            .map(|r| r.allocation.clone())
+            .ok_or_else(|| Self::generation_error("unknown generation root or invalid root phase"))
+    }
+
+    async fn release_generation_note(
+        &self,
+        root: NodeId,
+        index: usize,
+        node: NodeId,
+        parent: NodeId,
+    ) -> Result<(), ScsynthError> {
+        let correlation = self.reserve_generation_correlation()?;
+        self.schedule_generation_operation(
+            &correlation,
+            format!("note release root={root:?} node={node:?}"),
+            vec![GenerationEvidence::Probe("/n_end", node, parent)],
+            vec![("/n_free", vec![OscType::Int(node.raw() as i32)])],
+        )
+        .await?;
+        let mut state = self
+            .generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?;
+        let entry = state.roots.get_mut(&root).unwrap();
+        entry.nodes.retain(|n| n.node != node);
+        entry.notes[index].active = None;
+        entry.notes[index].released += 1;
+        Ok(())
+    }
+
+    async fn tick_generation_notes(
+        &self,
+        root: NodeId,
+        tempo: f64,
+        fresh: NodeId,
+        transport: Option<crate::native_generation::GenerationTransport>,
+    ) -> Result<bool, ScsynthError> {
+        self.definition_root(root, DefinitionRootPhase::Active)?;
+        if !tempo.is_finite() || tempo <= 0.0 {
+            return Err(Self::generation_error("invalid note clock tempo"));
+        }
+        let action = {
+            let mut state = self
+                .generation_acknowledgements
+                .lock()
+                .map_err(|_| ScsynthError::LockPoisoned)?;
+            if state.roots.values().any(|r| {
+                r.allocation.root == fresh
+                    || r.probes.contains(&fresh)
+                    || r.nodes.iter().any(|n| n.node == fresh)
+            }) {
+                return Err(Self::generation_error(
+                    "note identity aliases an owned node",
+                ));
+            }
+            let entry = state.roots.get_mut(&root).unwrap();
+            let now = Instant::now();
+            let last = entry
+                .note_clock_last
+                .replace(now)
+                .ok_or_else(|| Self::generation_error("note clock not committed"))?;
+            entry.note_clock_ticks += now.saturating_duration_since(last).as_secs_f64() * tempo
+                / 60.0
+                * crate::types::Beat::ONE.raw() as f64;
+            for schedule in &mut entry.notes {
+                if let Some(ticks) = schedule
+                    .start
+                    .elapsed_ticks(entry.note_clock_ticks, transport)
+                {
+                    schedule.clock_ticks = ticks;
+                }
+            }
+            let next = entry
+                .notes
+                .iter()
+                .enumerate()
+                .filter_map(|(i, s)| {
+                    let current = s.start.elapsed_ticks(entry.note_clock_ticks, transport)?;
+                    let onset = s.next_tick();
+                    let off = s.active.and_then(|(_, t)| t).unwrap_or(f64::INFINITY);
+                    Some((i, off <= onset, off.min(onset), current))
+                })
+                .min_by(|a, b| (a.2 - a.3).total_cmp(&(b.2 - b.3)));
+            if let Some((i, release, due, current)) =
+                next.filter(|(_, _, due, current)| due <= current)
+            {
+                if current - due > entry.notes[i].length_ticks as f64 * 4.0 {
+                    return Err(Self::generation_error(
+                        "note scheduler exceeded four-loop catch-up bound",
+                    ));
+                }
+                entry.last_schedule_tick = Some(now);
+                Some((
+                    i,
+                    release,
+                    entry.notes[i].active.map(|(n, _)| n),
+                    entry.notes[i].target,
+                ))
+            } else {
+                None
+            }
+        };
+        let Some((index, release, active, target)) = action else {
+            return Ok(false);
+        };
+        if let Some(node) = active {
+            self.release_generation_note(root, index, node, target)
+                .await?;
+        }
+        if release {
+            return Ok(true);
+        }
+        let (definition, params, evidence) = {
+            let mut state = self
+                .generation_acknowledgements
+                .lock()
+                .map_err(|_| ScsynthError::LockPoisoned)?;
+            let entry = state.roots.get_mut(&root).unwrap();
+            let schedule = &entry.notes[index];
+            let definition = schedule.definition.clone();
+            let params = schedule.events[schedule.next].params.clone();
+            entry.probes.insert(fresh);
+            entry.nodes.push(GenerationTreeNode {
+                node: fresh,
+                parent: target,
+                definition: Some(definition.clone()),
+                controls: params
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.to_bits()))
+                    .collect(),
+                mappings: BTreeMap::new(),
+            });
+            let evidence = vec![
+                GenerationEvidence::Probe("/n_go", fresh, target),
+                GenerationEvidence::Tree(root, entry.tree()),
+            ];
+            (definition, params, evidence)
+        };
+        let correlation = self.reserve_generation_correlation()?;
+        self.schedule_generation_operation(
+            &correlation,
+            format!("note onset root={root:?} node={fresh:?}"),
+            evidence,
+            vec![
+                (
+                    "/s_new",
+                    Self::s_new_args(&definition, fresh, target, AddAction::Tail, &params),
+                ),
+                (
+                    "/g_queryTree",
+                    vec![OscType::Int(root.raw() as i32), OscType::Int(1)],
+                ),
+            ],
+        )
+        .await?;
+        let mut state = self
+            .generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?;
+        let schedule = &mut state.roots.get_mut(&root).unwrap().notes[index];
+        let off = schedule.events[schedule.next]
+            .duration_ticks
+            .map(|d| schedule.next_tick() + d as f64);
+        schedule.active = Some((fresh, off));
+        schedule.started += 1;
+        schedule.next += 1;
+        if schedule.next == schedule.events.len() {
+            schedule.next = 0;
+            schedule.cycle += 1;
+        }
+        Ok(true)
+    }
+
+    async fn tick_generation_fades(
+        &self,
+        root: NodeId,
+        tempo: f64,
+        marker: NodeId,
+        transport: Option<crate::native_generation::GenerationTransport>,
+    ) -> Result<(), ScsynthError> {
+        self.definition_root(root, DefinitionRootPhase::Active)?;
+        if !tempo.is_finite() || tempo <= 0.0 {
+            return Err(Self::generation_error("invalid fade clock tempo"));
+        }
+        let (evidence, messages, completed, started_fades) = {
+            let mut state = self
+                .generation_acknowledgements
+                .lock()
+                .map_err(|_| ScsynthError::LockPoisoned)?;
+            if state.roots.values().any(|r| {
+                r.allocation.root == marker
+                    || r.nodes.iter().any(|n| n.node == marker)
+                    || r.probes.contains(&marker)
+            }) {
+                return Err(Self::generation_error(
+                    "schedule marker aliases an owned identity",
+                ));
+            }
+            let entry = state.roots.get_mut(&root).unwrap();
+            let started = entry
+                .schedules_started
+                .ok_or_else(|| Self::generation_error("schedule not committed"))?;
+            let now = Instant::now();
+            entry.last_schedule_tick = Some(now);
+            let mut messages = Vec::new();
+            let mut definition = None;
+            let mut completed = Vec::new();
+            let mut started_fades = Vec::new();
+            for (index, fade) in entry.fades.iter_mut().enumerate() {
+                if fade.complete {
+                    continue;
+                }
+                let (value, complete) = if fade.start.mode == StartMode::Normal {
+                    let Some(ticks) = fade.start.elapsed_ticks(0.0, transport) else {
+                        continue;
+                    };
+                    fade.value_ticks(ticks)
+                } else {
+                    fade.value(now.saturating_duration_since(started), tempo)
+                };
+                if complete {
+                    completed.push(index);
+                }
+                let target = entry
+                    .nodes
+                    .iter_mut()
+                    .find(|n| n.node == fade.node)
+                    .unwrap();
+                if target.controls[&fade.parameter] == value.to_bits() && fade.started {
+                    continue;
+                }
+                started_fades.push(index);
+                target
+                    .controls
+                    .insert(fade.parameter.clone(), value.to_bits());
+                definition = Some(fade.marker_definition.clone());
+                messages.push((
+                    "/n_set",
+                    vec![
+                        OscType::Int(fade.node.raw() as i32),
+                        OscType::String(fade.parameter.clone()),
+                        OscType::Float(value),
+                    ],
+                ));
+            }
+            let Some(definition) = definition else {
+                for index in completed {
+                    entry.fades[index].complete = true;
+                }
+                return Ok(());
+            };
+            entry.probes.insert(marker);
+            let params = ParamMap::from([("nonce".into(), 1.0)]);
+            messages.insert(
+                0,
+                (
+                    "/s_new",
+                    Self::s_new_args(&definition, marker, root, AddAction::Tail, &params),
+                ),
+            );
+            let mut tree = entry.tree();
+            tree.push(GenerationTreeNode {
+                node: marker,
+                parent: root,
+                definition: Some(definition),
+                controls: BTreeMap::from([("nonce".into(), 1.0f32.to_bits())]),
+                mappings: BTreeMap::new(),
+            });
+            messages.push((
+                "/g_queryTree",
+                vec![OscType::Int(root.raw() as i32), OscType::Int(1)],
+            ));
+            (
+                vec![
+                    GenerationEvidence::Probe("/n_go", marker, root),
+                    GenerationEvidence::Tree(root, tree),
+                ],
+                messages,
+                completed,
+                started_fades,
+            )
+        };
+        let correlation = self.reserve_generation_correlation()?;
+        self.schedule_generation_operation(
+            &correlation,
+            format!("fade tick root={root:?} marker={marker:?}"),
+            evidence,
+            messages,
+        )
+        .await?;
+        let deletion = self.reserve_generation_correlation()?;
+        self.schedule_generation_operation(
+            &deletion,
+            format!("delete fade tick marker {marker:?}"),
+            vec![GenerationEvidence::Probe("/n_end", marker, root)],
+            vec![("/n_free", vec![OscType::Int(marker.raw() as i32)])],
+        )
+        .await?;
+        let mut state = self
+            .generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?;
+        let entry = state.roots.get_mut(&root).unwrap();
+        for index in started_fades {
+            entry.fades[index].started = true;
+        }
+        for index in completed {
+            entry.fades[index].complete = true;
+        }
+        Ok(())
+    }
+
+    fn reserve_source_buffers(&self, plan: &NativeGenerationPlan) -> Result<(), ScsynthError> {
+        let mut state = self
+            .generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?;
+        for component in plan.components() {
+            if let NativeStageOperation::PrepareBuffer(buffer) = &component.operation {
+                if !buffer.reused {
+                    if state.source_buffers.contains_key(&buffer.id.raw()) {
+                        return Err(Self::generation_error("source buffer ID already owned"));
+                    }
+                    state.source_buffers.insert(
+                        buffer.id.raw(),
+                        SourceBufferRecord {
+                            plan: buffer.clone(),
+                            attempted: false,
+                            verified: false,
+                        },
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn buffer_completion(&self, correlation: &BackendCorrelation) -> Result<OscType, ScsynthError> {
+        Ok(OscType::Blob(encoder::encode(&OscPacket::Message(
+            OscMessage {
+                addr: "/sync".into(),
+                args: vec![OscType::Int(self.correlation_id(correlation)?)],
+            },
+        ))?))
+    }
+
+    async fn stage_source_buffer(
+        &self,
+        buffer: &crate::native_generation::NativeBufferPlan,
+        expected: &BackendCorrelation,
+    ) -> Result<BackendCorrelation, ScsynthError> {
+        let id = buffer.id.raw();
+        if let Some(sfz) = &buffer.sfz {
+            use sha2::{Digest, Sha256};
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            std::fs::File::open(&sfz.identity.canonical_root)
+                .and_then(|file| file.take(65537).read_to_end(&mut bytes))
+                .map_err(ScsynthError::Io)?;
+            if format!("sha256:{:x}", Sha256::digest(&bytes)) != sfz.root_fingerprint {
+                return Err(Self::generation_error(
+                    "SFZ root content changed after plan capture",
+                ));
+            }
+        }
+        {
+            let state = self
+                .generation_acknowledgements
+                .lock()
+                .map_err(|_| ScsynthError::LockPoisoned)?;
+            let record = state
+                .source_buffers
+                .get(&id)
+                .ok_or_else(|| Self::generation_error("uncaptured source buffer"))?;
+            if record.plan.generation != buffer.generation || (buffer.reused && !record.verified) {
+                return Err(Self::generation_error(
+                    "source buffer owner or reuse proof mismatch",
+                ));
+            }
+        }
+        {
+            if let Some(path) = &buffer.source {
+                use sha2::{Digest, Sha256};
+                use std::io::Read;
+                let mut bytes = Vec::new();
+                std::fs::File::open(path)
+                    .and_then(|file| file.take(1024 * 1024 + 1).read_to_end(&mut bytes))
+                    .map_err(ScsynthError::Io)?;
+                if format!("sha256:{:x}", Sha256::digest(&bytes)) != buffer.fingerprint {
+                    return Err(Self::generation_error(
+                        "Sample content changed after plan capture",
+                    ));
+                }
+            }
+        }
+        if !buffer.reused {
+            let correlation = self.reserve_generation_correlation()?;
+            let command = if buffer.source.is_some() {
+                "/b_allocRead"
+            } else {
+                "/b_alloc"
+            };
+            let mut args = vec![OscType::Int(id as i32)];
+            if let Some(path) = &buffer.source {
+                args.extend([
+                    OscType::String(path.clone()),
+                    OscType::Int(0),
+                    OscType::Int(-1),
+                ]);
+            } else {
+                args.extend([
+                    OscType::Int(buffer.frames as i32),
+                    OscType::Int(buffer.channels as i32),
+                ]);
+            }
+            args.push(self.buffer_completion(&correlation)?);
+            self.generation_acknowledgements
+                .lock()
+                .map_err(|_| ScsynthError::LockPoisoned)?
+                .source_buffers
+                .get_mut(&id)
+                .unwrap()
+                .attempted = true;
+            self.generation_operation(
+                &correlation,
+                format!("allocate source buffer {id}"),
+                vec![
+                    GenerationEvidence::BufferDone(command.into(), id),
+                    GenerationEvidence::Definition(self.correlation_id(&correlation)?),
+                ],
+                vec![(command, args)],
+            )
+            .await?;
+            if buffer.source.is_none() {
+                let zero = self.reserve_generation_correlation()?;
+                self.generation_operation(
+                    &zero,
+                    format!("clear source buffer {id}"),
+                    vec![
+                        GenerationEvidence::BufferDone("/b_zero".into(), id),
+                        GenerationEvidence::Definition(self.correlation_id(&zero)?),
+                    ],
+                    vec![(
+                        "/b_zero",
+                        vec![OscType::Int(id as i32), self.buffer_completion(&zero)?],
+                    )],
+                )
+                .await?;
+            }
+        }
+        let mut evidence = vec![
+            GenerationEvidence::BufferInfo(
+                id,
+                buffer.frames,
+                buffer.channels,
+                (buffer.sample_rate as f32).to_bits(),
+            ),
+            GenerationEvidence::Definition(self.correlation_id(expected)?),
+        ];
+        let mut messages = vec![("/b_query", vec![OscType::Int(id as i32)])];
+        if !buffer.reused || buffer.source.is_some() {
+            for (index, chunk) in buffer.contents.chunks(128).enumerate() {
+                let start = (index * 128) as u32;
+                evidence.push(GenerationEvidence::BufferData(
+                    id,
+                    start,
+                    chunk.iter().map(|v| v.to_bits()).collect(),
+                ));
+                messages.push((
+                    "/b_getn",
+                    vec![
+                        OscType::Int(id as i32),
+                        OscType::Int(start as i32),
+                        OscType::Int(chunk.len() as i32),
+                    ],
+                ));
+            }
+        }
+        messages.push(("/sync", vec![OscType::Int(self.correlation_id(expected)?)]));
+        let actual = self
+            .generation_operation(
+                expected,
+                format!("verify source buffer {id} shape and contents"),
+                evidence,
+                messages,
+            )
+            .await?;
+        self.generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?
+            .source_buffers
+            .get_mut(&id)
+            .unwrap()
+            .verified = true;
+        Ok(actual)
+    }
+
+    async fn stage_graph_component(
+        &self,
+        root: NodeId,
+        component: &NativePlanComponent,
+        expected: &BackendCorrelation,
+    ) -> Result<BackendCorrelation, ScsynthError> {
+        let allocation = self.definition_root(root, DefinitionRootPhase::Inactive)?;
+        if let NativeStageOperation::PrepareBuffer(buffer) = &component.operation {
+            return self.stage_source_buffer(buffer, expected).await;
+        }
+        if let NativeStageOperation::Resource { generation, .. } = &component.operation {
+            let state = self
+                .generation_acknowledgements
+                .lock()
+                .map_err(|_| ScsynthError::LockPoisoned)?;
+            if !state
+                .source_buffers
+                .values()
+                .any(|b| b.plan.generation == Some(*generation) && b.verified)
+            {
+                return Err(Self::generation_error(
+                    "resource binding lacks verified native buffer",
+                ));
+            }
+            drop(state);
+            self.claim_generation_correlation(expected)?;
+            return Ok(expected.clone());
+        }
+        if matches!(
+            component.operation,
+            NativeStageOperation::RemoveResource { .. }
+        ) {
+            self.claim_generation_correlation(expected)?;
+            return Ok(expected.clone());
+        }
+        if let NativeStageOperation::ScheduleNotes {
+            template, target, ..
+        } = &component.operation
+        {
+            let correlation = self.reserve_generation_correlation()?;
+            self.generation_operation(
+                &correlation,
+                format!("retire paused note template {template:?}"),
+                vec![GenerationEvidence::Probe("/n_end", *template, *target)],
+                vec![("/n_free", vec![OscType::Int(template.raw() as i32)])],
+            )
+            .await?;
+            self.generation_acknowledgements
+                .lock()
+                .map_err(|_| ScsynthError::LockPoisoned)?
+                .roots
+                .get_mut(&root)
+                .unwrap()
+                .nodes
+                .retain(|n| n.node != *template);
+        }
+        let (evidence, messages) = {
+            let mut state = self
+                .generation_acknowledgements
+                .lock()
+                .map_err(|_| ScsynthError::LockPoisoned)?;
+            let entry = state.roots.get_mut(&root).unwrap();
+            match &component.operation {
+                NativeStageOperation::CreateGroup {
+                    node,
+                    target,
+                    action,
+                }
+                | NativeStageOperation::CreateSynth {
+                    node,
+                    target,
+                    action,
+                    ..
+                }
+                | NativeStageOperation::CreateEffect {
+                    node,
+                    target,
+                    action,
+                    ..
+                } => {
+                    if *action != AddAction::Tail
+                        || *node == root
+                        || *node == allocation.parent
+                        || entry.probes.contains(node)
+                        || entry.nodes.iter().any(|n| n.node == *node)
+                        || (*target != root
+                            && !entry
+                                .nodes
+                                .iter()
+                                .any(|n| n.node == *target && n.definition.is_none()))
+                    {
+                        return Err(Self::generation_error(
+                            "invalid generation-owned graph placement",
+                        ));
+                    }
+                    let (definition, params, command) =
+                        if let NativeStageOperation::CreateSynth {
+                            definition, params, ..
+                        }
+                        | NativeStageOperation::CreateEffect {
+                            definition, params, ..
+                        } = &component.operation
+                        {
+                            if !entry.definitions.contains(definition) {
+                                return Err(Self::generation_error(
+                                    "definition was not verified for this root",
+                                ));
+                            }
+                            (
+                                Some(definition.clone()),
+                                params.clone(),
+                                (
+                                    "/s_new",
+                                    Self::s_new_args(definition, *node, *target, *action, params),
+                                ),
+                            )
+                        } else {
+                            (
+                                None,
+                                ParamMap::new(),
+                                ("/g_new", Self::g_new_args(*node, *target, *action)),
+                            )
+                        };
+                    let synth = definition.is_some();
+                    entry.nodes.push(GenerationTreeNode {
+                        node: *node,
+                        parent: *target,
+                        definition,
+                        controls: params
+                            .iter()
+                            .map(|(key, value)| (key.clone(), value.to_bits()))
+                            .collect(),
+                        mappings: BTreeMap::new(),
+                    });
+                    (
+                        vec![
+                            if synth {
+                                GenerationEvidence::Probe("/n_go", *node, *target)
+                            } else {
+                                GenerationEvidence::Node("/n_go", *node, *target)
+                            },
+                            GenerationEvidence::Tree(root, entry.tree()),
+                        ],
+                        vec![
+                            command,
+                            (
+                                "/g_queryTree",
+                                vec![OscType::Int(root.raw() as i32), OscType::Int(1)],
+                            ),
+                        ],
+                    )
+                }
+                NativeStageOperation::BindAudioBus {
+                    node,
+                    parameter,
+                    bus,
+                } => {
+                    if (*bus != 0 && !entry.audio_buses.contains(bus))
+                        || !is_static_audio_bus_control(parameter)
+                        || !entry.updated_controls.insert((*node, parameter.clone()))
+                    {
+                        return Err(Self::generation_error(
+                            "unowned or repeated audio bus binding",
+                        ));
+                    }
+                    let target = entry
+                        .nodes
+                        .iter_mut()
+                        .find(|n| n.node == *node && n.definition.is_some())
+                        .ok_or_else(|| {
+                            Self::generation_error("audio bus target is not an owned synth")
+                        })?;
+                    if !target.controls.contains_key(parameter) {
+                        return Err(Self::generation_error("audio bus control is undeclared"));
+                    }
+                    let value = *bus as f32;
+                    target.controls.insert(parameter.clone(), value.to_bits());
+                    (
+                        vec![GenerationEvidence::Controls(
+                            *node,
+                            BTreeMap::from([(parameter.clone(), value.to_bits())]),
+                        )],
+                        vec![
+                            (
+                                "/n_set",
+                                vec![
+                                    OscType::Int(node.raw() as i32),
+                                    OscType::String(parameter.clone()),
+                                    OscType::Float(value),
+                                ],
+                            ),
+                            (
+                                "/s_get",
+                                vec![
+                                    OscType::Int(node.raw() as i32),
+                                    OscType::String(parameter.clone()),
+                                ],
+                            ),
+                        ],
+                    )
+                }
+                NativeStageOperation::BindControlBus {
+                    node,
+                    parameter,
+                    bus,
+                }
+                | NativeStageOperation::MapControlBus {
+                    node,
+                    parameter,
+                    bus,
+                } => {
+                    if !entry.control_buses.contains(bus)
+                        || !entry.updated_controls.insert((*node, parameter.clone()))
+                    {
+                        return Err(Self::generation_error(
+                            "unowned or repeated control bus operation",
+                        ));
+                    }
+                    let target = entry
+                        .nodes
+                        .iter_mut()
+                        .find(|n| n.node == *node && n.definition.is_some())
+                        .ok_or_else(|| {
+                            Self::generation_error("control target is not an owned synth")
+                        })?;
+                    if !target.controls.contains_key(parameter) {
+                        return Err(Self::generation_error("control target is undeclared"));
+                    }
+                    let mapped = matches!(
+                        component.operation,
+                        NativeStageOperation::MapControlBus { .. }
+                    );
+                    let command = if mapped {
+                        target.controls.remove(parameter);
+                        target.mappings.insert(parameter.clone(), *bus);
+                        (
+                            "/n_map",
+                            vec![
+                                OscType::Int(node.raw() as i32),
+                                OscType::String(parameter.clone()),
+                                OscType::Int(*bus as i32),
+                            ],
+                        )
+                    } else {
+                        target
+                            .controls
+                            .insert(parameter.clone(), (*bus as f32).to_bits());
+                        (
+                            "/n_set",
+                            vec![
+                                OscType::Int(node.raw() as i32),
+                                OscType::String(parameter.clone()),
+                                OscType::Float(*bus as f32),
+                            ],
+                        )
+                    };
+                    (
+                        vec![GenerationEvidence::Tree(root, entry.tree())],
+                        vec![
+                            command,
+                            (
+                                "/g_queryTree",
+                                vec![OscType::Int(root.raw() as i32), OscType::Int(1)],
+                            ),
+                        ],
+                    )
+                }
+                NativeStageOperation::ScheduleNotes {
+                    start,
+                    definition,
+                    target,
+                    probe,
+                    length_ticks,
+                    looping,
+                    events,
+                    ..
+                } => {
+                    if entry.probes.contains(probe)
+                        || entry.nodes.iter().any(|n| n.node == *probe)
+                        || *probe == root
+                        || *probe == allocation.parent
+                        || !entry.definitions.contains(definition)
+                    {
+                        return Err(Self::generation_error("unowned note schedule identity"));
+                    }
+                    entry.probes.insert(*probe);
+                    entry.notes.push(GenerationNotes {
+                        start: GenerationStart {
+                            mode: *start,
+                            beat: None,
+                        },
+                        definition: definition.clone(),
+                        target: *target,
+                        length_ticks: *length_ticks,
+                        looping: *looping,
+                        events: events.clone(),
+                        next: 0,
+                        cycle: 0,
+                        active: None,
+                        started: 0,
+                        released: 0,
+                        clock_ticks: 0.0,
+                    });
+                    let mut tree_nodes = entry.nodes.clone();
+                    tree_nodes.push(GenerationTreeNode {
+                        node: *probe,
+                        parent: *target,
+                        definition: Some(definition.clone()),
+                        controls: events[0]
+                            .params
+                            .iter()
+                            .map(|(k, v)| (k.clone(), v.to_bits()))
+                            .collect(),
+                        mappings: BTreeMap::new(),
+                    });
+                    let saved = std::mem::replace(&mut entry.nodes, tree_nodes);
+                    let tree = entry.tree();
+                    entry.nodes = saved;
+                    (
+                        vec![
+                            GenerationEvidence::Probe("/n_go", *probe, *target),
+                            GenerationEvidence::Tree(root, tree),
+                        ],
+                        vec![
+                            (
+                                "/s_new",
+                                Self::s_new_args(
+                                    definition,
+                                    *probe,
+                                    *target,
+                                    AddAction::Tail,
+                                    &events[0].params,
+                                ),
+                            ),
+                            (
+                                "/g_queryTree",
+                                vec![OscType::Int(root.raw() as i32), OscType::Int(1)],
+                            ),
+                        ],
+                    )
+                }
+                NativeStageOperation::ScheduleFade {
+                    start,
+                    marker,
+                    node,
+                    parameter,
+                    from,
+                    to,
+                    duration_ticks,
+                    marker_definition,
+                } => {
+                    if *marker == root
+                        || *marker == allocation.parent
+                        || entry.probes.contains(marker)
+                        || entry.nodes.iter().any(|n| n.node == *marker)
+                        || !entry.definitions.contains(marker_definition)
+                        || entry
+                            .fades
+                            .iter()
+                            .any(|f| f.node == *node && f.parameter == *parameter)
+                    {
+                        return Err(Self::generation_error(
+                            "duplicate or unqualified fade schedule",
+                        ));
+                    }
+                    let target = entry
+                        .nodes
+                        .iter_mut()
+                        .find(|n| n.node == *node && n.definition.is_some())
+                        .ok_or_else(|| {
+                            Self::generation_error("fade target is not an owned synth")
+                        })?;
+                    if !target.controls.contains_key(parameter)
+                        || target.mappings.contains_key(parameter)
+                    {
+                        return Err(Self::generation_error(
+                            "fade target is undeclared or mapped",
+                        ));
+                    }
+                    let stage_value = if *start == StartMode::Immediate {
+                        *from
+                    } else {
+                        f32::from_bits(target.controls[parameter])
+                    };
+                    target
+                        .controls
+                        .insert(parameter.clone(), stage_value.to_bits());
+                    entry.fades.push(GenerationFade {
+                        start: GenerationStart {
+                            mode: *start,
+                            beat: None,
+                        },
+                        started: false,
+                        node: *node,
+                        parameter: parameter.clone(),
+                        from: *from,
+                        to: *to,
+                        duration_ticks: *duration_ticks,
+                        marker_definition: marker_definition.clone(),
+                        complete: false,
+                    });
+                    entry.probes.insert(*marker);
+                    let marker_params = ParamMap::from([("nonce".into(), 1.0)]);
+                    let mut tree = entry.tree();
+                    tree.push(GenerationTreeNode {
+                        node: *marker,
+                        parent: root,
+                        definition: Some(marker_definition.clone()),
+                        controls: BTreeMap::from([("nonce".into(), 1.0f32.to_bits())]),
+                        mappings: BTreeMap::new(),
+                    });
+                    (
+                        vec![
+                            GenerationEvidence::Probe("/n_go", *marker, root),
+                            GenerationEvidence::Tree(root, tree),
+                        ],
+                        vec![
+                            (
+                                "/s_new",
+                                Self::s_new_args(
+                                    marker_definition,
+                                    *marker,
+                                    root,
+                                    AddAction::Tail,
+                                    &marker_params,
+                                ),
+                            ),
+                            (
+                                "/n_set",
+                                vec![
+                                    OscType::Int(node.raw() as i32),
+                                    OscType::String(parameter.clone()),
+                                    OscType::Float(stage_value),
+                                ],
+                            ),
+                            (
+                                "/g_queryTree",
+                                vec![OscType::Int(root.raw() as i32), OscType::Int(1)],
+                            ),
+                        ],
+                    )
+                }
+                NativeStageOperation::SetParams { node, params } => {
+                    if params.len() != 1
+                        || params.iter().any(|(key, value)| {
+                            !matches!(key.as_str(), "out" | "out0")
+                                || *value != 0.0
+                                || entry.updated_controls.contains(&(*node, key.clone()))
+                        })
+                    {
+                        return Err(Self::generation_error(
+                            "only one main-output assignment per voice is qualified",
+                        ));
+                    }
+                    let target = entry
+                        .nodes
+                        .iter_mut()
+                        .find(|n| n.node == *node && n.definition.is_some())
+                        .ok_or_else(|| {
+                            Self::generation_error("route target is not an owned synth")
+                        })?;
+                    let mut set = vec![OscType::Int(node.raw() as i32)];
+                    let mut get = set.clone();
+                    let mut controls = BTreeMap::new();
+                    for (key, value) in params {
+                        if !target.controls.contains_key(key) {
+                            return Err(Self::generation_error("unknown output control"));
+                        }
+                        target.controls.insert(key.clone(), value.to_bits());
+                        entry.updated_controls.insert((*node, key.clone()));
+                        controls.insert(key.clone(), value.to_bits());
+                        set.extend([OscType::String(key.clone()), OscType::Float(*value)]);
+                        get.push(OscType::String(key.clone()));
+                    }
+                    (
+                        vec![GenerationEvidence::Controls(*node, controls)],
+                        vec![("/n_set", set), ("/s_get", get)],
+                    )
+                }
+                _ => {
+                    return Err(Self::generation_error(
+                        "operation outside static graph subset",
+                    ))
+                }
+            }
+        };
+        let result = self
+            .generation_operation(
+                expected,
+                format!("generation={allocation:?} component={component:?}"),
+                evidence,
+                messages,
+            )
+            .await?;
+        let schedule_probe = match &component.operation {
+            NativeStageOperation::ScheduleFade { marker, .. } => Some((*marker, root)),
+            NativeStageOperation::ScheduleNotes { probe, target, .. } => Some((*probe, *target)),
+            _ => None,
+        };
+        if let Some((marker, parent)) = schedule_probe {
+            let deletion = self.reserve_generation_correlation()?;
+            self.generation_operation(
+                &deletion,
+                format!("delete initial schedule marker {marker:?}"),
+                vec![GenerationEvidence::Probe("/n_end", marker, parent)],
+                vec![("/n_free", vec![OscType::Int(marker.raw() as i32)])],
+            )
+            .await?;
+        }
+        Ok(result)
+    }
+
+    fn claim_generation_correlation(
+        &self,
+        expected: &BackendCorrelation,
+    ) -> Result<(), ScsynthError> {
+        self.correlation_id(expected)?;
+        let mut state = self
+            .generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?;
+        if !state.used_correlations.insert(expected.clone()) {
+            return Err(Self::generation_error(
+                "generation correlation already consumed",
+            ));
+        }
+        Ok(())
+    }
+
+    async fn tick_generation_schedules(
+        &self,
+        root: NodeId,
+        tempo: f64,
+        marker: NodeId,
+        notes_only: bool,
+    ) -> Result<(), ScsynthError> {
+        let Ok(_schedule) = self.generation_schedule_gate.try_lock() else {
+            return Ok(());
+        };
+        if self
+            .generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?
+            .roots
+            .get(&root)
+            .is_some_and(|r| r.phase != DefinitionRootPhase::Active)
+        {
+            return Ok(());
+        }
+        let result = async {
+            let clock = {
+                let state = self
+                    .generation_acknowledgements
+                    .lock()
+                    .map_err(|_| ScsynthError::LockPoisoned)?;
+                state.clock.as_ref().and_then(|clock| clock.upgrade())
+            };
+            let transport = match clock {
+                Some(clock) => Some(clock.snapshot().await),
+                None => None,
+            };
+            if !self
+                .tick_generation_notes(root, tempo, marker, transport)
+                .await?
+                && !notes_only
+            {
+                self.tick_generation_fades(root, tempo, marker, transport)
+                    .await?;
+            }
+            Ok::<(), ScsynthError>(())
+        }
+        .await;
+        if let Err(error) = &result {
+            self.generation_acknowledgements
+                .lock()
+                .map_err(|_| ScsynthError::LockPoisoned)?
+                .fault
+                .get_or_insert(format!("generation schedule completion uncertain: {error}"));
+        }
+        result
+    }
+
+    async fn generation_operation(
+        &self,
+        expected: &BackendCorrelation,
+        identity: String,
+        evidence: Vec<GenerationEvidence>,
+        messages: Vec<(&'static str, Vec<OscType>)>,
+    ) -> Result<BackendCorrelation, ScsynthError> {
+        self.generation_operation_in_lane(expected, identity, evidence, messages, false)
+            .await
+    }
+
+    async fn schedule_generation_operation(
+        &self,
+        expected: &BackendCorrelation,
+        identity: String,
+        evidence: Vec<GenerationEvidence>,
+        messages: Vec<(&'static str, Vec<OscType>)>,
+    ) -> Result<BackendCorrelation, ScsynthError> {
+        self.generation_operation_in_lane(expected, identity, evidence, messages, true)
+            .await
+    }
+
+    async fn generation_operation_in_lane(
+        &self,
+        expected: &BackendCorrelation,
+        identity: String,
+        evidence: Vec<GenerationEvidence>,
+        messages: Vec<(&'static str, Vec<OscType>)>,
+        scheduled: bool,
+    ) -> Result<BackendCorrelation, ScsynthError> {
+        self.generation_health()?;
+        self.claim_generation_correlation(expected)?;
+        let (tx, rx) = oneshot::channel();
+        {
+            let mut state = self
+                .generation_acknowledgements
+                .lock()
+                .map_err(|_| ScsynthError::LockPoisoned)?;
+            let remaining: HashSet<_> = evidence.into_iter().collect();
+            if state.fault.is_some()
+                || state
+                    .pending_operations()
+                    .any(|p| !p.remaining.is_disjoint(&remaining))
+            {
+                return Err(Self::generation_error(
+                    "overlapping or faulted generation operation",
+                ));
+            }
+            let slot = if scheduled {
+                &mut state.schedule_pending
+            } else {
+                &mut state.pending
+            };
+            if slot.is_some() {
+                return Err(Self::generation_error(
+                    "concurrent or faulted generation operation",
+                ));
+            }
+            *slot = Some(PendingGenerationOperation {
+                correlation: expected.clone(),
+                identity,
+                remaining,
+                tx,
+            });
+        }
+        // Register every semantic waiter before the first command can reply.
+        let sent = self.send_msgs_at(messages, None);
+        let result = match sent {
+            Err(error) => Err(error),
+            Ok(()) => match tokio::time::timeout(Duration::from_secs(5), rx).await {
+                Ok(Ok(Ok(()))) => self.generation_health(),
+                Ok(Ok(Err(message))) => Err(Self::generation_error(message)),
+                Ok(Err(_)) => Err(Self::generation_error(
+                    "generation completion channel closed",
+                )),
+                Err(_) => Err(ScsynthError::Timeout),
+            },
+        };
+        let mut state = self
+            .generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?;
+        let slot = if scheduled {
+            &mut state.schedule_pending
+        } else {
+            &mut state.pending
+        };
+        if slot.as_ref().is_some_and(|p| p.correlation == *expected) {
+            slot.take();
+        }
+        result.map(|()| expected.clone())
+    }
+
+    fn reserve_generation_correlation(&self) -> Result<BackendCorrelation, ScsynthError> {
+        let sync_id = Self::reserve_sync_id(&self.next_sync_id)?;
+        Ok(BackendCorrelation {
+            backend: "scsynth".into(),
+            token: format!("sync-{}-{sync_id}", self.correlation_namespace),
+        })
+    }
+
+    fn reserve_sync_id(next_sync_id: &AtomicI32) -> Result<i32, ScsynthError> {
+        next_sync_id
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+                (current > 0).then(|| current.checked_add(1)).flatten()
+            })
+            .map_err(|_| {
+                ScsynthError::ConnectionFailed("scsynth correlation id space exhausted".into())
+            })
+    }
+
+    fn register_pending_sync_and_send(
+        pending_sync: &Arc<Mutex<HashMap<i32, oneshot::Sender<()>>>>,
+        sync_id: i32,
+        tx: oneshot::Sender<()>,
+        send: impl FnOnce() -> Result<(), ScsynthError>,
+    ) -> Result<(), ScsynthError> {
+        {
+            let mut pending = pending_sync
+                .lock()
+                .map_err(|_| ScsynthError::LockPoisoned)?;
+            if pending.contains_key(&sync_id) {
+                return Err(ScsynthError::ConnectionFailed(format!(
+                    "duplicate pending scsynth correlation {sync_id}"
+                )));
+            }
+            pending.insert(sync_id, tx);
+        }
+        if let Err(error) = send() {
+            if let Ok(mut pending) = pending_sync.lock() {
+                pending.remove(&sync_id);
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn correlation_id(&self, correlation: &BackendCorrelation) -> Result<i32, ScsynthError> {
+        let value = correlation
+            .token
+            .strip_prefix(&format!("sync-{}-", self.correlation_namespace))
+            .ok_or_else(|| {
+                ScsynthError::ConnectionFailed("invalid scsynth correlation token".into())
+            })?
+            .parse::<i32>()
+            .map_err(|_| {
+                ScsynthError::ConnectionFailed("invalid scsynth correlation token".into())
+            })?;
+        if correlation.backend != "scsynth" || value <= 0 {
+            return Err(ScsynthError::ConnectionFailed(
+                "invalid scsynth correlation token".into(),
+            ));
+        }
+        Ok(value)
+    }
+
+    async fn sync_reserved(
+        &self,
+        correlation: &BackendCorrelation,
+    ) -> Result<BackendCorrelation, ScsynthError> {
+        let sync_id = self.correlation_id(correlation)?;
         let started = Instant::now();
 
         // Create oneshot channel for response
         let (tx, rx) = oneshot::channel();
 
-        // Register pending request
-        {
-            let mut pending = self
-                .pending_sync
-                .lock()
-                .map_err(|_| ScsynthError::LockPoisoned)?;
-            pending.insert(sync_id, tx);
-        }
-
-        // Send sync command
-        self.send_msg("/sync", vec![OscType::Int(sync_id)])?;
+        Self::register_pending_sync_and_send(&self.pending_sync, sync_id, tx, || {
+            self.send_msg("/sync", vec![OscType::Int(sync_id)])
+        })?;
         Self::osc_diag_log(|| format!("sync_wait_start id={sync_id}"));
 
         // Wait for response with reasonable timeout.
@@ -1723,12 +3546,20 @@ impl ScsynthBackend {
                     )
                 });
                 tracing::trace!("Sync {} completed", sync_id);
-                Ok(())
+                Ok(correlation.clone())
             }
-            Ok(Err(_)) => Err(ScsynthError::ConnectionFailed(
-                "Sync response channel closed".to_string(),
-            )),
+            Ok(Err(_)) => {
+                if let Ok(mut pending) = self.pending_sync.lock() {
+                    pending.remove(&sync_id);
+                }
+                Err(ScsynthError::ConnectionFailed(
+                    "Sync response channel closed".to_string(),
+                ))
+            }
             Err(_) => {
+                if let Ok(mut pending) = self.pending_sync.lock() {
+                    pending.remove(&sync_id);
+                }
                 Self::osc_diag_log(|| {
                     format!(
                         "sync_wait_timeout id={} elapsed_ms={:.3}",
@@ -1737,6 +3568,42 @@ impl ScsynthBackend {
                     )
                 });
                 tracing::warn!("Sync {} timed out after 5 seconds", sync_id);
+                Err(ScsynthError::Timeout)
+            }
+        }
+    }
+
+    async fn free_buffer_correlated(
+        &self,
+        id: BufferId,
+        correlation: &BackendCorrelation,
+    ) -> Result<BackendCorrelation, ScsynthError> {
+        let sync_id = self.correlation_id(correlation)?;
+        let completion = encoder::encode(&OscPacket::Message(OscMessage {
+            addr: "/sync".into(),
+            args: vec![OscType::Int(sync_id)],
+        }))?;
+        let (tx, rx) = oneshot::channel();
+        Self::register_pending_sync_and_send(&self.pending_sync, sync_id, tx, || {
+            self.send_msg(
+                "/b_free",
+                vec![OscType::Int(id.raw() as i32), OscType::Blob(completion)],
+            )
+        })?;
+        match tokio::time::timeout(Duration::from_secs(5), rx).await {
+            Ok(Ok(())) => Ok(correlation.clone()),
+            Ok(Err(_)) => {
+                if let Ok(mut pending) = self.pending_sync.lock() {
+                    pending.remove(&sync_id);
+                }
+                Err(ScsynthError::ConnectionFailed(
+                    "buffer-free correlation channel closed".into(),
+                ))
+            }
+            Err(_) => {
+                if let Ok(mut pending) = self.pending_sync.lock() {
+                    pending.remove(&sync_id);
+                }
                 Err(ScsynthError::Timeout)
             }
         }
@@ -1752,6 +3619,10 @@ impl Drop for ScsynthBackend {
 
 #[async_trait]
 impl Backend for ScsynthBackend {
+    fn source_generation_driver(&self) -> Option<&dyn NativeGenerationDriver<Error = Self::Error>> {
+        Some(self)
+    }
+
     type Error = ScsynthError;
 
     async fn load_synthdef(&self, name: &str, data: &[u8]) -> Result<(), Self::Error> {
@@ -2315,6 +4186,723 @@ impl Backend for ScsynthBackend {
     }
 }
 
+#[async_trait]
+impl NativeGenerationDriver for ScsynthBackend {
+    fn reserve_node_identity(&self, node: NodeId) -> Result<bool, Self::Error> {
+        Ok(self
+            .node_identities
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?
+            .reserve_source(node))
+    }
+
+    type Error = ScsynthError;
+
+    fn backend_identity(&self) -> &str {
+        "scsynth"
+    }
+
+    fn has_exact_component_acknowledgements(&self) -> bool {
+        false
+    }
+
+    fn reserve_correlation(&self) -> Result<BackendCorrelation, Self::Error> {
+        self.reserve_generation_correlation()
+    }
+
+    fn supports_exact_plan(&self, plan: &NativeGenerationPlan) -> bool {
+        let mut assignments = HashSet::new();
+        plan.is_immediate_source_plan()
+            && plan.allocation().parent == NodeId::new(0)
+            && plan.components().iter().all(|c| match &c.operation {
+                NativeStageOperation::PrepareBuffer(buffer) => buffer.generation.is_some() && buffer.frames > 0 && buffer.channels > 0 && buffer.frames as u64 * buffer.channels as u64 <= 65536,
+                NativeStageOperation::Resource { logical, generation } => plan.components().iter().any(|c| matches!(&c.operation, NativeStageOperation::PrepareBuffer(b) if b.logical == *logical && b.generation == Some(*generation))),
+                NativeStageOperation::RemoveResource { .. } => true,
+                NativeStageOperation::LoadVerifiedSynthDef { bytes, .. } => {
+                    bytes.len() <= D_RECV_MAX_BYTES
+                }
+                NativeStageOperation::CreateGroup {
+                    action: AddAction::Tail,
+                    ..
+                } => true,
+                NativeStageOperation::CreateSynth {
+                    action: AddAction::Tail,
+                    params,
+                    ..
+                }
+                | NativeStageOperation::CreateEffect {
+                    action: AddAction::Tail,
+                    params,
+                    ..
+                } => !params.is_empty() && params.values().all(|v| v.is_finite()),
+                NativeStageOperation::BindAudioBus {
+                    node,
+                    parameter,
+                    bus,
+                } => {
+                    is_static_audio_bus_control(parameter)
+                        && (*bus == 0
+                            || plan.audio_buses().iter().any(|claim| {
+                                claim.bus == *bus
+                                    && claim.root == plan.allocation().root.raw()
+                                    && claim.channels == 2
+                            }))
+                        && assignments.insert((*node, parameter.clone()))
+                }
+                NativeStageOperation::BindControlBus {
+                    node,
+                    parameter,
+                    bus,
+                }
+                | NativeStageOperation::MapControlBus {
+                    node,
+                    parameter,
+                    bus,
+                } => {
+                    plan.control_buses()
+                        .iter()
+                        .any(|c| c.root == plan.allocation().root.raw() && c.bus == *bus)
+                        && !parameter.is_empty()
+                        && assignments.insert((*node, parameter.clone()))
+                        && plan.components().iter().any(|c| match &c.operation {
+                            NativeStageOperation::CreateSynth {
+                                node: n, params, ..
+                            }
+                            | NativeStageOperation::CreateEffect {
+                                node: n, params, ..
+                            } => n == node && params.contains_key(parameter),
+                            _ => false,
+                        })
+                }
+                NativeStageOperation::ScheduleNotes { start, template, definition, target, length_ticks, events, .. } => {
+                    self.schedule_mode_supported(*start) && *length_ticks >= crate::types::Beat::ONE.raw() / 16 && !events.is_empty() && events.len() <= 128
+                        && events.iter().all(|e| e.beat_ticks >= 0 && e.beat_ticks < *length_ticks
+                            && e.duration_ticks.is_none_or(|d| d > 0 && e.beat_ticks.checked_add(d).is_some_and(|end| end <= *length_ticks))
+                            && !e.params.is_empty() && e.params.values().all(|v| v.is_finite()))
+                        && plan.components().iter().any(|c| matches!(&c.operation, NativeStageOperation::CreateSynth { node, definition: d, target: t, .. } if node == template && d == definition && t == target))
+                }
+                NativeStageOperation::ScheduleFade { start, node, parameter, from, to, duration_ticks, marker_definition, .. } => {
+                    self.schedule_mode_supported(*start) && from.is_finite() && to.is_finite() && *duration_ticks > 0
+                        && !parameter.starts_with("__") && !matches!(parameter.as_str(), "in" | "out" | "out0")
+                        && assignments.insert((*node, parameter.clone()))
+                        && plan.components().iter().any(|c| matches!(&c.operation,
+                            NativeStageOperation::CreateSynth { node: n, params, .. }
+                            | NativeStageOperation::CreateEffect { node: n, params, .. }
+                            if n == node && params.contains_key(parameter)))
+                        && plan.components().iter().any(|c| matches!(&c.operation,
+                            NativeStageOperation::LoadVerifiedSynthDef { name, .. } if name == marker_definition))
+                }
+                NativeStageOperation::SetParams { node, params } => {
+                    params.len() == 1
+                        && params.iter().all(|(key, value)| {
+                            matches!(key.as_str(), "out" | "out0")
+                                && *value == 0.0
+                                && assignments.insert((*node, key.clone()))
+                        })
+                }
+                _ => false,
+            })
+    }
+
+    fn generation_parent(&self) -> NodeId {
+        NodeId::new(0)
+    }
+
+    fn requires_definition_probes(&self) -> bool {
+        true
+    }
+
+    fn generation_completion_fault(&self) -> Option<String> {
+        self.generation_acknowledgements
+            .lock()
+            .map(|state| state.fault.clone())
+            .unwrap_or_else(|_| Some("generation acknowledgement lock poisoned".into()))
+    }
+
+    fn can_reuse_generation_root_ids(&self) -> bool {
+        false
+    }
+
+    fn prepare_unstarted_cleanup(&self, plan: &NativeGenerationPlan) -> Result<(), Self::Error> {
+        self.reserve_source_buffers(plan)
+    }
+
+    async fn stage_plan_root(
+        &self,
+        plan: &NativeGenerationPlan,
+        expected: &BackendCorrelation,
+    ) -> Result<BackendCorrelation, Self::Error> {
+        self.reserve_source_buffers(plan)?;
+        let actual = self
+            .stage_inactive_root(plan.allocation(), expected)
+            .await?;
+        self.generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?
+            .roots
+            .get_mut(&plan.allocation().root)
+            .unwrap()
+            .audio_buses = plan.audio_buses().iter().map(|c| c.bus).collect();
+        self.generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?
+            .roots
+            .get_mut(&plan.allocation().root)
+            .unwrap()
+            .control_buses = plan.control_buses().iter().map(|c| c.bus).collect();
+        Ok(actual)
+    }
+
+    async fn stage_inactive_root(
+        &self,
+        allocation: &GenerationAllocation,
+        expected: &BackendCorrelation,
+    ) -> Result<BackendCorrelation, Self::Error> {
+        {
+            let mut state = self
+                .generation_acknowledgements
+                .lock()
+                .map_err(|_| ScsynthError::LockPoisoned)?;
+            if state.roots.contains_key(&allocation.root)
+                || state
+                    .roots
+                    .values()
+                    .any(|r| r.allocation.generation >= allocation.generation)
+            {
+                return Err(Self::generation_error(
+                    "generation root or generation was already used",
+                ));
+            }
+            state.roots.insert(
+                allocation.root,
+                DefinitionRoot {
+                    allocation: allocation.clone(),
+                    phase: DefinitionRootPhase::Staging,
+                    definitions: HashSet::new(),
+                    probes: HashSet::new(),
+                    nodes: Vec::new(),
+                    updated_controls: HashSet::new(),
+                    switch_started: false,
+                    audio_buses: HashSet::new(),
+                    control_buses: HashSet::new(),
+                    fades: Vec::new(),
+                    notes: Vec::new(),
+                    note_clock_ticks: 0.0,
+                    note_clock_last: None,
+                    schedules_started: None,
+                    last_schedule_tick: None,
+                },
+            );
+        }
+        self.generation_operation(
+            expected,
+            format!("stage {allocation:?}"),
+            vec![
+                GenerationEvidence::Node("/n_go", allocation.root, allocation.parent),
+                GenerationEvidence::Node("/n_off", allocation.root, allocation.parent),
+            ],
+            vec![
+                (
+                    "/g_new",
+                    Self::g_new_args(allocation.root, allocation.parent, AddAction::Tail),
+                ),
+                (
+                    "/n_run",
+                    vec![OscType::Int(allocation.root.raw() as i32), OscType::Int(0)],
+                ),
+            ],
+        )
+        .await?;
+        self.generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?
+            .roots
+            .get_mut(&allocation.root)
+            .unwrap()
+            .phase = DefinitionRootPhase::Inactive;
+        Ok(expected.clone())
+    }
+
+    async fn stage_component(
+        &self,
+        root: NodeId,
+        component: &NativePlanComponent,
+        expected: &BackendCorrelation,
+    ) -> Result<BackendCorrelation, Self::Error> {
+        let NativeStageOperation::LoadVerifiedSynthDef { name, bytes, probe } =
+            &component.operation
+        else {
+            return self.stage_graph_component(root, component, expected).await;
+        };
+        let allocation = self.definition_root(root, DefinitionRootPhase::Inactive)?;
+        if bytes.len() > D_RECV_MAX_BYTES
+            || !name.ends_with(&format!("__g{}", allocation.generation.get()))
+        {
+            return Err(Self::generation_error(
+                "definition is not supported or generation-qualified",
+            ));
+        }
+        {
+            let mut state = self
+                .generation_acknowledgements
+                .lock()
+                .map_err(|_| ScsynthError::LockPoisoned)?;
+            if !state
+                .roots
+                .get_mut(&root)
+                .unwrap()
+                .definitions
+                .insert(name.clone())
+            {
+                return Err(Self::generation_error(
+                    "definition already sent for this generation",
+                ));
+            }
+        }
+        self.generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?
+            .roots
+            .get_mut(&root)
+            .unwrap()
+            .probes
+            .insert(*probe);
+        // scsynth may silently reject a GraphDef and still execute completion.
+        // Only creation from its exact name proves installation. The parent is
+        // paused, so this transient probe never executes the authored DSP.
+        let completion_id = self.correlation_id(expected)?;
+        let completion = encoder::encode(&OscPacket::Bundle(OscBundle {
+            timetag: (0, 1).into(),
+            content: vec![
+                OscPacket::Message(OscMessage {
+                    addr: "/s_new".into(),
+                    args: Self::s_new_args(name, *probe, root, AddAction::Tail, &ParamMap::new()),
+                }),
+                OscPacket::Message(OscMessage {
+                    addr: "/sync".into(),
+                    args: vec![OscType::Int(completion_id)],
+                }),
+            ],
+        }))?;
+        self.generation_operation(
+            expected,
+            format!(
+                "load generation={} root={} definition={name} bytes={}",
+                allocation.generation.get(),
+                root.raw(),
+                bytes.len()
+            ),
+            vec![
+                GenerationEvidence::Definition(completion_id),
+                GenerationEvidence::Probe("/n_go", *probe, root),
+            ],
+            vec![(
+                "/d_recv",
+                vec![OscType::Blob(bytes.to_vec()), OscType::Blob(completion)],
+            )],
+        )
+        .await?;
+        let deletion = self.reserve_generation_correlation()?;
+        self.generation_operation(
+            &deletion,
+            format!("delete definition probe {probe:?} of {allocation:?}"),
+            vec![GenerationEvidence::Probe("/n_end", *probe, root)],
+            vec![("/n_free", vec![OscType::Int(probe.raw() as i32)])],
+        )
+        .await?;
+        Ok(expected.clone())
+    }
+
+    async fn barrier(
+        &self,
+        expected: &BackendCorrelation,
+    ) -> Result<BackendCorrelation, Self::Error> {
+        self.generation_health()?;
+        let result = self.sync_reserved(expected).await?;
+        self.generation_health()?;
+        Ok(result)
+    }
+
+    async fn activate(
+        &self,
+        activation: &ActivationSwitch,
+        expected: &BackendCorrelation,
+    ) -> Result<ActivationAcknowledgement, Self::Error> {
+        let _schedule = self.generation_schedule_gate.lock().await;
+        if activation.deadline.is_some()
+            || activation.scheduled_backend_time.is_some()
+            || activation.requested_beat.is_some()
+        {
+            return Err(Self::generation_error(
+                "scheduled activation is not qualified",
+            ));
+        }
+        let allocation =
+            self.definition_root(activation.next_root, DefinitionRootPhase::Inactive)?;
+        if let Some(previous) = activation.previous_root {
+            self.definition_root(previous, DefinitionRootPhase::Active)?;
+        }
+        let mut evidence = vec![GenerationEvidence::Node(
+            "/n_on",
+            allocation.root,
+            allocation.parent,
+        )];
+        let mut messages = Vec::new();
+        {
+            let mut state = self
+                .generation_acknowledgements
+                .lock()
+                .map_err(|_| ScsynthError::LockPoisoned)?;
+            let switch_graph = !state.roots[&activation.next_root].nodes.is_empty()
+                || !state.roots[&activation.next_root].notes.is_empty()
+                || activation.previous_root.is_some_and(|previous| {
+                    !state.roots[&previous].nodes.is_empty()
+                        || !state.roots[&previous].notes.is_empty()
+                });
+            if switch_graph {
+                if let Some(previous) = activation.previous_root {
+                    let old = &state.roots[&previous];
+                    evidence.push(GenerationEvidence::Node(
+                        "/n_end",
+                        previous,
+                        old.allocation.parent,
+                    ));
+                    messages.push(("/n_free", vec![OscType::Int(previous.raw() as i32)]));
+                    state
+                        .roots
+                        .get_mut(&activation.next_root)
+                        .unwrap()
+                        .switch_started = true;
+                }
+            }
+        }
+        messages.push((
+            "/n_run",
+            vec![OscType::Int(allocation.root.raw() as i32), OscType::Int(1)],
+        ));
+        self.generation_operation(
+            expected,
+            format!("activate {allocation:?}"),
+            evidence,
+            messages,
+        )
+        .await?;
+        self.generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?
+            .roots
+            .get_mut(&allocation.root)
+            .unwrap()
+            .phase = DefinitionRootPhase::Active;
+        Ok(ActivationAcknowledgement {
+            correlation: expected.clone(),
+            timing: None,
+        })
+    }
+
+    async fn precommit(&self, plan: &NativeGenerationPlan) -> Result<(), Self::Error> {
+        self.generation_health()?;
+        if !self.supports_exact_plan(plan) {
+            return Err(Self::generation_error(
+                "plan outside exact static graph subset",
+            ));
+        }
+        self.definition_root(plan.allocation().root, DefinitionRootPhase::Active)?;
+        let clock = {
+            let state = self
+                .generation_acknowledgements
+                .lock()
+                .map_err(|_| ScsynthError::LockPoisoned)?;
+            state.clock.as_ref().and_then(|clock| clock.upgrade())
+        };
+        let transport = match clock {
+            Some(clock) => Some(clock.snapshot().await),
+            None => None,
+        };
+        let mut state = self
+            .generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?;
+        let entry = state.roots.get_mut(&plan.allocation().root).unwrap();
+        for start in entry
+            .notes
+            .iter_mut()
+            .map(|n| &mut n.start)
+            .chain(entry.fades.iter_mut().map(|f| &mut f.start))
+        {
+            if start.mode == StartMode::Normal {
+                let clock = transport.ok_or_else(|| {
+                    Self::generation_error(
+                        "Normal start requires the owning runtime transport clock",
+                    )
+                })?;
+                start.beat = Some(
+                    crate::reload::ChangeQuant::NextBar
+                        .next_boundary(
+                            clock.beat,
+                            crate::types::Beat::ZERO,
+                            crate::types::Beat::ONE,
+                            clock.time_signature,
+                        )
+                        .raw(),
+                );
+            }
+        }
+        for fade in &mut entry.fades {
+            fade.started = fade.start.mode == StartMode::Immediate;
+        }
+        let now = Instant::now();
+        entry.schedules_started = Some(now);
+        entry.note_clock_last = Some(now);
+        Ok(())
+    }
+
+    fn bind_schedule_clock(
+        &self,
+        clock: std::sync::Weak<dyn crate::native_generation::GenerationScheduleClock>,
+    ) {
+        self.generation_acknowledgements
+            .lock()
+            .expect("generation clock lock")
+            .clock = Some(clock);
+    }
+
+    fn schedule_status(&self) -> Option<crate::native_generation::GenerationScheduleStatus> {
+        let state = self.generation_acknowledgements.lock().ok()?;
+        let root = state
+            .roots
+            .values()
+            .filter(|r| {
+                r.phase == DefinitionRootPhase::Active
+                    && (!r.fades.is_empty() || !r.notes.is_empty())
+            })
+            .max_by_key(|r| r.allocation.generation)?;
+        Some(crate::native_generation::GenerationScheduleStatus {
+            generation: root.allocation.generation.get(),
+            pending_starts: root
+                .notes
+                .iter()
+                .filter(|n| n.start.mode == StartMode::Normal && n.started == 0)
+                .count()
+                + root.fades.iter().filter(|f| !f.started).count(),
+            next_start_beat_ticks: root
+                .notes
+                .iter()
+                .filter(|n| n.started == 0)
+                .map(|n| n.start.beat)
+                .chain(
+                    root.fades
+                        .iter()
+                        .filter(|f| !f.started)
+                        .map(|f| f.start.beat),
+                )
+                .flatten()
+                .min(),
+            confirmed_live_synths: root.confirmed_live_synths(),
+            note_schedules: root.notes.len(),
+            note_schedules_complete: root
+                .notes
+                .iter()
+                .filter(|s| {
+                    !s.looping
+                        && s.cycle > 0
+                        && s.active.is_none()
+                        && s.clock_ticks >= s.length_ticks as f64
+                })
+                .count(),
+            notes_started: root.notes.iter().map(|s| s.started).sum(),
+            notes_released: root.notes.iter().map(|s| s.released).sum(),
+            notes_active: root.notes.iter().filter(|s| s.active.is_some()).count(),
+            fades_total: root.fades.len(),
+            fades_complete: root.fades.iter().filter(|f| f.complete).count(),
+            clock_armed: root.schedules_started.is_some(),
+            operation_pending: state.schedule_pending.is_some(),
+            fenced: state.fault.is_some(),
+        })
+    }
+
+    fn confirmed_source_synths(&self) -> Option<usize> {
+        let state = self.generation_acknowledgements.lock().ok()?;
+        Some(
+            state
+                .roots
+                .values()
+                .filter(|root| root.phase == DefinitionRootPhase::Active)
+                .map(DefinitionRoot::confirmed_live_synths)
+                .sum(),
+        )
+    }
+
+    fn has_scheduled_work(&self, root: NodeId) -> bool {
+        self.generation_acknowledgements.lock().is_ok_and(|state| {
+            state.fault.is_none()
+                && state.roots.get(&root).is_some_and(|r| {
+                    r.phase == DefinitionRootPhase::Active
+                        && r.schedules_started.is_some()
+                        && (r.fades.iter().any(|f| !f.complete)
+                            || r.notes.iter().any(|s| {
+                                s.looping
+                                    || s.cycle == 0
+                                    || s.active.is_some()
+                                    || s.clock_ticks < s.length_ticks as f64
+                            }))
+                        && r.last_schedule_tick
+                            .is_none_or(|last| last.elapsed() >= Duration::from_millis(5))
+                })
+        })
+    }
+
+    async fn tick_schedules(
+        &self,
+        root: NodeId,
+        tempo: f64,
+        marker: NodeId,
+    ) -> Result<(), Self::Error> {
+        self.tick_generation_schedules(root, tempo, marker, false)
+            .await
+    }
+
+    async fn tick_note_deadlines(
+        &self,
+        root: NodeId,
+        tempo: f64,
+        marker: NodeId,
+    ) -> Result<(), Self::Error> {
+        self.tick_generation_schedules(root, tempo, marker, true)
+            .await
+    }
+
+    async fn restore(
+        &self,
+        activation: &ActivationSwitch,
+        expected: &BackendCorrelation,
+    ) -> Result<BackendCorrelation, Self::Error> {
+        self.generation_health()?;
+        if self
+            .generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?
+            .roots
+            .get(&activation.next_root)
+            .is_some_and(|r| r.switch_started)
+        {
+            // Old-root deletion is one-use semantic proof of silence. Once
+            // attempted, this best-effort switch has no qualified restoration.
+            return Err(Self::generation_error(
+                "static graph switch restoration is unqualified; reconcile the session",
+            ));
+        }
+        if let Some(previous) = activation.previous_root {
+            self.definition_root(previous, DefinitionRootPhase::Active)?;
+        }
+        // Deletion is irreversible even if a delayed /n_run later arrives.
+        // Generation-qualified definitions remain resident; no /d_free ACK is claimed.
+        // Cleanup acquires the schedule gate; do not recursively acquire it here.
+        self.cleanup_generation(activation.next_root, expected)
+            .await
+    }
+
+    async fn cleanup_generation(
+        &self,
+        root: NodeId,
+        expected: &BackendCorrelation,
+    ) -> Result<BackendCorrelation, Self::Error> {
+        let _schedule = self.generation_schedule_gate.lock().await;
+        self.generation_health()?;
+        let (allocation, ended) = {
+            let state = self
+                .generation_acknowledgements
+                .lock()
+                .map_err(|_| ScsynthError::LockPoisoned)?;
+            let entry = state
+                .roots
+                .get(&root)
+                .ok_or_else(|| Self::generation_error("unknown generation root"))?;
+            (
+                entry.allocation.clone(),
+                entry.phase == DefinitionRootPhase::Ended,
+            )
+        };
+        if ended {
+            // A retained n_end proof is valid for this never-reused node ID.
+            self.claim_generation_correlation(expected)?;
+            return Ok(expected.clone());
+        }
+        self.generation_operation(
+            expected,
+            format!("delete {allocation:?}"),
+            vec![GenerationEvidence::Node("/n_end", root, allocation.parent)],
+            vec![("/n_free", vec![OscType::Int(root.raw() as i32)])],
+        )
+        .await?;
+        self.generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?
+            .roots
+            .get_mut(&root)
+            .unwrap()
+            .phase = DefinitionRootPhase::Ended;
+        Ok(expected.clone())
+    }
+
+    async fn free_resource(
+        &self,
+        physical: PhysicalResourceId,
+        expected: &BackendCorrelation,
+    ) -> Result<BackendCorrelation, Self::Error> {
+        let PhysicalResourceId::Buffer(id) = physical else {
+            return Err(ScsynthError::ConnectionFailed(
+                "scsynth cannot free a non-buffer resource generation".into(),
+            ));
+        };
+        let source = self
+            .generation_acknowledgements
+            .lock()
+            .map_err(|_| ScsynthError::LockPoisoned)?
+            .source_buffers
+            .get(&id)
+            .map(|r| r.attempted);
+        if let Some(attempted) = source {
+            if attempted {
+                let freed = self
+                    .generation_operation(
+                        expected,
+                        format!("free source buffer {id}"),
+                        vec![
+                            GenerationEvidence::BufferDone("/b_free".into(), id),
+                            GenerationEvidence::Definition(self.correlation_id(expected)?),
+                        ],
+                        vec![(
+                            "/b_free",
+                            vec![OscType::Int(id as i32), self.buffer_completion(expected)?],
+                        )],
+                    )
+                    .await;
+                if let Err(error) = freed {
+                    self.generation_acknowledgements
+                        .lock()
+                        .map_err(|_| ScsynthError::LockPoisoned)?
+                        .fault
+                        .get_or_insert_with(|| {
+                            format!("source buffer {id} free uncertain: {error}")
+                        });
+                    return Err(error);
+                }
+            } else {
+                self.claim_generation_correlation(expected)?;
+            }
+            self.generation_acknowledgements
+                .lock()
+                .map_err(|_| ScsynthError::LockPoisoned)?
+                .source_buffers
+                .remove(&id);
+            return Ok(expected.clone());
+        }
+        self.free_buffer_correlated(BufferId::new(id), expected)
+            .await
+    }
+}
+
 // Helper trait for AddAction conversion to scsynth integer
 trait AddActionExt {
     fn to_sc_int(&self) -> i32;
@@ -2766,6 +5354,18 @@ mod tests {
     }
 
     #[test]
+    fn source_generations_and_legacy_wire_creations_cannot_alias() {
+        let mut identities = NodeIdentities::default();
+        assert_eq!(identities.create(NodeId(12)).unwrap(), NodeId(1000));
+        assert!(!identities.reserve_source(NodeId(1000)));
+        assert!(identities.reserve_source(NodeId(1001)));
+        assert_eq!(identities.create(NodeId(13)).unwrap(), NodeId(1002));
+        assert_eq!(identities.logical(NodeId(1001)), Some(NodeId(1001)));
+        assert!(identities.reserve_source(NodeId(1001)));
+        assert_eq!(identities.create(NodeId(14)).unwrap(), NodeId(1003));
+    }
+
+    #[test]
     fn wire_id_exhaustion_fails_closed_without_wrapping() {
         let mut identities = NodeIdentities {
             next_wire: i32::MAX as u32,
@@ -3069,12 +5669,353 @@ mod tests {
     }
 
     #[test]
+    fn native_schedule_completion_remains_independent_of_staging_and_fails_closed() {
+        for fail in [false, true] {
+            let mut state = GenerationAcknowledgements::default();
+            let (stage_tx, mut stage_rx) = oneshot::channel();
+            let (note_tx, mut note_rx) = oneshot::channel();
+            let note = GenerationEvidence::Probe("/n_go", NodeId::new(102), NodeId::new(100));
+            state.pending = Some(PendingGenerationOperation {
+                correlation: BackendCorrelation {
+                    backend: "scsynth".into(),
+                    token: "stage".into(),
+                },
+                identity: "load generation2".into(),
+                remaining: HashSet::from([GenerationEvidence::Definition(2)]),
+                tx: stage_tx,
+            });
+            state.schedule_pending = Some(PendingGenerationOperation {
+                correlation: BackendCorrelation {
+                    backend: "scsynth".into(),
+                    token: "note".into(),
+                },
+                identity: "note generation1".into(),
+                remaining: HashSet::from([note]),
+                tx: note_tx,
+            });
+            state.observe(&OscMessage {
+                addr: "/synced".into(),
+                args: vec![OscType::Int(1)],
+            });
+            state.observe(&OscMessage {
+                addr: "/n_go".into(),
+                args: vec![
+                    OscType::Int(102),
+                    OscType::Int(200),
+                    OscType::Int(-1),
+                    OscType::Int(-1),
+                    OscType::Int(0),
+                ],
+            });
+            assert!(stage_rx.try_recv().is_err());
+            assert!(note_rx.try_recv().is_err());
+            if fail {
+                state.observe(&OscMessage {
+                    addr: "/fail".into(),
+                    args: vec![OscType::String("/s_new".into())],
+                });
+                assert!(stage_rx.try_recv().unwrap().is_err());
+                assert!(note_rx.try_recv().unwrap().is_err());
+                assert!(state.fault.is_some());
+            } else {
+                let onset = OscMessage {
+                    addr: "/n_go".into(),
+                    args: vec![
+                        OscType::Int(102),
+                        OscType::Int(100),
+                        OscType::Int(-1),
+                        OscType::Int(-1),
+                        OscType::Int(0),
+                    ],
+                };
+                state.observe(&onset);
+                assert!(note_rx.try_recv().unwrap().is_ok());
+                state.observe(&onset);
+                assert!(stage_rx.try_recv().is_err());
+                state.observe(&OscMessage {
+                    addr: "/synced".into(),
+                    args: vec![OscType::Int(2)],
+                });
+                assert!(stage_rx.try_recv().unwrap().is_ok());
+                assert!(state.fault.is_none());
+            }
+            assert!(state.pending.is_none() && state.schedule_pending.is_none());
+        }
+    }
+
+    #[test]
+    fn normal_schedule_clock_waits_for_playing_boundary_and_uses_transport_beats() {
+        use crate::native_generation::GenerationTransport;
+        use crate::types::{Beat, TimeSignature};
+        let normal = GenerationStart {
+            mode: StartMode::Normal,
+            beat: Some(Beat::from_f64(4.0).raw()),
+        };
+        let mut clock = GenerationTransport {
+            beat: Beat::from_f64(3.999),
+            time_signature: TimeSignature::COMMON_TIME,
+            playing: true,
+        };
+        assert_eq!(normal.elapsed_ticks(1e9, Some(clock)), None);
+        clock.beat = Beat::from_f64(4.0);
+        clock.playing = false;
+        assert_eq!(normal.elapsed_ticks(1e9, Some(clock)), None);
+        clock.playing = true;
+        assert_eq!(normal.elapsed_ticks(1e9, Some(clock)), Some(0.0));
+        clock.beat = Beat::from_f64(5.0);
+        assert_eq!(
+            normal.elapsed_ticks(0.0, Some(clock)),
+            Some(Beat::ONE.raw() as f64)
+        );
+        assert_eq!(normal.elapsed_ticks(0.0, None), None);
+        let immediate = GenerationStart {
+            mode: StartMode::Immediate,
+            beat: None,
+        };
+        assert_eq!(immediate.elapsed_ticks(100.0, None), Some(100.0));
+        assert_eq!(
+            crate::reload::ChangeQuant::NextBar.next_boundary(
+                Beat::from_f64(4.0),
+                Beat::ZERO,
+                Beat::ONE,
+                clock.time_signature
+            ),
+            Beat::from_f64(4.0)
+        );
+        assert_eq!(
+            crate::reload::ChangeQuant::NextBar.next_boundary(
+                Beat::from_f64(4.001),
+                Beat::ZERO,
+                Beat::ONE,
+                TimeSignature::new(3, 4)
+            ),
+            Beat::from_f64(6.0)
+        );
+    }
+
+    #[test]
+    fn native_sequence_one_shot_clock_exhausts_without_rearming() {
+        let mut notes = GenerationNotes {
+            start: GenerationStart {
+                mode: StartMode::Immediate,
+                beat: None,
+            },
+            clock_ticks: 0.0,
+            definition: "tone__g1".into(),
+            target: NodeId::new(10),
+            length_ticks: 1000,
+            looping: false,
+            events: vec![crate::native_generation::NativeNoteEvent {
+                beat_ticks: 250,
+                duration_ticks: Some(200),
+                params: ParamMap::new(),
+            }],
+            next: 0,
+            cycle: 0,
+            active: None,
+            started: 0,
+            released: 0,
+        };
+        assert_eq!(notes.next_tick(), 250.0);
+        notes.cycle = 1;
+        assert_eq!(notes.next_tick(), f64::INFINITY);
+        notes.looping = true;
+        assert_eq!(notes.next_tick(), 1250.0);
+        notes.cycle = 2;
+        assert_eq!(notes.next_tick(), 2250.0);
+    }
+
+    #[test]
+    fn native_scheduler_linear_fade_clock_endpoints_and_tempo() {
+        let mut fade = GenerationFade {
+            start: GenerationStart {
+                mode: StartMode::Immediate,
+                beat: None,
+            },
+            started: true,
+            node: NodeId::new(10),
+            parameter: "freq".into(),
+            from: 100.0,
+            to: 500.0,
+            duration_ticks: crate::types::Beat::from_f64(4.0).raw(),
+            marker_definition: "marker__g1".into(),
+            complete: false,
+        };
+        assert_eq!(fade.value(Duration::ZERO, 120.0), (100.0, false));
+        assert_eq!(
+            fade.value(Duration::from_millis(500), 120.0),
+            (200.0, false)
+        );
+        assert_eq!(
+            fade.value(Duration::from_millis(500), 240.0),
+            (300.0, false)
+        );
+        assert_eq!(fade.value(Duration::from_secs(2), 120.0), (500.0, true));
+        assert_eq!(fade.value(Duration::from_secs(200), 120.0), (500.0, true));
+        fade.from = 500.0;
+        fade.to = -100.0;
+        assert_eq!(fade.value(Duration::from_secs(1), 120.0), (200.0, false));
+        assert_eq!(fade.value(Duration::from_secs(2), 120.0), (-100.0, true));
+        fade.from = -f32::MAX;
+        fade.to = f32::MAX;
+        assert_eq!(fade.value(Duration::from_secs(1), 120.0), (0.0, false));
+    }
+
+    #[test]
+    fn native_control_mapping_tree_distinguishes_bus_identity_from_numeric_echo() {
+        let args = vec![
+            OscType::Int(1),
+            OscType::Int(200),
+            OscType::Int(1),
+            OscType::Int(201),
+            OscType::Int(-1),
+            OscType::String("tone__g1".into()),
+            OscType::Int(1),
+            OscType::String("freq".into()),
+            OscType::String("c1000".into()),
+        ];
+        let Some(GenerationEvidence::Tree(_, nodes)) = generation_tree(&args) else {
+            panic!("mapping tree")
+        };
+        assert_eq!(nodes[1].mappings["freq"], 1000);
+        assert!(!nodes[1].controls.contains_key("freq"));
+        let mut numeric = args.clone();
+        numeric[8] = OscType::Float(1000.0);
+        assert_ne!(generation_tree(&numeric), generation_tree(&args));
+        for invalid in ["c-1", "c01000", "a1000", "c", "c4294967296"] {
+            let mut wrong = args.clone();
+            wrong[8] = OscType::String(invalid.into());
+            assert!(generation_tree(&wrong).is_none());
+        }
+    }
+
+    #[test]
+    fn native_graph_tree_requires_exact_topology_definition_and_finite_named_controls() {
+        let args = vec![
+            OscType::Int(1),
+            OscType::Int(100),
+            OscType::Int(1),
+            OscType::Int(101),
+            OscType::Int(1),
+            OscType::Int(102),
+            OscType::Int(-1),
+            OscType::String("tone__g1".into()),
+            OscType::Int(2),
+            OscType::String("freq".into()),
+            OscType::Float(220.0),
+            OscType::String("amp".into()),
+            OscType::Float(0.25),
+        ];
+        let Some(GenerationEvidence::Tree(root, nodes)) = generation_tree(&args) else {
+            panic!("valid tree")
+        };
+        assert_eq!(root, NodeId::new(100));
+        assert_eq!(nodes[2].parent, NodeId::new(101));
+        assert_eq!(nodes[2].definition.as_deref(), Some("tone__g1"));
+        assert_eq!(nodes[2].controls["amp"], 0.25f32.to_bits());
+        for (index, wrong) in [
+            (0, OscType::Int(0)),
+            (5, OscType::Int(100)),
+            (9, OscType::Int(3)),
+            (11, OscType::Float(f32::NAN)),
+            (12, OscType::String("freq".into())),
+        ] {
+            let mut malformed = args.clone();
+            malformed[index] = wrong;
+            assert!(generation_tree(&malformed).is_none());
+        }
+        let mut trailing = args.clone();
+        trailing.push(OscType::Int(0));
+        assert!(generation_tree(&trailing).is_none());
+    }
+
+    #[test]
+    fn native_graph_control_waiter_ignores_wrong_stale_duplicate_and_ordering_only_replies() {
+        let mut state = GenerationAcknowledgements::default();
+        let (tx, mut rx) = oneshot::channel();
+        state.pending = Some(PendingGenerationOperation {
+            correlation: BackendCorrelation {
+                backend: "scsynth".into(),
+                token: "test-only".into(),
+            },
+            identity: "generation=2 route node=102 out=0".into(),
+            remaining: HashSet::from([GenerationEvidence::Controls(
+                NodeId::new(102),
+                BTreeMap::from([("out".into(), 0.0f32.to_bits())]),
+            )]),
+            tx,
+        });
+        for args in [
+            vec![
+                OscType::Int(101),
+                OscType::String("out".into()),
+                OscType::Float(0.0),
+            ],
+            vec![
+                OscType::Int(102),
+                OscType::String("out".into()),
+                OscType::Float(8.0),
+            ],
+        ] {
+            state.observe(&OscMessage {
+                addr: "/n_set".into(),
+                args,
+            });
+            assert!(rx.try_recv().is_err());
+        }
+        state.observe(&OscMessage {
+            addr: "/synced".into(),
+            args: vec![OscType::Int(2)],
+        });
+        assert!(rx.try_recv().is_err());
+        let correct = OscMessage {
+            addr: "/n_set".into(),
+            args: vec![
+                OscType::Int(102),
+                OscType::String("out".into()),
+                OscType::Float(0.0),
+            ],
+        };
+        state.observe(&correct);
+        state.observe(&correct);
+        assert_eq!(rx.try_recv(), Ok(Ok(())));
+        assert!(state.pending.is_none());
+    }
+
+    #[test]
     fn test_add_action_to_sc_int() {
         assert_eq!(AddAction::Head.to_sc_int(), 0);
         assert_eq!(AddAction::Tail.to_sc_int(), 1);
         assert_eq!(AddAction::Before.to_sc_int(), 2);
         assert_eq!(AddAction::After.to_sc_int(), 3);
         assert_eq!(AddAction::Replace.to_sc_int(), 4);
+    }
+
+    #[test]
+    fn inactive_group_and_synth_adapters_preserve_all_add_action_targets_exactly() {
+        let node = NodeId::new(101);
+        let target = NodeId::new(202);
+        for (action, encoded) in [
+            (AddAction::Head, 0),
+            (AddAction::Tail, 1),
+            (AddAction::Before, 2),
+            (AddAction::After, 3),
+            (AddAction::Replace, 4),
+        ] {
+            assert_eq!(
+                ScsynthBackend::g_new_args(node, target, action),
+                vec![OscType::Int(101), OscType::Int(encoded), OscType::Int(202),]
+            );
+            assert_eq!(
+                ScsynthBackend::s_new_args("voice", node, target, action, &ParamMap::new()),
+                vec![
+                    OscType::String("voice".into()),
+                    OscType::Int(101),
+                    OscType::Int(encoded),
+                    OscType::Int(202),
+                ]
+            );
+        }
     }
 
     #[test]
@@ -3087,6 +6028,34 @@ mod tests {
 
         let err = ScsynthError::Timeout;
         assert_eq!(format!("{}", err), "Timeout waiting for response");
+    }
+
+    #[test]
+    fn generation_correlations_are_exact_and_fail_closed_at_exhaustion() {
+        let next = AtomicI32::new(1);
+        assert_eq!(ScsynthBackend::reserve_sync_id(&next).unwrap(), 1);
+        assert_eq!(ScsynthBackend::reserve_sync_id(&next).unwrap(), 2);
+
+        next.store(i32::MAX, Ordering::SeqCst);
+        assert!(matches!(
+            ScsynthBackend::reserve_sync_id(&next),
+            Err(ScsynthError::ConnectionFailed(message))
+                if message.contains("correlation id space exhausted")
+        ));
+        assert_eq!(next.load(Ordering::SeqCst), i32::MAX);
+    }
+
+    #[test]
+    fn pending_correlation_is_removed_when_socket_send_fails() {
+        let pending = Arc::new(Mutex::new(HashMap::new()));
+        let (tx, _rx) = oneshot::channel();
+        let result = ScsynthBackend::register_pending_sync_and_send(&pending, 41, tx, || {
+            Err(ScsynthError::ConnectionFailed(
+                "injected send failure".into(),
+            ))
+        });
+        assert!(matches!(result, Err(ScsynthError::ConnectionFailed(_))));
+        assert!(pending.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -3282,6 +6251,7 @@ mod tests {
             &pending_done,
             &pending_synthdef_load,
             &Arc::new(Mutex::new(None)),
+            &Arc::new(Mutex::new(GenerationAcknowledgements::default())),
             &callbacks,
             &server_ready,
         );
@@ -3323,6 +6293,7 @@ mod tests {
             &pending_done,
             &pending_synthdef_load,
             &Arc::new(Mutex::new(None)),
+            &Arc::new(Mutex::new(GenerationAcknowledgements::default())),
             &callbacks,
             &server_ready,
         );

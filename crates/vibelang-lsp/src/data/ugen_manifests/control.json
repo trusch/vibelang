@@ -248,6 +248,35 @@
     ]
   },
   {
+    "name": "SelectX",
+    "description": "Crossfade between multiple inputs. Like Select but with smooth crossfading.",
+    "rates": [
+      "builder"
+    ],
+    "inputs": [
+      {
+        "name": "which",
+        "type": "float",
+        "default": 0,
+        "description": "Crossfade position (0 to N-1)"
+      },
+      {
+        "name": "array",
+        "type": "signal",
+        "default": 0,
+        "description": "Array of signals to crossfade between"
+      }
+    ],
+    "outputs": 1,
+    "category": "Control",
+    "functions": [
+      "select_x_ar",
+      "select_x_kr"
+    ],
+    "pseudo": true,
+    "unavailable_reason": "Confirmed sclang-side pseudo-UGen; unavailable until a VibeLang lowering is implemented."
+  },
+  {
     "name": "Timer",
     "description": "Counts time between triggers. Measures time elapsed since last trigger.",
     "rates": [
@@ -267,6 +296,28 @@
     "functions": [
       "timer_ar",
       "timer_kr"
+    ]
+  },
+  {
+    "name": "Slope",
+    "description": "Rate of change of a signal in units per second: (in[i] - in[i-1]) * sample_rate.",
+    "rates": [
+      "ar",
+      "kr"
+    ],
+    "inputs": [
+      {
+        "name": "in",
+        "type": "signal",
+        "default": 0,
+        "description": "Input signal whose slope will be measured"
+      }
+    ],
+    "outputs": 1,
+    "category": "Control",
+    "functions": [
+      "slope_ar",
+      "slope_kr"
     ]
   },
   {

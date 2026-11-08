@@ -1,0 +1,285 @@
+fragment_schema = "https://vibelang.org/schemas/public-api-semantic-fragment/v1"
+fragment_version = 1
+domain = "authoring"
+
+# Named-instance revision: seven INSTANCE families only, on the isolated API-v2
+# feature lineage. This does not relabel canonical main/browser/native as v2.
+# Definitions (SynthDef/EffectDef), resources (Sample/Buffer/Sfz), Recording,
+# MidiDevice and derived Route/MidiRoute/Callback retain their audited contracts.
+# Rust conversions are not registrations; installed_v2_manifest discovers the
+# production registration root, while these records own the authoring promises.
+# Raw manifest projection input and effective execution identity are distinct:
+# SHA256(domain + NUL + literal supplied digest display), domain exactly
+# vibelang:named-instances:7:lexical-modules:1 (including the sha256: prefix).
+
+
+# preserved stdlib stability
+[[records]]
+target_id = "v1:entry:0002c6e95d407c5a"
+owner = "vibelang-std"
+
+[records.stability]
+level = "stable"
+since = "0.4.0"
+
+# voice_builder
+[[records]]
+target_id = "v1:entry:0f5038c96f022550"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Fresh detached VoiceBuilder value, NOT an alias of the shared noun. Copies remain independent; explicit terminals are create-only and duplicates/mixed owners reject. Detached Pattern/Melody/Fade/Sequence clip content becomes Dormant direct Parent-owned inline declarations."
+
+# sequence_builder
+[[records]]
+target_id = "v1:entry:15bb258521292b7d"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Fresh detached SequenceBuilder value, NOT an alias of the shared noun. Copies remain independent; explicit terminals are create-only and duplicates/mixed owners reject. Detached Pattern/Melody/Fade/Sequence clip content becomes Dormant direct Parent-owned inline declarations."
+
+# melody_builder
+[[records]]
+target_id = "v1:entry:40d347df797c29ee"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Fresh detached MelodyBuilder value, NOT an alias of the shared noun. Copies remain independent; explicit terminals are create-only and duplicates/mixed owners reject. Detached Pattern/Melody/Fade/Sequence clip content becomes Dormant direct Parent-owned inline declarations."
+
+# group_ref
+[[records]]
+target_id = "v1:entry:509c4413eefe8219"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Strict non-owning typed GroupRef address, NOT an alias of the noun Handle. Forward references resolve when used at candidate finish; construction never creates/applies a declaration or reads live configuration."
+
+# effect
+[[records]]
+target_id = "v1:entry:77a69d66ca962b97"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Candidate-local lazy shared slot: retrieval emits no declaration, owner, start or live lookup. Same-owner field edits share one cell; an explicit terminal is required. Fresh reloads use current source/defaults, not accepted configuration. Handles expire when evaluation closes. EffectHandle.apply -> EffectRef only; remove/status are operations. effect/fx share exactly ONE cell. First mutation/terminal must occur in a Group Contribution; later writers must match it. Definition equality is identity-first, conflicting definitions reject. No start/run/restart/cancel or Sequence clip content."
+
+[[records.aliases]]
+id = "v1:entry:6ef4360151c91f37"
+canonical_id = "v1:entry:77a69d66ca962b97"
+kind = "legacy_spelling"
+since = "noun-authoring-v2"
+deprecated_since = "not deprecated"
+removal_not_before = "not scheduled"
+warning = "fx is an exact forwarding spelling; no deprecation is announced."
+behavior_fixture = "crates/vibelang-rhai/src/api/v2_integration.rs::compat_all_explicit_factories_retain_nonowning_and_create_only_contracts"
+compatibility_classes = ["compatible_addition"]
+
+# pattern_ref
+[[records]]
+target_id = "v1:entry:7ae3dc443ca751db"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Strict non-owning typed PatternRef address, NOT an alias of the noun Handle. Forward references resolve when used at candidate finish; construction never creates/applies a declaration or reads live configuration."
+
+# melody
+[[records]]
+target_id = "v1:entry:7bfa8713cb408cd6"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Candidate-local lazy shared slot: retrieval emits no declaration, owner, start or live lookup. Same-owner field edits share one cell; an explicit terminal is required. Fresh reloads use current source/defaults, not accepted configuration. Handles expire when evaluation closes. MelodyHandle.apply -> MelodyRef; start/launch author Normal and start_now Immediate. on(VoiceHandle|VoiceRef) consumes an independent typed reference without applying its target."
+
+# voice
+[[records]]
+target_id = "v1:entry:82ba394ff6553d42"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Candidate-local lazy shared slot: retrieval emits no declaration, owner, start or live lookup. Same-owner field edits share one cell; an explicit terminal is required. Fresh reloads use current source/defaults, not accepted configuration. Handles expire when evaluation closes. VoiceHandle.apply -> VoiceRef (Dormant); run -> VoiceRef (Continuous). Explicit Group placement can rekey once before as_ref/consumer/terminal; reopen the full scoped path. Control sources are ordinary Voices."
+
+# pattern_builder
+[[records]]
+target_id = "v1:entry:8a75e2d905061fd4"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Fresh detached PatternBuilder value, NOT an alias of the shared noun. Copies remain independent; explicit terminals are create-only and duplicates/mixed owners reject. Detached Pattern/Melody/Fade/Sequence clip content becomes Dormant direct Parent-owned inline declarations."
+
+# pattern
+[[records]]
+target_id = "v1:entry:8f6b387b97db8400"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Candidate-local lazy shared slot: retrieval emits no declaration, owner, start or live lookup. Same-owner field edits share one cell; an explicit terminal is required. Fresh reloads use current source/defaults, not accepted configuration. Handles expire when evaluation closes. PatternHandle.apply -> PatternRef; start/launch author Normal and start_now Immediate. on(VoiceHandle|VoiceRef) consumes an independent typed reference without applying its target."
+
+# fx_builder
+[[records]]
+target_id = "v1:entry:94934ad9ece7066f"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Exact alias of effect_builder: fresh detached configuration, not shared effect/fx retrieval. Configure outside and apply inside the owning Group Contribution."
+
+[[records.aliases]]
+id = "v1:entry:df4784cd67643c68"
+canonical_id = "v1:entry:94934ad9ece7066f"
+kind = "legacy_spelling"
+since = "noun-authoring-v2"
+deprecated_since = "not deprecated"
+removal_not_before = "not scheduled"
+warning = "effect_builder is an exact forwarding spelling; no deprecation is announced."
+behavior_fixture = "crates/vibelang-rhai/src/api/v2_integration.rs::compat_all_explicit_factories_retain_nonowning_and_create_only_contracts"
+compatibility_classes = ["compatible_addition"]
+
+# sequence_ref
+[[records]]
+target_id = "v1:entry:9bcd756b5d0eb092"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Strict non-owning typed SequenceRef address, NOT an alias of the noun Handle. Forward references resolve when used at candidate finish; construction never creates/applies a declaration or reads live configuration."
+
+# define_group
+[[records]]
+target_id = "v1:entry:9d056dc395615934"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Preserved detached create-only group terminal with its established define-group-body default ID. NOT an alias of group(string,Fn); repeating it remains a duplicate error. No deprecation is announced."
+
+# melody_ref
+[[records]]
+target_id = "v1:entry:abdbde1270ca0150"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Strict non-owning typed MelodyRef address, NOT an alias of the noun Handle. Forward references resolve when used at candidate finish; construction never creates/applies a declaration or reads live configuration."
+
+# fade
+[[records]]
+target_id = "v1:entry:ae07bc4caf717ca3"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Candidate-local lazy shared slot: retrieval emits no declaration, owner, start or live lookup. Same-owner field edits share one cell; an explicit terminal is required. Fresh reloads use current source/defaults, not accepted configuration. Handles expire when evaluation closes. FadeHandle.apply -> FadeRef; start/launch Normal, start_now/now Immediate. Same typed target is idempotent after identity checks; a different target conflicts. curve/spline replace the curve field; point appends validated ordered points. Ref.restart is a distinct explicit operation."
+
+# group_builder
+[[records]]
+target_id = "v1:entry:b012c3054194f7fb"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Fresh detached GroupBuilder value, NOT an alias of the shared noun. Copies remain independent; explicit terminals are create-only and duplicates/mixed owners reject. Detached Pattern/Melody/Fade/Sequence clip content becomes Dormant direct Parent-owned inline declarations."
+
+# effect_ref
+[[records]]
+target_id = "v1:entry:b824dee2e042e0a6"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Strict non-owning typed EffectRef address, NOT an alias of the noun Handle. Forward references resolve when used at candidate finish; construction never creates/applies a declaration or reads live configuration."
+
+# group
+[[records]]
+target_id = "v1:entry:ca8bd3e053dd7078"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Candidate-local lazy shared slot: retrieval emits no declaration, owner, start or live lookup. Same-owner field edits share one cell; an explicit terminal is required. Fresh reloads use current source/defaults, not accepted configuration. Handles expire when evaluation closes. GroupHandle.apply -> GroupRef. group(string,Fn) captures ONE stable default body then applies. Handle.body(string,Fn)/(string,int,Fn) captures pending bodies with explicit IDs unique across this source module; Ref.body is an independent contribution terminal. Bodies add no implicit path scope; parents must be declared."
+
+# fx
+[[records]]
+target_id = "v1:entry:d303a1aecb630486"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Candidate-local lazy shared slot: retrieval emits no declaration, owner, start or live lookup. Same-owner field edits share one cell; an explicit terminal is required. Fresh reloads use current source/defaults, not accepted configuration. Handles expire when evaluation closes. EffectHandle.apply -> EffectRef only; remove/status are operations. effect/fx share exactly ONE cell. First mutation/terminal must occur in a Group Contribution; later writers must match it. Definition equality is identity-first, conflicting definitions reject. No start/run/restart/cancel or Sequence clip content."
+
+# voice_ref
+[[records]]
+target_id = "v1:entry:f5d11dccd99bebb2"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Strict non-owning typed VoiceRef address, NOT an alias of the noun Handle. Forward references resolve when used at candidate finish; construction never creates/applies a declaration or reads live configuration."
+
+# fade_builder
+[[records]]
+target_id = "v1:entry:f88ca05c8772920e"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Fresh detached FadeBuilder value, NOT an alias of the shared noun. Copies remain independent; explicit terminals are create-only and duplicates/mixed owners reject. Detached Pattern/Melody/Fade/Sequence clip content becomes Dormant direct Parent-owned inline declarations."
+
+# effect_builder
+[[records]]
+target_id = "v1:entry:fa3e341443513787"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Fresh detached EffectBuilder value, NOT an alias of the shared noun. Copies remain independent; explicit terminals are create-only and duplicates/mixed owners reject. Configure outside and apply inside a Group Contribution is supported."
+
+# fade_ref
+[[records]]
+target_id = "v1:entry:fe0f89b41969de18"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Strict non-owning typed FadeRef address, NOT an alias of the noun Handle. Forward references resolve when used at candidate finish; construction never creates/applies a declaration or reads live configuration."
+
+# sequence
+[[records]]
+target_id = "v1:entry:fe4066b2394e5659"
+owner = "vibelang-rhai"
+
+[records.stability]
+level = "preview"
+since = "noun-authoring-v2"
+reason = "Candidate-local lazy shared slot: retrieval emits no declaration, owner, start or live lookup. Same-owner field edits share one cell; an explicit terminal is required. Fresh reloads use current source/defaults, not accepted configuration. Handles expire when evaluation closes. SequenceHandle.apply -> SequenceRef; start/launch Normal, start_now Immediate. clip appends in source call order. Named Pattern/Melody/Fade/Sequence clips are references needing independent terminals; detached builders capture Dormant Parent-owned children. No restart or clear/replace/move clip API."

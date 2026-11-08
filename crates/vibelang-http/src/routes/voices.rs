@@ -7,7 +7,11 @@ use axum::{
     Json,
 };
 use std::sync::Arc;
-use vibelang_core::{ParamMap, VoiceConfig, VoiceId, VoiceMessage};
+use vibelang_core::{
+    traits::{FadeConfig, FadeTarget},
+    types::Duration,
+    FadeMessage, GroupId, Message, ParamMap, VoiceConfig, VoiceId, VoiceMessage,
+};
 
 use crate::{
     models::{

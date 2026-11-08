@@ -85,6 +85,12 @@ impl BufferInfo {
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg(not(target_arch = "wasm32"))]
 pub trait Backend: Send + Sync + 'static {
+    fn source_generation_driver(
+        &self,
+    ) -> Option<&dyn crate::native_generation::NativeGenerationDriver<Error = Self::Error>> {
+        None
+    }
+
     /// Error type for backend operations.
     type Error: std::error::Error + Send + Sync + 'static;
 

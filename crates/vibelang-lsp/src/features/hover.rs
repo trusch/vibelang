@@ -11,7 +11,10 @@ use std::collections::HashMap;
 
 use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position};
 
-use crate::data::{format_ugen_hover, get_api_function_doc, SynthdefInfo};
+use crate::data::{
+    api_method_at, api_version, format_ugen_hover, get_api_docs_for, get_api_method_docs_for,
+    SynthdefInfo,
+};
 
 /// Get hover information for a word.
 pub fn get_hover(
@@ -21,8 +24,35 @@ pub fn get_hover(
     synthdef_info: &HashMap<String, SynthdefInfo>,
     effect_info: &HashMap<String, SynthdefInfo>,
 ) -> Option<Hover> {
-    // Check if it's an API function
-    if let Some(doc) = get_api_function_doc(word) {
+    let version = api_version(content);
+    let line = crate::data::api_source_prefix(
+        content,
+        position.line as usize,
+        position.character as usize + word.len(),
+    );
+    if let Some(receiver) = api_method_at(content, line, word) {
+        let methods = get_api_method_docs_for(version)
+            .iter()
+            .filter(|method| method.receiver == receiver && method.name == word)
+            .collect::<Vec<_>>();
+        if methods.is_empty() {
+            return None;
+        }
+        return Some(Hover {
+            contents: HoverContents::Markup(MarkupContent {
+                kind: MarkupKind::Markdown,
+                value: methods
+                    .iter()
+                    .map(|method| {
+                        format!("```rhai\n{}\n```\n{}", method.signature, method.description)
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n\n"),
+            }),
+            range: None,
+        });
+    }
+    if let Some(doc) = get_api_docs_for(version).get(word) {
         let params_doc = if !doc.parameters.is_empty() {
             let params: Vec<String> = doc
                 .parameters
@@ -34,12 +64,18 @@ pub fn get_hover(
             String::new()
         };
 
+        let example = if doc.example.is_empty() {
+            String::new()
+        } else {
+            format!("\n\n**Example:**\n```rhai\n{}\n```", doc.example)
+        };
+
         return Some(Hover {
             contents: HoverContents::Markup(MarkupContent {
                 kind: MarkupKind::Markdown,
                 value: format!(
-                    "### `{}`\n\n{}\n\n**Signature:** `{}`{}\n\n**Example:**\n```rhai\n{}\n```",
-                    doc.name, doc.description, doc.signature, params_doc, doc.example
+                    "### `{}`\n\n{}\n\n**Signature:** `{}`{}{}",
+                    doc.name, doc.description, doc.signature, params_doc, example
                 ),
             }),
             range: None,

@@ -17,7 +17,7 @@ use tower_lsp::lsp_types::{
 };
 
 use crate::analysis::{AnalysisResult, CompletionContext};
-use crate::data::{get_api_docs, get_ugen_completions};
+use crate::data::{get_api_docs_for, get_api_method_docs_for, get_ugen_completions, ApiMethodDoc};
 
 /// Get completions for a given context.
 pub fn get_completions(
@@ -28,15 +28,35 @@ pub fn get_completions(
     current_file: Option<&PathBuf>,
     analysis: Option<&AnalysisResult>,
 ) -> Vec<CompletionItem> {
+    get_completions_for_version(
+        context,
+        known_synthdefs,
+        known_effects,
+        import_paths,
+        current_file,
+        analysis,
+        1,
+    )
+}
+
+pub fn get_completions_for_version(
+    context: &CompletionContext,
+    known_synthdefs: &HashSet<String>,
+    known_effects: &HashSet<String>,
+    import_paths: &[PathBuf],
+    current_file: Option<&PathBuf>,
+    analysis: Option<&AnalysisResult>,
+    version: u16,
+) -> Vec<CompletionItem> {
     match context {
-        CompletionContext::TopLevel => get_top_level_completions(),
+        CompletionContext::TopLevel => get_top_level_completions_for(version),
         CompletionContext::SynthdefName => get_synthdef_completions(known_synthdefs, analysis),
         CompletionContext::EffectName => get_effect_completions(known_effects, analysis),
         CompletionContext::ImportPath => get_import_completions(import_paths, current_file),
         CompletionContext::ParamName { synthdef } => get_param_completions(synthdef.as_deref()),
         CompletionContext::NotePattern => get_note_pattern_completions(),
         CompletionContext::MethodChain { object_type } => {
-            get_method_completions(object_type.as_deref())
+            get_method_completions_for(object_type.as_deref(), version)
         }
         CompletionContext::FunctionCall { .. } => vec![], // Handled by signature help
         CompletionContext::DspBody => get_ugen_completions(), // UGen functions inside .body()
@@ -46,11 +66,15 @@ pub fn get_completions(
 
 /// Top-level API function completions.
 fn get_top_level_completions() -> Vec<CompletionItem> {
-    let docs = get_api_docs();
+    get_top_level_completions_for(1)
+}
+
+fn get_top_level_completions_for(version: u16) -> Vec<CompletionItem> {
+    let docs = get_api_docs_for(version);
 
     docs.values()
         .map(|func| CompletionItem {
-            label: func.name.to_string(),
+            label: func.name.clone(),
             kind: Some(CompletionItemKind::FUNCTION),
             label_details: Some(CompletionItemLabelDetails {
                 detail: Some(format!(" {}", func.signature)),
@@ -58,12 +82,16 @@ fn get_top_level_completions() -> Vec<CompletionItem> {
             }),
             documentation: Some(Documentation::MarkupContent(MarkupContent {
                 kind: MarkupKind::Markdown,
-                value: format!(
-                    "{}\n\n**Example:**\n```rhai\n{}\n```",
-                    func.description, func.example
-                ),
+                value: if func.example.is_empty() {
+                    func.description.clone()
+                } else {
+                    format!(
+                        "{}\n\n**Example:**\n```rhai\n{}\n```",
+                        func.description, func.example
+                    )
+                },
             })),
-            insert_text: Some(get_snippet_for_function(func.name)),
+            insert_text: Some(get_snippet_for_function(&func.name)),
             insert_text_format: Some(InsertTextFormat::SNIPPET),
             ..Default::default()
         })
@@ -383,312 +411,56 @@ fn get_note_pattern_completions() -> Vec<CompletionItem> {
 
 /// Method chain completions based on object type.
 fn get_method_completions(object_type: Option<&str>) -> Vec<CompletionItem> {
-    match object_type {
-        Some("Voice") => get_voice_methods(),
-        Some("Pattern") => get_pattern_methods(),
-        Some("Melody") => get_melody_methods(),
-        Some("Sequence") => get_sequence_methods(),
-        Some("Fx") => get_fx_methods(),
-        Some("Looper") => get_looper_methods(),
-        Some("Group") | Some("GroupHandle") => get_group_methods(),
-        Some("Fade") => get_fade_methods(),
-        Some("Sample") => get_sample_methods(),
-        Some("Record") => get_record_methods(),
-        Some("SynthdefBuilder") => get_synthdef_builder_methods(),
-        Some("FxBuilder") => get_fx_builder_methods(),
-        Some("Envelope") => get_envelope_methods(),
-        _ => {
-            // Return common methods
-            let mut methods = get_voice_methods();
-            methods.extend(get_pattern_methods());
-            methods.extend(get_melody_methods());
-            methods
-        }
-    }
+    get_method_completions_for(object_type, 1)
 }
 
-fn method_item(name: &str, signature: &str, description: &str) -> CompletionItem {
-    method_item_with_snippet(
-        name,
-        signature,
-        description,
-        if signature == "()" {
-            format!("{}()$0", name)
-        } else {
-            format!("{}($1)$0", name)
-        },
-    )
+fn get_method_completions_for(object_type: Option<&str>, version: u16) -> Vec<CompletionItem> {
+    get_api_method_docs_for(version)
+        .iter()
+        .filter(|method| object_type.is_none_or(|receiver| method.receiver == receiver))
+        .map(method_item)
+        .collect()
 }
 
-fn method_item_with_snippet(
-    name: &str,
-    signature: &str,
-    description: &str,
-    snippet: String,
-) -> CompletionItem {
+fn method_item(method: &ApiMethodDoc) -> CompletionItem {
     CompletionItem {
-        label: name.to_string(),
+        label: method.name.clone(),
         kind: Some(CompletionItemKind::METHOD),
         label_details: Some(CompletionItemLabelDetails {
-            detail: Some(signature.to_string()),
-            description: None,
+            detail: Some(method.signature.clone()),
+            description: Some(method.receiver.clone()),
         }),
-        detail: Some(description.to_string()),
-        insert_text: Some(snippet),
+        detail: Some(format!(
+            "{} Lifecycle: {}/{} ({}).",
+            method.description,
+            method.lifecycle.phase,
+            method.lifecycle.terminal,
+            method.lifecycle.classification
+        )),
+        insert_text: Some(format!("{}($1)$0", method.name)),
         insert_text_format: Some(InsertTextFormat::SNIPPET),
+        data: Some(serde_json::json!({
+            "source": if method.lifecycle.classification.starts_with("installed-v2") { "public-api-manifest-v2" } else { "public-api-manifest-v1" },
+            "receiver": method.receiver,
+            "lifecycle": {
+                "phase": method.lifecycle.phase,
+                "terminal": method.lifecycle.terminal,
+                "classification": method.lifecycle.classification,
+            },
+        })),
         ..Default::default()
     }
-}
-
-fn get_looper_methods() -> Vec<CompletionItem> {
-    vec![
-        method_item(
-            "source",
-            "(voice | MidiDevice)",
-            "Set audio or MIDI capture source",
-        ),
-        method_item(
-            "to",
-            "(GroupHandle | Voice)",
-            "Set audio group or MIDI voice target",
-        ),
-        method_item_with_snippet(
-            "quantize",
-            "(beats: float)",
-            "MIDI capture grid in numeric beats",
-            "quantize(${1:0.125})$0".to_string(),
-        ),
-        method_item("bars", "(bars: float | int)", "Fixed loop length in bars"),
-        method_item_with_snippet(
-            "apply",
-            "()",
-            "Register the native looper",
-            "apply()$0".to_string(),
-        ),
-    ]
-}
-
-fn get_voice_methods() -> Vec<CompletionItem> {
-    vec![
-        method_item("synth", "(name: string)", "Set the synthdef to use"),
-        method_item(
-            "on",
-            "(source)",
-            "Set the sound source (synthdef, sample, or SFZ)",
-        ),
-        method_item("set_param", "(name: string, value: float)", "Set an authored synth parameter"),
-        method_item_with_snippet("get_param", "(name: string) -> float", "Read current-script authored value; absent values fail. Backend-live/default values are not read.", "get_param(\"${1:cutoff}\")$0".to_string()),
-        method_item("poly", "(count: int)", "Set polyphony count"),
-        method_item(
-            "gain",
-            "(level: float)",
-            "Set linear gain (use db() to convert dB)",
-        ),
-        method_item(
-            "param",
-            "(name: string, value: float)",
-            "Set a synth parameter",
-        ),
-        method_item("group", "(path: string)", "Assign to a group"),
-        method_item("channel", "(n: int)", "Set MIDI channel (0-15)"),
-        method_item("mute", "()", "Mute the voice"),
-        method_item("unmute", "()", "Unmute the voice"),
-        method_item("solo", "()", "Solo the voice"),
-        method_item("unsolo", "()", "Unsolo the voice"),
-        method_item("apply", "()", "Apply the voice configuration"),
-    ]
-}
-
-fn get_pattern_methods() -> Vec<CompletionItem> {
-    vec![
-        method_item("on", "(voice)", "Set the voice to trigger"),
-        method_item("step", "(pattern: string)", "Set step pattern (x/./-)"),
-        method_item(
-            "euclid",
-            "(hits: int, steps: int)",
-            "Generate Euclidean rhythm",
-        ),
-        method_item("len", "(beats: float)", "Set pattern length in beats"),
-        method_item("swing", "(amount: float)", "Set swing amount (0-1)"),
-        method_item(
-            "set_param",
-            "(key: string, value)",
-            "Set per-step parameter",
-        ),
-        method_item("apply", "()", "Register pattern without starting"),
-        method_item("start", "()", "Start pattern playback"),
-        method_item("launch", "()", "Start pattern at next quantization"),
-        method_item("stop", "()", "Stop pattern playback"),
-    ]
-}
-
-fn get_melody_methods() -> Vec<CompletionItem> {
-    vec![
-        method_item("on", "(voice)", "Set the voice to play"),
-        method_item("notes", "(notes: string)", "Set note sequence"),
-        method_item("scale", "(name: string)", "Set scale for degree notation"),
-        method_item("root", "(note: string)", "Set root note for scale"),
-        method_item("gate", "(duration: float)", "Set default gate duration"),
-        method_item("transpose", "(semitones: int)", "Transpose notes"),
-        method_item("len", "(beats: float)", "Set melody length in beats"),
-        method_item("swing", "(amount: float)", "Set swing amount (0-1)"),
-        method_item("add_note", "(beat, note, vel, dur)", "Add a single note"),
-        method_item("add_chord", "(beat, notes, vel, dur)", "Add a chord"),
-        method_item("apply", "()", "Register melody without starting"),
-        method_item("start", "()", "Start melody playback"),
-        method_item("launch", "()", "Start melody at next quantization"),
-        method_item("stop", "()", "Stop melody playback"),
-    ]
-}
-
-fn get_sequence_methods() -> Vec<CompletionItem> {
-    vec![
-        method_item("loop_bars", "(bars: int)", "Set loop length in bars"),
-        method_item("loop_beats", "(beats: int)", "Set loop length in beats"),
-        method_item("clip", "(range, source)", "Add a clip to the sequence"),
-        method_item("apply", "()", "Register sequence without starting"),
-        method_item("start", "()", "Start sequence playback"),
-        method_item("stop", "()", "Stop sequence playback"),
-    ]
-}
-
-fn get_fx_methods() -> Vec<CompletionItem> {
-    vec![
-        method_item("synth", "(name: string)", "Set the effect synthdef"),
-        method_item(
-            "param",
-            "(name: string, value: float)",
-            "Set an effect parameter",
-        ),
-        method_item("apply", "()", "Apply the effect to the group"),
-    ]
-}
-
-fn get_group_methods() -> Vec<CompletionItem> {
-    vec![
-        method_item(
-            "body",
-            "(closure)",
-            "Evaluate content in this group; repeated bodies append/merge contributions for the same resolved group",
-        ),
-        method_item(
-            "alias",
-            "(name: string)",
-            "Register an alternate group name",
-        ),
-        method_item("gain", "(level: float)", "Set linear group gain (use db() to convert dB)"),
-        method_item("mute", "()", "Mute the group"),
-        method_item("unmute", "()", "Unmute the group"),
-        method_item("solo", "(bool)", "Solo the group"),
-        method_item("set_param", "(key: string, value)", "Set group parameter"),
-    ]
-}
-
-fn get_fade_methods() -> Vec<CompletionItem> {
-    vec![
-        method_item("on_group", "(name: string)", "Target a group"),
-        method_item("on_voice", "(name: string)", "Target a voice"),
-        method_item("on_effect", "(name: string)", "Target an effect"),
-        method_item("param", "(name: string)", "Parameter to fade"),
-        method_item("from", "(value: float)", "Starting value"),
-        method_item("to", "(value: float)", "Ending value"),
-        method_item(
-            "over",
-            "(duration: string)",
-            "Duration string (e.g., '4bar')",
-        ),
-        method_item("over_bars", "(bars: float)", "Duration in bars"),
-        method_item("curve", "(type: string)", "Fade curve type"),
-        method_item("apply", "()", "Register fade without starting"),
-        method_item("start", "()", "Start the fade"),
-    ]
-}
-
-fn get_sample_methods() -> Vec<CompletionItem> {
-    vec![
-        method_item("attack", "(seconds: float)", "Envelope attack"),
-        method_item("sustain", "(level: float)", "Envelope sustain level"),
-        method_item("release", "(seconds: float)", "Envelope release"),
-        method_item("amp", "(gain: float)", "Playback amplitude"),
-        method_item("rate", "(multiplier: float)", "Playback rate"),
-        method_item("loop_mode", "(enabled: bool)", "Enable looping"),
-        method_item("offset", "(seconds: float)", "Start offset"),
-        method_item("length", "(seconds: float)", "Playback length"),
-        method_item("warp", "(enabled: bool)", "Enable time-stretch"),
-        method_item("speed", "(value: float)", "Time-stretch speed"),
-        method_item("pitch", "(multiplier: float)", "Pitch shift"),
-        method_item("semitones", "(n: int)", "Pitch shift in semitones"),
-        method_item("warp_to_bpm", "(bpm: float)", "Auto-stretch to BPM"),
-        method_item("slice", "(start, end)", "Play slice only"),
-    ]
-}
-
-fn get_record_methods() -> Vec<CompletionItem> {
-    vec![
-        method_item("bars", "(n: int)", "Duration in bars"),
-        method_item("beats", "(n: int)", "Duration in beats"),
-        method_item("seconds", "(n: float)", "Duration in seconds"),
-        method_item("from_group", "(path: string)", "Source group"),
-        method_item("count_in", "(bars: int)", "Count-in bars"),
-        method_item("metronome", "(enabled: bool)", "Enable metronome"),
-        method_item("to_file", "(path: string)", "Output file path"),
-        method_item("channels", "(n: int)", "Channel count"),
-        method_item("immediate", "()", "Start immediately"),
-        method_item("apply", "()", "Start recording"),
-    ]
-}
-
-fn get_synthdef_builder_methods() -> Vec<CompletionItem> {
-    vec![
-        method_item("param", "(name: string, default: float)", "Add a parameter"),
-        method_item_with_snippet(
-            "input",
-            "(name: string)",
-            "Declare a mono audio-rate named input",
-            "input(\"$1\")$0".to_string(),
-        ),
-        method_item_with_snippet(
-            "input",
-            "(name: string, channels: int)",
-            "Declare a mono/stereo audio-rate named input; channels must be 1 or 2",
-            "input(\"$1\", ${2:2})$0".to_string(),
-        ),
-        method_item("body", "(closure)", "Set the DSP body"),
-    ]
-}
-
-fn get_fx_builder_methods() -> Vec<CompletionItem> {
-    vec![
-        method_item("param", "(name: string, default: float)", "Add a parameter"),
-        method_item(
-            "body",
-            "(closure)",
-            "Set the effect DSP body (receives 'input')",
-        ),
-    ]
-}
-
-fn get_envelope_methods() -> Vec<CompletionItem> {
-    vec![
-        method_item("adsr", "(a, d, s, r)", "ADSR envelope"),
-        method_item("asr", "(a, s, r)", "ASR envelope"),
-        method_item("perc", "(attack, release)", "Percussive envelope"),
-        method_item("triangle", "(dur)", "Triangle envelope"),
-        method_item("gate", "(signal)", "Set gate signal"),
-        method_item("cleanup_on_finish", "()", "Free synth when done"),
-        method_item("time_scale", "(scale: float)", "Scale envelope time"),
-        method_item("level_scale", "(scale: float)", "Scale envelope levels"),
-        method_item("build", "()", "Build the envelope"),
-    ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::data::get_api_method_docs;
+    use std::collections::BTreeSet;
 
     #[test]
     fn synthdef_builder_includes_named_input_completions() {
-        let methods = get_synthdef_builder_methods();
+        let methods = get_method_completions(Some("SynthDefBuilderHandle"));
         let input_methods: Vec<_> = methods
             .iter()
             .filter(|item| item.label == "input")
@@ -699,18 +471,252 @@ mod tests {
             item.label_details
                 .as_ref()
                 .and_then(|details| details.detail.as_deref())
-                == Some("(name: string)")
+                .is_some_and(|signature| {
+                    signature
+                        .contains("input(_: vibelang_dsp::api::SynthDefBuilderHandle, _: string)")
+                })
         }));
         assert!(input_methods.iter().any(|item| {
             item.label_details
                 .as_ref()
                 .and_then(|details| details.detail.as_deref())
-                == Some("(name: string, channels: int)")
+                .is_some_and(|signature| {
+                    signature.contains(
+                        "input(_: vibelang_dsp::api::SynthDefBuilderHandle, _: string, _: i64)",
+                    )
+                })
         }));
-        assert!(input_methods.iter().all(|item| {
-            item.detail
-                .as_deref()
-                .is_some_and(|detail| detail.contains("audio-rate"))
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+    struct MethodProjection {
+        receiver: String,
+        name: String,
+        signature: String,
+        phase: String,
+        terminal: String,
+        classification: String,
+    }
+
+    fn expected_projection(receiver: Option<&str>) -> Vec<MethodProjection> {
+        let mut expected = get_api_method_docs()
+            .iter()
+            .filter(|method| receiver.is_none_or(|receiver| method.receiver == receiver))
+            .map(|method| MethodProjection {
+                receiver: method.receiver.clone(),
+                name: method.name.clone(),
+                signature: method.signature.clone(),
+                phase: method.lifecycle.phase.clone(),
+                terminal: method.lifecycle.terminal.clone(),
+                classification: method.lifecycle.classification.clone(),
+            })
+            .collect::<Vec<_>>();
+        expected.sort();
+        expected
+    }
+
+    fn active_projection(items: &[CompletionItem]) -> Result<Vec<MethodProjection>, String> {
+        let mut active = items
+            .iter()
+            .map(|item| {
+                let details = item
+                    .label_details
+                    .as_ref()
+                    .ok_or_else(|| format!("{} has no label details", item.label))?;
+                let data = item
+                    .data
+                    .as_ref()
+                    .ok_or_else(|| format!("{} has no manifest data", item.label))?;
+                let lifecycle = data
+                    .get("lifecycle")
+                    .ok_or_else(|| format!("{} has no lifecycle data", item.label))?;
+                let string_field = |value: &serde_json::Value, field: &str| {
+                    value
+                        .get(field)
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned)
+                        .ok_or_else(|| format!("{} has no string `{field}`", item.label))
+                };
+                Ok(MethodProjection {
+                    receiver: string_field(data, "receiver")?,
+                    name: item.label.clone(),
+                    signature: details
+                        .detail
+                        .clone()
+                        .ok_or_else(|| format!("{} has no signature", item.label))?,
+                    phase: string_field(lifecycle, "phase")?,
+                    terminal: string_field(lifecycle, "terminal")?,
+                    classification: string_field(lifecycle, "classification")?,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        active.sort();
+        Ok(active)
+    }
+
+    fn validate_exact_projection(
+        receiver: Option<&str>,
+        items: &[CompletionItem],
+    ) -> Result<(), String> {
+        let expected = expected_projection(receiver);
+        let active = active_projection(items)?;
+        if active == expected {
+            Ok(())
+        } else {
+            Err(format!(
+                "active MethodChain projection does not exactly match manifest: expected {} rows, got {}",
+                expected.len(),
+                active.len()
+            ))
+        }
+    }
+
+    #[test]
+    fn method_completions_exactly_match_manifest_receiver_overloads_and_lifecycle() {
+        let receivers = get_api_method_docs()
+            .iter()
+            .map(|method| method.receiver.as_str())
+            .collect::<BTreeSet<_>>();
+
+        for receiver in receivers {
+            validate_exact_projection(Some(receiver), &get_method_completions(Some(receiver)))
+                .unwrap();
+        }
+        validate_exact_projection(None, &get_method_completions(None)).unwrap();
+    }
+
+    #[test]
+    fn f1_rendered_noun_route_lifecycle_matches_expected_behavior() {
+        for (receiver, name, result, phase, terminal) in [
+            (
+                "VoiceHandle",
+                "output",
+                "OutputRouteBuilder",
+                "construct",
+                "non_materializing_or_field_edit",
+            ),
+            (
+                "VoiceRef",
+                "input",
+                "InputRouteBuilder",
+                "construct",
+                "non_materializing_or_field_edit",
+            ),
+            (
+                "EffectHandle",
+                "param",
+                "ParamRouteBuilder",
+                "construct",
+                "non_materializing_or_field_edit",
+            ),
+            (
+                "EffectHandle",
+                "param",
+                "EffectHandle",
+                "configure",
+                "non_materializing_or_field_edit",
+            ),
+            (
+                "EffectRef",
+                "param",
+                "ParamRouteBuilder",
+                "construct",
+                "non_materializing_or_field_edit",
+            ),
+            (
+                "OutputRouteBuilder",
+                "to_main",
+                "RouteRef",
+                "register",
+                "explicit_candidate_intent",
+            ),
+            (
+                "InputRouteBuilder",
+                "from",
+                "RouteRef",
+                "register",
+                "explicit_candidate_intent",
+            ),
+            (
+                "ParamRouteBuilder",
+                "bend_from",
+                "RouteRef",
+                "register",
+                "explicit_candidate_intent",
+            ),
+            (
+                "FadeRef",
+                "cancel",
+                "FadeRef",
+                "register",
+                "explicit_operation",
+            ),
+            (
+                "RouteRef",
+                "remove",
+                "RouteRef",
+                "register",
+                "explicit_operation",
+            ),
+        ] {
+            let items = get_method_completions_for(Some(receiver), 2);
+            let selected = items
+                .iter()
+                .filter(|item| {
+                    item.label == name
+                        && item
+                            .label_details
+                            .as_ref()
+                            .unwrap()
+                            .detail
+                            .as_ref()
+                            .unwrap()
+                            .ends_with(&format!("-> {result}"))
+                })
+                .collect::<Vec<_>>();
+            assert!(!selected.is_empty(), "{receiver}.{name} -> {result}");
+            for item in selected {
+                let data = item.data.as_ref().unwrap();
+                assert_eq!(data["lifecycle"]["phase"], phase);
+                assert_eq!(data["lifecycle"]["terminal"], terminal);
+                assert!(item
+                    .detail
+                    .as_ref()
+                    .unwrap()
+                    .contains(&format!("Lifecycle: {phase}/{terminal}")));
+            }
+        }
+    }
+
+    #[test]
+    fn structural_negative_fixtures_reject_nonexistent_pairs_and_stale_rows() {
+        let seed = get_api_method_docs().first().unwrap();
+        let nonexistent_receiver = format!("{}__fixture", seed.receiver);
+        let nonexistent_name = format!("{}__fixture", seed.name);
+        assert!(get_api_method_docs().iter().all(|method| {
+            method.receiver != nonexistent_receiver || method.name != nonexistent_name
         }));
+        assert!(get_method_completions(Some(&nonexistent_receiver)).is_empty());
+
+        let mut nonexistent_pair = get_method_completions(None);
+        let mut invented = nonexistent_pair.first().unwrap().clone();
+        invented.label.clone_from(&nonexistent_name);
+        invented.data = Some(serde_json::json!({
+            "source": "handwritten-fixture",
+            "receiver": nonexistent_receiver,
+            "lifecycle": {
+                "phase": "fixture",
+                "terminal": "fixture",
+                "classification": "fixture",
+            },
+        }));
+        nonexistent_pair.push(invented);
+        assert!(validate_exact_projection(None, &nonexistent_pair).is_err());
+
+        let mut stale_rows = get_method_completions(Some(&seed.receiver));
+        let mut stale = stale_rows.first().unwrap().clone();
+        stale.label = nonexistent_name;
+        stale_rows.push(stale);
+        assert!(validate_exact_projection(Some(&seed.receiver), &stale_rows).is_err());
     }
 }

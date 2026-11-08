@@ -17,6 +17,21 @@ export class VibelangCompletionItemProvider implements vscode.CompletionItemProv
         const items: vscode.CompletionItem[] = [];
         const beforeCursor = document.lineAt(position.line).text.slice(0, position.character);
         const methodContext = /\.\w*$/.test(beforeCursor);
+        const source = document.getText();
+        const rhaiApi = DataLoader.loadRhaiApi(this.extensionPath, source);
+        const prefix = source.slice(0, document.offsetAt(position));
+        if (rhaiApi.some(row => row.language_version === 2) && /\.\w*$/.test(prefix)) {
+            const receiver = DataLoader.resolveRhaiReceiver(rhaiApi, source, prefix.slice(0, prefix.lastIndexOf('.')));
+            for (const row of rhaiApi.filter(row => receiver && row.receiver === receiver)) {
+                const item = new vscode.CompletionItem(row.name, vscode.CompletionItemKind.Function);
+                item.detail = row.signature;
+                item.documentation = new vscode.MarkdownString(`**${row.signature}**\n\n${row.description}`);
+                const args = row.parameters?.map((parameter, index) => `\${${index + 1}:${parameter.name ?? `argument${index + 1}`}}`).join(', ') ?? '';
+                item.insertText = new vscode.SnippetString(`${row.name}(${args})`);
+                items.push(item);
+            }
+            return items;
+        }
 
         // 0. Rhai Language Keywords & Loop Completions
         items.push(...this.getRhaiKeywordCompletions());
@@ -47,14 +62,24 @@ export class VibelangCompletionItemProvider implements vscode.CompletionItemProv
         }
 
         // 2. Rhai API Completions
-        const rhaiApi = DataLoader.loadRhaiApi(this.extensionPath);
+        const emitted = new Set<string>();
         for (const func of rhaiApi) {
-            if (func.signature.startsWith('.') !== methodContext) continue;
+            if ((func.language_version !== 2 && func.signature.startsWith('.') !== methodContext) || func.receiver || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(func.name)) {
+                continue;
+            }
+            if (func.language_version === 2 && emitted.has(func.name)) { continue; }
+            emitted.add(func.name);
+            const overloads = func.language_version === 2
+                ? rhaiApi.filter(row => !row.receiver && row.name === func.name).sort((a, b) => (a.argument_count ?? 0) - (b.argument_count ?? 0))
+                : [func];
+            const primary = overloads[0];
             const item = new vscode.CompletionItem(func.name, vscode.CompletionItemKind.Function);
             item.detail = "Vibelang API";
-            item.documentation = new vscode.MarkdownString(`**${func.signature}**\n\n${func.description}\n\n*Example:*\n\`\`\`vibe\n${func.example}\n\`\`\``);
+            item.documentation = new vscode.MarkdownString(`**${overloads.map(row => row.signature).join('\n')}**\n\n${func.description}\n\n*Example:*\n\`\`\`vibe\n${func.example}\n\`\`\``);
             // Simple snippet generation based on signature
-            const snippet = func.insertText || this.generateSnippetFromSignature(func.signature);
+            const snippet = func.language_version === 2
+                ? `${func.name}(${primary.parameters?.map((parameter, index) => `\${${index + 1}:${parameter.name ?? `argument${index + 1}`}}`).join(', ') ?? ''})`
+                : func.insertText || this.generateSnippetFromSignature(func.signature);
             if (snippet) {
                 item.insertText = new vscode.SnippetString(snippet);
             }

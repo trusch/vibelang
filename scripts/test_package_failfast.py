@@ -63,7 +63,7 @@ class PackagePrerequisiteFailures(unittest.TestCase):
 
         def failed_bootstrap(label, command, cwd, env, stage, target):
             self.calls.append(label)
-            self.assertEqual(command, ["cargo", "package", "--workspace", "--exclude", "vibelang-wasm",
+            self.assertEqual(command, ["cargo", "package", "--workspace", "--exclude", "vibelang-wasm", "--exclude", "xtask",
                                        "--no-verify", "--locked", "-j", "2"])
             # Restore check_output for the Python child's own library calls.
             with patch.object(qualification.subprocess, "check_output", self.check_output):
