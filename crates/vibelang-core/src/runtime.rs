@@ -6335,12 +6335,18 @@ fn error_code(error: &Error) -> &'static str {
         Error::ChannelClosed => "queue_closed",
         Error::ChannelFull => "queue_full",
         Error::SyncTimeout => "sync_timeout",
+        Error::ReloadFailed { .. } => "reload_failed",
+        Error::OperationsFailed { .. } => "operations_failed",
         Error::ReloadTimeout { .. } => "reload_timeout",
         Error::AcknowledgementLost => "acknowledgement_lost",
         Error::MutationLedger(_) => "mutation_ledger_error",
         Error::RuntimeFenced(_) => "runtime_fenced",
         #[cfg(feature = "midi")]
         Error::MidiDeviceNotFound(_) => "midi_device_not_found",
+        #[cfg(feature = "midi")]
+        Error::MidiOutputUnsupported { .. } => "midi_output_unsupported",
+        #[cfg(feature = "midi")]
+        Error::MidiOutputFailed { .. } => "midi_output_failed",
         #[cfg(feature = "midi")]
         Error::MidiError(_) => "midi_error",
     }
