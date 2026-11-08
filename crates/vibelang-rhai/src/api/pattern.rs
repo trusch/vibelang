@@ -749,7 +749,9 @@ impl PatternBuilder {
                 hits,
                 steps,
                 rotation,
-            } => generate_euclidean(*hits, *steps, *rotation),
+            } => generate_euclidean(*hits as i64, *steps as i64, *rotation).map_err(|error| {
+                FoundationError::Candidate(CandidateError::InvalidAuthoring(error.to_string()))
+            })?,
         };
         let length = self.length.unwrap_or_else(|| match &content {
             PatternContent::Steps(steps) => calculate_loop_length_from_pattern(steps),
