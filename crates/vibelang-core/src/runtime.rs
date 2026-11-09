@@ -958,20 +958,31 @@ impl<B: Backend> Runtime<B> {
         let receipt = self
             .mutation_ledger
             .receipt(context.attempt_id())
-            .map_err(mutation_ledger_error)?;
+            .map_err(|error| {
+                let error = mutation_ledger_error(error);
+                message.notify_processing(&Err(error.clone()));
+                error
+            })?;
         if matches!(receipt.state, ReceiptState::Evaluating { .. }) {
-            return Err(Error::MutationLedger(
+            let error = Error::MutationLedger(
                 "runtime received a mutation before queue admission completed".into(),
-            ));
+            );
+            message.notify_processing(&Err(error.clone()));
+            return Err(error);
         }
         let context = if let Some(revision) = receipt.revision {
-            context
-                .with_revision(revision)
-                .map_err(Error::MutationLedger)?
+            context.with_revision(revision).map_err(|error| {
+                let error = Error::MutationLedger(error);
+                message.notify_processing(&Err(error.clone()));
+                error
+            })?
         } else {
             context
         };
         if receipt.state.is_terminal() {
+            message.notify_processing(&Err(Error::MutationLedger(
+                "operation was not processed because its attempt is already terminal".into(),
+            )));
             return Ok(());
         }
         if mutation_is_fenced(&self.mutation_ledger, &self.mutation_policy) {
@@ -988,6 +999,7 @@ impl<B: Backend> Runtime<B> {
                 };
                 return self.finish_fenced_staged_reload(context, assets).await;
             }
+            message.notify_processing(&Err(Error::RuntimeFenced("runtime_fenced".into())));
             reject_contextual_admission(
                 &self.mutation_ledger,
                 &context,
@@ -1007,7 +1019,11 @@ impl<B: Backend> Runtime<B> {
             message => {
                 let component_path = message.component_path();
                 let action = message.operation().to_lowercase();
-                self.begin_contextual_work(&context, &component_path, &action)?;
+                self.begin_contextual_work(&context, &component_path, &action)
+                    .map_err(|error| {
+                        message.notify_processing(&Err(error.clone()));
+                        error
+                    })?;
                 let result = self.dispatch_message(message).await;
                 if let Err(error) = &result {
                     self.pending_errors.push(error.clone());
@@ -1036,23 +1052,35 @@ impl<B: Backend> Runtime<B> {
         let receipt = self
             .mutation_ledger
             .receipt(context.attempt_id())
-            .map_err(mutation_ledger_error)?;
+            .map_err(|error| {
+                let error = mutation_ledger_error(error);
+                message.notify_processing(&Err(error.clone()));
+                error
+            })?;
         if matches!(receipt.state, ReceiptState::Evaluating { .. }) {
-            return Err(Error::MutationLedger(
+            let error = Error::MutationLedger(
                 "runtime received a mutation before queue admission completed".into(),
-            ));
+            );
+            message.notify_processing(&Err(error.clone()));
+            return Err(error);
         }
         let context = if let Some(revision) = receipt.revision {
-            context
-                .with_revision(revision)
-                .map_err(Error::MutationLedger)?
+            context.with_revision(revision).map_err(|error| {
+                let error = Error::MutationLedger(error);
+                message.notify_processing(&Err(error.clone()));
+                error
+            })?
         } else {
             context
         };
         if receipt.state.is_terminal() {
+            message.notify_processing(&Err(Error::MutationLedger(
+                "operation was not processed because its attempt is already terminal".into(),
+            )));
             return Ok(());
         }
         if mutation_is_fenced(&self.mutation_ledger, &self.mutation_policy) {
+            message.notify_processing(&Err(Error::RuntimeFenced("runtime_fenced".into())));
             reject_contextual_admission(
                 &self.mutation_ledger,
                 &context,
@@ -1065,7 +1093,11 @@ impl<B: Backend> Runtime<B> {
 
         let component_path = message.component_path();
         let action = message.operation().to_lowercase();
-        self.begin_concurrent_contextual_work(&context, &component_path, &action)?;
+        self.begin_concurrent_contextual_work(&context, &component_path, &action)
+            .map_err(|error| {
+                message.notify_processing(&Err(error.clone()));
+                error
+            })?;
         let result = self.dispatch_message(message).await;
         if let Err(error) = &result {
             finish_contextual_receipt(
@@ -1129,8 +1161,28 @@ impl<B: Backend> Runtime<B> {
         Ok(())
     }
 
-    /// Dispatch a non-reload, non-sync message to its existing v1 handler.
+    /// Dispatch exactly one operation; its local acknowledgement precedes the separate backend barrier.
     async fn dispatch_message(&mut self, msg: Message) -> Result<()> {
+        let (operation, notify) = match msg {
+            Message::Pattern(PatternMessage::ApplyAndNotify { message, notify }) => {
+                (Message::Pattern(*message), Some(notify))
+            }
+            Message::Melody(MelodyMessage::ApplyAndNotify { message, notify }) => {
+                (Message::Melody(*message), Some(notify))
+            }
+            operation => (operation, None),
+        };
+        let result = self.dispatch_operation(operation).await;
+        if let Some(notify) = notify {
+            if let Some(sender) = notify.lock().unwrap().take() {
+                let _ = sender.send(result.clone());
+            }
+        }
+        result
+    }
+
+    /// Dispatch a non-reload, non-sync operation to its existing v1 handler.
+    async fn dispatch_operation(&mut self, msg: Message) -> Result<()> {
         tracing::trace!("Handling message: {}", msg.type_name());
 
         match msg {
@@ -1266,9 +1318,13 @@ impl<B: Backend> Runtime<B> {
                         .edit_content(id, steps, pattern_string, length, params)
                         .await
                 }
-                PatternMessage::ApplyAndNotify { .. } => Err(Error::InvalidConfig(
-                    "nested pattern acknowledgement".into(),
-                )),
+                message @ PatternMessage::ApplyAndNotify { .. } => {
+                    let result = Err(Error::InvalidConfig(
+                        "nested pattern acknowledgement".into(),
+                    ));
+                    Message::Pattern(message).notify_processing(&result);
+                    result
+                }
                 PatternMessage::SetParam { id, param, value } => {
                     self.patterns.set_param(id, &param, value).await
                 }
@@ -1286,8 +1342,10 @@ impl<B: Backend> Runtime<B> {
                     length,
                     params,
                 } => self.melodies.edit_content(id, notes, length, params).await,
-                MelodyMessage::ApplyAndNotify { .. } => {
-                    Err(Error::InvalidConfig("nested melody acknowledgement".into()))
+                message @ MelodyMessage::ApplyAndNotify { .. } => {
+                    let result = Err(Error::InvalidConfig("nested melody acknowledgement".into()));
+                    Message::Melody(message).notify_processing(&result);
+                    result
                 }
             },
 
@@ -22061,6 +22119,491 @@ mod tests {
         {
             runtime.clock_thread_started = true;
         }
+    }
+
+    fn edit_ack_message(message: Message) -> (Message, crate::compat::OneshotReceiver<Result<()>>) {
+        let (sender, received) = crate::compat::oneshot();
+        let notify = Arc::new(Mutex::new(Some(sender)));
+        let message = match message {
+            Message::Pattern(message) => PatternMessage::ApplyAndNotify {
+                message: Box::new(message),
+                notify,
+            }
+            .into(),
+            Message::Melody(message) => MelodyMessage::ApplyAndNotify {
+                message: Box::new(message),
+                notify,
+            }
+            .into(),
+            _ => panic!("expected a pattern or melody operation"),
+        };
+        (message, received)
+    }
+
+    async fn process_edit_ack<B: Backend>(
+        runtime: &mut Runtime<B>,
+        operation: Message,
+    ) -> Result<()> {
+        use futures::FutureExt;
+        let (message, mut received) = edit_ack_message(operation);
+        let handle = runtime.handle();
+        let accepted = handle
+            .submit(message.clone(), handle.legacy_submission(&message).unwrap())
+            .await
+            .unwrap();
+        assert!(matches!(accepted.state, ReceiptState::Accepted { .. }));
+        assert!((&mut received).now_or_never().is_none());
+        runtime.tick().await;
+        let result = received
+            .now_or_never()
+            .expect("handler must notify without another tick")
+            .unwrap();
+        let terminal = handle.mutation_receipt(accepted.attempt_id).unwrap();
+        assert_eq!(terminal.revision, accepted.revision);
+        assert_eq!(
+            handle.mutation_status().accepted_through,
+            accepted.revision,
+            "the inner operation must not allocate a second revision"
+        );
+        match &result {
+            Ok(()) => assert!(matches!(
+                terminal.state,
+                ReceiptState::Terminal(TerminalOutcome::Applied(_))
+            )),
+            Err(_) => assert!(matches!(
+                terminal.state,
+                ReceiptState::Terminal(TerminalOutcome::Rejected(_) | TerminalOutcome::Partial(_))
+            )),
+        }
+        result
+    }
+
+    #[tokio::test]
+    async fn native_edit_ack_dispatches_every_pattern_and_melody_operation_once() {
+        use crate::traits::{MelodyConfig, NoteEvent, PatternConfig, Step};
+        let mut runtime = Runtime::new(MockBackend);
+        disable_test_midi_threads(&mut runtime);
+        let p = crate::types::PatternId::new(7);
+        let m = crate::types::MelodyId::new(8);
+        process_edit_ack(
+            &mut runtime,
+            PatternMessage::Create {
+                id: p,
+                config: PatternConfig::without_voice("p", Beat::from_f64(4.0))
+                    .with_step(Step::new(Beat::ZERO)),
+                owner: crate::state::PatternOwner::Script,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+        process_edit_ack(
+            &mut runtime,
+            MelodyMessage::Create {
+                id: m,
+                config: MelodyConfig::without_voice("m", Beat::from_f64(4.0))
+                    .with_note(NoteEvent::new(0.0, 60, 0.8, 0.5)),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+        for operation in [
+            PatternMessage::Start { id: p },
+            PatternMessage::Stop { id: p },
+            PatternMessage::StartOnGrid { id: p },
+            PatternMessage::Stop { id: p },
+        ] {
+            process_edit_ack(&mut runtime, operation.into())
+                .await
+                .unwrap();
+        }
+        process_edit_ack(
+            &mut runtime,
+            PatternMessage::Replace {
+                id: p,
+                config: PatternConfig::without_voice("replaced", Beat::from_f64(8.0))
+                    .with_step(Step::new(Beat::from_f64(2.0))),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+        process_edit_ack(
+            &mut runtime,
+            PatternMessage::Edit {
+                id: p,
+                steps: None,
+                pattern_string: None,
+                length: Some(Beat::from_f64(16.0)),
+                params: ParamMap::new(),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+        process_edit_ack(
+            &mut runtime,
+            PatternMessage::SetParam {
+                id: p,
+                param: "amp".into(),
+                value: 0.25,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+        for operation in [
+            MelodyMessage::Start { id: m },
+            MelodyMessage::Stop { id: m },
+        ] {
+            process_edit_ack(&mut runtime, operation.into())
+                .await
+                .unwrap();
+        }
+        process_edit_ack(
+            &mut runtime,
+            MelodyMessage::Edit {
+                id: m,
+                notes: Some(vec![NoteEvent::new(1.0, 64, 0.7, 0.5)]),
+                length: Some(Beat::from_f64(8.0)),
+                params: ParamMap::new(),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+        {
+            let state = runtime.state.read().await;
+            assert_eq!(state.patterns[&p].content.name, "replaced");
+            assert_eq!(state.patterns[&p].content.length, Beat::from_f64(16.0));
+            assert_eq!(state.patterns[&p].content.steps.len(), 1);
+            assert_eq!(
+                state.patterns[&p].content.steps[0].beat,
+                Beat::from_f64(2.0)
+            );
+            assert_eq!(state.patterns[&p].content.steps[0].params["amp"], 0.25);
+            assert_eq!(state.melodies[&m].content.length, Beat::from_f64(8.0));
+            assert_eq!(state.melodies[&m].content.notes.len(), 1);
+            assert_eq!(state.melodies[&m].content.notes[0].note, 64);
+        }
+        process_edit_ack(&mut runtime, PatternMessage::Delete { id: p }.into())
+            .await
+            .unwrap();
+        process_edit_ack(&mut runtime, MelodyMessage::Delete { id: m }.into())
+            .await
+            .unwrap();
+        let state = runtime.state.read().await;
+        assert!(!state.patterns.contains_key(&p));
+        assert!(!state.melodies.contains_key(&m));
+    }
+
+    #[tokio::test]
+    async fn native_edit_ack_preserves_validation_errors_without_partial_edits() {
+        use crate::traits::{MelodyConfig, PatternConfig};
+        let mut runtime = Runtime::new(MockBackend);
+        disable_test_midi_threads(&mut runtime);
+        let p = crate::types::PatternId::new(7);
+        let m = crate::types::MelodyId::new(8);
+        process_edit_ack(
+            &mut runtime,
+            PatternMessage::Create {
+                id: p,
+                config: PatternConfig::without_voice("p", Beat::from_f64(4.0)),
+                owner: crate::state::PatternOwner::Script,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+        process_edit_ack(
+            &mut runtime,
+            MelodyMessage::Create {
+                id: m,
+                config: MelodyConfig::without_voice("m", Beat::from_f64(4.0)),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+        let operations: [Message; 3] = [
+            PatternMessage::Edit {
+                id: p,
+                steps: None,
+                pattern_string: None,
+                length: Some(Beat::ZERO),
+                params: ParamMap::new(),
+            }
+            .into(),
+            PatternMessage::Replace {
+                id: p,
+                config: PatternConfig::without_voice("invalid", Beat::ZERO),
+            }
+            .into(),
+            MelodyMessage::Edit {
+                id: m,
+                notes: None,
+                length: Some(Beat::ZERO),
+                params: ParamMap::new(),
+            }
+            .into(),
+        ];
+        for operation in operations {
+            assert!(process_edit_ack(&mut runtime, operation).await.is_err());
+            let state = runtime.state.read().await;
+            assert_eq!(state.patterns[&p].content.length, Beat::from_f64(4.0));
+            assert_eq!(state.patterns[&p].content.name, "p");
+            assert_eq!(state.melodies[&m].content.length, Beat::from_f64(4.0));
+        }
+    }
+
+    #[tokio::test]
+    async fn native_edit_ack_rejects_nesting_and_completes_every_waiter() {
+        use futures::FutureExt;
+        for operation in [
+            Message::Pattern(PatternMessage::Delete {
+                id: crate::types::PatternId::new(7),
+            }),
+            Message::Melody(MelodyMessage::Delete {
+                id: crate::types::MelodyId::new(8),
+            }),
+        ] {
+            let mut runtime = Runtime::new(MockBackend);
+            disable_test_midi_threads(&mut runtime);
+            let (inner, inner_received) = edit_ack_message(operation);
+            let (middle, middle_received) = edit_ack_message(inner);
+            let (outer, outer_received) = edit_ack_message(middle);
+            runtime.send(outer).await.unwrap();
+            runtime.tick().await;
+            for received in [inner_received, middle_received, outer_received] {
+                let result = received
+                    .now_or_never()
+                    .expect("nested waiter must not be stranded")
+                    .unwrap();
+                assert!(
+                    matches!(result, Err(Error::InvalidConfig(message)) if message.contains("nested") && message.contains("acknowledgement"))
+                );
+            }
+            assert!(matches!(
+                runtime.handle().mutation_status().live_state,
+                LiveState::Clean
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn native_edit_ack_queue_full_and_closed_do_not_notify_success() {
+        use futures::FutureExt;
+        for melody in [false, true] {
+            let mut runtime = Runtime::new_with_channel_capacity(MockBackend, 1);
+            disable_test_midi_threads(&mut runtime);
+            let operation = || {
+                if melody {
+                    MelodyMessage::Stop {
+                        id: crate::types::MelodyId::new(8),
+                    }
+                    .into()
+                } else {
+                    PatternMessage::Stop {
+                        id: crate::types::PatternId::new(7),
+                    }
+                    .into()
+                }
+            };
+            let handle = runtime.handle();
+            handle.try_send(TransportMessage::Start.into()).unwrap();
+            let accepted = handle.mutation_status().accepted_through;
+            let (message, received) = edit_ack_message(operation());
+            assert!(matches!(handle.try_send(message), Err(Error::ChannelFull)));
+            assert_eq!(handle.mutation_status().accepted_through, accepted);
+            assert!(received.now_or_never().unwrap().is_err());
+            runtime.tick().await;
+            let (message, received) = edit_ack_message(operation());
+            handle.send(message).await.unwrap();
+            drop(runtime);
+            assert!(received.now_or_never().unwrap().is_err());
+            let (message, received) = edit_ack_message(operation());
+            assert!(matches!(
+                handle.send(message).await,
+                Err(Error::ChannelClosed)
+            ));
+            assert!(received.now_or_never().unwrap().is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn native_edit_ack_queued_fence_reports_error_without_running_handlers() {
+        use futures::FutureExt;
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        disable_test_midi_threads(&mut runtime);
+        runtime
+            .backend
+            .fail_create_group
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        runtime
+            .send(
+                GroupMessage::Create {
+                    id: GroupId::new(1),
+                    name: "fails".into(),
+                    parent: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        let mut waiters = Vec::new();
+        for operation in [
+            Message::Pattern(PatternMessage::Create {
+                id: crate::types::PatternId::new(7),
+                config: crate::traits::PatternConfig::without_voice("p", Beat::from_f64(4.0)),
+                owner: crate::state::PatternOwner::Script,
+            }),
+            Message::Melody(MelodyMessage::Create {
+                id: crate::types::MelodyId::new(8),
+                config: crate::traits::MelodyConfig::without_voice("m", Beat::from_f64(4.0)),
+            }),
+        ] {
+            let (message, received) = edit_ack_message(operation);
+            runtime.send(message).await.unwrap();
+            waiters.push(received);
+        }
+        runtime.tick().await;
+        for received in waiters {
+            assert!(matches!(
+                received.now_or_never().unwrap().unwrap(),
+                Err(Error::RuntimeFenced(_))
+            ));
+        }
+        let state = runtime.state.read().await;
+        assert!(state.patterns.is_empty());
+        assert!(state.melodies.is_empty());
+    }
+
+    #[tokio::test]
+    async fn native_edit_ack_processing_success_does_not_claim_backend_success_or_rollback() {
+        use futures::FutureExt;
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        disable_test_midi_threads(&mut runtime);
+        let p = crate::types::PatternId::new(7);
+        process_edit_ack(
+            &mut runtime,
+            PatternMessage::Create {
+                id: p,
+                config: crate::traits::PatternConfig::without_voice("p", Beat::from_f64(4.0)),
+                owner: crate::state::PatternOwner::Script,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+        runtime
+            .backend
+            .sync_mode
+            .store(1, std::sync::atomic::Ordering::SeqCst);
+        process_edit_ack(
+            &mut runtime,
+            PatternMessage::Edit {
+                id: p,
+                steps: None,
+                pattern_string: None,
+                length: Some(Beat::from_f64(8.0)),
+                params: ParamMap::new(),
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+        let handle = runtime.handle();
+        let barrier = handle.sync_and_wait();
+        tokio::pin!(barrier);
+        assert!(barrier.as_mut().now_or_never().is_none());
+        runtime.tick().await;
+        assert!(matches!(barrier.await, Err(Error::Backend(_))));
+        assert_eq!(
+            runtime.state.read().await.patterns[&p].content.length,
+            Beat::from_f64(8.0)
+        );
+        assert!(matches!(
+            handle.mutation_status().live_state,
+            LiveState::Partial { fenced: true, .. }
+        ));
+    }
+
+    #[tokio::test]
+    async fn native_edit_ack_during_backend_wait_preserves_deferred_receipt_completion() {
+        use futures::FutureExt;
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        disable_test_midi_threads(&mut runtime);
+        runtime
+            .backend
+            .sync_mode
+            .store(3, std::sync::atomic::Ordering::SeqCst);
+        let handle = runtime.handle();
+        let barrier = handle.sync_and_wait();
+        tokio::pin!(barrier);
+        assert!(barrier.as_mut().now_or_never().is_none());
+        let (message, received) = edit_ack_message(
+            MelodyMessage::Create {
+                id: crate::types::MelodyId::new(8),
+                config: crate::traits::MelodyConfig::without_voice("m", Beat::from_f64(4.0)),
+            }
+            .into(),
+        );
+        let accepted = handle
+            .submit(message.clone(), handle.legacy_submission(&message).unwrap())
+            .await
+            .unwrap();
+        runtime.tick().await;
+        assert!(
+            received.now_or_never().unwrap().unwrap().is_ok(),
+            "real handler processing can complete during an earlier backend wait"
+        );
+        assert!(
+            !handle
+                .mutation_receipt(accepted.attempt_id)
+                .unwrap()
+                .state
+                .is_terminal(),
+            "the outer receipt still waits for its lower revision"
+        );
+        runtime.backend.sync_release.notify_one();
+        assert!(barrier.await.is_ok());
+        runtime.tick().await;
+        assert!(matches!(
+            handle.mutation_receipt(accepted.attempt_id).unwrap().state,
+            ReceiptState::Terminal(TerminalOutcome::Applied(_))
+        ));
+        assert_eq!(runtime.state.read().await.melodies.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn native_edit_ack_terminal_attempt_never_claims_processing_success() {
+        use futures::FutureExt;
+        let mut runtime = Runtime::new(MockBackend);
+        disable_test_midi_threads(&mut runtime);
+        let handle = runtime.handle();
+        let (message, received) = edit_ack_message(
+            PatternMessage::Create {
+                id: crate::types::PatternId::new(7),
+                config: crate::traits::PatternConfig::without_voice("p", Beat::from_f64(4.0)),
+                owner: crate::state::PatternOwner::Script,
+            }
+            .into(),
+        );
+        let accepted = handle
+            .submit(message.clone(), handle.legacy_submission(&message).unwrap())
+            .await
+            .unwrap();
+        assert!(matches!(
+            handle.ledger.cancel(accepted.attempt_id, SystemTime::now()),
+            crate::mutation::CancelResult::Receipt(_)
+        ));
+        runtime.tick().await;
+        assert!(matches!(
+            received.now_or_never().unwrap().unwrap(),
+            Err(Error::MutationLedger(_))
+        ));
+        assert!(runtime.state.read().await.patterns.is_empty());
     }
 
     #[tokio::test]

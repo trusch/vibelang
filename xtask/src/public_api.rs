@@ -281,7 +281,7 @@ const NATIVE_AUTHORITY_SHA256: &str =
 const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
     (
         "xtask/src/public_api.rs",
-        "af069de6ef7f2b472f6bdb68aa4653e54345238f04ef606d00213c6b8d87b5b5",
+        "ccacd28af0779c0232f61164ee2ee3e6423a5786928939a26427dfbf833cf414",
     ),
     (
         "xtask/src/public_artifacts.rs",
@@ -348,6 +348,17 @@ const HTTP_TEST_FIXTURE_SOURCE_REPAIRS: &[(&str, &str)] = &[
     (
         "crates/vibelang-http/src/ui_contract_tests.rs",
         "7c7b0833361fc5691a3f9faf4277cbcf7b9f28becaad5c08e7adfedf6a6e0774",
+    ),
+];
+
+const NATIVE_EDIT_ACK_SOURCE_REPAIRS: &[(&str, &str)] = &[
+    (
+        "crates/vibelang-core/src/message.rs",
+        "cc3a3c6210e15c9aadbd86f372667435aab361eca08ea3aac51b90fc79eab67b",
+    ),
+    (
+        "crates/vibelang-core/src/runtime.rs",
+        "84107e9f13a0b76e4408523ef736bb821b88268e927dc8535597dc1d0ee870c0",
     ),
 ];
 
@@ -483,6 +494,7 @@ fn current_native_authority(root: &Path) -> Result<NativeAuthority, String> {
         .chain(std::iter::once(&HTTP_AUDIT_SOURCE_REPAIR))
         .chain(std::iter::once(&NATIVE_FADE_SOURCE_REPAIR))
         .chain(HTTP_TEST_FIXTURE_SOURCE_REPAIRS)
+        .chain(NATIVE_EDIT_ACK_SOURCE_REPAIRS)
     {
         let expected = authority
             .source_files
@@ -6699,6 +6711,8 @@ mod native_compatibility_tests {
         assert_eq!(
             changed,
             [
+                "crates/vibelang-core/src/message.rs",
+                "crates/vibelang-core/src/runtime.rs",
                 "crates/vibelang-http/src/edit_tests.rs",
                 "crates/vibelang-http/src/fade_receipt_tests.rs",
                 "crates/vibelang-http/src/group_control_tests.rs",
@@ -6779,6 +6793,108 @@ mod native_compatibility_tests {
             &serde_json::to_vec(&historical_receipt).unwrap()
         )
         .is_err());
+    }
+
+    #[test]
+    fn native_edit_ack_repair_authenticates_exact_source_and_rejects_stale_receipts() {
+        let directory = ugen_projection_fixture();
+        prepare_ugen_projections(&directory, false).unwrap();
+        let authority = native_authority(&directory).unwrap();
+        let historical = reviewed_native_authority(&directory).unwrap();
+        let previous = [
+            (
+                "crates/vibelang-core/src/message.rs",
+                concat!(
+                    "b4451be69b6503f41bad2544478e7574",
+                    "48133a4b5bce98a5f0423623c7f989e4"
+                ),
+            ),
+            (
+                "crates/vibelang-core/src/runtime.rs",
+                concat!(
+                    "f24b4e99ccb850d922522139b9cd8a21",
+                    "b619e6a586e04db764902f417263180b"
+                ),
+            ),
+            (
+                "xtask/src/public_api.rs",
+                concat!(
+                    "af069de6ef7f2b472f6bdb68aa4653e5",
+                    "4345238f04ef606d00213c6b8d87b5b5"
+                ),
+            ),
+        ];
+        let mut previous_inventory = authority.source_files.clone();
+        for (path, old_digest) in previous {
+            assert_ne!(authority.source_files[path], old_digest, "{path}");
+            let mut stale = current_native_authority(&directory).unwrap();
+            stale.source_files.insert(path.into(), old_digest.into());
+            assert!(authenticate_source(&directory, &stale)
+                .unwrap_err()
+                .contains(path));
+            previous_inventory.insert(path.into(), old_digest.into());
+            let file = directory.join(path);
+            let bytes = fs::read(&file).unwrap();
+            let mut tampered = bytes.clone();
+            tampered.extend_from_slice(b"\n// unreviewed native edit acknowledgement drift\n");
+            fs::write(&file, tampered).unwrap();
+            assert!(authenticate_source(&directory, &authority)
+                .unwrap_err()
+                .contains(path));
+            fs::write(file, bytes).unwrap();
+        }
+        for (path, _) in NATIVE_EDIT_ACK_SOURCE_REPAIRS {
+            let mut historical_pin = current_native_authority(&directory).unwrap();
+            historical_pin
+                .source_files
+                .insert((*path).into(), historical.source_files[*path].clone());
+            assert!(authenticate_source(&directory, &historical_pin)
+                .unwrap_err()
+                .contains(*path));
+        }
+        let unrelated = "crates/vibelang-core/Cargo.toml";
+        let file = directory.join(unrelated);
+        let bytes = fs::read(&file).unwrap();
+        let mut tampered = bytes.clone();
+        tampered.extend_from_slice(b"\n# unrelated native feature drift\n");
+        fs::write(&file, tampered).unwrap();
+        assert!(authenticate_source(&directory, &authority)
+            .unwrap_err()
+            .contains(unrelated));
+        fs::write(file, bytes).unwrap();
+        authenticate_source(&directory, &authority).unwrap();
+        let content = b"native edit acknowledgement source identity";
+        let receipt = current_provenance(&directory, CURRENT_MANIFEST_PATH, content).unwrap();
+        validate_current_receipt(
+            &directory,
+            CURRENT_MANIFEST_PATH,
+            content,
+            &serde_json::to_vec(&receipt).unwrap(),
+        )
+        .unwrap();
+        let mut stale = receipt;
+        stale.source_inventory_sha256 =
+            vibelang_api_manifest::canonical::canonical_sha256_hex(&previous_inventory).unwrap();
+        assert!(validate_current_receipt(
+            &directory,
+            CURRENT_MANIFEST_PATH,
+            content,
+            &serde_json::to_vec(&stale).unwrap()
+        )
+        .is_err());
+        assert_eq!(authority.source_checkpoint, historical.source_checkpoint);
+        assert_eq!(authority.source_tree, historical.source_tree);
+        assert_eq!(authority.review_sha256, historical.review_sha256);
+        assert_eq!(authority.ledger_sha256, historical.ledger_sha256);
+        assert_eq!(
+            authority.source_files.len(),
+            historical.source_files.len() + 25
+        );
+        assert_eq!(
+            reviewed_native_authority(&directory).unwrap().source_files,
+            historical.source_files
+        );
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

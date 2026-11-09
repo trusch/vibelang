@@ -710,7 +710,7 @@ pub enum Message {
     Midi(MidiMessage),
 }
 
-/// How one of the 74 v1 runtime message variants participates in mutation
+/// How a runtime message variant participates in mutation
 /// receipt processing.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MessageClass {
@@ -728,7 +728,7 @@ pub enum MessageClass {
 /// constructed messages, so adding, removing, or silently reclassifying an
 /// enum variant requires an explicit contract update.
 #[cfg(all(not(target_arch = "wasm32"), feature = "midi"))]
-pub const NATIVE_DEFAULT_MESSAGE_CLASSIFICATION: [(&str, MessageClass); 75] = [
+pub const NATIVE_DEFAULT_MESSAGE_CLASSIFICATION: [(&str, MessageClass); 85] = [
     ("Transport::SetTempo", MessageClass::ReceiptBearingMutation),
     (
         "Transport::SetTimeSignature",
@@ -737,6 +737,7 @@ pub const NATIVE_DEFAULT_MESSAGE_CLASSIFICATION: [(&str, MessageClass); 75] = [
     ("Transport::Seek", MessageClass::ReceiptBearingMutation),
     ("Transport::Start", MessageClass::ReceiptBearingMutation),
     ("Transport::Stop", MessageClass::ReceiptBearingMutation),
+    ("Transport::SetLink", MessageClass::ReceiptBearingMutation),
     ("SynthDef::Load", MessageClass::ReceiptBearingMutation),
     ("Sample::Load", MessageClass::ReceiptBearingMutation),
     ("Sample::Free", MessageClass::ReceiptBearingMutation),
@@ -767,16 +768,34 @@ pub const NATIVE_DEFAULT_MESSAGE_CLASSIFICATION: [(&str, MessageClass); 75] = [
     ("Voice::NoteOff", MessageClass::ReceiptBearingMutation),
     ("Voice::Mute", MessageClass::ReceiptBearingMutation),
     ("Voice::SetParam", MessageClass::ReceiptBearingMutation),
+    ("Voice::SetParamAt", MessageClass::ReceiptBearingMutation),
+    ("Voice::NoteOnOwned", MessageClass::ReceiptBearingMutation),
+    ("Voice::NoteOffOwned", MessageClass::ReceiptBearingMutation),
+    (
+        "Voice::DrainMidiInput",
+        MessageClass::ReceiptBearingMutation,
+    ),
     ("Pattern::Create", MessageClass::ReceiptBearingMutation),
     ("Pattern::Delete", MessageClass::ReceiptBearingMutation),
     ("Pattern::Start", MessageClass::ReceiptBearingMutation),
     ("Pattern::StartOnGrid", MessageClass::ReceiptBearingMutation),
     ("Pattern::Stop", MessageClass::ReceiptBearingMutation),
+    ("Pattern::Replace", MessageClass::ReceiptBearingMutation),
+    ("Pattern::Edit", MessageClass::ReceiptBearingMutation),
+    (
+        "Pattern::ApplyAndNotify",
+        MessageClass::ReceiptBearingMutation,
+    ),
     ("Pattern::SetParam", MessageClass::ReceiptBearingMutation),
     ("Melody::Create", MessageClass::ReceiptBearingMutation),
     ("Melody::Delete", MessageClass::ReceiptBearingMutation),
     ("Melody::Start", MessageClass::ReceiptBearingMutation),
     ("Melody::Stop", MessageClass::ReceiptBearingMutation),
+    ("Melody::Edit", MessageClass::ReceiptBearingMutation),
+    (
+        "Melody::ApplyAndNotify",
+        MessageClass::ReceiptBearingMutation,
+    ),
     ("Sequence::Create", MessageClass::ReceiptBearingMutation),
     ("Sequence::Delete", MessageClass::ReceiptBearingMutation),
     ("Sequence::Start", MessageClass::ReceiptBearingMutation),
@@ -835,8 +854,8 @@ pub const NATIVE_DEFAULT_MESSAGE_CLASSIFICATION: [(&str, MessageClass); 75] = [
 
 /// A runtime message paired with the mutation identity that admitted it.
 ///
-/// Keeping the envelope outside [`Message`] preserves the exact 74-variant v1
-/// message denominator and all existing message construction call sites while
+/// Keeping the envelope outside [`Message`] preserves existing message
+/// construction call sites while
 /// making context loss at queue, staging, completion, and sync boundaries
 /// impossible inside the runtime.
 #[derive(Clone, Debug)]
@@ -1008,6 +1027,31 @@ impl Message {
         }
     }
 
+    /// Complete operation-local waiters, including every invalid nested wrapper.
+    pub(crate) fn notify_processing(&self, result: &crate::Result<()>) {
+        match self {
+            Message::Pattern(message) => {
+                let mut current = message;
+                while let PatternMessage::ApplyAndNotify { message, notify } = current {
+                    if let Some(sender) = notify.lock().unwrap().take() {
+                        let _ = sender.send(result.clone());
+                    }
+                    current = message;
+                }
+            }
+            Message::Melody(message) => {
+                let mut current = message;
+                while let MelodyMessage::ApplyAndNotify { message, notify } = current {
+                    if let Some(sender) = notify.lock().unwrap().take() {
+                        let _ = sender.send(result.clone());
+                    }
+                    current = message;
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Canonical mutation domain for receipt construction.
     #[must_use]
     pub const fn domain(&self) -> crate::mutation::MessageDomain {
@@ -1172,10 +1216,113 @@ mod tests {
                 MessageClass::Internal => internal += 1,
             }
         }
-        assert_eq!(names.len(), 75);
-        assert_eq!(receipt_bearing, 71);
+        assert_eq!(names.len(), 85);
+        assert_eq!(receipt_bearing, 81);
         assert_eq!(linked, 3);
         assert_eq!(internal, 1);
+    }
+
+    #[cfg(all(not(target_arch = "wasm32"), feature = "midi"))]
+    #[test]
+    fn native_default_classification_covers_every_declared_variant() {
+        // The exhaustive type_name match is an independent inventory of enum variants.
+        let source = include_str!("message.rs");
+        let start = source.find("pub fn type_name(&self)").unwrap();
+        let end = source[start..]
+            .find("/// Canonical receipt classification")
+            .unwrap();
+        let declared: std::collections::BTreeSet<_> = source[start..start + end]
+            .split('"')
+            .enumerate()
+            .filter_map(|(index, name)| (index % 2 == 1).then_some(name))
+            .collect();
+        let classified: std::collections::BTreeSet<_> = NATIVE_DEFAULT_MESSAGE_CLASSIFICATION
+            .iter()
+            .map(|(name, _)| *name)
+            .collect();
+        assert_eq!(classified, declared);
+    }
+
+    #[test]
+    fn native_edit_ack_and_adjacent_messages_preserve_fallback_classification() {
+        let (pattern_notify, _) = crate::compat::oneshot();
+        let (melody_notify, _) = crate::compat::oneshot();
+        let mut messages: Vec<Message> = vec![
+            TransportMessage::SetLink {
+                enabled: false,
+                quantum: Some(4.0),
+            }
+            .into(),
+            VoiceMessage::SetParamAt {
+                id: VoiceId::new(1),
+                param: "amp".into(),
+                value: 0.5,
+                at: None,
+            }
+            .into(),
+            PatternMessage::Replace {
+                id: PatternId::new(1),
+                config: PatternConfig::without_voice("p", Beat::from_f64(4.0)),
+            }
+            .into(),
+            PatternMessage::Edit {
+                id: PatternId::new(1),
+                steps: None,
+                pattern_string: None,
+                length: Some(Beat::from_f64(8.0)),
+                params: ParamMap::new(),
+            }
+            .into(),
+            PatternMessage::ApplyAndNotify {
+                message: Box::new(PatternMessage::Stop {
+                    id: PatternId::new(1),
+                }),
+                notify: std::sync::Arc::new(std::sync::Mutex::new(Some(pattern_notify))),
+            }
+            .into(),
+            MelodyMessage::Edit {
+                id: MelodyId::new(1),
+                notes: None,
+                length: Some(Beat::from_f64(8.0)),
+                params: ParamMap::new(),
+            }
+            .into(),
+            MelodyMessage::ApplyAndNotify {
+                message: Box::new(MelodyMessage::Stop {
+                    id: MelodyId::new(1),
+                }),
+                notify: std::sync::Arc::new(std::sync::Mutex::new(Some(melody_notify))),
+            }
+            .into(),
+        ];
+        #[cfg(feature = "midi")]
+        messages.extend([
+            VoiceMessage::NoteOnOwned {
+                voice: VoiceId::new(1),
+                note: 60,
+                velocity: 0.5,
+                owner: NoteOwner::Anonymous,
+            }
+            .into(),
+            VoiceMessage::NoteOffOwned {
+                voice: VoiceId::new(1),
+                note: 60,
+                owner: NoteOwner::Anonymous,
+            }
+            .into(),
+            VoiceMessage::DrainMidiInput {
+                device_id: MidiDeviceId::new(1),
+            }
+            .into(),
+        ]);
+        for message in messages {
+            assert_eq!(
+                message.class(),
+                MessageClass::ReceiptBearingMutation,
+                "{}",
+                message.type_name()
+            );
+        }
     }
 
     #[test]
