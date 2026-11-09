@@ -5038,13 +5038,22 @@ pub(crate) mod test_support {
 
     pub(crate) fn app_state(security: HttpSecurityMode) -> (Runtime<NoopBackend>, Arc<AppState>) {
         let runtime = Runtime::new(NoopBackend);
+        let state = app_state_for_runtime(&runtime, None, security);
+        (runtime, state)
+    }
+
+    pub(crate) fn app_state_for_runtime<B: Backend>(
+        runtime: &Runtime<B>,
+        eval_tx: Option<EvalSender>,
+        security: HttpSecurityMode,
+    ) -> Arc<AppState> {
         let (ws_tx, _) = broadcast::channel(16);
         let status = runtime.handle().mutation_status();
-        let state = Arc::new(AppState {
+        Arc::new(AppState {
             handle: runtime.handle(),
             state: Arc::clone(runtime.state()),
             ws_tx,
-            eval_tx: None,
+            eval_tx,
             receipt_broadcast_cursor: Arc::new(Mutex::new(ReceiptBroadcastCursor {
                 runtime_epoch: status.runtime_epoch,
                 event_sequence: status.event_sequence,
@@ -5056,8 +5065,7 @@ pub(crate) mod test_support {
                 })
                 .unwrap(),
             ),
-        });
-        (runtime, state)
+        })
     }
 
     pub(crate) fn insecure_remote_mode() -> HttpSecurityMode {

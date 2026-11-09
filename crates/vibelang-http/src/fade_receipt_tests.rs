@@ -4,7 +4,6 @@ use super::{
     create_router,
     edit_tests::EditBackend,
     named_schema_tests::{send, send_with_type},
-    AppState,
 };
 use async_trait::async_trait;
 use axum::{
@@ -216,13 +215,11 @@ async fn fixture() -> (TestRuntime, Router, usize) {
             .len(),
         1
     );
-    let (ws_tx, _) = tokio::sync::broadcast::channel(8);
-    let app = create_router(Arc::new(AppState {
-        handle: runtime.handle(),
-        state: runtime.state().clone(),
-        ws_tx,
-        eval_tx: None,
-    }));
+    let app = create_router(crate::test_support::app_state_for_runtime(
+        &runtime,
+        None,
+        crate::HttpSecurityMode::loopback_local(),
+    ));
     let capacity = fill(&runtime);
     assert!(capacity > 6);
     runtime.tick().await;

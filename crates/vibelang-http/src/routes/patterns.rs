@@ -74,6 +74,19 @@ pub(super) fn immediate_timing(quantize_beats: Option<f64>) -> Result<(), ApiErr
     Ok(())
 }
 
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::*;
+
+    pub(crate) fn checked_beat(value: f64, field: &str, positive: bool) -> Result<Beat, ApiError> {
+        super::checked_beat(value, field, positive)
+    }
+
+    pub(crate) fn checked_params(params: &ParamMap) -> Result<(), ApiError> {
+        super::checked_params(params)
+    }
+}
+
 fn runtime_error(error: Error) -> ApiError {
     fn status(error: &Error) -> StatusCode {
         match error {

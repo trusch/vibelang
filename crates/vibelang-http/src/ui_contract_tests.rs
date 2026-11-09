@@ -1,7 +1,7 @@
 //! Real exported editor/client methods -> production router -> core processing.
 //! The Node fetch adapter only transports bytes; it never fabricates HTTP success.
 
-use super::{create_router, edit_tests, AppState};
+use super::{create_router, edit_tests};
 use axum::{
     body::{to_bytes, Body},
     http::{Request, StatusCode},
@@ -9,7 +9,7 @@ use axum::{
 };
 use futures::FutureExt;
 use serde_json::{json, Value};
-use std::{path::PathBuf, process::Stdio, sync::atomic::Ordering, sync::Arc, time::Duration};
+use std::{path::PathBuf, process::Stdio, sync::atomic::Ordering, time::Duration};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tower::ServiceExt;
 use vibelang_core::{
@@ -21,13 +21,11 @@ use vibelang_core::{
 type TestRuntime = Runtime<edit_tests::EditBackend>;
 
 fn app(runtime: &TestRuntime) -> Router {
-    let (ws_tx, _) = tokio::sync::broadcast::channel(8);
-    create_router(Arc::new(AppState {
-        handle: runtime.handle(),
-        state: runtime.state().clone(),
-        ws_tx,
-        eval_tx: None,
-    }))
+    create_router(crate::test_support::app_state_for_runtime(
+        runtime,
+        None,
+        crate::HttpSecurityMode::loopback_local(),
+    ))
 }
 
 async fn exchange(runtime: &mut Option<TestRuntime>, app: &Router, wire: &Value) -> Value {
@@ -187,9 +185,14 @@ async fn client_scenario(scenario: &str) {
                                 Beat::from_f64(3.25)
                             );
                         } else {
+                            let melody = &state.melodies[&MelodyId::new(8)];
+                            let scheduled_until =
+                                Beat::from_f64(3.25) + Beat::from_f64(50.0 * state.tempo / 60000.0);
+                            assert!(melody.playing);
+                            assert_eq!(melody.scheduled_until, Some(scheduled_until));
                             assert_eq!(
-                                state.melodies[&MelodyId::new(8)].start_beat,
-                                Beat::from_f64(3.25)
+                                melody.loop_position,
+                                scheduled_until % melody.content.length
                             );
                         }
                     }

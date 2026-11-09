@@ -1,4 +1,4 @@
-use super::{create_router, edit_tests, AppState, EvalJob, EvalResult};
+use super::{create_router, edit_tests, EvalJob, EvalResult};
 use axum::{
     body::{to_bytes, Body},
     http::{Request, StatusCode},
@@ -6,7 +6,7 @@ use axum::{
 };
 use futures::FutureExt;
 use serde_json::{json, Value};
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 use tower::ServiceExt;
 use vibelang_core::{
     traits::{FadeCurve, SequenceConfig},
@@ -22,13 +22,11 @@ pub(super) struct Reply {
 }
 
 fn app(runtime: &TestRuntime, eval_tx: Option<super::EvalSender>) -> Router {
-    let (ws_tx, _) = tokio::sync::broadcast::channel(8);
-    create_router(Arc::new(AppState {
-        handle: runtime.handle(),
-        state: runtime.state().clone(),
-        ws_tx,
+    create_router(crate::test_support::app_state_for_runtime(
+        runtime,
         eval_tx,
-    }))
+        crate::HttpSecurityMode::loopback_local(),
+    ))
 }
 
 pub(super) async fn fixture() -> (TestRuntime, Router) {
@@ -885,19 +883,30 @@ async fn eval_named_objects_preserve_the_real_job_and_result_boundary() {
         .try_recv()
         .expect("proper object reached real eval channel");
     assert_eq!(job.code, r#"throw("no");"#);
+    let receipt = runtime
+        .handle()
+        .finish_attempt_failure(
+            job.attempt,
+            vibelang_core::mutation::FailurePhase::Evaluate,
+            "script_evaluation_failed",
+            "evaluation failed",
+        )
+        .unwrap();
     assert!(job
         .response_tx
         .send(EvalResult {
             success: false,
             result: None,
             error: Some("evaluation failed".into()),
+            receipt: Some(receipt.clone()),
         })
         .is_ok());
     let reply = decode(future.await.unwrap()).await;
     assert_eq!(reply.status, StatusCode::BAD_REQUEST);
     assert_eq!(
         reply.body,
-        json!({"success":false,"result":null,"error":"evaluation failed"})
+        json!({"success":false,"legacy_success_scope":"evaluation_only",
+            "result":null,"error":"evaluation failed","receipt":receipt})
     );
     assert_empty_queue(&mut runtime, capacity).await;
 }

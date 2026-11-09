@@ -2,7 +2,7 @@
 //! controlled through Backend::current_time; the paused transport's public
 //! State beat selects scheduler windows without changing production clocks.
 
-use super::{create_router, edit_tests::EditBackend, named_schema_tests::send, AppState};
+use super::{create_router, edit_tests::EditBackend, named_schema_tests::send};
 use async_trait::async_trait;
 use axum::{http::StatusCode, Router};
 use futures::FutureExt;
@@ -267,13 +267,11 @@ async fn fixture() -> (TestRuntime, Router) {
         .unwrap();
     runtime.tick().await;
     assert_eq!(runtime.state().read().await.tempo, 120.0);
-    let (ws_tx, _) = tokio::sync::broadcast::channel(8);
-    let app = create_router(Arc::new(AppState {
-        handle: runtime.handle(),
-        state: runtime.state().clone(),
-        ws_tx,
-        eval_tx: None,
-    }));
+    let app = create_router(crate::test_support::app_state_for_runtime(
+        &runtime,
+        None,
+        crate::HttpSecurityMode::loopback_local(),
+    ));
     runtime.backend().synths.lock().unwrap().clear();
     runtime.backend().writes.lock().unwrap().clear();
     (runtime, app)
@@ -648,7 +646,7 @@ async fn cancel_before_first_application_keeps_original_content_and_a_later_omit
 #[cfg(feature = "midi")]
 mod midi {
     use super::*;
-    use vibelang_core::{MelodyMessage, MidiDeviceId, MidiMessage, MidiOutputPort};
+    use vibelang_core::{message::MidiMessage, MelodyMessage, MidiDeviceId, MidiOutputPort};
 
     struct Port(Arc<Mutex<Vec<Vec<u8>>>>);
     impl MidiOutputPort for Port {

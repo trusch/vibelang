@@ -2,7 +2,7 @@
 //! Backend time controls ordinary fades only; melody collection keeps its real
 //! Instant/50ms lookahead and the paused transport selects public State beats.
 
-use crate::{create_router, AppState};
+use crate::create_router;
 use async_trait::async_trait;
 use axum::{
     body::{to_bytes, Body},
@@ -355,13 +355,11 @@ async fn fixture() -> (TestRuntime, Router) {
             .len(),
         1
     );
-    let (ws_tx, _) = tokio::sync::broadcast::channel(8);
-    let app = create_router(Arc::new(AppState {
-        handle: runtime.handle(),
-        state: runtime.state().clone(),
-        ws_tx,
-        eval_tx: None,
-    }));
+    let app = create_router(crate::test_support::app_state_for_runtime(
+        &runtime,
+        None,
+        crate::HttpSecurityMode::loopback_local(),
+    ));
     *runtime.backend().transcript.lock().unwrap() = Transcript::default();
     (runtime, app)
 }

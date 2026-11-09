@@ -445,9 +445,9 @@ mod tests {
         let handle = state.handle.clone();
         let request = tokio::spawn(eval_code(
             State(state),
-            Json(EvalRequest {
+            Json(JsonObject(EvalRequest {
                 code: "set_tempo(145);".into(),
-            }),
+            })),
         ));
         let EvalJob {
             attempt,
@@ -491,9 +491,9 @@ mod tests {
         let handle = state.handle.clone();
         let request = tokio::spawn(eval_code(
             State(state),
-            Json(EvalRequest {
+            Json(JsonObject(EvalRequest {
                 code: "let = ;".into(),
-            }),
+            })),
         ));
         let EvalJob {
             attempt,
@@ -538,9 +538,9 @@ mod tests {
         let handle = state.handle.clone();
         let request = tokio::spawn(eval_code(
             State(state),
-            Json(EvalRequest {
+            Json(JsonObject(EvalRequest {
                 code: "write_file(\"out\", \"data\"); throw \"stop\";".into(),
-            }),
+            })),
         ));
         let EvalJob {
             mut attempt,
@@ -600,9 +600,9 @@ mod tests {
         let handle = state.handle.clone();
         let request = tokio::spawn(eval_code(
             State(state),
-            Json(EvalRequest {
+            Json(JsonObject(EvalRequest {
                 code: "let = ;".into(),
-            }),
+            })),
         ));
         let EvalJob {
             attempt,
@@ -651,9 +651,9 @@ mod tests {
 
         let (status, Json(response)) = eval_code(
             State(state),
-            Json(EvalRequest {
+            Json(JsonObject(EvalRequest {
                 code: "set_tempo(120);".into(),
-            }),
+            })),
         )
         .await;
 

@@ -4,7 +4,6 @@ use super::{
     create_router,
     edit_tests::EditBackend,
     named_schema_tests::{send, snapshot},
-    AppState,
 };
 use async_trait::async_trait;
 use axum::{http::StatusCode, Router};
@@ -186,13 +185,11 @@ pub(super) async fn fixture(reverse: bool) -> (GroupRuntime, Router) {
         .groups
         .values()
         .all(|g| g.link_synth_node_id.is_some()));
-    let (ws_tx, _) = tokio::sync::broadcast::channel(8);
-    let app = create_router(Arc::new(AppState {
-        handle: runtime.handle(),
-        state: runtime.state().clone(),
-        ws_tx,
-        eval_tx: None,
-    }));
+    let app = create_router(crate::test_support::app_state_for_runtime(
+        &runtime,
+        None,
+        crate::HttpSecurityMode::loopback_local(),
+    ));
     runtime.backend().clear();
     (runtime, app)
 }

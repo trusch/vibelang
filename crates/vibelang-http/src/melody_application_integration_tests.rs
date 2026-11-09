@@ -4,7 +4,7 @@
 
 #![cfg(not(target_arch = "wasm32"))]
 
-use super::{create_router, AppState};
+use super::create_router;
 use async_trait::async_trait;
 use axum::{body::Body, http::Request, http::StatusCode, Router};
 use futures::FutureExt;
@@ -319,13 +319,11 @@ async fn fixture(first: Option<f32>, default: Option<f32>) -> (Engine, Router, A
     assert!(!state.playing);
     let original = state.melodies[&M].content.clone();
     drop(state);
-    let (ws_tx, _) = tokio::sync::broadcast::channel(16);
-    let app = create_router(Arc::new(AppState {
-        handle: runtime.handle(),
-        state: runtime.state().clone(),
-        ws_tx,
-        eval_tx: None,
-    }));
+    let app = create_router(crate::test_support::app_state_for_runtime(
+        &runtime,
+        None,
+        crate::HttpSecurityMode::loopback_local(),
+    ));
     assert!(runtime.backend().notes().is_empty());
     (runtime, app, original)
 }
@@ -1168,7 +1166,7 @@ async fn ordinary_reload_pending_replacement_is_a_content_lifetime_boundary_afte
 #[cfg(feature = "midi")]
 mod midi {
     use super::*;
-    use vibelang_core::{MidiDeviceId, MidiMessage, MidiOutputPort};
+    use vibelang_core::{message::MidiMessage, MidiDeviceId, MidiOutputPort};
 
     struct Packet {
         bytes: Vec<u8>,

@@ -1,9 +1,6 @@
 //! Axum JSON -> real runtime queue/handlers -> own acknowledgement/backend barrier.
 
-use super::{
-    routes::{melodies, patterns},
-    AppState,
-};
+use super::routes::{melodies, patterns};
 use async_trait::async_trait;
 use axum::{
     body::{to_bytes, Body},
@@ -137,13 +134,11 @@ impl Backend for EditBackend {
 }
 
 fn router(runtime: &Runtime<EditBackend>) -> Router {
-    let (ws_tx, _) = tokio::sync::broadcast::channel(8);
-    let state = Arc::new(AppState {
-        handle: runtime.handle(),
-        state: runtime.state().clone(),
-        ws_tx,
-        eval_tx: None,
-    });
+    let state = crate::test_support::app_state_for_runtime(
+        runtime,
+        None,
+        crate::HttpSecurityMode::loopback_local(),
+    );
     Router::new()
         .route("/patterns", post(patterns::create_pattern))
         .route(
@@ -920,9 +915,13 @@ async fn acknowledgement_timeout_is_explicit_and_does_not_claim_rollback() {
 #[test]
 fn raw_floating_point_inputs_are_rejected_before_fixed_point_conversion() {
     for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -1.0, 1e300] {
-        assert!(patterns::checked_beat(value, "loop_beats", true).is_err());
+        assert!(patterns::test_support::checked_beat(value, "loop_beats", true).is_err());
     }
-    assert!(patterns::checked_params(&ParamMap::from([("amp".into(), f32::INFINITY)])).is_err());
+    assert!(patterns::test_support::checked_params(&ParamMap::from([(
+        "amp".into(),
+        f32::INFINITY
+    )]))
+    .is_err());
 }
 
 #[tokio::test]
