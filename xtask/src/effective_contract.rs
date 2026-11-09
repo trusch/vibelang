@@ -934,7 +934,8 @@ fn discover_wasm_declarations(
             method,
         ));
     }
-    let generated_types = read(root, WASM_TYPES_PATH)?;
+    let generated_types =
+        typescript_without_comments(&read(root, WASM_TYPES_PATH)?, WASM_TYPES_PATH)?;
     let generated_shapes = discover_generated_typescript_shapes(&generated_types, WASM_TYPES_PATH)?;
     let missing_shapes = missing_generated_typescript_shapes(&generated_types, &generated_shapes)?;
     if !missing_shapes.is_empty() {
@@ -978,6 +979,8 @@ fn discover_generated_typescript_shapes(
     source: &str,
     path: &str,
 ) -> Result<Vec<RawMechanicalDeclaration>, String> {
+    let uncommented = typescript_without_comments(source, path)?;
+    let source = uncommented.as_str();
     let mut declarations = Vec::new();
     let mut cursor = 0;
     while cursor < source.len() {
@@ -1052,6 +1055,61 @@ fn discover_generated_typescript_shapes(
         cursor = line_end.saturating_add(1);
     }
     Ok(declarations)
+}
+
+// Mask comments before declaration, member, statement and delimiter scanning.
+// Preserve offsets/newlines and quoted contents, including template literal types.
+fn typescript_without_comments(source: &str, path: &str) -> Result<String, String> {
+    let bytes = source.as_bytes();
+    let mut masked = bytes.to_vec();
+    let mut quote = None;
+    let mut escaped = false;
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if let Some(active_quote) = quote {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == active_quote {
+                quote = None;
+            }
+            index += 1;
+            continue;
+        }
+        if matches!(byte, b'\'' | b'"' | b'`') {
+            quote = Some(byte);
+            index += 1;
+            continue;
+        }
+        if byte == b'/' && matches!(bytes.get(index + 1), Some(b'/' | b'*')) {
+            let block = bytes[index + 1] == b'*';
+            let start = index;
+            index += 2;
+            if block {
+                while index + 1 < bytes.len() && &bytes[index..index + 2] != b"*/" {
+                    index += 1;
+                }
+                if index + 1 >= bytes.len() {
+                    return Err(format!("{path}: unterminated TypeScript block comment"));
+                }
+                index += 2;
+            } else {
+                while index < bytes.len() && !matches!(bytes[index], b'\r' | b'\n') {
+                    index += 1;
+                }
+            }
+            for byte in &mut masked[start..index] {
+                if !matches!(*byte, b'\r' | b'\n') {
+                    *byte = b' ';
+                }
+            }
+        } else {
+            index += 1;
+        }
+    }
+    Ok(String::from_utf8(masked).expect("comment masking preserves UTF-8"))
 }
 
 fn typescript_declaration_name(tail: &str) -> Option<String> {
@@ -8186,6 +8244,217 @@ mod tests {
             .unwrap()
             .join()
             .unwrap();
+    }
+
+    #[test]
+    fn typescript_comments_preserve_real_rendered_wasm_shape_census() {
+        let source = public_artifacts::render_wasm_types(&root()).unwrap();
+        assert!(source.contains(
+            "/** Evaluation and queue delivery only; application remains pending. */\n  success: boolean;"
+        ));
+        let discovered = discover_generated_typescript_shapes(&source, WASM_TYPES_PATH).unwrap();
+        let names = discovered
+            .iter()
+            .map(|declaration| (declaration.kind.as_str(), declaration.name.as_str()))
+            .collect::<BTreeSet<_>>();
+        assert_eq!(
+            names,
+            [
+                ("interface", "VibelangResult"),
+                ("interface", "VibelangSyntaxResult"),
+                ("interface", "VibelangCompiledSynthdef"),
+                ("interface", "VibelangError"),
+                ("interface", "VibelangBridge"),
+                ("interface", "InitOutput"),
+                ("type_alias", "InitInput"),
+                ("type_alias", "SyncInitInput"),
+                ("type_member", "VibelangResult.success"),
+                ("type_member", "VibelangResult.evaluated"),
+                ("type_member", "VibelangResult.delivery"),
+                ("type_member", "VibelangResult.application"),
+                ("type_member", "VibelangResult.error"),
+                ("type_member", "VibelangResult.groups"),
+                ("type_member", "VibelangResult.voices"),
+                ("type_member", "VibelangResult.patterns"),
+                ("type_member", "VibelangResult.melodies"),
+                ("type_member", "VibelangResult.tempo"),
+                ("type_member", "VibelangSyntaxResult.success"),
+                ("type_member", "VibelangSyntaxResult.error"),
+                ("type_member", "VibelangCompiledSynthdef.name"),
+                ("type_member", "VibelangCompiledSynthdef.data"),
+                ("type_member", "VibelangError.message"),
+                ("type_member", "VibelangError.name"),
+                ("type_member", "VibelangError.stack"),
+                ("type_member", "VibelangBridge.isReady"),
+                ("type_member", "VibelangBridge.loadSynthdef"),
+                ("type_member", "InitOutput.memory"),
+                ("type_member", "InitOutput.[exportName:string]"),
+            ]
+            .into_iter()
+            .collect()
+        );
+        assert!(missing_generated_typescript_shapes(&source, &discovered)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn typescript_comments_cannot_split_members_statements_or_balanced_bodies() {
+        let source = r#"
+/* leading documentation: ; } ] ) ' " ` é
+export interface CommentOnly { phantom: string; }
+*/
+/* inline leading ; } */ export interface Commented /* { ' " */ {
+  // punctuation ; } ] ) ' " ` /* and a CRLF follows
+  /** multiple lines ; } ] ) ' " `
+   * more punctuation ; { [ ( and unicode é
+   */
+  readonly /* inline ; } ' */ success: boolean;
+  value: /* inline ; } " */ { nested: [string, { end: number }]; };
+  call(input: { text: 'a;}' | "b;]"; fn: (arg: [number, string]) => void }): Promise<{ ok: boolean }>;
+  literal: 'https://example.test/ignored/*;}' | "escaped\";}//";
+  template: `literal\`;}// /* ${string}`;
+  [Symbol.dispose](): void; // trailing ; } " '
+}
+// export interface LineCommentOnly { phantom: string; }
+export type Alias /* = { ; ' */ = /* ; } ' */ {
+  /* prefix ; } ' */ payload: { nested: string; };
+  apply(value: [string, { ok: boolean }]): Promise<void>;
+};
+export type LiteralAlias = '/*;}' | "//;]" | `a;${string}`; // ; { '
+export interface Tail {
+  final: boolean; /* trailing ; { ' */
+}
+// final comment ; { ' " ` without a newline"#;
+        let source = source.replace("a CRLF follows\n", "a CRLF follows\r\n");
+        let discovered = discover_generated_typescript_shapes(&source, WASM_TYPES_PATH).unwrap();
+        let names = discovered
+            .iter()
+            .map(|declaration| (declaration.kind.as_str(), declaration.name.as_str()))
+            .collect::<BTreeSet<_>>();
+        assert_eq!(
+            names,
+            [
+                ("interface", "Commented"),
+                ("type_member", "Commented.success"),
+                ("type_member", "Commented.value"),
+                ("type_member", "Commented.call"),
+                ("type_member", "Commented.literal"),
+                ("type_member", "Commented.template"),
+                ("type_member", "Commented.[Symbol.dispose]"),
+                ("type_alias", "Alias"),
+                ("type_member", "Alias.payload"),
+                ("type_member", "Alias.apply"),
+                ("type_alias", "LiteralAlias"),
+                ("interface", "Tail"),
+                ("type_member", "Tail.final"),
+            ]
+            .into_iter()
+            .collect()
+        );
+    }
+
+    #[test]
+    fn typescript_comments_preserve_full_wasm_discovery_and_shim_audit() {
+        let directory = std::env::temp_dir().join(format!(
+            "vibelang-typescript-comments-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let source_path = "crates/vibelang-wasm/src/lib.rs";
+        for path in [source_path, WASM_TYPES_PATH] {
+            fs::create_dir_all(directory.join(path).parent().unwrap()).unwrap();
+        }
+        fs::copy(root().join(source_path), directory.join(source_path)).unwrap();
+        let rendered = public_artifacts::render_wasm_types(&directory).unwrap();
+        fs::write(directory.join(WASM_TYPES_PATH), &rendered).unwrap();
+        let mut original = Vec::new();
+        discover_wasm_declarations(&directory, &mut original).unwrap();
+        let commented = format!(
+            "/* ; }} ' \" `\nexport interface Phantom {{ phantom: string; }}\nexport function phantom(): void;\n*/\n// }} ; ' \" `\n{rendered}"
+        );
+        fs::write(directory.join(WASM_TYPES_PATH), commented).unwrap();
+        let mut discovered = Vec::new();
+        discover_wasm_declarations(&directory, &mut discovered).unwrap();
+        let names = |declarations: Vec<RawMechanicalDeclaration>| {
+            declarations
+                .into_iter()
+                .map(|declaration| (declaration.surface, declaration.kind, declaration.name))
+                .collect::<BTreeSet<_>>()
+        };
+        assert_eq!(names(discovered), names(original));
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn typescript_comment_repair_retains_independent_missing_renamed_and_extra_negatives() {
+        let source = public_artifacts::render_wasm_types(&root()).unwrap();
+        let discovered = discover_generated_typescript_shapes(&source, WASM_TYPES_PATH).unwrap();
+        for rename in [false, true] {
+            let mut changed = discovered.clone();
+            if rename {
+                changed
+                    .iter_mut()
+                    .find(|declaration| declaration.name == "VibelangResult.success")
+                    .unwrap()
+                    .name = "VibelangResult.succeeded".into();
+            } else {
+                changed.retain(|declaration| declaration.name != "VibelangResult.success");
+            }
+            assert_eq!(
+                missing_generated_typescript_shapes(&source, &changed).unwrap(),
+                ["wasm:type_member:VibelangResult.success"]
+            );
+        }
+        let extra_member = source.replacen(
+            "  success: boolean;",
+            "  success: boolean;\n  unreviewed: string;",
+            1,
+        );
+        assert_eq!(
+            missing_generated_typescript_shapes(&extra_member, &discovered).unwrap(),
+            ["wasm:type_member:VibelangResult.unreviewed"]
+        );
+        let extra_interface =
+            format!("{source}\nexport interface Unreviewed {{\n  unexpected: boolean;\n}}\n");
+        assert_eq!(
+            missing_generated_typescript_shapes(&extra_interface, &discovered).unwrap(),
+            [
+                "wasm:interface:Unreviewed",
+                "wasm:type_member:Unreviewed.unexpected"
+            ]
+        );
+    }
+
+    #[test]
+    fn typescript_comment_repair_rejects_unterminated_comments_and_invalid_exports() {
+        for (source, diagnostic) in [
+            ("export interface MissingBody", "has no body"),
+            (
+                "export interface MissingClose {\n value: string; // }",
+                "has no closing brace",
+            ),
+            ("export type MissingValue", "has no value"),
+            (
+                "export type MissingTerminator = 'quoted;}' /* ; */",
+                "has no terminator",
+            ),
+            (
+                "export interface Incomplete { /* } ;",
+                "unterminated TypeScript block comment",
+            ),
+            (
+                "/* export interface Hidden {}",
+                "unterminated TypeScript block comment",
+            ),
+        ] {
+            let error = discover_generated_typescript_shapes(source, WASM_TYPES_PATH).unwrap_err();
+            assert!(error.contains(WASM_TYPES_PATH), "{error}");
+            assert!(error.contains(diagnostic), "{source}: {error}");
+        }
     }
 
     #[test]

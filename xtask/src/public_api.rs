@@ -281,18 +281,18 @@ const NATIVE_AUTHORITY_SHA256: &str =
 const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
     (
         "xtask/src/public_api.rs",
-        "ffe045cfd83832953fcd158d9b7bb574e544ae4b0e7fd8396b634c7a692fe449",
+        "b19250a4a80952224094ba77f8f6733b9fb6eeb71092381d08e643e5d7daf207",
     ),
     (
         "xtask/src/public_artifacts.rs",
-        "515cd9334bb9d4e178c9e467df3a12e20513281e25055827a5b9a11fd3bf2a25",
+        "3c94baf4c2569e76a9728307863c4a425ca91e3688f7a4194f1d1f47af269979",
     ),
 ];
 
-// Exact HTTP audit repair; no historical or semantic source authority is advanced.
+// Exact HTTP and TypeScript audit repairs; historical and semantic authority stay intact.
 const HTTP_AUDIT_SOURCE_REPAIR: (&str, &str) = (
     "xtask/src/effective_contract.rs",
-    "1849aa26b3554ebb416a286a341daf140835949e5faf53897fe80bd769b81947",
+    "7fb0b493153c2c17be5605f84dc13a6764464b31564fd11ae978dacaae0dab7b",
 );
 
 const UGEN_PROJECTION_TOOL_SOURCE: (&str, &str) = (
@@ -6542,6 +6542,21 @@ mod native_compatibility_tests {
                 generate(&directory, false).unwrap();
                 crate::public_artifacts::generate(&directory, &help, false).unwrap();
                 crate::effective_contract::generate(&directory, false).unwrap();
+                let types_path = "crates/vibelang-wasm/types/index.d.ts";
+                let types = fs::read_to_string(directory.join(types_path)).unwrap();
+                assert!(types.contains(
+                    "/** Evaluation and queue delivery only; application remains pending. */\n  success: boolean;"
+                ));
+                let current: vibelang_api_manifest::v2::PublicApiManifestV2 =
+                    serde_json::from_str(
+                        &read_current(&directory, "api/public-api-manifest-current-v2.json").unwrap(),
+                    )
+                    .unwrap();
+                assert!(current.types.iter().any(|api_type| {
+                    api_type.metadata.source_anchors.iter().any(|anchor| {
+                        anchor.path == types_path && anchor.symbol == "VibelangResult::success"
+                    })
+                }));
                 let identity = native_authority(&directory).unwrap().source_files;
                 let paths = [
                     CURRENT_MANIFEST_PATH,
@@ -6744,6 +6759,63 @@ mod native_compatibility_tests {
             CURRENT_MANIFEST_PATH,
             content,
             &serde_json::to_vec(&stale).unwrap()
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn typescript_comment_repair_rejects_previous_pins_arbitrary_drift_and_stale_receipts() {
+        let root = root();
+        let mut authority = native_authority(&root).unwrap();
+        let previous_pins = [
+            (
+                "xtask/src/effective_contract.rs",
+                "1849aa26b3554ebb416a286a341daf140835949e5faf53897fe80bd769b81947",
+            ),
+            (
+                "xtask/src/public_api.rs",
+                concat!(
+                    "ffe045cfd83832953fcd158d9b7bb574e54",
+                    "4ae4b0e7fd8396b634c7a692fe449"
+                ),
+            ),
+            (
+                "xtask/src/public_artifacts.rs",
+                "515cd9334bb9d4e178c9e467df3a12e20513281e25055827a5b9a11fd3bf2a25",
+            ),
+        ];
+        let mut previous = authority.source_files.clone();
+        for (path, stale) in previous_pins {
+            let current = authority.source_files[path].clone();
+            assert_ne!(current, stale);
+            previous.insert(path.into(), stale.into());
+            for invalid in [stale, "unreviewed TypeScript scanner drift"] {
+                authority.source_files.insert(path.into(), invalid.into());
+                assert!(authenticate_source(&root, &authority)
+                    .unwrap_err()
+                    .contains(path));
+            }
+            authority.source_files.insert(path.into(), current);
+        }
+        let unrelated = "crates/vibelang-wasm/src/lib.rs";
+        let current = authority.source_files[unrelated].clone();
+        authority
+            .source_files
+            .insert(unrelated.into(), "unreviewed renderer source drift".into());
+        assert!(authenticate_source(&root, &authority)
+            .unwrap_err()
+            .contains(unrelated));
+        authority.source_files.insert(unrelated.into(), current);
+        authenticate_source(&root, &authority).unwrap();
+        let content = b"independent TypeScript scanner provenance control";
+        let mut receipt = current_provenance(&root, CURRENT_MANIFEST_PATH, content).unwrap();
+        receipt.source_inventory_sha256 =
+            vibelang_api_manifest::canonical::canonical_sha256_hex(&previous).unwrap();
+        assert!(validate_current_receipt(
+            &root,
+            CURRENT_MANIFEST_PATH,
+            content,
+            &serde_json::to_vec(&receipt).unwrap()
         )
         .is_err());
     }

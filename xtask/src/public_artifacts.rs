@@ -585,7 +585,7 @@ struct WasmMethod {
     return_type: String,
 }
 
-fn render_wasm_types(root: &Path) -> Result<String, String> {
+pub(crate) fn render_wasm_types(root: &Path) -> Result<String, String> {
     let source = fs::read_to_string(root.join("crates/vibelang-wasm/src/lib.rs"))
         .map_err(|error| error.to_string())?;
     render_wasm_types_source(&source)
