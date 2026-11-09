@@ -7,20 +7,23 @@
 use super::create_router;
 use async_trait::async_trait;
 use axum::{body::Body, http::Request, http::StatusCode, Router};
-use futures::FutureExt;
+use futures::{Future, FutureExt};
 use serde_json::{json, Value};
 use std::{
     path::Path,
     sync::{Arc, Mutex},
+    task::Poll,
     time::{Duration as WallDuration, Instant},
 };
 use tower::ServiceExt;
 use vibelang_core::{
-    traits::MelodyContent, AddAction, Backend, Beat, BufferId, BufferInfo, Clip, Duration,
-    EffectId, EffectMessage, FadeConfig, FadeTarget, GroupId, GroupMessage, MelodyConfig, MelodyId,
-    MelodyMessage, NodeId, NoteEvent, ParamMap, PatternConfig, PatternId, PatternMessage,
-    PatternOwner, Runtime, SequenceConfig, SequenceId, SequenceMessage, Step, SynthDefMessage,
-    TransportMessage, VoiceConfig, VoiceId, VoiceMessage,
+    mutation::{MutationKind, MutationReceipt, MutationSource, ReceiptState},
+    traits::MelodyContent,
+    AddAction, Backend, Beat, BufferId, BufferInfo, Clip, Duration, EffectId, EffectMessage,
+    FadeConfig, FadeTarget, GroupId, GroupMessage, MelodyConfig, MelodyId, MelodyMessage, NodeId,
+    NoteEvent, ParamMap, PatternConfig, PatternId, PatternMessage, PatternOwner, Runtime,
+    SequenceConfig, SequenceId, SequenceMessage, Step, SynthDefMessage, TransportMessage,
+    VoiceConfig, VoiceId, VoiceMessage,
 };
 
 const G: GroupId = GroupId::new(1473);
@@ -380,16 +383,111 @@ async fn processed(
     path: &str,
     body: Value,
 ) -> Value {
+    let handle = runtime.handle();
+    let before = handle.mutation_status();
     let mut request = Box::pin(http(app, method, path, body));
     assert!(
         request.as_mut().now_or_never().is_none(),
         "operation awaits Runtime processing"
+    );
+    // A router/body/state-lock Pending can precede admission. Drive the real
+    // request until both its edit and its existing backend barrier are queued.
+    let admitted = tokio::time::timeout(
+        WallDuration::from_secs(2),
+        futures::future::poll_fn(|cx| {
+            if let Poll::Ready(response) = request.as_mut().poll(cx) {
+                panic!("{method} {path}: response before Runtime processing: {response:?}");
+            }
+            let mut receipts: Vec<_> = handle
+                .mutation_status()
+                .pending
+                .into_iter()
+                .filter(|pending| Some(pending.revision) > before.accepted_through)
+                .map(|pending| handle.mutation_receipt(pending.attempt_id).unwrap())
+                .collect();
+            receipts.sort_by_key(|receipt| receipt.revision);
+            if receipts.len() == 2 {
+                Poll::Ready(receipts)
+            } else {
+                Poll::Pending
+            }
+        }),
+    )
+    .await
+    .unwrap_or_else(|_| {
+        panic!(
+            "{method} {path}: edit and Sync admission not witnessed: {:?}",
+            handle.mutation_status()
+        )
+    });
+    for receipt in &admitted {
+        assert_eq!(receipt.runtime_epoch, before.runtime_epoch);
+        assert!(matches!(receipt.state, ReceiptState::Accepted { .. }));
+        let MutationSource::Http {
+            method: actual_method,
+            path: actual_path,
+            request_id,
+        } = &receipt.request.source
+        else {
+            panic!("HTTP admission source required");
+        };
+        assert_eq!(actual_method, method);
+        assert_eq!(actual_path, path);
+        assert!(uuid::Uuid::parse_str(request_id).is_ok());
+    }
+    assert_eq!(admitted[0].request.source, admitted[1].request.source);
+    assert_ne!(admitted[0].attempt_id, admitted[1].attempt_id);
+    assert_eq!(
+        admitted[0].request.kind,
+        MutationKind::Command {
+            domain: vibelang_core::MessageDomain::Melody,
+            operation: "applyandnotify".into(),
+        }
+    );
+    assert_eq!(
+        admitted[1].request.kind,
+        MutationKind::Command {
+            domain: vibelang_core::MessageDomain::Sync,
+            operation: "syncandnotify".into(),
+        }
+    );
+    assert_eq!(
+        admitted[0].revision,
+        before
+            .accepted_through
+            .map(|revision| revision.checked_next().unwrap())
+    );
+    assert_eq!(
+        admitted[1].revision,
+        Some(admitted[0].revision.unwrap().checked_next().unwrap())
+    );
+    assert_eq!(
+        handle.mutation_status().last_confirmed_revision,
+        before.last_confirmed_revision
     );
     runtime.tick().await;
     let (status, body) = request.await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["receipt"]["state"]["details"]["outcome"], "applied");
     assert_eq!(body["related_receipts"].as_array().unwrap().len(), 1);
+    for (value, accepted) in [
+        (&body["related_receipts"][0], &admitted[0]),
+        (&body["receipt"], &admitted[1]),
+    ] {
+        let terminal: MutationReceipt = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(terminal.attempt_id, accepted.attempt_id);
+        assert_eq!(terminal.revision, accepted.revision);
+        assert_eq!(terminal.request, accepted.request);
+        assert_eq!(value["state"]["details"]["outcome"], "applied");
+        assert_eq!(
+            handle.mutation_receipt(terminal.attempt_id).unwrap(),
+            terminal
+        );
+    }
+    assert_eq!(
+        handle.mutation_status().last_confirmed_revision,
+        admitted[1].revision
+    );
     body["legacy_result"].clone()
 }
 
@@ -509,6 +607,50 @@ async fn persisted(runtime: &Engine, original: &MelodyContent, value: f32) {
         .active_fades
         .iter()
         .any(|f| f.config.target == FadeTarget::Melody(M) && f.config.param == "cutoff"));
+}
+
+#[tokio::test]
+async fn public_start_waits_for_admission_after_resolver_pending() {
+    let (mut runtime, app, _) = fixture(Some(173.0), Some(73.0)).await;
+    let handle = runtime.handle();
+    let before = handle.mutation_status();
+    let transcript = runtime.backend().transcript();
+    let state = runtime.state().clone();
+    let guard = state.write().await;
+    let mut response = Box::pin(start(&mut runtime, &app));
+    assert!(response.as_mut().now_or_never().is_none());
+    let pending = handle.mutation_status();
+    assert_eq!(pending.event_sequence, before.event_sequence);
+    assert_eq!(pending.accepted_through, before.accepted_through);
+    assert_eq!(pending.pending, before.pending);
+    assert_eq!(
+        pending.last_confirmed_revision,
+        before.last_confirmed_revision
+    );
+    assert_eq!(pending.live_state, before.live_state);
+    assert!(!guard.melodies[&M].playing);
+    drop(guard);
+    tokio::time::timeout(WallDuration::from_secs(2), response)
+        .await
+        .expect("resolver release must permit real admission, processing and backend confirmation");
+    assert!(runtime.state().read().await.melodies[&M].playing);
+    assert!(!runtime.state().read().await.playing);
+    assert_eq!(runtime.backend().notes().len(), 1);
+    note(&runtime.backend().notes()[0], 173.0, 220.0, 0.4, 0.125);
+    assert_eq!(
+        runtime
+            .backend()
+            .transcript()
+            .iter()
+            .filter(|call| matches!(call, Call::Sync))
+            .count(),
+        transcript
+            .iter()
+            .filter(|call| matches!(call, Call::Sync))
+            .count()
+            + 1
+    );
+    assert!(handle.mutation_status().pending.is_empty());
 }
 
 #[tokio::test]
