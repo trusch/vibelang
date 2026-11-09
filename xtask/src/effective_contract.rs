@@ -66,6 +66,7 @@ const CURRENT_HTTP_FIELDS: usize = 434;
 
 pub fn generate(root: &Path, check: bool) -> Result<(), String> {
     public_api::authenticate_historical(root)?;
+    public_api::prepare_ugen_projections(root, check)?;
     let discovery = discover(root)?;
     generate_discovered(root, root, &discovery, check)
 }

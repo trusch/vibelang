@@ -5,9 +5,68 @@ const path = require('node:path');
 const ts = require('typescript');
 const { parseDefinitions, generateCatalogue } = require('../scripts/generate-stdlib-metadata');
 const { validateApiNames } = require('../scripts/validate-editor-catalogues');
+const { syncUGenProjections } = require('../scripts/add-snake-case-names');
 
 const extension = path.resolve(__dirname, '..');
 const root = path.resolve(extension, '..');
+
+function ugenProjectionFixture() {
+    const directory = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'vibelang-ugen-ownership-'));
+    const authority = 'api/contract/native-v1-reconciliation.json';
+    const files = JSON.parse(fs.readFileSync(path.join(root, authority))).source_files;
+    const canonical = 'crates/vibelang-dsp/ugen_manifests/';
+    const lsp = 'crates/vibelang-lsp/src/data/ugen_manifests/';
+    const paths = [authority, ...Object.keys(files).filter(file => file.startsWith(canonical) || file.startsWith(lsp))];
+    paths.push(...paths.filter(file => file.startsWith(lsp)).map(file => file.replace(lsp, 'vscode-extension/ugen_manifests/')));
+    for (const file of paths) {
+        fs.mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
+        fs.copyFileSync(path.join(root, file), path.join(directory, file));
+    }
+    return directory;
+}
+
+test('UGen helper uses canonical bytes and keeps repeated generation/check stable', () => {
+    const directory = ugenProjectionFixture();
+    try {
+        fs.writeFileSync(path.join(directory, 'vscode-extension/ugen_manifests/multichannel.json'), '[]\n');
+        syncUGenProjections(directory, false);
+        const canonical = path.join(directory, 'crates/vibelang-dsp/ugen_manifests');
+        for (const target of ['crates/vibelang-lsp/src/data/ugen_manifests', 'vscode-extension/ugen_manifests']) {
+            for (const file of fs.readdirSync(path.join(directory, target))) {
+                assert.deepEqual(fs.readFileSync(path.join(directory, target, file)), fs.readFileSync(path.join(canonical, file)));
+            }
+        }
+        syncUGenProjections(directory, false);
+        syncUGenProjections(directory, true);
+    } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('UGen helper rejects canonical, consumed and path-set tampering before writes', () => {
+    const directory = ugenProjectionFixture();
+    try {
+        syncUGenProjections(directory, false);
+        const untouched = path.join(directory, 'crates/vibelang-lsp/src/data/ugen_manifests/info.json');
+        const before = fs.readFileSync(untouched);
+        for (const base of ['crates/vibelang-dsp/ugen_manifests', 'crates/vibelang-lsp/src/data/ugen_manifests', 'vscode-extension/ugen_manifests']) {
+            const file = path.join(directory, base, 'math.json');
+            const original = fs.readFileSync(file);
+            for (const check of [false, true]) {
+                fs.appendFileSync(file, ' ');
+                assert.throws(() => syncUGenProjections(directory, check));
+                assert.deepEqual(fs.readFileSync(untouched), before);
+                fs.writeFileSync(file, original);
+                fs.unlinkSync(file);
+                assert.throws(() => syncUGenProjections(directory, check));
+                fs.writeFileSync(file, original);
+                const extra = path.join(directory, base, 'unexpected.json');
+                fs.writeFileSync(extra, '[]');
+                assert.throws(() => syncUGenProjections(directory, check));
+                fs.unlinkSync(extra);
+            }
+        }
+        syncUGenProjections(directory, true);
+    } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+});
 const catalogue = generateCatalogue();
 const vscode = {
     workspace: { workspaceFolders: undefined },

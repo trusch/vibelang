@@ -215,6 +215,19 @@ The `build.rs` script generates `src/ugens/generated.rs` containing all UGen wra
 
 Manifest entries may set `"channel_count_input": "numChannels"` for UGens whose public channel-count argument is compile-time shape metadata. Generated wrappers keep that argument in the documented call signature, omit it from the encoded server input list, and use it as both the UGen output count and special index.
 
+The canonical DSP JSON also owns the bytes of the 24-category UGen catalogues
+packaged in the LSP and VS Code extension. Current API/artifact/contract generation
+authenticates all source inputs before synchronizing those copies, then records
+their canonical identities in every current receipt. Only the exact reviewed
+legacy catalogue bytes may be migrated during generation; checks require canonical
+bytes. Missing or extra packaged categories and edits to either consumed copy
+fail authentication. Regenerate through `scripts/public-artifacts.sh`; do not
+refresh source baselines to accommodate generated copies.
+The existing Node UGen helper follows the same authenticated copy contract;
+it no longer filters definitions or rewrites function annotations. Editor
+provenance receipts are generated outputs whose identities are checked with
+their artifacts, rather than hashed recursively as source inputs.
+
 ## Adding New UGens
 
 1. Add to appropriate manifest in `ugen_manifests/`

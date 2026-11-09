@@ -25,9 +25,38 @@ const UGEN_PROJECTION_DIRS: &[&str] = &[
     "crates/vibelang-lsp/src/data/ugen_manifests",
     "vscode-extension/ugen_manifests",
 ];
+// The packaged subset matches the LSP's embedded catalogue; other canonical
+// categories are inventory, not an editor packaging/support claim.
+const UGEN_PROJECTION_CATEGORIES: &[&str] = &[
+    "analysis",
+    "bufdelays",
+    "buffers",
+    "control",
+    "conversion",
+    "delays",
+    "demand",
+    "dynamics",
+    "envelopes",
+    "fft",
+    "filters",
+    "granular",
+    "info",
+    "inout",
+    "math",
+    "multichannel",
+    "noise",
+    "oscillators",
+    "panning",
+    "physical",
+    "pitchtime",
+    "random",
+    "reverb",
+    "triggers",
+];
 
 pub fn generate(root: &Path, cli_help_path: &Path, check: bool) -> Result<(), String> {
     crate::public_api::authenticate_historical(root)?;
+    crate::public_api::prepare_ugen_projections(root, check)?;
     let manifest = crate::public_api::candidate_manifest(root)?;
     validate_manifest_availability(&manifest)?;
     validate_example_imports(root)?;
@@ -1417,46 +1446,72 @@ fn render_http_reference(snapshot: &HttpSnapshot) -> String {
     output
 }
 
-fn sync_ugen_projections(root: &Path, check: bool) -> Result<(), String> {
-    let canonical = root.join(UGEN_CANONICAL_DIR);
-    for relative_directory in UGEN_PROJECTION_DIRS {
-        let directory = root.join(relative_directory);
-        let mut names = fs::read_dir(&directory)
-            .map_err(|error| error.to_string())?
-            .filter_map(Result::ok)
-            .filter(|entry| {
-                entry.path().extension().and_then(|value| value.to_str()) == Some("json")
+pub(crate) fn ugen_projection_sources() -> Vec<(String, String)> {
+    UGEN_PROJECTION_DIRS
+        .iter()
+        .flat_map(|directory| {
+            UGEN_PROJECTION_CATEGORIES.iter().map(move |category| {
+                (
+                    format!("{UGEN_CANONICAL_DIR}/{category}.json"),
+                    format!("{directory}/{category}.json"),
+                )
             })
-            .map(|entry| entry.file_name())
-            .collect::<Vec<_>>();
-        names.sort();
-        for name in &names {
-            let source = canonical.join(&name);
-            let target = directory.join(&name);
-            if !source.is_file() {
-                return Err(format!(
-                    "stale editor UGen projection {} has no canonical source",
-                    target.display()
-                ));
-            }
-            let generated = fs::read(&source).map_err(|error| error.to_string())?;
-            if check {
-                let committed = fs::read(&target).map_err(|error| error.to_string())?;
-                if committed != generated {
+        })
+        .collect()
+}
+
+pub(crate) fn ugen_projection_inventory(root: &Path) -> Result<Vec<String>, String> {
+    let expected = ugen_projection_sources()
+        .into_iter()
+        .map(|(_, target)| target)
+        .collect::<BTreeSet<_>>();
+    let mut actual = BTreeSet::new();
+    for relative_directory in UGEN_PROJECTION_DIRS {
+        for entry in WalkDir::new(root.join(relative_directory)) {
+            let entry = entry.map_err(|error| error.to_string())?;
+            if entry.path().extension().and_then(|value| value.to_str()) == Some("json") {
+                if !entry.file_type().is_file() {
                     return Err(format!(
-                        "{} is stale; run `scripts/public-artifacts.sh generate`",
-                        target.strip_prefix(root).unwrap_or(&target).display()
+                        "UGen projection is not a file: {}",
+                        entry.path().display()
                     ));
                 }
-            } else {
-                fs::write(&target, generated).map_err(|error| error.to_string())?;
+                actual.insert(
+                    entry
+                        .path()
+                        .strip_prefix(root)
+                        .map_err(|error| error.to_string())?
+                        .to_str()
+                        .ok_or("non-UTF8 UGen projection path")?
+                        .to_string(),
+                );
             }
         }
-        println!(
-            "{} UGen projection files are current; unbundled canonical categories remain an intentional editor packaging exclusion",
-            names.len()
-        );
     }
+    if actual != expected {
+        return Err(format!(
+            "UGen projection path set differs: {:?}",
+            actual.symmetric_difference(&expected).collect::<Vec<_>>()
+        ));
+    }
+    Ok(actual.into_iter().collect())
+}
+
+pub(crate) fn sync_ugen_projections(root: &Path, check: bool) -> Result<(), String> {
+    ugen_projection_inventory(root)?;
+    for (source, target) in ugen_projection_sources() {
+        let generated = fs::read(root.join(&source)).map_err(|error| error.to_string())?;
+        let committed = fs::read(root.join(&target)).map_err(|error| error.to_string())?;
+        if committed != generated {
+            if check {
+                return Err(format!(
+                    "{target} is stale; run `scripts/public-artifacts.sh generate`"
+                ));
+            }
+            fs::write(root.join(target), generated).map_err(|error| error.to_string())?;
+        }
+    }
+    println!("both complete packaged UGen catalogues match canonical DSP bytes");
     Ok(())
 }
 
@@ -2610,6 +2665,69 @@ mod tests {
             .parent()
             .unwrap()
             .to_path_buf()
+    }
+
+    #[test]
+    fn ugen_projection_ownership_matches_real_embedded_consumers() {
+        let root = root();
+        crate::public_api::authenticate_historical(&root).unwrap();
+        let baseline: serde_json::Value = serde_json::from_slice(
+            &fs::read(root.join("api/baselines/public-artifacts-v1.json")).unwrap(),
+        )
+        .unwrap();
+        let frozen = baseline["categories"]["rhai_editor"]["files"]
+            .as_array()
+            .unwrap();
+        for (canonical, target) in ugen_projection_sources() {
+            let expected = frozen.iter().find(|file| file["path"] == target).unwrap();
+            for path in [
+                root.join(canonical),
+                root.join("api/baselines/frozen-v1").join(target),
+            ] {
+                assert_eq!(
+                    vibelang_api_manifest::canonical::sha256_hex(&fs::read(path).unwrap()),
+                    expected["sha256"].as_str().unwrap()
+                );
+            }
+        }
+        let source =
+            fs::read_to_string(root.join("crates/vibelang-lsp/src/data/ugen_cache.rs")).unwrap();
+        let embedded = source
+            .split("include_str!(\"ugen_manifests/")
+            .skip(1)
+            .map(|tail| tail.split('\"').next().unwrap().to_string())
+            .collect::<BTreeSet<_>>();
+        let owned = ugen_projection_sources()
+            .into_iter()
+            .map(|(source, _)| {
+                Path::new(&source)
+                    .file_name()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect::<BTreeSet<_>>();
+        assert_eq!(owned, embedded);
+        let packaged = ugen_projection_inventory(&root).unwrap();
+        for path in packaged {
+            assert!(owned.contains(Path::new(&path).file_name().unwrap().to_str().unwrap()));
+        }
+        // The VS Code loaders enumerate these JSON files, and packaging retains them.
+        for consumer in [
+            "vscode-extension/src/utils/dataLoader.ts",
+            "vscode-extension/src/views/soundDesigner.ts",
+        ] {
+            let source = fs::read_to_string(root.join(consumer)).unwrap();
+            assert!(source.contains("ugen_manifests"));
+            assert!(source.contains("readdirSync"));
+        }
+        assert!(
+            !fs::read_to_string(root.join("vscode-extension/.vscodeignore"))
+                .unwrap()
+                .lines()
+                .any(|line| line == "ugen_manifests/**")
+        );
     }
 
     #[test]

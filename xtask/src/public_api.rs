@@ -96,6 +96,7 @@ pub(crate) fn authenticate_historical(root: &Path) -> Result<(), String> {
 
 pub fn generate(root: &Path, check: bool) -> Result<(), String> {
     authenticate_historical(root)?;
+    prepare_ugen_projections(root, check)?;
     let manifest = frozen_manifest(root)?;
     let current = build_manifest(root)?;
     audit_historical_v1(root, &current, &manifest)?;
@@ -280,19 +281,97 @@ const NATIVE_AUTHORITY_SHA256: &str =
 const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
     (
         "xtask/src/public_api.rs",
-        "b276b05a608aa83f32f42fa17baa9b8168bc36032630e468a23fa741cb4ae92f",
+        "ffe045cfd83832953fcd158d9b7bb574e544ae4b0e7fd8396b634c7a692fe449",
     ),
     (
         "xtask/src/public_artifacts.rs",
-        "defe85c48a2a6eae0b299f93ea311442d0b9afe465adf2ff7ac30bc2074691f5",
+        "515cd9334bb9d4e178c9e467df3a12e20513281e25055827a5b9a11fd3bf2a25",
     ),
 ];
 
 // Exact HTTP audit repair; no historical or semantic source authority is advanced.
 const HTTP_AUDIT_SOURCE_REPAIR: (&str, &str) = (
     "xtask/src/effective_contract.rs",
-    "c8e402e719dee21518c6ed165c7216ea23fcffc6ed443098650d44c060b25805",
+    "1849aa26b3554ebb416a286a341daf140835949e5faf53897fe80bd769b81947",
 );
+
+const UGEN_PROJECTION_TOOL_SOURCE: (&str, &str) = (
+    "vscode-extension/scripts/add-snake-case-names.js",
+    "b478e2da14fa0b04a20882925008a4f8a494d421a80e0410c3768bd670d7a0f7",
+);
+
+// Exact imported VS Code inputs from 7f5a783, independently retained in the
+// frozen reviewed tree. Transition permission only; current identities use DSP hashes.
+const LEGACY_UGEN_PROJECTION_INPUTS: &[(&str, &str)] = &[
+    (
+        "vscode-extension/ugen_manifests/analysis.json",
+        "a69c00b2521484b245c15c0350657ecc9f2c15c75a05c0710153903bbaab9207",
+    ),
+    (
+        "vscode-extension/ugen_manifests/buffers.json",
+        "33f9b6b560533dce6a9d9917e3f416837f831001bc24f5c8bf00728582cb402c",
+    ),
+    (
+        "vscode-extension/ugen_manifests/control.json",
+        "f2f1d3d298b9a8faaacd1f8c178baf316948dc6077765e9ab939be295f50efb8",
+    ),
+    (
+        "vscode-extension/ugen_manifests/conversion.json",
+        "711fade384b03fa8ccdd05a0c631698a3bdff17e394db3e4a14970fd37b75532",
+    ),
+    (
+        "vscode-extension/ugen_manifests/delays.json",
+        "14fc109604feeeb358cb9c5929a6a856d5f5a20fd7bef3cd3127f276fbbe2ec5",
+    ),
+    (
+        "vscode-extension/ugen_manifests/demand.json",
+        "0849d176b3e59137cafa0316ca3bf20e92b236e38c378cee1a87f9a1914be929",
+    ),
+    (
+        "vscode-extension/ugen_manifests/envelopes.json",
+        "bf4474604cbe7d45c867789c4c255e08d002420cfb73a1d07fa83fa502fe2ba2",
+    ),
+    (
+        "vscode-extension/ugen_manifests/filters.json",
+        "a990e6f1e6d9ce1d60e3482461e90944c40a5ae550df825351578e98ce866551",
+    ),
+    (
+        "vscode-extension/ugen_manifests/info.json",
+        "2bacf18dd2b8f60a1e32dda376d7d5125114281ab08207d97ee2527efaa589eb",
+    ),
+    (
+        "vscode-extension/ugen_manifests/inout.json",
+        "ecacebd8bad819332c8ce13b0492a46847b5f9d425612a500ec52b4614b4b7f9",
+    ),
+    (
+        "vscode-extension/ugen_manifests/math.json",
+        "63ab67a377961ea5cf77d2ddd59fe1b6e01fcd63f9c86546ee38ca05df36ce7d",
+    ),
+    (
+        "vscode-extension/ugen_manifests/multichannel.json",
+        "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    ),
+    (
+        "vscode-extension/ugen_manifests/noise.json",
+        "eb89df0fc787aeb152729d8e396163b313ece34a52718ab79221eb5271a474b9",
+    ),
+    (
+        "vscode-extension/ugen_manifests/oscillators.json",
+        "101f7723baebfb3dac83fe225ceb7d982de75b22a806da299897def6d0a233c2",
+    ),
+    (
+        "vscode-extension/ugen_manifests/panning.json",
+        "d2dac6c0a18abb0b7551b9d50075196981de92780f9707dba9038b870a34ead6",
+    ),
+    (
+        "vscode-extension/ugen_manifests/random.json",
+        "6171c07be1b549a9233df6f6075d48d5e3875b17c1754729a1976f00e92e44c9",
+    ),
+    (
+        "vscode-extension/ugen_manifests/triggers.json",
+        "7f73a0c97749e08592ccc7543cfe6ebe98690a5b340c5a1d34993166a70956a3",
+    ),
+];
 
 #[derive(Deserialize)]
 struct NativeAuthority {
@@ -328,16 +407,21 @@ struct MetadataEdit {
     after: Option<String>,
 }
 
-fn native_authority(root: &Path) -> Result<NativeAuthority, String> {
+fn reviewed_native_authority(root: &Path) -> Result<NativeAuthority, String> {
     let bytes = fs::read(root.join(NATIVE_AUTHORITY_PATH)).map_err(|error| error.to_string())?;
     if vibelang_api_manifest::canonical::sha256_hex(&bytes) != NATIVE_AUTHORITY_SHA256 {
         return Err("reviewed native delta authority changed; source review is required".into());
     }
-    let mut authority: NativeAuthority =
+    let authority: NativeAuthority =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
     if authority.schema != "vibelang-native-v1-reconciliation" || authority.schema_version != 1 {
         return Err("unsupported native reconciliation schema/version".into());
     }
+    Ok(authority)
+}
+
+fn current_native_authority(root: &Path) -> Result<NativeAuthority, String> {
+    let mut authority = reviewed_native_authority(root)?;
     for (path, digest) in EDITOR_AUDIT_SOURCE_REPAIR
         .iter()
         .chain(std::iter::once(&HTTP_AUDIT_SOURCE_REPAIR))
@@ -348,8 +432,64 @@ fn native_authority(root: &Path) -> Result<NativeAuthority, String> {
             .ok_or_else(|| format!("reviewed audit source absent: {path}"))?;
         *expected = (*digest).into();
     }
+    if authority
+        .source_files
+        .insert(
+            UGEN_PROJECTION_TOOL_SOURCE.0.into(),
+            UGEN_PROJECTION_TOOL_SOURCE.1.into(),
+        )
+        .is_some()
+    {
+        return Err("UGen projection tool unexpectedly present in historical source map".into());
+    }
+    // A generated copy has the independently reviewed canonical identity. Keep
+    // its consumed bytes in the inventory, including the VS Code packaging tree.
+    for (source, target) in crate::public_artifacts::ugen_projection_sources() {
+        let digest = authority
+            .source_files
+            .get(&source)
+            .ok_or_else(|| format!("reviewed canonical UGen source absent: {source}"))?
+            .clone();
+        authority.source_files.insert(target, digest);
+    }
+    Ok(authority)
+}
+
+fn native_authority(root: &Path) -> Result<NativeAuthority, String> {
+    let authority = current_native_authority(root)?;
     authenticate_source(root, &authority)?;
     Ok(authority)
+}
+
+pub(crate) fn prepare_ugen_projections(root: &Path, check: bool) -> Result<(), String> {
+    authenticate_historical(root)?;
+    let mut inputs = current_native_authority(root)?;
+    if !check {
+        let reviewed = reviewed_native_authority(root)?;
+        for (_, target) in crate::public_artifacts::ugen_projection_sources() {
+            let bytes = fs::read(root.join(&target)).map_err(|error| error.to_string())?;
+            let digest = source_digest(&target, &bytes)?;
+            // Only exact, independently reviewed legacy inputs may be repaired.
+            // Unexpected edits fail authentication before any projection write.
+            if reviewed
+                .source_files
+                .get(&target)
+                .map(String::as_str)
+                .or_else(|| {
+                    LEGACY_UGEN_PROJECTION_INPUTS
+                        .iter()
+                        .find_map(|(path, hash)| (*path == target).then_some(*hash))
+                })
+                == Some(digest.as_str())
+            {
+                inputs.source_files.insert(target, digest);
+            }
+        }
+    }
+    authenticate_source(root, &inputs)?;
+    crate::public_artifacts::sync_ugen_projections(root, check)?;
+    native_authority(root)?;
+    Ok(())
 }
 
 fn source_inventory(
@@ -369,6 +509,9 @@ fn source_inventory(
                 let path = relative_path(root, file.path())?;
                 if path != NATIVE_AUTHORITY_PATH
                     && !crate::public_artifacts::editor_projection_paths().contains(&path.as_str())
+                    && !crate::public_artifacts::editor_projection_paths()
+                        .iter()
+                        .any(|artifact| path == format!("{artifact}.provenance.json"))
                     && path != "vscode-extension/src/data/stdlib.json"
                 {
                     paths.insert(path);
@@ -385,6 +528,7 @@ fn source_inventory(
     }) {
         paths.insert(path.clone());
     }
+    paths.extend(crate::public_artifacts::ugen_projection_inventory(root)?);
     paths
         .into_iter()
         .map(|path| {
@@ -6057,6 +6201,390 @@ mod native_compatibility_tests {
         directory
     }
 
+    fn ugen_projection_fixture() -> PathBuf {
+        let directory = authority_fixture();
+        let root = root();
+        for path in current_native_authority(&root)
+            .unwrap()
+            .source_files
+            .keys()
+            .map(String::as_str)
+            .chain(std::iter::once(NATIVE_AUTHORITY_PATH))
+        {
+            let target = directory.join(path);
+            fs::create_dir_all(target.parent().unwrap()).unwrap();
+            fs::copy(root.join(path), target).unwrap();
+        }
+        directory
+    }
+
+    fn restore_reviewed_legacy_ugen_functions(directory: &Path) {
+        // Reconstruct the independently hashed imported source, not a newly
+        // generated expectation. Only these obsolete function annotations differ.
+        let edits: &[(&str, &[(&str, &[&str])])] = &[
+            (
+                "buffers",
+                &[
+                    ("BufFrames", &["buf_frames_ir", "buf_frames_kr"]),
+                    ("BufDur", &["buf_dur_ir", "buf_dur_kr"]),
+                    ("BufChannels", &["buf_channels_ir", "buf_channels_kr"]),
+                    (
+                        "BufSampleRate",
+                        &["buf_sample_rate_ir", "buf_sample_rate_kr"],
+                    ),
+                    ("BufRateScale", &["buf_rate_scale_ir", "buf_rate_scale_kr"]),
+                    ("BufSamples", &["buf_samples_ir", "buf_samples_kr"]),
+                ],
+            ),
+            (
+                "info",
+                &[
+                    ("SampleRate", &["sample_rate_ir"]),
+                    ("SampleDur", &["sample_dur_ir"]),
+                    ("ControlRate", &["control_rate_ir"]),
+                    ("ControlDur", &["control_dur_ir"]),
+                    ("RadiansPerSample", &["radians_per_sample_ir"]),
+                    ("NumOutputBuses", &["num_output_buses_ir"]),
+                    ("NumInputBuses", &["num_input_buses_ir"]),
+                    ("NumAudioBuses", &["num_audio_buses_ir"]),
+                    ("NumControlBuses", &["num_control_buses_ir"]),
+                    ("NumBuffers", &["num_buffers_ir"]),
+                ],
+            ),
+            (
+                "math",
+                &[
+                    ("Clip", &["clip_ar", "clip_kr", "clip_ir"]),
+                    ("Fold", &["fold_ar", "fold_kr", "fold_ir"]),
+                    ("Wrap", &["wrap_ar", "wrap_kr", "wrap_ir"]),
+                    ("MulAdd", &["mul_add_ar", "mul_add_kr", "mul_add_ir"]),
+                ],
+            ),
+            (
+                "random",
+                &[
+                    ("Rand", &["rand_ir"]),
+                    ("IRand", &["i_rand_ir"]),
+                    ("LinRand", &["lin_rand_ir"]),
+                ],
+            ),
+            (
+                "triggers",
+                &[("InRange", &["in_range_ar", "in_range_kr", "in_range_ir"])],
+            ),
+        ];
+        let reviewed = reviewed_native_authority(directory).unwrap();
+        for (category, definitions) in edits {
+            let canonical = format!("crates/vibelang-dsp/ugen_manifests/{category}.json");
+            let target = format!("crates/vibelang-lsp/src/data/ugen_manifests/{category}.json");
+            let mut content = fs::read_to_string(directory.join(canonical)).unwrap();
+            for (name, functions) in *definitions {
+                let declaration = content.find(&format!("\"name\": \"{name}\"")).unwrap();
+                let start = declaration + content[declaration..].find("\"functions\": ").unwrap();
+                let start = start + "\"functions\": ".len();
+                let end = start + content[start..].find(']').unwrap() + 1;
+                let functions = functions
+                    .iter()
+                    .map(|name| format!("      \"{name}\""))
+                    .collect::<Vec<_>>()
+                    .join(",\n");
+                content.replace_range(start..end, &format!("[\n{functions}\n    ]"));
+            }
+            assert_eq!(
+                source_digest(&target, content.as_bytes()).unwrap(),
+                reviewed.source_files[&target]
+            );
+            fs::write(directory.join(target), content).unwrap();
+        }
+        let target = "vscode-extension/ugen_manifests/multichannel.json";
+        assert_eq!(
+            LEGACY_UGEN_PROJECTION_INPUTS
+                .iter()
+                .find(|(path, _)| *path == target)
+                .unwrap()
+                .1,
+            source_digest(target, b"[]\n").unwrap()
+        );
+        fs::write(directory.join(target), b"[]\n").unwrap();
+    }
+
+    #[test]
+    fn ugen_projection_preparation_authenticates_legacy_and_preserves_repeat_identity() {
+        let directory = ugen_projection_fixture();
+        restore_reviewed_legacy_ugen_functions(&directory);
+        assert!(prepare_ugen_projections(&directory, true).is_err());
+        assert!(current_provenance(&directory, CURRENT_MANIFEST_PATH, b"before sync").is_err());
+        prepare_ugen_projections(&directory, false).unwrap();
+        let first = native_authority(&directory).unwrap().source_files;
+        for (canonical, consumed) in crate::public_artifacts::ugen_projection_sources() {
+            assert_eq!(first[&consumed], first[&canonical]);
+            assert_eq!(
+                fs::read(directory.join(consumed)).unwrap(),
+                fs::read(directory.join(canonical)).unwrap()
+            );
+        }
+        let receipt = current_provenance(&directory, CURRENT_MANIFEST_PATH, b"after sync").unwrap();
+        prepare_ugen_projections(&directory, false).unwrap();
+        prepare_ugen_projections(&directory, true).unwrap();
+        assert_eq!(first, native_authority(&directory).unwrap().source_files);
+        assert_eq!(
+            receipt,
+            current_provenance(&directory, CURRENT_MANIFEST_PATH, b"after sync").unwrap()
+        );
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn ugen_projection_generation_entrypoints_reject_tampering_before_writes() {
+        let directory = ugen_projection_fixture();
+        prepare_ugen_projections(&directory, false).unwrap();
+        let entrypoints: &[(&str, fn(&Path, bool) -> Result<(), String>)] = &[
+            ("public-api", generate),
+            ("public-artifacts", |root, check| {
+                crate::public_artifacts::generate(root, &root.join("absent-help"), check)
+            }),
+            ("effective-contract", crate::effective_contract::generate),
+        ];
+        let paths = [
+            "crates/vibelang-dsp/ugen_manifests/math.json",
+            "crates/vibelang-rhai/src/api/voice.rs",
+            "vscode-extension/scripts/add-snake-case-names.js",
+            "crates/vibelang-lsp/src/data/ugen_manifests/math.json",
+            "vscode-extension/ugen_manifests/math.json",
+        ];
+        for path in paths {
+            let target = directory.join(path);
+            let original = fs::read(&target).unwrap();
+            let mut changed = original.clone();
+            changed.push(b' ');
+            fs::write(&target, &changed).unwrap();
+            let projections = crate::public_artifacts::ugen_projection_sources()
+                .into_iter()
+                .map(|(_, path)| {
+                    let bytes = fs::read(directory.join(&path)).unwrap();
+                    (path, bytes)
+                })
+                .collect::<Vec<_>>();
+            for (name, generate) in entrypoints {
+                for check in [false, true] {
+                    assert!(
+                        generate(&directory, check).unwrap_err().contains(path),
+                        "{name}/{check}: {path}"
+                    );
+                    assert_eq!(fs::read(&target).unwrap(), changed);
+                    for (path, bytes) in &projections {
+                        assert_eq!(&fs::read(directory.join(path)).unwrap(), bytes);
+                    }
+                }
+            }
+            fs::write(target, original).unwrap();
+        }
+        assert!(!directory.join(CURRENT_MANIFEST_PATH).exists());
+        assert!(!directory
+            .join(crate::public_artifacts::CURRENT_HTTP_PATH)
+            .exists());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn ugen_projection_preflight_rejects_late_drift_before_migrating_legacy_inputs() {
+        let directory = ugen_projection_fixture();
+        restore_reviewed_legacy_ugen_functions(&directory);
+        let first = directory.join("crates/vibelang-lsp/src/data/ugen_manifests/buffers.json");
+        let before = fs::read(&first).unwrap();
+        let last = directory.join("vscode-extension/ugen_manifests/triggers.json");
+        let mut bytes = fs::read(&last).unwrap();
+        bytes.push(b' ');
+        fs::write(last, bytes).unwrap();
+        assert!(prepare_ugen_projections(&directory, false).is_err());
+        assert_eq!(fs::read(first).unwrap(), before);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn ugen_projection_path_sets_reject_missing_extra_and_nested_inputs() {
+        let directory = ugen_projection_fixture();
+        prepare_ugen_projections(&directory, false).unwrap();
+        for base in [
+            "crates/vibelang-dsp/ugen_manifests",
+            "crates/vibelang-lsp/src/data/ugen_manifests",
+            "vscode-extension/ugen_manifests",
+        ] {
+            let path = directory.join(base).join("math.json");
+            let original = fs::read(&path).unwrap();
+            fs::remove_file(&path).unwrap();
+            for check in [false, true] {
+                assert!(prepare_ugen_projections(&directory, check).is_err());
+            }
+            fs::write(path, original).unwrap();
+            for extra in ["unexpected.json", "nested/math.json"] {
+                let path = directory.join(base).join(extra);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(&path, "[]\n").unwrap();
+                for check in [false, true] {
+                    assert!(prepare_ugen_projections(&directory, check).is_err());
+                }
+                fs::remove_file(path).unwrap();
+            }
+        }
+        let extra = directory.join("vscode-extension/src/data/rhai-api.json.provenance-extra.json");
+        fs::write(&extra, "{}").unwrap();
+        assert!(prepare_ugen_projections(&directory, false).is_err());
+        fs::remove_file(extra).unwrap();
+        #[cfg(unix)]
+        {
+            let path = directory.join("crates/vibelang-lsp/src/data/ugen_manifests/math.json");
+            let bytes = fs::read(&path).unwrap();
+            fs::remove_file(&path).unwrap();
+            std::os::unix::fs::symlink(
+                directory.join("crates/vibelang-dsp/ugen_manifests/math.json"),
+                &path,
+            )
+            .unwrap();
+            assert!(prepare_ugen_projections(&directory, false).is_err());
+            fs::remove_file(&path).unwrap();
+            fs::write(path, bytes).unwrap();
+        }
+        prepare_ugen_projections(&directory, true).unwrap();
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn ugen_projection_receipts_reject_stale_identity_wrong_artifact_and_consumed_drift() {
+        let directory = ugen_projection_fixture();
+        prepare_ugen_projections(&directory, false).unwrap();
+        let content = "independent projection ownership receipt control\n";
+        for path in [
+            CURRENT_MANIFEST_PATH,
+            crate::public_artifacts::CURRENT_HTTP_PATH,
+            "api/public-api-manifest-current-v2.json",
+            "api/public-api-coverage-current-v2.json",
+            "api/public-api-compatibility-diff-current-v1-to-v2.json",
+            "api/public-api-package-index-current-v1.json",
+            "api/public-api-compatibility-debt-current-v1.json",
+            "vscode-extension/src/data/rhai-api.json",
+            "crates/vibelang-lsp/src/data/rhai-api.json",
+        ] {
+            assert!(read_current(&directory, path).is_err());
+            write_current(&directory, path, content, false).unwrap();
+            write_current(&directory, path, content, true).unwrap();
+            assert_eq!(read_current(&directory, path).unwrap(), content);
+            let receipt_path = directory.join(format!("{path}.provenance.json"));
+            let receipt_bytes = fs::read(&receipt_path).unwrap();
+            fs::remove_file(&receipt_path).unwrap();
+            assert!(read_current(&directory, path).is_err());
+            fs::write(&receipt_path, b"{}").unwrap();
+            assert!(read_current(&directory, path).is_err());
+            fs::write(receipt_path, receipt_bytes).unwrap();
+            let receipt = current_provenance(&directory, path, content.as_bytes()).unwrap();
+            for field in [
+                "artifact",
+                "source_inventory_sha256",
+                "reviewed_source_checkpoint",
+            ] {
+                let mut stale = serde_json::to_value(&receipt).unwrap();
+                stale[field] = serde_json::json!(if field == "source_inventory_sha256" {
+                    concat!(
+                        "b6f38b849d51a67a5c8c78c1705c0a0aa",
+                        "012bc8b401e019828b0bdaf4977967f"
+                    )
+                } else {
+                    "wrong identity"
+                });
+                assert!(validate_current_receipt(
+                    &directory,
+                    path,
+                    content.as_bytes(),
+                    &serde_json::to_vec(&stale).unwrap()
+                )
+                .is_err());
+            }
+            assert!(validate_current_receipt(
+                &directory,
+                path,
+                b"altered artifact",
+                &serde_json::to_vec(&receipt).unwrap()
+            )
+            .is_err());
+            let consumed = directory.join("vscode-extension/ugen_manifests/math.json");
+            let original = fs::read(&consumed).unwrap();
+            let mut changed = original.clone();
+            changed.push(b' ');
+            fs::write(&consumed, changed).unwrap();
+            assert!(read_current(&directory, path).is_err());
+            fs::write(consumed, original).unwrap();
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn ugen_projection_whole_generation_repeat_and_check_keep_receipts_stable() {
+        std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(|| {
+                let directory = ugen_projection_fixture();
+                let source = root();
+                for entry in WalkDir::new(&source).into_iter().filter_entry(|entry| {
+                    !matches!(
+                        entry.file_name().to_str(),
+                        Some(".git" | "target" | "node_modules")
+                    )
+                }) {
+                    let entry = entry.unwrap();
+                    if entry.file_type().is_file() {
+                        let target = directory.join(entry.path().strip_prefix(&source).unwrap());
+                        fs::create_dir_all(target.parent().unwrap()).unwrap();
+                        fs::copy(entry.path(), target).unwrap();
+                    }
+                }
+                restore_reviewed_legacy_ugen_functions(&directory);
+                let help = directory.join("docs/reference/generated/cli-help.txt");
+                generate(&directory, false).unwrap();
+                crate::public_artifacts::generate(&directory, &help, false).unwrap();
+                crate::effective_contract::generate(&directory, false).unwrap();
+                let identity = native_authority(&directory).unwrap().source_files;
+                let paths = [
+                    CURRENT_MANIFEST_PATH,
+                    crate::public_artifacts::CURRENT_HTTP_PATH,
+                    "api/public-api-manifest-current-v2.json",
+                    "api/public-api-coverage-current-v2.json",
+                    "api/public-api-compatibility-diff-current-v1-to-v2.json",
+                    "api/public-api-package-index-current-v1.json",
+                    "api/public-api-compatibility-debt-current-v1.json",
+                    "vscode-extension/src/data/rhai-api.json",
+                    "crates/vibelang-lsp/src/data/rhai-api.json",
+                ];
+                let before = paths
+                    .iter()
+                    .map(|path| {
+                        (
+                            read_current(&directory, path).unwrap(),
+                            fs::read(directory.join(format!("{path}.provenance.json"))).unwrap(),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                for check in [false, true] {
+                    generate(&directory, check).unwrap();
+                    crate::public_artifacts::generate(&directory, &help, check).unwrap();
+                    crate::effective_contract::generate(&directory, check).unwrap();
+                    crate::conventions::generate(&directory, check).unwrap();
+                    assert_eq!(identity, native_authority(&directory).unwrap().source_files);
+                    for (path, (content, receipt)) in paths.iter().zip(&before) {
+                        assert_eq!(&read_current(&directory, path).unwrap(), content);
+                        assert_eq!(
+                            &fs::read(directory.join(format!("{path}.provenance.json"))).unwrap(),
+                            receipt
+                        );
+                    }
+                }
+                authenticate_historical(&directory).unwrap();
+                fs::remove_dir_all(directory).unwrap();
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
     #[test]
     fn every_frozen_and_packaged_byte_is_authenticated_before_writes() {
         let directory = authority_fixture();
@@ -6098,12 +6626,42 @@ mod native_compatibility_tests {
         assert_eq!(
             changed,
             [
+                "crates/vibelang-lsp/src/data/ugen_manifests/buffers.json",
+                "crates/vibelang-lsp/src/data/ugen_manifests/info.json",
+                "crates/vibelang-lsp/src/data/ugen_manifests/math.json",
+                "crates/vibelang-lsp/src/data/ugen_manifests/random.json",
+                "crates/vibelang-lsp/src/data/ugen_manifests/triggers.json",
+                "vscode-extension/scripts/add-snake-case-names.js",
+                "vscode-extension/ugen_manifests/analysis.json",
+                "vscode-extension/ugen_manifests/bufdelays.json",
+                "vscode-extension/ugen_manifests/buffers.json",
+                "vscode-extension/ugen_manifests/control.json",
+                "vscode-extension/ugen_manifests/conversion.json",
+                "vscode-extension/ugen_manifests/delays.json",
+                "vscode-extension/ugen_manifests/demand.json",
+                "vscode-extension/ugen_manifests/dynamics.json",
+                "vscode-extension/ugen_manifests/envelopes.json",
+                "vscode-extension/ugen_manifests/fft.json",
+                "vscode-extension/ugen_manifests/filters.json",
+                "vscode-extension/ugen_manifests/granular.json",
+                "vscode-extension/ugen_manifests/info.json",
+                "vscode-extension/ugen_manifests/inout.json",
+                "vscode-extension/ugen_manifests/math.json",
+                "vscode-extension/ugen_manifests/multichannel.json",
+                "vscode-extension/ugen_manifests/noise.json",
+                "vscode-extension/ugen_manifests/oscillators.json",
+                "vscode-extension/ugen_manifests/panning.json",
+                "vscode-extension/ugen_manifests/physical.json",
+                "vscode-extension/ugen_manifests/pitchtime.json",
+                "vscode-extension/ugen_manifests/random.json",
+                "vscode-extension/ugen_manifests/reverb.json",
+                "vscode-extension/ugen_manifests/triggers.json",
                 "xtask/src/effective_contract.rs",
                 "xtask/src/public_api.rs",
                 "xtask/src/public_artifacts.rs"
             ]
         );
-        assert_eq!(current.source_files.len(), frozen.source_files.len());
+        assert_eq!(current.source_files.len(), frozen.source_files.len() + 25);
         assert_eq!(current.source_checkpoint, frozen.source_checkpoint);
         assert_eq!(current.source_tree, frozen.source_tree);
         for (path, _) in EDITOR_AUDIT_SOURCE_REPAIR {
