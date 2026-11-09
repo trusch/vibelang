@@ -356,7 +356,21 @@ async fn http(app: &Router, method: &str, path: &str, body: Value) -> (StatusCod
 }
 
 async fn queued(app: &Router, method: &str, path: &str, body: Value, status: StatusCode) {
-    assert_eq!(http(app, method, path, body).await, (status, Value::Null));
+    assert!(matches!(
+        status,
+        StatusCode::CREATED | StatusCode::NO_CONTENT
+    ));
+    let (status, body) = http(app, method, path, body).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let receipt: vibelang_core::mutation::MutationReceipt =
+        serde_json::from_value(body["receipt"].clone()).unwrap();
+    assert!(matches!(
+        receipt.state,
+        vibelang_core::mutation::ReceiptState::Accepted { .. }
+    ));
+    assert!(receipt.revision.is_some());
+    assert!(body.get("legacy_result").is_none());
+    assert!(body.get("related_receipts").is_none());
 }
 
 async fn processed(
@@ -374,7 +388,9 @@ async fn processed(
     runtime.tick().await;
     let (status, body) = request.await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    body
+    assert_eq!(body["receipt"]["state"]["details"]["outcome"], "applied");
+    assert_eq!(body["related_receipts"].as_array().unwrap().len(), 1);
+    body["legacy_result"].clone()
 }
 
 async fn start(runtime: &mut Engine, app: &Router) {

@@ -52,16 +52,14 @@ async fn exchange(runtime: &mut Option<TestRuntime>, app: &Router, wire: &Value)
         }
     };
     let status = response.status().as_u16();
-    let content_type = response
+    let headers = response
         .headers()
-        .get("content-type")
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_owned();
+        .iter()
+        .map(|(name, value)| (name.as_str().to_owned(), value.to_str().unwrap().to_owned()))
+        .collect::<std::collections::BTreeMap<_, _>>();
     let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
     json!({"kind": "response", "status": status,
-        "headers": {"content-type": content_type},
+        "headers": headers,
         "body": String::from_utf8(body.to_vec()).unwrap()})
 }
 
@@ -106,6 +104,9 @@ async fn client_scenario(scenario: &str) {
             .await
             .unwrap();
         runtime.tick().await;
+        backend.fail_sync.store(true, Ordering::SeqCst);
+    }
+    if matches!(scenario, "pattern-backend" | "melody-backend") {
         backend.fail_sync.store(true, Ordering::SeqCst);
     }
     runtime.state().write().await.current_beat = Beat::from_f64(3.25);
@@ -155,7 +156,12 @@ async fn client_scenario(scenario: &str) {
                     let response = if scenario == "timeout" && message["method"] == "PATCH" {
                         let held_runtime = runtime.take();
                         let response = exchange(&mut runtime, &router, &message).await;
-                        assert_eq!(response["status"], 504);
+                        assert_eq!(response["status"], 202);
+                        let carrier: Value =
+                            serde_json::from_str(response["body"].as_str().unwrap()).unwrap();
+                        assert_eq!(carrier["receipt"]["state"]["state"], "accepted");
+                        assert_eq!(carrier["related_receipts"].as_array().unwrap().len(), 1);
+                        assert_eq!(carrier["legacy_result"]["error"], "apply_timeout");
                         assert_eq!(
                             state.read().await.patterns[&PatternId::new(7)]
                                 .content
@@ -264,6 +270,8 @@ async fn client_validation_and_missing_ids_fail_without_changing_observed_conten
 #[tokio::test]
 async fn real_processing_and_barrier_errors_reach_client_and_editor_intact() {
     client_scenario("failures").await;
+    client_scenario("pattern-backend").await;
+    client_scenario("melody-backend").await;
 }
 
 #[tokio::test]
@@ -540,8 +548,13 @@ async fn sparse_object_defaults_null_fields_and_json_media_types_still_apply() {
             "body": "{\"events\":null,\"loop_beats\":8}"})).await;
         assert_eq!(response["status"], 200, "{response}");
         let value: Value = serde_json::from_str(response["body"].as_str().unwrap()).unwrap();
-        assert_eq!(value["loop_beats"], 8.0);
-        assert_eq!(value["events"].as_array().unwrap().len(), 1);
+        assert_eq!(value["receipt"]["state"]["details"]["outcome"], "applied");
+        assert_eq!(value["related_receipts"].as_array().unwrap().len(), 1);
+        assert_eq!(value["legacy_result"]["loop_beats"], 8.0);
+        assert_eq!(
+            value["legacy_result"]["events"].as_array().unwrap().len(),
+            1
+        );
         for (verb, body, expected) in [
             ("start", "{\"quantize_beats\":null}", "playing"),
             ("stop", "{}", "stopped"),
@@ -552,7 +565,7 @@ async fn sparse_object_defaults_null_fields_and_json_media_types_still_apply() {
                 "body": body})).await;
             assert_eq!(response["status"], 200, "{response}");
             let value: Value = serde_json::from_str(response["body"].as_str().unwrap()).unwrap();
-            assert_eq!(value["status"]["state"], expected);
+            assert_eq!(value["legacy_result"]["status"]["state"], expected);
         }
     }
     let response = exchange(
@@ -575,7 +588,7 @@ async fn sparse_object_defaults_null_fields_and_json_media_types_still_apply() {
         .await;
         assert_eq!(response["status"], 201, "{response}");
         let value: Value = serde_json::from_str(response["body"].as_str().unwrap()).unwrap();
-        assert_eq!(value["loop_beats"], 4.0);
-        assert_eq!(value["events"], json!([]));
+        assert_eq!(value["legacy_result"]["loop_beats"], 4.0);
+        assert_eq!(value["legacy_result"]["events"], json!([]));
     }
 }

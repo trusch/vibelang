@@ -50,6 +50,21 @@ export interface RuntimeManagerOptions {
     reconnectOnDisconnect?: boolean;
 }
 
+export interface MutationResponse {
+    receipt: { schema_version: number; attempt_id: string; runtime_epoch: string;
+        revision: string | null; state: { state: string; details?: { outcome?: string } } };
+    related_receipts?: MutationResponse['receipt'][];
+    legacy_result?: unknown;
+}
+
+export class MutationResponseError extends Error {
+    constructor(message: string, public readonly mutation: MutationResponse,
+        public readonly location: string | null, public readonly status: number) {
+        super(message);
+        this.name = 'MutationResponseError';
+    }
+}
+
 export class RuntimeManager {
     private _host: string;
     private _port: number;
@@ -227,6 +242,55 @@ export class RuntimeManager {
     // HTTP Helpers
     // ==========================================================================
 
+    private _lastMutation: MutationResponse | null = null;
+    private _lastMutationLocation: string | null = null;
+    get lastMutation(): MutationResponse | null { return this._lastMutation; }
+    get lastMutationLocation(): string | null { return this._lastMutationLocation; }
+
+    private mutationResponse(value: unknown): MutationResponse | null {
+        if (!value || typeof value !== 'object' || !('receipt' in value)) { return null; }
+        const carrier = value as MutationResponse;
+        if (carrier.related_receipts !== undefined && !Array.isArray(carrier.related_receipts)) {
+            throw new Error('Invalid related mutation receipts');
+        }
+        for (const receipt of [carrier.receipt, ...(carrier.related_receipts || [])]) {
+            if (receipt?.schema_version !== 1 || typeof receipt.attempt_id !== 'string'
+                || typeof receipt.runtime_epoch !== 'string' || !receipt.state
+                || typeof receipt.state.state !== 'string') {
+                throw new Error('Invalid mutation receipt response');
+            }
+        }
+        this._lastMutation = carrier;
+        return carrier;
+    }
+
+    private decodeResponse<T>(value: unknown, path: string, method: string, response: Response): T | null {
+        if (path === '/eval') { return value as T; }
+        const carrier = this.mutationResponse(value);
+        if (!carrier) { return value as T; }
+        this._lastMutationLocation = response.headers.get('location');
+        const receipts = [carrier.receipt, ...(carrier.related_receipts || [])];
+        const failed = receipts.some(receipt => receipt.state.state === 'terminal'
+            && receipt.state.details?.outcome !== 'applied');
+        const pending = receipts.some(receipt => receipt.state.state !== 'terminal');
+        const legacy = carrier.legacy_result;
+        const error = legacy && typeof legacy === 'object' && 'error' in legacy;
+        if (failed || error || (pending && /^\/(patterns|melodies)(?:\/|$)/.test(path))) {
+            const uncertain = pending || receipts.some(receipt => receipt.state.details?.outcome === 'partial');
+            throw new MutationResponseError(`HTTP ${response.status}: ${JSON.stringify(value)}${uncertain ? '; queued changes may still apply' : ''}`,
+                carrier, response.headers.get('location'), response.status);
+        }
+        const queuedCreate = method === 'POST' && (path === '/voices' || path === '/samples');
+        if (pending && queuedCreate && (!legacy || typeof legacy !== 'object'
+            || !('operation' in legacy) || legacy.operation !== (path === '/voices' ? 'create_voice' : 'load_sample')
+            || !('id' in legacy) || typeof legacy.id !== 'string'
+            || !('pending' in legacy) || legacy.pending !== true || !('state' in legacy) || legacy.state !== 'queued')) {
+            throw new MutationResponseError('Invalid queued operation response', carrier,
+                response.headers.get('location'), response.status);
+        }
+        return legacy === undefined ? null : legacy as T;
+    }
+
     private async fetch<T>(
         path: string,
         options: RequestInit = {}
@@ -255,6 +319,14 @@ export class RuntimeManager {
                     return null;
                 }
                 const detail = await response.text();
+                let value: unknown;
+                try { value = JSON.parse(detail); } catch { /* Preserve non-JSON HTTP errors. */ }
+                const carrier = this.mutationResponse(value);
+                if (carrier) {
+                    this._lastMutationLocation = response.headers.get('location');
+                    throw new MutationResponseError(`HTTP ${response.status}: ${detail || response.statusText}`,
+                        carrier, response.headers.get('location'), response.status);
+                }
                 throw new Error(`HTTP ${response.status}: ${detail || response.statusText}`);
             }
 
@@ -274,11 +346,9 @@ export class RuntimeManager {
                     return null;
                 }
                 // If there is text, try to parse it as JSON
-                try {
-                    return JSON.parse(text) as T;
-                } catch {
-                    return null;
-                }
+                let value: unknown;
+                try { value = JSON.parse(text); } catch { return null; }
+                return this.decodeResponse<T>(value, path, options.method || 'GET', response);
             }
 
             // If content-type isn't JSON, return null
@@ -286,7 +356,7 @@ export class RuntimeManager {
                 return null;
             }
 
-            return await response.json() as T;
+            return this.decodeResponse<T>(await response.json(), path, options.method || 'GET', response);
         } catch (e) {
             clearTimeout(timeoutId);
             if (e instanceof Error && e.name === 'AbortError') {

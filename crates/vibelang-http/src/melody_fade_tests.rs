@@ -279,8 +279,12 @@ async fn fixture() -> (TestRuntime, Router) {
 
 async fn receipt(app: &Router, method: &str, path: &str, body: Value, status: StatusCode) {
     let reply = send(app, method, path, &body.to_string()).await;
-    assert_eq!(reply.status, status, "{}", reply.body);
-    assert_eq!(reply.body, Value::Null);
+    assert!(matches!(
+        status,
+        StatusCode::CREATED | StatusCode::NO_CONTENT
+    ));
+    super::named_schema_tests::pending_receipt(&reply, method, path);
+    assert!(reply.body.get("legacy_result").is_none());
 }
 
 async fn start(runtime: &mut TestRuntime, app: &Router, path: &str) {
@@ -289,7 +293,7 @@ async fn start(runtime: &mut TestRuntime, app: &Router, path: &str) {
     runtime.tick().await;
     let reply = request.await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
-    assert_eq!(reply.body["status"]["state"], "playing");
+    assert_eq!(reply.body["legacy_result"]["status"]["state"], "playing");
 }
 
 async fn start_fade(app: &Router, generic: bool, from: Option<f32>, to: f32) {

@@ -120,9 +120,9 @@ async fn nullable_unsupported_fields_keep_no_change_semantics_and_supported_edit
         )
         .await
         .status,
-        StatusCode::OK
+        StatusCode::ACCEPTED
     );
-    assert_eq!(send(&app, "PATCH", "/transport", r#"{"quantization_beats":null,"bpm":130,"time_signature":{"numerator":3,"denominator":4},"link":false,"link_quantum":8}"#).await.status, StatusCode::OK);
+    assert_eq!(send(&app, "PATCH", "/transport", r#"{"quantization_beats":null,"bpm":130,"time_signature":{"numerator":3,"denominator":4},"link":false,"link_quantum":8}"#).await.status, StatusCode::ACCEPTED);
     assert_eq!(
         snapshot(&app).await,
         before,
@@ -168,17 +168,19 @@ async fn each_create_family_returns_one_queued_receipt_without_ticks_then_core_p
         let capacity = queue_capacity(&mut runtime).await;
         let before = snapshot(&app).await;
         let reply = send(&app, "POST", path, body).await;
-        assert_eq!(reply.status, StatusCode::ACCEPTED, "{}", reply.body);
+        super::named_schema_tests::pending_receipt(&reply, "POST", path);
         assert_eq!(reply.content_type, "application/json");
-        assert_eq!(reply.body["operation"], json!(operation));
-        assert_eq!(reply.body["state"], json!("queued"));
-        assert_eq!(reply.body["pending"], json!(true));
-        assert!(reply.body.get("success").is_none());
-        assert!(reply.body.get("applied").is_none());
-        let id = reply.body["id"].as_str().unwrap();
+        assert_eq!(reply.body["legacy_result"]["operation"], json!(operation));
+        assert_eq!(reply.body["legacy_result"]["state"], json!("queued"));
+        assert_eq!(reply.body["legacy_result"]["pending"], json!(true));
+        assert!(reply.body["legacy_result"].get("success").is_none());
+        assert!(reply.body["legacy_result"].get("applied").is_none());
+        let id = reply.body["legacy_result"]["id"].as_str().unwrap();
         assert!(id.parse::<u32>().is_ok());
         assert_eq!(
-            reply.body.get("name").and_then(|name| name.as_str()),
+            reply.body["legacy_result"]
+                .get("name")
+                .and_then(|name| name.as_str()),
             expected_name
         );
         assert_eq!(
@@ -231,11 +233,19 @@ async fn closed_create_queues_return_503_without_pending_or_applied_receipts() {
         ("/samples", r#"{"path":"fixture.wav"}"#),
     ] {
         let reply = send(&app, "POST", path, body).await;
-        assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(reply.body["error"], json!("queue_closed"));
-        assert!(reply.body["message"].as_str().unwrap().contains("closed"));
+        super::named_schema_tests::closed_receipt(&reply);
+        assert_eq!(reply.body["legacy_result"]["error"], json!("queue_closed"));
+        assert!(reply.body["legacy_result"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("closed"));
         for field in ["id", "pending", "state", "success", "applied"] {
             assert!(reply.body.get(field).is_none(), "{}", reply.body);
+            assert!(
+                reply.body["legacy_result"].get(field).is_none(),
+                "{}",
+                reply.body
+            );
         }
     }
     assert_eq!(snapshot(&app).await, before);
@@ -454,7 +464,7 @@ async fn late_core_creation_errors_are_preserved_for_the_existing_runtime_barrie
         let before = snapshot(&app).await;
         let reply = send(&app, "POST", path, body).await;
         assert_eq!(reply.status, StatusCode::ACCEPTED);
-        assert_eq!(reply.body["pending"], json!(true));
+        assert_eq!(reply.body["legacy_result"]["pending"], json!(true));
         assert_eq!(snapshot(&app).await, before);
         let handle = runtime.handle();
         let barrier = handle.sync_and_wait();
@@ -475,7 +485,10 @@ async fn late_core_creation_errors_are_preserved_for_the_existing_runtime_barrie
             send(
                 &app,
                 "GET",
-                &format!("{path}/{}", reply.body["id"].as_str().unwrap()),
+                &format!(
+                    "{path}/{}",
+                    reply.body["legacy_result"]["id"].as_str().unwrap()
+                ),
                 ""
             )
             .await
@@ -570,10 +583,11 @@ async fn actual_client_scenario(scenario: &str) {
                     let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
                     if scenario == "queued-creates" && method == "POST" && matches!(path, "/voices" | "/samples") && status == 202 {
                         let queued: Value = serde_json::from_slice(&bytes).unwrap();
-                        assert_eq!(queued["state"], json!("queued"));
+                        assert_eq!(queued["receipt"]["state"]["state"], "accepted");
+                        assert_eq!(queued["legacy_result"]["state"], json!("queued"));
                         let state = shared.read().await;
                         if path == "/voices" {
-                            let id = queued["id"].as_str().unwrap().parse::<u32>().unwrap();
+                            let id = queued["legacy_result"]["id"].as_str().unwrap().parse::<u32>().unwrap();
                             assert!(!state.voices.contains_key(&vibelang_core::VoiceId::new(id)));
                         } else {
                             assert!(!state.samples.contains_key(&vibelang_core::SampleId::new(42)));
@@ -583,7 +597,7 @@ async fn actual_client_scenario(scenario: &str) {
                         assert_eq!(status, if reads[path] == 1 { 404 } else { 200 });
                     }
                     if scenario == "queued-creates" && method == "POST" && path == "/voices/_vibelang_chopping_preview/note-on" {
-                        assert_eq!(status, 200);
+                        assert_eq!(status, 202);
                         assert_eq!(reads["/voices/3"], 2);
                         assert_eq!(backend.triggers.lock().unwrap().len(), 1, "dependent note still only queued");
                         let runtime = runtime.as_mut().unwrap();
@@ -940,7 +954,7 @@ async fn voice_create_validation_precedes_closed_queue_and_supported_creates_kee
     }
     let reply = send(&app, "POST", "/voices", r#"{"synth_name":"test","group_path":"1","gain":null,"sample":null,"sfz":null,"params":{"amp":0.7}}"#).await;
     assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(reply.body["error"], json!("queue_closed"));
+    assert_eq!(reply.body["legacy_result"]["error"], json!("queue_closed"));
     assert_eq!(snapshot(&app).await, before);
 }
 
@@ -1066,10 +1080,10 @@ async fn actual_preview_scenario(variant: &str, disposition: &str) {
                             assert_eq!(payload["group_path"], json!("main"));
                             assert_eq!(status, StatusCode::ACCEPTED);
                             let receipt: Value = serde_json::from_slice(&bytes).unwrap();
-                            assert_eq!(receipt["operation"], json!("create_voice"));
-                            assert_eq!(receipt["state"], json!("queued"));
-                            assert_eq!(receipt["pending"], json!(true));
-                            assert_eq!(receipt["id"], json!("2"));
+                            assert_eq!(receipt["legacy_result"]["operation"], json!("create_voice"));
+                            assert_eq!(receipt["legacy_result"]["state"], json!("queued"));
+                            assert_eq!(receipt["legacy_result"]["pending"], json!(true));
+                            assert_eq!(receipt["legacy_result"]["id"], json!("2"));
                             assert!(receipt.get("success").is_none());
                             let bpm = runtime.state().read().await.tempo;
                             assert_eq!(fill_free_slots(&runtime, bpm), capacity - 1);
@@ -1097,7 +1111,7 @@ async fn actual_preview_scenario(variant: &str, disposition: &str) {
                         assert!(backend.triggers.lock().unwrap().is_empty() || reads == 3);
                     } else if method == "POST" && path.ends_with("/note-on") {
                         assert!(succeeds);
-                        assert_eq!(status, StatusCode::OK);
+                        assert_eq!(status, StatusCode::ACCEPTED);
                         assert!(backend.triggers.lock().unwrap().is_empty(), "note enqueue is not backend success");
                         let note: Value = serde_json::from_str(wire["body"].as_str().unwrap()).unwrap();
                         assert_eq!(note["velocity"], json!(0.7));
@@ -1203,8 +1217,8 @@ async fn supported_voice_create_inputs_preserve_late_core_validation_and_pending
         let before = snapshot(&app).await;
         let reply = send(&app, "POST", "/voices", body).await;
         assert_eq!(reply.status, StatusCode::ACCEPTED);
-        assert_eq!(reply.body["state"], json!("queued"));
-        assert_eq!(reply.body["pending"], json!(true));
+        assert_eq!(reply.body["legacy_result"]["state"], json!("queued"));
+        assert_eq!(reply.body["legacy_result"]["pending"], json!(true));
         assert_eq!(snapshot(&app).await, before);
         assert_eq!(
             send(&app, "GET", "/voices/2", "").await.status,
@@ -1279,7 +1293,7 @@ async fn voice_create_names_full_paths_and_numeric_aliases_publish_the_exact_gro
         body["params"] = json!({"amp":0.25,"cutoff":321});
         let reply = send(&app, "POST", "/voices", &body.to_string()).await;
         assert_eq!(reply.status, StatusCode::ACCEPTED, "{}", reply.body);
-        assert_eq!(reply.body["state"], json!("queued"));
+        assert_eq!(reply.body["legacy_result"]["state"], json!("queued"));
         assert_eq!(snapshot(&app).await, before);
         assert_eq!(
             send(&app, "GET", "/voices/2", "").await.status,
@@ -1425,7 +1439,13 @@ async fn named_group_creation_preserves_closed_queue_validation_order() {
     ] {
         let reply = send(&app, "POST", "/voices", body).await;
         assert_eq!(reply.status, status);
-        assert_eq!(reply.body["error"], json!(code));
+        if code == "queue_closed" {
+            super::named_schema_tests::closed_receipt(&reply);
+            assert_eq!(reply.body["legacy_result"]["error"], json!(code));
+        } else {
+            assert_eq!(reply.body["error"], json!(code));
+            assert!(reply.body.get("receipt").is_none());
+        }
         assert!(reply.body.get("pending").is_none());
         assert_eq!(snapshot(&app).await, before);
     }
@@ -1465,7 +1485,7 @@ async fn named_group_resolution_does_not_reserve_identity_or_bypass_later_core_v
     )
     .await;
     assert_eq!(reply.status, StatusCode::ACCEPTED);
-    assert_eq!(reply.body["state"], json!("queued"));
+    assert_eq!(reply.body["legacy_result"]["state"], json!("queued"));
     assert_eq!(
         send(&app, "GET", "/voices/2", "").await.status,
         StatusCode::NOT_FOUND
@@ -1519,7 +1539,7 @@ async fn named_group_core_publication_is_not_a_backend_barrier_success_receipt()
     )
     .await;
     assert_eq!(reply.status, StatusCode::ACCEPTED);
-    assert_eq!(reply.body["pending"], json!(true));
+    assert_eq!(reply.body["legacy_result"]["pending"], json!(true));
     runtime.tick().await;
     let published = send(&app, "GET", "/voices/2", "").await;
     assert_eq!(published.status, StatusCode::OK);

@@ -416,13 +416,16 @@ async fn accepted(
             .await
             .unwrap()
             .unwrap();
-        Reply {
-            status: response.status(),
-            content_type: String::new(),
-            body: Value::Null,
-        }
+        let reply = super::named_schema_tests::decode(response).await;
+        assert_eq!(
+            reply.body["receipt"]["state"]["details"]["outcome"],
+            "applied"
+        );
+        assert_eq!(reply.body["related_receipts"].as_array().unwrap().len(), 1);
+        reply
     } else {
         let reply = send(app, "PUT", path, body).await;
+        super::named_schema_tests::pending_receipt(&reply, "PUT", path);
         assert_eq!(snapshot(app).await, before);
         assert_eq!(runtime.backend().writes(), writes);
         assert_eq!(
@@ -458,7 +461,11 @@ async fn absent_null_and_both_zero_signs_preserve_immediate_state_and_actual_bac
                 accepted(&mut runtime, &app, capacity, path, &body)
                     .await
                     .status,
-                StatusCode::OK
+                if path.starts_with("/patterns") {
+                    StatusCode::OK
+                } else {
+                    StatusCode::ACCEPTED
+                }
             );
         }
         let state = runtime.state().read().await;
@@ -591,11 +598,7 @@ async fn target_and_value_validation_still_precede_duration_and_closed_queue_err
             send(&app, "PUT", path, r#"{"value":0.25,"fade_beats":0}"#)
                 .await
                 .status,
-            if path.starts_with("/patterns") {
-                StatusCode::SERVICE_UNAVAILABLE
-            } else {
-                StatusCode::INTERNAL_SERVER_ERROR
-            }
+            StatusCode::SERVICE_UNAVAILABLE
         );
     }
     assert_eq!(snapshot(&app).await, before);
@@ -639,7 +642,8 @@ async fn full_queue_does_not_delay_duration_rejection_and_valid_writes_still_wai
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
+    let reply = super::named_schema_tests::decode(response).await;
+    super::named_schema_tests::pending_receipt(&reply, "PUT", "/groups/37/params/amp");
     assert_eq!(
         snapshot(&app).await,
         before,
@@ -690,7 +694,8 @@ async fn dedicated_positive_fade_keeps_real_start_midpoint_and_completion_timing
         r#"{"param":"amp","from":0.875,"to":0.125,"duration_beats":4,"curve":"linear"}"#,
     )
     .await;
-    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    super::named_schema_tests::pending_receipt(&reply, "POST", "/fades/group/g%2Fmain");
+    assert!(reply.body.get("legacy_result").is_none());
     assert_eq!(snapshot(&app).await, before);
     assert!(runtime.backend().writes().is_empty());
     assert_eq!(fill(&runtime), capacity - 1);
@@ -843,11 +848,14 @@ async fn exported_setters_reject_duration_without_json_null_coercion_and_keep_im
                         assert_eq!(status, StatusCode::BAD_REQUEST);
                         assert_eq!(fill(&runtime), capacity);
                     } else {
-                        assert_eq!(status, StatusCode::OK);
+                        assert_eq!(status, StatusCode::ACCEPTED);
+                        let carrier: Value = serde_json::from_slice(&bytes).unwrap();
+                        assert_eq!(carrier["receipt"]["state"]["state"], "accepted");
+                        assert!(carrier.get("legacy_result").is_none());
                         assert_eq!(fill(&runtime), capacity - 1);
                     }
                     runtime.tick().await;
-                    if status != StatusCode::OK {
+                    if status != StatusCode::ACCEPTED {
                         assert_eq!(snapshot(&app).await, before);
                         assert_eq!(runtime.backend().writes(), writes);
                     }

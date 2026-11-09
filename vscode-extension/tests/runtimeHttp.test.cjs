@@ -280,3 +280,62 @@ test('exported param setters preserve literal duration and absent/null/zero seri
     }
     assert.equal(calls.length, 15);
 });
+
+
+for (const withLength of [false, true]) {
+    test(`canonical receipt decoding keeps pending creates and applied edits (${withLength ? 'json' : 'text'} branch)`, async t => {
+        const original = global.fetch;
+        t.after(() => { global.fetch = original; });
+        const api = client();
+        const receipt = { schema_version: 1, attempt_id: 'attempt-1', runtime_epoch: 'epoch-1', revision: '1',
+            state: { state: 'accepted', details: { queue_position: null } } };
+        const queued = { operation: 'create_voice', id: '2', state: 'queued', pending: true };
+        let carrier = { receipt, legacy_result: queued };
+        let status = 202;
+        global.fetch = async () => {
+            const body = JSON.stringify(carrier);
+            return new Response(body, { status, headers: { 'content-type': 'application/json',
+                location: '/receipts/attempt-1', ...(withLength ? { 'content-length': String(Buffer.byteLength(body)) } : {}) } });
+        };
+        assert.deepEqual(await api.createVoice({ synth_name: 'test', group_path: '1' }), queued);
+        assert.deepEqual(api.lastMutation, carrier);
+        assert.equal(api.lastMutationLocation, '/receipts/attempt-1');
+        const applied = { ...receipt, state: { state: 'terminal', details: { outcome: 'applied', details: {} } } };
+        carrier = { receipt: applied, related_receipts: [{ ...applied, attempt_id: 'attempt-2', revision: '2' }],
+            legacy_result: { name: 'p', loop_beats: 8, events: [] } };
+        status = 200;
+        assert.deepEqual(await api.updatePattern('p', { loop_beats: 8 }), carrier.legacy_result);
+        assert.deepEqual(api.lastMutation.related_receipts, carrier.related_receipts);
+        for (const legacy of [{ name: 'p', loop_beats: 4, events: [] },
+            { error: 'apply_timeout', message: 'runtime apply acknowledgement timed out; the queued mutation may still apply' }]) {
+            carrier = { receipt, related_receipts: [{ ...receipt, attempt_id: 'attempt-2', revision: '2' }], legacy_result: legacy };
+            status = 202;
+            await assert.rejects(api.updatePattern('p', { loop_beats: 8 }), error => {
+                assert.equal(error.name, 'MutationResponseError');
+                assert.deepEqual(error.mutation, carrier);
+                assert.equal(error.location, '/receipts/attempt-1');
+                assert.match(error.message, /HTTP 202:.*may still apply/);
+                if (legacy.error) { assert.match(error.message, /apply_timeout/); }
+                return true;
+            });
+        }
+        carrier = { receipt: applied, related_receipts: [receipt], legacy_result: { name: 'p', loop_beats: 8 } };
+        await assert.rejects(api.updatePattern('p', { loop_beats: 8 }), /queued changes may still apply/);
+        carrier = { receipt: applied, related_receipts: [{ ...receipt, state: { state: 'terminal', details: { outcome: 'partial' } } }],
+            legacy_result: { name: 'm', loop_beats: 8 } };
+        await assert.rejects(api.updateMelody('m', { events: [] }), /partial/);
+        carrier = { receipt: applied, legacy_result: { error: 'runtime_error', message: 'exact validation detail' } };
+        status = 200;
+        await assert.rejects(api.updateMelody('m', { events: [] }), /exact validation detail/);
+        carrier = { receipt: { ...receipt, state: { state: 'terminal', details: { outcome: 'partial', details: { fenced: true } } } },
+            related_receipts: [applied], legacy_result: { error: 'runtime_error', message: 'exact backend detail' } };
+        status = 409;
+        await assert.rejects(api.updatePattern('p', { loop_beats: 8 }), error => {
+            assert.equal(error.status, 409);
+            assert.deepEqual(error.mutation, carrier);
+            assert.equal(error.location, '/receipts/attempt-1');
+            assert.match(error.message, /HTTP 409:.*exact backend detail/);
+            return true;
+        });
+    });
+}

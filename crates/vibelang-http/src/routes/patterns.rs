@@ -135,7 +135,7 @@ pub(super) async fn apply(state: &Arc<AppState>, message: Message) -> Result<(),
         state.send(message).await?;
         let (processed, barrier) = futures::join!(
             async { received.await.map_err(|_| Error::ChannelClosed)? },
-            state.handle.sync_and_wait(),
+            state.sync_and_wait(),
         );
         match (processed, barrier) {
             (Ok(()), Ok(())) => Ok(()),

@@ -18,6 +18,7 @@ pub(super) type TestRuntime = Runtime<edit_tests::EditBackend>;
 pub(super) struct Reply {
     pub(super) status: StatusCode,
     pub(super) content_type: String,
+    pub(super) headers: axum::http::HeaderMap,
     pub(super) body: Value,
 }
 
@@ -59,8 +60,9 @@ pub(super) async fn fixture() -> (TestRuntime, Router) {
     (runtime, router)
 }
 
-async fn decode(response: axum::response::Response) -> Reply {
+pub(super) async fn decode(response: axum::response::Response) -> Reply {
     let status = response.status();
+    let headers = response.headers().clone();
     let content_type = response
         .headers()
         .get("content-type")
@@ -76,8 +78,78 @@ async fn decode(response: axum::response::Response) -> Reply {
     Reply {
         status,
         content_type,
+        headers,
         body,
     }
+}
+
+pub(super) fn pending_receipt(
+    reply: &Reply,
+    method: &str,
+    path: &str,
+) -> vibelang_core::mutation::MutationReceipt {
+    use vibelang_core::mutation::{
+        MutationReceipt, MutationSource, ReceiptState, MUTATION_SCHEMA_VERSION,
+    };
+    assert_eq!(reply.status, StatusCode::ACCEPTED, "{}", reply.body);
+    assert_eq!(reply.content_type, "application/json");
+    let receipt: MutationReceipt = serde_json::from_value(reply.body["receipt"].clone()).unwrap();
+    assert_eq!(receipt.schema_version, MUTATION_SCHEMA_VERSION);
+    assert!(!receipt.attempt_id.to_string().is_empty());
+    assert!(!receipt.runtime_epoch.to_string().is_empty());
+    assert!(receipt.revision.is_some());
+    assert!(receipt.event_sequence.get() > 0);
+    assert!(matches!(receipt.state, ReceiptState::Accepted { .. }));
+    assert!(
+        matches!(&receipt.request.source, MutationSource::Http { method: actual_method, path: actual_path, request_id }
+        if actual_method == method && actual_path == path && !request_id.is_empty())
+    );
+    assert_eq!(
+        reply.headers["location"],
+        format!("/receipts/{}", receipt.attempt_id)
+    );
+    assert_eq!(
+        reply.headers["x-vibelang-runtime-epoch"],
+        receipt.runtime_epoch.to_string()
+    );
+    assert_eq!(
+        reply.headers["x-vibelang-revision"],
+        receipt.revision.unwrap().to_string()
+    );
+    assert_eq!(
+        reply.headers["x-vibelang-event-sequence"],
+        receipt.event_sequence.to_string()
+    );
+    assert_eq!(
+        reply.headers["x-vibelang-legacy-success-scope"],
+        "queue_admitted"
+    );
+    for field in ["related_receipts", "success", "applied", "pending", "state"] {
+        assert!(reply.body.get(field).is_none(), "{field}: {}", reply.body);
+    }
+    receipt
+}
+
+pub(super) fn closed_receipt(reply: &Reply) -> vibelang_core::mutation::MutationReceipt {
+    use vibelang_core::mutation::{MutationReceipt, ReceiptState, TerminalOutcome};
+    assert_eq!(
+        reply.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{}",
+        reply.body
+    );
+    let receipt: MutationReceipt = serde_json::from_value(reply.body["receipt"].clone()).unwrap();
+    assert!(receipt.revision.is_none());
+    assert!(
+        matches!(&receipt.state, ReceiptState::Terminal(TerminalOutcome::Rejected(rejected)) if rejected.code == "queue_closed")
+    );
+    assert!(reply.body.get("related_receipts").is_none());
+    assert!(reply.headers.get("x-vibelang-revision").is_none());
+    assert!(reply
+        .headers
+        .get("x-vibelang-legacy-success-scope")
+        .is_none());
+    receipt
 }
 
 pub(super) async fn send_with_type(
@@ -677,11 +749,7 @@ async fn domain_validation_and_closed_queue_errors_remain_distinct_from_shape_er
         let reply = send(&app, method, path, body).await;
         assert_eq!(
             reply.status,
-            if path == "/samples" {
-                StatusCode::SERVICE_UNAVAILABLE
-            } else {
-                StatusCode::INTERNAL_SERVER_ERROR
-            },
+            StatusCode::SERVICE_UNAVAILABLE,
             "{path}: {}",
             reply.body
         );
@@ -706,10 +774,13 @@ async fn named_creates_keep_aliases_defaults_and_nested_object_lists_at_the_core
         r#"{"name":"new","synthdef":"test","group_id":"1","params":{"cutoff":321}}"#,
     )
     .await;
-    assert_eq!(reply.status, StatusCode::ACCEPTED);
-    assert_eq!(reply.body["operation"], json!("create_voice"));
-    assert_eq!(reply.body["state"], json!("queued"));
-    assert_eq!(reply.body["pending"], json!(true));
+    pending_receipt(&reply, "POST", "/voices");
+    assert_eq!(
+        reply.body["legacy_result"]["operation"],
+        json!("create_voice")
+    );
+    assert_eq!(reply.body["legacy_result"]["state"], json!("queued"));
+    assert_eq!(reply.body["legacy_result"]["pending"], json!(true));
     assert_eq!(
         send(&app, "GET", "/voices/new", "").await.status,
         StatusCode::NOT_FOUND
@@ -732,10 +803,13 @@ async fn named_creates_keep_aliases_defaults_and_nested_object_lists_at_the_core
         ),
     ] {
         let reply = send(&app, "POST", "/sequences", body).await;
-        assert_eq!(reply.status, StatusCode::ACCEPTED);
-        assert_eq!(reply.body["operation"], json!("create_sequence"));
-        assert_eq!(reply.body["state"], json!("queued"));
-        assert_eq!(reply.body["pending"], json!(true));
+        pending_receipt(&reply, "POST", "/sequences");
+        assert_eq!(
+            reply.body["legacy_result"]["operation"],
+            json!("create_sequence")
+        );
+        assert_eq!(reply.body["legacy_result"]["state"], json!("queued"));
+        assert_eq!(reply.body["legacy_result"]["pending"], json!(true));
         runtime.tick().await;
         let sequence = send(&app, "GET", &format!("/sequences/{name}"), "").await;
         assert_eq!(sequence.status, StatusCode::OK);
@@ -778,7 +852,7 @@ async fn curve_names_named_curve_objects_and_spline_point_arrays_keep_their_cont
             let count = runtime.state().read().await.active_fades.len();
             assert_eq!(
                 send(&app, "POST", path, &body).await.status,
-                StatusCode::NO_CONTENT
+                StatusCode::ACCEPTED
             );
             assert_eq!(runtime.state().read().await.active_fades.len(), count);
             runtime.tick().await;
@@ -790,7 +864,7 @@ async fn curve_names_named_curve_objects_and_spline_point_arrays_keep_their_cont
             assert_eq!(config.curve, expected);
         }
     }
-    assert_eq!(send(&app, "POST", "/fades", r#"{"target_type":"group","target_name":"g","param_name":"amp","target_value":1,"duration_beats":1000}"#).await.status, StatusCode::CREATED);
+    assert_eq!(send(&app, "POST", "/fades", r#"{"target_type":"group","target_name":"g","param_name":"amp","target_value":1,"duration_beats":1000}"#).await.status, StatusCode::ACCEPTED);
     runtime.tick().await;
     assert_eq!(
         send(
@@ -801,7 +875,7 @@ async fn curve_names_named_curve_objects_and_spline_point_arrays_keep_their_cont
         )
         .await
         .status,
-        StatusCode::NO_CONTENT
+        StatusCode::ACCEPTED
     );
     runtime.tick().await;
     assert!(!runtime.state().read().await.active_fades.iter().any(
@@ -815,7 +889,7 @@ async fn proper_voice_trigger_and_note_objects_keep_empty_params_and_optional_ve
     let capacity = queue_capacity(&mut runtime).await;
     assert_eq!(
         send(&app, "POST", "/voices/v/trigger", "{}").await.status,
-        StatusCode::OK
+        StatusCode::ACCEPTED
     );
     let bpm = runtime.state().read().await.tempo;
     assert_eq!(fill_free_slots(&runtime, bpm), capacity - 1);
@@ -828,7 +902,7 @@ async fn proper_voice_trigger_and_note_objects_keep_empty_params_and_optional_ve
         send(&app, "POST", "/voices/v/note-on", r#"{"note":60}"#)
             .await
             .status,
-        StatusCode::OK
+        StatusCode::ACCEPTED
     );
     assert!(
         runtime.state().read().await.voices[&vibelang_core::VoiceId::new(1)]
@@ -844,7 +918,7 @@ async fn proper_voice_trigger_and_note_objects_keep_empty_params_and_optional_ve
         send(&app, "POST", "/voices/v/note-off", r#"{"note":60}"#)
             .await
             .status,
-        StatusCode::OK
+        StatusCode::ACCEPTED
     );
     runtime.tick().await;
     assert!(
@@ -942,7 +1016,7 @@ async fn midi_objects_keep_defaults_and_enqueue_semantics_without_opening_device
     ] {
         assert_eq!(
             send(&app, "POST", path, body).await.status,
-            StatusCode::OK,
+            StatusCode::ACCEPTED,
             "{path}"
         );
         assert_eq!(send(&app, "GET", "/midi/readiness", "").await.body, before);
@@ -960,7 +1034,7 @@ async fn midi_objects_keep_defaults_and_enqueue_semantics_without_opening_device
         )
         .await
         .status,
-        StatusCode::INTERNAL_SERVER_ERROR
+        StatusCode::SERVICE_UNAVAILABLE
     );
 }
 

@@ -468,6 +468,30 @@ impl AppState {
         }
     }
 
+    pub(crate) async fn sync_and_wait(&self) -> Result<(), vibelang_core::Error> {
+        let submission = self.http_submission(
+            MutationKind::Command {
+                domain: MessageDomain::Sync,
+                operation: "syncandnotify".into(),
+            },
+            json!({ "message_type": "Sync::SyncAndNotify" }),
+        );
+        let (latest, reply_sink, event_sink) = self.mutation_sinks();
+        let result = self
+            .handle
+            .sync_and_wait_with_sinks(
+                std::time::Duration::from_secs(30),
+                Some(submission),
+                reply_sink,
+                event_sink,
+            )
+            .await;
+        if let Some(receipt) = latest.lock().ok().and_then(|latest| latest.clone()) {
+            record_http_receipt(receipt);
+        }
+        result
+    }
+
     pub(crate) fn eval_submission(&self, code: &str) -> Submission {
         self.http_submission(
             MutationKind::Candidate {

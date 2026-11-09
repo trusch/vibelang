@@ -283,7 +283,62 @@ fn generic(kind: &str, reference: &str, param: &str, from: f32, to: f32) -> Valu
         "start_value":from,"target_value":to,"duration_beats":8})
 }
 
-async fn seed_all(app: &Router, dedicated: bool) {
+fn queued_fade(
+    reply: &super::named_schema_tests::Reply,
+    method: &str,
+    path: &str,
+    operation: &str,
+) -> vibelang_core::mutation::MutationReceipt {
+    use vibelang_core::mutation::{MessageDomain, MutationKind};
+    let receipt = super::named_schema_tests::pending_receipt(reply, method, path);
+    assert_eq!(
+        receipt.request.kind,
+        MutationKind::Command {
+            domain: MessageDomain::Fade,
+            operation: operation.into()
+        }
+    );
+    assert!(reply.body.get("legacy_result").is_none());
+    receipt
+}
+
+async fn completed_fade(
+    runtime: &Runtime<ReceiptBackend>,
+    app: &Router,
+    accepted: &vibelang_core::mutation::MutationReceipt,
+) {
+    use vibelang_core::mutation::{Confirmation, ReceiptState, TerminalOutcome};
+    let current = runtime
+        .handle()
+        .mutation_receipt(accepted.attempt_id)
+        .unwrap();
+    assert_eq!(current.attempt_id, accepted.attempt_id);
+    assert_eq!(current.runtime_epoch, accepted.runtime_epoch);
+    assert_eq!(current.revision, accepted.revision);
+    assert!(current.event_sequence > accepted.event_sequence);
+    let ReceiptState::Terminal(TerminalOutcome::Applied(applied)) = &current.state else {
+        panic!("{current:?}");
+    };
+    assert_eq!(applied.confirmations, vec![Confirmation::RuntimeCommit]);
+    let polled = send(
+        app,
+        "GET",
+        &format!("/receipts/{}", accepted.attempt_id),
+        "",
+    )
+    .await;
+    assert_eq!(polled.status, StatusCode::OK);
+    let receipt: vibelang_core::mutation::MutationReceipt =
+        serde_json::from_value(polled.body).unwrap();
+    assert_eq!(receipt, current);
+}
+
+async fn seed_all(
+    runtime: &Runtime<ReceiptBackend>,
+    app: &Router,
+    dedicated: bool,
+) -> Vec<vibelang_core::mutation::MutationReceipt> {
+    let mut accepted = Vec::new();
     for (kind, name, from, to) in [
         ("group", "shared", 5.0, 9.0),
         ("voice", "lead", 11.0, 15.0),
@@ -291,38 +346,60 @@ async fn seed_all(app: &Router, dedicated: bool) {
         ("pattern", "offbeat", 29.0, 61.0),
         ("melody", "held%20tune", 37.0, 69.0),
     ] {
-        let (path, body, status) = if dedicated {
+        let (path, body) = if dedicated {
             (
                 format!("/fades/{kind}/{name}"),
                 json!({"param":"detune","from":from,"to":to,"duration_beats":8,"curve":"linear"}),
-                StatusCode::NO_CONTENT,
             )
         } else {
             (
                 "/fades".to_owned(),
                 generic(kind, "911", "detune", from, to),
-                StatusCode::CREATED,
             )
         };
         let reply = send(app, "POST", &path, &body.to_string()).await;
-        assert_eq!(reply.status, status, "{kind}: {}", reply.body);
-        assert_eq!(reply.body, Value::Null, "queue receipt stays empty");
+        let receipt = queued_fade(&reply, "POST", &path, "start");
+        assert_eq!(
+            runtime
+                .handle()
+                .mutation_receipt(receipt.attempt_id)
+                .unwrap(),
+            receipt
+        );
+        if let Some(previous) = accepted.last() {
+            let previous: &vibelang_core::mutation::MutationReceipt = previous;
+            assert!(receipt.revision > previous.revision);
+            assert!(receipt.event_sequence > previous.event_sequence);
+        }
+        accepted.push(receipt);
     }
+    accepted
 }
 
-async fn cancel_receipt(app: &Router, receipt: &Value) {
+async fn cancel_receipt(
+    runtime: &Runtime<ReceiptBackend>,
+    app: &Router,
+    receipt: &Value,
+) -> vibelang_core::mutation::MutationReceipt {
     let body = json!({"target_type":receipt["target_type"],"target_name":receipt["target_name"],
         "param":receipt["param_name"]});
     let reply = send(app, "DELETE", "/fades", &body.to_string()).await;
-    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
-    assert_eq!(reply.body, Value::Null);
+    let accepted = queued_fade(&reply, "DELETE", "/fades", "cancel");
+    assert_eq!(
+        runtime
+            .handle()
+            .mutation_receipt(accepted.attempt_id)
+            .unwrap(),
+        accepted
+    );
+    accepted
 }
 
 #[tokio::test]
 async fn dedicated_receipts_preserve_all_five_families_in_live_and_both_fade_lists() {
     let (mut runtime, app, capacity) = fixture().await;
     let before = public_state(&app).await;
-    seed_all(&app, true).await;
+    let accepted = seed_all(&runtime, &app, true).await;
     assert_eq!(public_state(&app).await, before);
     for path in ["/live", "/live/fades", "/fades"] {
         assert!(
@@ -334,6 +411,9 @@ async fn dedicated_receipts_preserve_all_five_families_in_live_and_both_fade_lis
     assert!(runtime.backend().writes().is_empty());
     assert_eq!(fill(&runtime), capacity - 5);
     runtime.tick().await;
+    for receipt in &accepted {
+        completed_fade(&runtime, &app, receipt).await;
+    }
     let expected = [
         ("group", 5.0, 9.0, FadeTarget::Group(GroupId::new(911))),
         ("voice", 11.0, 15.0, FadeTarget::Voice(VoiceId::new(911))),
@@ -411,20 +491,20 @@ async fn dedicated_receipts_preserve_all_five_families_in_live_and_both_fade_lis
 async fn returned_pattern_and_melody_receipts_cancel_only_original_family_and_parameter() {
     for path in ["/live", "/live/fades", "/fades"] {
         let (mut runtime, app, capacity) = fixture().await;
-        seed_all(&app, true).await;
-        assert_eq!(
-            send(
-                &app,
-                "POST",
-                "/fades",
-                &generic("pattern", "offbeat", "resonance", 0.25, 0.75).to_string()
-            )
-            .await
-            .status,
-            StatusCode::CREATED
-        );
+        let accepted = seed_all(&runtime, &app, true).await;
+        let resonance = send(
+            &app,
+            "POST",
+            "/fades",
+            &generic("pattern", "offbeat", "resonance", 0.25, 0.75).to_string(),
+        )
+        .await;
+        queued_fade(&resonance, "POST", "/fades", "start");
         assert_eq!(fill(&runtime), capacity - 6);
         runtime.tick().await;
+        for receipt in &accepted {
+            completed_fade(&runtime, &app, receipt).await;
+        }
         for (kind, target) in [
             ("pattern", FadeTarget::Pattern(PatternId::new(911))),
             ("melody", FadeTarget::Melody(MelodyId::new(911))),
@@ -443,11 +523,11 @@ async fn returned_pattern_and_melody_receipts_cancel_only_original_family_and_pa
                 .into_iter()
                 .map(persisted)
                 .collect();
-            cancel_receipt(&app, &receipt).await;
+            let cancelled = cancel_receipt(&runtime, &app, &receipt).await;
             assert_eq!(
                 owners(&runtime).await,
                 before,
-                "204 only enqueues cancellation"
+                "202 only enqueues cancellation"
             );
             assert_eq!(runtime.backend().writes(), writes);
             assert_eq!(public_state(&app).await, state_before);
@@ -461,6 +541,7 @@ async fn returned_pattern_and_melody_receipts_cancel_only_original_family_and_pa
             );
             assert_eq!(fill(&runtime), capacity - 1);
             runtime.tick().await;
+            completed_fade(&runtime, &app, &cancelled).await;
             let expected: Vec<_> = before
                 .into_iter()
                 .filter(|(config, _, _)| config.target != target || config.param != "detune")
@@ -531,13 +612,20 @@ async fn generic_new_families_use_live_numeric_precedence_and_stored_name_fallba
                 &generic(kind, reference, "detune", 13.0, 45.0).to_string(),
             )
             .await;
-            assert_eq!(reply.status, StatusCode::CREATED);
-            assert_eq!(reply.body, Value::Null);
+            let accepted = queued_fade(&reply, "POST", "/fades", "start");
+            assert_eq!(
+                runtime
+                    .handle()
+                    .mutation_receipt(accepted.attempt_id)
+                    .unwrap(),
+                accepted
+            );
             assert_eq!(public_state(&app).await, before);
             assert!(owners(&runtime).await.is_empty());
             assert!(runtime.backend().writes().is_empty());
             assert_eq!(fill(&runtime), capacity - 1);
             runtime.tick().await;
+            completed_fade(&runtime, &app, &accepted).await;
             let expected_target = if kind == "pattern" {
                 FadeTarget::Pattern(PatternId::new(raw))
             } else {
@@ -552,10 +640,11 @@ async fn generic_new_families_use_live_numeric_precedence_and_stored_name_fallba
             let receipt = receipts(&app, "/fades").await.remove(0);
             assert_eq!(receipt["target_type"], kind);
             assert_eq!(receipt["target_name"], raw.to_string());
-            cancel_receipt(&app, &receipt).await;
+            let cancelled = cancel_receipt(&runtime, &app, &receipt).await;
             assert_eq!(owners(&runtime).await, fades);
             assert_eq!(fill(&runtime), capacity - 1);
             runtime.tick().await;
+            completed_fade(&runtime, &app, &cancelled).await;
             assert!(owners(&runtime).await.is_empty());
             assert!(
                 runtime.backend().writes().is_empty(),
@@ -577,9 +666,12 @@ async fn generic_new_families_use_live_numeric_precedence_and_stored_name_fallba
 #[tokio::test]
 async fn generic_legacy_receipts_still_round_trip_to_the_existing_group_voice_effect_owners() {
     let (mut runtime, app, capacity) = fixture().await;
-    seed_all(&app, false).await;
+    let accepted = seed_all(&runtime, &app, false).await;
     assert_eq!(fill(&runtime), capacity - 5);
     runtime.tick().await;
+    for receipt in &accepted {
+        completed_fade(&runtime, &app, receipt).await;
+    }
     for (kind, target) in [
         ("group", FadeTarget::Group(GroupId::new(911))),
         ("voice", FadeTarget::Voice(VoiceId::new(911))),
@@ -591,10 +683,11 @@ async fn generic_legacy_receipts_still_round_trip_to_the_existing_group_voice_ef
             .find(|fade| fade["target_type"] == kind)
             .unwrap();
         let before = owners(&runtime).await;
-        cancel_receipt(&app, &receipt).await;
+        let cancelled = cancel_receipt(&runtime, &app, &receipt).await;
         assert_eq!(owners(&runtime).await, before);
         assert_eq!(fill(&runtime), capacity - 1);
         runtime.tick().await;
+        completed_fade(&runtime, &app, &cancelled).await;
         let expected: Vec<_> = before
             .into_iter()
             .filter(|(config, _, _)| config.target != target || config.param != "detune")
@@ -655,6 +748,9 @@ async fn generic_new_family_validation_and_closed_queue_errors_preserve_existing
     }
     assert!(owners(&runtime).await.is_empty());
     assert!(runtime.backend().writes().is_empty());
+    let handle = runtime.handle();
+    let before_status = handle.mutation_status();
+    let confirmed = before_status.last_confirmed_revision;
     drop(runtime);
     for kind in ["pattern", "melody"] {
         let reply = send(
@@ -664,9 +760,16 @@ async fn generic_new_family_validation_and_closed_queue_errors_preserve_existing
             &generic(kind, "911", "detune", 13.0, 45.0).to_string(),
         )
         .await;
-        assert_eq!(reply.status, StatusCode::INTERNAL_SERVER_ERROR);
+        let closed = super::named_schema_tests::closed_receipt(&reply);
+        assert_eq!(closed.previous_confirmed_revision, confirmed);
+        assert_eq!(handle.mutation_receipt(closed.attempt_id).unwrap(), closed);
         assert_eq!(
-            reply.body,
+            handle.mutation_status().accepted_through,
+            before_status.accepted_through
+        );
+        assert_eq!(handle.mutation_status().last_confirmed_revision, confirmed);
+        assert_eq!(
+            reply.body["legacy_result"],
             json!({"error":"internal_error","message":"message channel closed"})
         );
         assert_eq!(public_state(&app).await, before);
@@ -677,9 +780,16 @@ async fn generic_new_family_validation_and_closed_queue_errors_preserve_existing
             &json!({"target_type":kind,"target_name":"911","param":"detune"}).to_string(),
         )
         .await;
-        assert_eq!(reply.status, StatusCode::INTERNAL_SERVER_ERROR);
+        let closed = super::named_schema_tests::closed_receipt(&reply);
+        assert_eq!(closed.previous_confirmed_revision, confirmed);
+        assert_eq!(handle.mutation_receipt(closed.attempt_id).unwrap(), closed);
         assert_eq!(
-            reply.body,
+            handle.mutation_status().accepted_through,
+            before_status.accepted_through
+        );
+        assert_eq!(handle.mutation_status().last_confirmed_revision, confirmed);
+        assert_eq!(
+            reply.body["legacy_result"],
             json!({"error":"internal_error","message":"message channel closed"})
         );
         assert_eq!(public_state(&app).await, before);
@@ -710,14 +820,23 @@ async fn generic_pattern_creation_waits_for_queue_capacity_then_returns_before_p
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(response.status(), StatusCode::CREATED);
+    let reply = super::named_schema_tests::decode(response).await;
+    let accepted = queued_fade(&reply, "POST", "/fades", "start");
+    assert_eq!(
+        runtime
+            .handle()
+            .mutation_receipt(accepted.attempt_id)
+            .unwrap(),
+        accepted
+    );
     assert_eq!(public_state(&app).await, before);
     assert!(
         owners(&runtime).await.is_empty(),
-        "201 acknowledges queueing only"
+        "202 acknowledges queueing only"
     );
     assert!(receipts(&app, "/fades").await.is_empty());
     runtime.tick().await;
+    completed_fade(&runtime, &app, &accepted).await;
     assert_eq!(
         owners(&runtime).await[0].0.target,
         FadeTarget::Pattern(PatternId::new(911))

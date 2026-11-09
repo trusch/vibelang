@@ -396,7 +396,7 @@ async fn numeric_unique_and_encoded_full_paths_update_only_the_resolved_link() {
                 r#"{"value":0.25}"#
             };
             let reply = send(&app, method, &path, body).await;
-            assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+            super::named_schema_tests::pending_receipt(&reply, method, &path);
             assert_eq!(
                 snapshot(&app).await,
                 before,
@@ -435,7 +435,11 @@ async fn mute_and_unmute_follow_exact_numeric_name_and_parent_path_identity() {
                 "",
             )
             .await;
-            assert_eq!(reply.status, StatusCode::OK);
+            super::named_schema_tests::pending_receipt(
+                &reply,
+                "POST",
+                &format!("/groups/{}/{action}", encoded(reference)),
+            );
             assert_eq!(snapshot(&app).await, before);
             assert!(runtime.backend().effects().is_empty());
             runtime.tick().await;
@@ -466,7 +470,7 @@ async fn solo_and_unsolo_select_the_exact_group_and_keep_global_mute_actuation()
             send(&app, "POST", &format!("/groups/other%2Fmain/{action}"), "")
                 .await
                 .status,
-            StatusCode::OK
+            StatusCode::ACCEPTED
         );
         assert_eq!(snapshot(&app).await, before);
         assert!(runtime.backend().effects().is_empty());
@@ -511,10 +515,13 @@ async fn dedicated_and_generic_fades_actuate_only_the_resolved_group_link() {
                     StatusCode::NO_CONTENT,
                 )
             };
-            assert_eq!(
-                send(&app, "POST", &path, &body.to_string()).await.status,
-                status
-            );
+            assert!(matches!(
+                status,
+                StatusCode::CREATED | StatusCode::NO_CONTENT
+            ));
+            let reply = send(&app, "POST", &path, &body.to_string()).await;
+            super::named_schema_tests::pending_receipt(&reply, "POST", &path);
+            assert!(reply.body.get("legacy_result").is_none());
             assert_eq!(snapshot(&app).await, before);
             assert!(runtime.backend().effects().is_empty());
             assert_eq!(fill_free_slots(&runtime), count - 1);
@@ -541,17 +548,15 @@ async fn generic_cancel_uses_full_ancestry_and_preserves_the_other_leafs_fade() 
     seed_fades(&mut runtime).await;
     let count = capacity(&mut runtime).await;
     let before = snapshot(&app).await;
-    assert_eq!(
-        send(
-            &app,
-            "DELETE",
-            "/fades",
-            r#"{"target_type":"group","target_name":"g/main","param":"amp"}"#
-        )
-        .await
-        .status,
-        StatusCode::NO_CONTENT
-    );
+    let reply = send(
+        &app,
+        "DELETE",
+        "/fades",
+        r#"{"target_type":"group","target_name":"g/main","param":"amp"}"#,
+    )
+    .await;
+    super::named_schema_tests::pending_receipt(&reply, "DELETE", "/fades");
+    assert!(reply.body.get("legacy_result").is_none());
     assert_eq!(snapshot(&app).await, before);
     assert_eq!(fill_free_slots(&runtime), count - 1);
     runtime.tick().await;
@@ -741,7 +746,7 @@ async fn closed_queues_keep_existing_control_errors_and_create_503_after_resolut
             if method == "GET" {
                 StatusCode::OK
             } else {
-                StatusCode::INTERNAL_SERVER_ERROR
+                StatusCode::SERVICE_UNAVAILABLE
             }
         );
     }
@@ -758,7 +763,7 @@ async fn closed_queues_keep_existing_control_errors_and_create_503_after_resolut
     )
     .await;
     assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(reply.body["error"], json!("queue_closed"));
+    assert_eq!(reply.body["legacy_result"]["error"], json!("queue_closed"));
     assert_eq!(snapshot(&app).await, before);
 }
 
@@ -784,10 +789,8 @@ async fn resolved_controls_keep_later_core_and_backend_barrier_uncertainty() {
                 .store(true, Ordering::SeqCst);
         }
         let before = snapshot(&app).await;
-        assert_eq!(
-            send(&app, "POST", "/groups/g%2Fmain/mute", "").await.status,
-            StatusCode::OK
-        );
+        let queued = send(&app, "POST", "/groups/g%2Fmain/mute", "").await;
+        super::named_schema_tests::pending_receipt(&queued, "POST", "/groups/g%2Fmain/mute");
         assert_eq!(snapshot(&app).await, before);
         assert!(runtime.backend().effects().is_empty());
         let handle = runtime.handle();

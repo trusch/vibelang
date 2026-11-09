@@ -281,7 +281,7 @@ const NATIVE_AUTHORITY_SHA256: &str =
 const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
     (
         "xtask/src/public_api.rs",
-        "ccacd28af0779c0232f61164ee2ee3e6423a5786928939a26427dfbf833cf414",
+        "447864331e4c1efacd1f0636631c955c94e59a0741dd5dd8a74cc4cfa5c29f78",
     ),
     (
         "xtask/src/public_artifacts.rs",
@@ -359,6 +359,61 @@ const NATIVE_EDIT_ACK_SOURCE_REPAIRS: &[(&str, &str)] = &[
     (
         "crates/vibelang-core/src/runtime.rs",
         "84107e9f13a0b76e4408523ef736bb821b88268e927dc8535597dc1d0ee870c0",
+    ),
+];
+
+const NATIVE_HTTP_RECEIPT_SOURCE_REPAIRS: &[(&str, &str)] = &[
+    (
+        "crates/vibelang-core/src/runtime.rs",
+        "7559837c2ff5c08988b672f45eec8efc926460cbeeefb6db066d44ebc233385a",
+    ),
+    (
+        "crates/vibelang-http/src/edit_tests.rs",
+        "24a142bf385a3a297817e046e305e56a014c3ada6c5d3037432312917c2bb324",
+    ),
+    (
+        "crates/vibelang-http/src/fade_receipt_tests.rs",
+        "392be27052ae644b781b623d7f725b87a85d5f38f74f11515d22b6186cb1d970",
+    ),
+    (
+        "crates/vibelang-http/src/group_control_tests.rs",
+        "efaac8e90e758e6182fae2d4f97cb1f9b2347f0872bc019246a4e3a07e37e75f",
+    ),
+    (
+        "crates/vibelang-http/src/lib.rs",
+        "b0d8d6cd983a70477cf98d0934ddb655c3e9503e4cdf6283b0b7c213e237524e",
+    ),
+    (
+        "crates/vibelang-http/src/melody_application_integration_tests.rs",
+        "c026e7ab440c1bc066fd2333c91c589c7b8bbebf5cfe7d0880a91c0c771282af",
+    ),
+    (
+        "crates/vibelang-http/src/melody_fade_tests.rs",
+        "a56b4320fc4ae628518df636b9cf79f5311955a73c15f744395a2e6cef3da7ee",
+    ),
+    (
+        "crates/vibelang-http/src/named_schema_tests.rs",
+        "a95b66ec2e97a89f99f5072678bad91194c9c58dc838f4919b61aeba112a75e6",
+    ),
+    (
+        "crates/vibelang-http/src/param_duration_tests.rs",
+        "0f99a8220ef9989082d8b9bd19452316410eb6e62ac2cca54987f3523e44bdf6",
+    ),
+    (
+        "crates/vibelang-http/src/routes/patterns.rs",
+        "d81e27d1dec115a5981feeeb137018d83c2c401a936cddbf6f87cfeee4b200fb",
+    ),
+    (
+        "crates/vibelang-http/src/truthfulness_tests.rs",
+        "d1b0842724fda96ea391f6464e68d77f06c79dd2ef58e88eeeaee7959c5bdb10",
+    ),
+    (
+        "crates/vibelang-http/src/ui_contract_tests.rs",
+        "2083604671106493eb2a059bd906e5d482f8c4311c1096586ed8a4e43f9ec1cc",
+    ),
+    (
+        "vscode-extension/src/api/runtimeManager.ts",
+        "82ebecccc33d8be06d6721ebd9e12b24ff3f2b7b1704c5b70649e9a4b6a0e24c",
     ),
 ];
 
@@ -495,6 +550,7 @@ fn current_native_authority(root: &Path) -> Result<NativeAuthority, String> {
         .chain(std::iter::once(&NATIVE_FADE_SOURCE_REPAIR))
         .chain(HTTP_TEST_FIXTURE_SOURCE_REPAIRS)
         .chain(NATIVE_EDIT_ACK_SOURCE_REPAIRS)
+        .chain(NATIVE_HTTP_RECEIPT_SOURCE_REPAIRS)
     {
         let expected = authority
             .source_files
@@ -6732,6 +6788,7 @@ mod native_compatibility_tests {
                 "crates/vibelang-lsp/src/data/ugen_manifests/random.json",
                 "crates/vibelang-lsp/src/data/ugen_manifests/triggers.json",
                 "vscode-extension/scripts/add-snake-case-names.js",
+                "vscode-extension/src/api/runtimeManager.ts",
                 "vscode-extension/ugen_manifests/analysis.json",
                 "vscode-extension/ugen_manifests/bufdelays.json",
                 "vscode-extension/ugen_manifests/buffers.json",
@@ -6793,6 +6850,176 @@ mod native_compatibility_tests {
             &serde_json::to_vec(&historical_receipt).unwrap()
         )
         .is_err());
+    }
+
+    #[test]
+    fn native_http_receipt_repair_rejects_each_stale_pin_byte_drift_and_prior_inventory() {
+        let directory = ugen_projection_fixture();
+        prepare_ugen_projections(&directory, false).unwrap();
+        let authority = native_authority(&directory).unwrap();
+        let historical = reviewed_native_authority(&directory).unwrap();
+        let previous = [
+            (
+                "crates/vibelang-core/src/runtime.rs",
+                concat!(
+                    "84107e9f13a0b76e4408523ef736bb82",
+                    "1b88268e927dc8535597dc1d0ee870c0"
+                ),
+            ),
+            (
+                "crates/vibelang-http/src/edit_tests.rs",
+                concat!(
+                    "46cff81ea2533f949e3979ac0eb50744",
+                    "ad720df9e89a22dce54b78be15edb178"
+                ),
+            ),
+            (
+                "crates/vibelang-http/src/fade_receipt_tests.rs",
+                concat!(
+                    "6784de285178927ae411df9cb8533438",
+                    "9d7f5e0204cc7cef5de051a0317a4e7e"
+                ),
+            ),
+            (
+                "crates/vibelang-http/src/group_control_tests.rs",
+                concat!(
+                    "48caf293f8eb40c38142c25ee256b3f5",
+                    "b9d9d878332740a26114a7b4858002c3"
+                ),
+            ),
+            (
+                "crates/vibelang-http/src/lib.rs",
+                concat!(
+                    "f3d0fd639a47285119d7a5c745ff613e",
+                    "aa06ff14b617dbca3a95e6a71ea4f735"
+                ),
+            ),
+            (
+                "crates/vibelang-http/src/melody_application_integration_tests.rs",
+                concat!(
+                    "50b44743d6b8174241a5f795a08b3f85",
+                    "6553888f92bceee941fc2177576f5973"
+                ),
+            ),
+            (
+                "crates/vibelang-http/src/melody_fade_tests.rs",
+                concat!(
+                    "05bfe946aee97052e1dd8ba81bafbb5c",
+                    "d606d53efaf2c4103cda5d5d35c72ac0"
+                ),
+            ),
+            (
+                "crates/vibelang-http/src/named_schema_tests.rs",
+                concat!(
+                    "567c956102a64931d5d1b840a7154449",
+                    "802fc766f1c4cef7775d06119692dbce"
+                ),
+            ),
+            (
+                "crates/vibelang-http/src/param_duration_tests.rs",
+                concat!(
+                    "7288004a2f8e66be6f7f25c1ed117678",
+                    "eb7ecc2860b1f6ab9b1ea86ee5b09d08"
+                ),
+            ),
+            (
+                "crates/vibelang-http/src/routes/patterns.rs",
+                concat!(
+                    "f68e464255988a28315ecd14761e61da",
+                    "64dc19c5cbe5b18ea04480b9ea37aa64"
+                ),
+            ),
+            (
+                "crates/vibelang-http/src/truthfulness_tests.rs",
+                concat!(
+                    "eeb307d0079c7f07708e24d70cfc6490",
+                    "51fa5cda994d1e0cf5e5c5dbb8e9df38"
+                ),
+            ),
+            (
+                "crates/vibelang-http/src/ui_contract_tests.rs",
+                concat!(
+                    "7c7b0833361fc5691a3f9faf4277cbcf",
+                    "7b9f28becaad5c08e7adfedf6a6e0774"
+                ),
+            ),
+            (
+                "vscode-extension/src/api/runtimeManager.ts",
+                concat!(
+                    "be07060deac476c70818678726eedd54",
+                    "8c50a7e42580d84bcebe3e98a6afdd9a"
+                ),
+            ),
+            (
+                "xtask/src/public_api.rs",
+                concat!(
+                    "ccacd28af0779c0232f61164ee2ee3e6",
+                    "423a5786928939a26427dfbf833cf414"
+                ),
+            ),
+        ];
+        let mut previous_inventory = authority.source_files.clone();
+        for (path, digest) in previous {
+            assert_ne!(authority.source_files[path], digest, "{path}");
+            let mut stale = current_native_authority(&directory).unwrap();
+            stale.source_files.insert(path.into(), digest.into());
+            assert!(authenticate_source(&directory, &stale)
+                .unwrap_err()
+                .contains(path));
+            previous_inventory.insert(path.into(), digest.into());
+            let file = directory.join(path);
+            let bytes = fs::read(&file).unwrap();
+            let mut changed = bytes.clone();
+            changed.extend_from_slice(b"\n// unreviewed HTTP receipt repair drift\n");
+            fs::write(&file, changed).unwrap();
+            assert!(authenticate_source(&directory, &authority)
+                .unwrap_err()
+                .contains(path));
+            fs::write(file, bytes).unwrap();
+        }
+        let unrelated = "crates/vibelang-core/Cargo.toml";
+        let file = directory.join(unrelated);
+        let bytes = fs::read(&file).unwrap();
+        let mut changed = bytes.clone();
+        changed.extend_from_slice(b"\n# unrelated source drift\n");
+        fs::write(&file, changed).unwrap();
+        assert!(authenticate_source(&directory, &authority)
+            .unwrap_err()
+            .contains(unrelated));
+        fs::write(file, bytes).unwrap();
+        authenticate_source(&directory, &authority).unwrap();
+        let content = b"native HTTP receipt source identity";
+        let receipt = current_provenance(&directory, CURRENT_MANIFEST_PATH, content).unwrap();
+        validate_current_receipt(
+            &directory,
+            CURRENT_MANIFEST_PATH,
+            content,
+            &serde_json::to_vec(&receipt).unwrap(),
+        )
+        .unwrap();
+        let mut stale = receipt;
+        stale.source_inventory_sha256 =
+            vibelang_api_manifest::canonical::canonical_sha256_hex(&previous_inventory).unwrap();
+        assert!(validate_current_receipt(
+            &directory,
+            CURRENT_MANIFEST_PATH,
+            content,
+            &serde_json::to_vec(&stale).unwrap()
+        )
+        .is_err());
+        assert_eq!(authority.source_checkpoint, historical.source_checkpoint);
+        assert_eq!(authority.source_tree, historical.source_tree);
+        assert_eq!(authority.review_sha256, historical.review_sha256);
+        assert_eq!(authority.ledger_sha256, historical.ledger_sha256);
+        assert_eq!(
+            authority.source_files.len(),
+            historical.source_files.len() + 25
+        );
+        assert_eq!(
+            reviewed_native_authority(&directory).unwrap().source_files,
+            historical.source_files
+        );
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -7078,10 +7305,20 @@ mod native_compatibility_tests {
         let mut authority = native_authority(&directory).unwrap();
         let old = reviewed_native_authority(&directory).unwrap();
         let path = NATIVE_FADE_SOURCE_REPAIR.0;
-        assert_eq!(authority.source_files[path], NATIVE_FADE_SOURCE_REPAIR.1);
+        let current_pin = NATIVE_HTTP_RECEIPT_SOURCE_REPAIRS
+            .iter()
+            .find(|(repaired, _)| *repaired == path)
+            .unwrap()
+            .1;
+        assert_eq!(authority.source_files[path], current_pin);
+        assert_ne!(current_pin, NATIVE_FADE_SOURCE_REPAIR.1);
         assert_eq!(authority.source_checkpoint, old.source_checkpoint);
         assert_eq!(authority.source_tree, old.source_tree);
-        for invalid in [old.source_files[path].clone(), "arbitrary drift".into()] {
+        for invalid in [
+            old.source_files[path].clone(),
+            NATIVE_FADE_SOURCE_REPAIR.1.into(),
+            "arbitrary drift".into(),
+        ] {
             authority.source_files.insert(path.into(), invalid);
             assert!(authenticate_source(&directory, &authority)
                 .unwrap_err()
@@ -7089,7 +7326,7 @@ mod native_compatibility_tests {
         }
         authority
             .source_files
-            .insert(path.into(), NATIVE_FADE_SOURCE_REPAIR.1.into());
+            .insert(path.into(), current_pin.into());
         authenticate_source(&directory, &authority).unwrap();
         let unrelated = "crates/vibelang-http/src/models.rs";
         let expected = authority.source_files[unrelated].clone();

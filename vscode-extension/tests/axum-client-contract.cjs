@@ -149,6 +149,9 @@ async function extensionScenario(scenario) {
             assert.equal(queued.operation, 'create_voice');
             assert.equal(queued.state, 'queued');
             assert.equal(queued.pending, true);
+            assert.equal(runtime.lastMutation.receipt.state.state, 'accepted');
+            assert.deepEqual(runtime.lastMutation.legacy_result, queued);
+            assert.equal(runtime.lastMutationLocation, '/receipts/' + runtime.lastMutation.receipt.attempt_id);
             const voice = await runtime.waitForVoice(queued.id);
             assert.equal(voice.group_path, '37');
             assert.equal(voice.gain, 0.25);
@@ -160,9 +163,14 @@ async function extensionScenario(scenario) {
             const sequence = await httpOperation('POST', '/sequences', { name: 'independent/sequence',
                 loop_beats: 12, clips: [] });
             assert.equal(sequence.status, 202);
-            assert.deepEqual(sequence.body, { operation: 'create_sequence', id: sequence.body.id,
+            assert.equal(sequence.body.receipt.schema_version, 1);
+            assert.equal(sequence.body.receipt.state.state, 'accepted');
+            assert.ok(sequence.body.receipt.attempt_id);
+            assert.ok(sequence.body.receipt.revision);
+            assert.equal(sequence.body.related_receipts, undefined);
+            assert.deepEqual(sequence.body.legacy_result, { operation: 'create_sequence', id: sequence.body.legacy_result.id,
                 name: 'independent/sequence', state: 'queued', pending: true });
-            const endpoint = '/sequences/' + sequence.body.id;
+            const endpoint = '/sequences/' + sequence.body.legacy_result.id;
             assert.equal((await httpOperation('GET', endpoint)).status, 404);
             const published = await httpOperation('GET', endpoint);
             assert.equal(published.status, 200);
@@ -174,7 +182,10 @@ async function extensionScenario(scenario) {
             await assert.rejects(runtime.loadSample('independent.wav', '42'), /HTTP 503:.*closed/);
             const reply = await httpOperation('POST', '/sequences', { name: 'closed' });
             assert.equal(reply.status, 503);
-            assert.equal(reply.body.error, 'queue_closed');
+            assert.equal(reply.body.receipt.state.details.outcome, 'rejected');
+            assert.equal(reply.body.receipt.state.details.details.code, 'queue_closed');
+            assert.equal(reply.body.receipt.revision, null);
+            assert.equal(reply.body.legacy_result.error, 'queue_closed');
             assert.equal(reply.body.pending, undefined);
             assert.equal(await runtime.getVoice('2'), null);
             assert.equal(await runtime.getSample('42'), null);
@@ -199,7 +210,11 @@ async function extensionScenario(scenario) {
             assert.equal((await runtime.getGroup('unique')).params.pan, 0.5);
             const fade = await httpOperation('POST', '/fades/group/other%2Fmain',
                 { param: 'amp', from: 0.25, to: 0.125, duration_beats: 0 });
-            assert.equal(fade.status, 204);
+            assert.equal(fade.status, 202);
+            assert.equal(fade.body.receipt.state.state, 'accepted');
+            assert.equal(fade.body.receipt.request.kind.details.domain, 'fade');
+            assert.equal(fade.body.receipt.request.kind.details.operation, 'start');
+            assert.equal(fade.body.legacy_result, undefined);
             assert.equal((await runtime.getGroup('other/main')).params.amp, 0.125);
             assert.ok(requests.some(r => r.path === '/groups/other%2Fmain'));
             break;
@@ -516,25 +531,44 @@ async function main() {
         }
         case 'failures': {
             await assert.rejects(runtime.updatePattern('p', { loop_beats: 2, params: { cutoff: 123 } }), error => {
-                assert.match(error.message, /HTTP 500:/);
+                assert.match(error.message, /HTTP 409:/);
                 assert.match(error.message, /exceeds pattern length/);
                 assert.match(error.message, /injected backend barrier failure/);
+                assert.equal(error.mutation.receipt.state.details.outcome, 'partial');
+                assert.equal(error.mutation.related_receipts.length, 1);
+                assert.equal(error.mutation.related_receipts[0].state.details.outcome, 'rejected');
+                assert.equal(error.location, '/receipts/' + error.mutation.receipt.attempt_id);
                 return true;
             });
             assert.equal((await runtime.getPattern('p')).loop_beats, 4);
+            await assert.rejects(runtime.updateMelody('m', { events: [] }), /HTTP 409:.*runtime_fenced/);
+            assert.equal((await runtime.getMelody('m')).events.length, 1);
+            assert.equal((await runtime.getPatterns()).length, 1);
+            break;
+        }
+        case 'pattern-backend':
+        case 'melody-backend': {
             const { pattern, melody } = editors();
-            await pattern._handleMessage({ command: 'updateStep', laneIndex: 0, stepIndex: 0, velocity: 1, accent: false });
-            await melody._handleMessage({ command: 'updateGrid', grid: structuredClone(chord) });
-            assert.equal(errors.length, 2);
-            for (const error of errors) assert.match(error, /Live .* edit failed: HTTP 500:.*injected backend barrier failure/);
-            // A failed barrier is not rollback: the actual GET still exposes the edits.
-            assert.equal((await runtime.getPattern('p')).loop_beats, 8);
-            assert.equal((await runtime.getMelody('m')).events.length, 2);
+            if (process.argv[2] === 'pattern-backend') {
+                await pattern._handleMessage({ command: 'updateStep', laneIndex: 0, stepIndex: 0, velocity: 1, accent: false });
+                assert.equal((await runtime.getPattern('p')).loop_beats, 8);
+            } else {
+                await melody._handleMessage({ command: 'updateGrid', grid: structuredClone(chord) });
+                assert.equal((await runtime.getMelody('m')).events.length, 2);
+            }
+            assert.equal(errors.length, 1);
+            for (const error of errors) assert.match(error, /Live .* edit failed: HTTP 409:.*injected backend barrier failure/);
+            assert.equal(runtime.lastMutation.receipt.state.details.outcome, 'partial');
+            assert.equal(runtime.lastMutation.related_receipts.length, 1);
+            assert.equal(runtime.lastMutation.related_receipts[0].state.details.outcome, 'applied');
+            await assert.rejects(runtime.updatePattern('p', { loop_beats: 16 }), /HTTP 409:.*runtime_fenced/);
+            assert.equal((await runtime.getPatterns()).length, 1);
+            assert.equal((await runtime.getMelodies()).length, 1);
             break;
         }
         case 'timeout': {
             assert.equal((await runtime.getPattern('p')).loop_beats, 4);
-            await assert.rejects(runtime.updatePattern('p', { loop_beats: 8 }), /HTTP 504:.*queued mutation may still apply/);
+            await assert.rejects(runtime.updatePattern('p', { loop_beats: 8 }), /HTTP 202:.*queued mutation may still apply/);
             assert.equal((await runtime.getPattern('p')).loop_beats, 8);
             assert.equal((await runtime.getMelody('m')).loop_beats, 4);
             assert.equal((await runtime.getPatterns()).length, 1);

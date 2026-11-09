@@ -202,6 +202,7 @@ pub struct Runtime<B: Backend> {
 
     /// Processing failures since the last barrier, including staged applies.
     pending_errors: Vec<Error>,
+    pending_errors_may_have_effect: bool,
 
     /// Parameter planning may mutate registries before the backend rejects a map.
     /// Reapply their routes on the next reload instead of accepting a clean diff.
@@ -563,6 +564,7 @@ impl<B: Backend> Runtime<B> {
             #[cfg(not(target_arch = "wasm32"))]
             deferred_sync_notifies: Vec::new(),
             pending_errors: Vec::new(),
+            pending_errors_may_have_effect: false,
             param_routes_need_retry: false,
             group_links_need_retry: false,
             failed_running_voices: std::collections::HashSet::new(),
@@ -874,6 +876,7 @@ impl<B: Backend> Runtime<B> {
                 matches!((pending, &error), (Error::Backend(old), Error::Backend(new)) if old == new)
             });
             if !recorded {
+                self.pending_errors_may_have_effect = true;
                 self.pending_errors.push(error);
             }
         }
@@ -886,6 +889,7 @@ impl<B: Backend> Runtime<B> {
                 matches!((pending, &error), (Error::Backend(old), Error::Backend(new)) if old == new)
             });
             if !recorded {
+                self.pending_errors_may_have_effect = true;
                 self.pending_errors.push(error);
             }
         }
@@ -899,6 +903,7 @@ impl<B: Backend> Runtime<B> {
                 matches!((pending, &error), (Error::Backend(old), Error::Backend(new)) if old == new)
             });
             if !recorded {
+                self.pending_errors_may_have_effect = true;
                 self.pending_errors.push(error);
             }
         }
@@ -919,6 +924,7 @@ impl<B: Backend> Runtime<B> {
                 matches!((pending, &error), (Error::Backend(old), Error::Backend(new)) if old == new)
             });
             if !recorded {
+                self.pending_errors_may_have_effect = true;
                 self.pending_errors.push(error);
             }
         }
@@ -931,6 +937,7 @@ impl<B: Backend> Runtime<B> {
                 matches!((pending, &error), (Error::Backend(old), Error::Backend(new)) if old == new)
             });
             if !recorded {
+                self.pending_errors_may_have_effect = true;
                 self.pending_errors.push(error);
             }
         }
@@ -1026,6 +1033,7 @@ impl<B: Backend> Runtime<B> {
                     })?;
                 let result = self.dispatch_message(message).await;
                 if let Err(error) = &result {
+                    self.pending_errors_may_have_effect |= !error_is_pre_effect(error);
                     self.pending_errors.push(error.clone());
                 }
                 self.finish_contextual_work(
@@ -1100,6 +1108,8 @@ impl<B: Backend> Runtime<B> {
             })?;
         let result = self.dispatch_message(message).await;
         if let Err(error) = &result {
+            self.pending_errors_may_have_effect |= !error_is_pre_effect(error);
+            self.pending_errors.push(error.clone());
             finish_contextual_receipt(
                 &self.mutation_ledger,
                 &context,
@@ -1670,6 +1680,33 @@ impl<B: Backend> Runtime<B> {
         }
     }
 
+    fn barrier_outcome(
+        sync: Result<()>,
+        failures: Vec<Error>,
+        processing_may_have_effect: bool,
+    ) -> (Result<()>, Option<WorkFailure>) {
+        let backend_failed = sync.is_err();
+        let definitely_no_effect = !backend_failed
+            && !processing_may_have_effect
+            && failures.iter().all(error_is_pre_effect);
+        let result = Self::barrier_result(sync, failures);
+        let failure = result.as_ref().err().map(|error| WorkFailure {
+            code: if backend_failed {
+                "backend_sync_failed"
+            } else {
+                "processing_failed"
+            },
+            message: error.to_string(),
+            definitely_no_effect,
+            phase: if backend_failed {
+                FailurePhase::BackendBarrier
+            } else {
+                FailurePhase::Reconcile
+            },
+        });
+        (result, failure)
+    }
+
     fn reload_failure(phase: &'static str, changed: bool, source: Error) -> Error {
         // Keep this sequence aligned with apply_reload_inner. Within the failing
         // phase, live State remains the record of any individual mutations.
@@ -1828,6 +1865,7 @@ impl<B: Backend> Runtime<B> {
                     self.finish_reload_work(&context, &execution)?;
                     self.advance_reload_queue().await;
                     if let Err(error) = &execution.result {
+                        self.pending_errors_may_have_effect = true;
                         self.pending_errors.push(error.clone());
                     }
                     execution.result
@@ -1896,6 +1934,7 @@ impl<B: Backend> Runtime<B> {
         self.tick_buffer_retirements().await;
         self.collect_input_retirement_errors().await;
         let pending_errors = std::mem::take(&mut self.pending_errors);
+        let processing_may_have_effect = std::mem::take(&mut self.pending_errors_may_have_effect);
         self.begin_contextual_work(&context, COMPONENT, ACTION)?;
         let SyncMessage::SyncAndNotify { notify } = message;
         #[cfg(not(target_arch = "wasm32"))]
@@ -1906,16 +1945,11 @@ impl<B: Backend> Runtime<B> {
             let ledger = self.mutation_ledger.clone();
             let async_mutation_in_flight = self.async_mutation_in_flight.clone();
             tokio::spawn(async move {
-                let result = Self::barrier_result(
+                let (result, failure) = Self::barrier_outcome(
                     backend.sync().await.map_err(Error::backend),
                     pending_errors,
+                    processing_may_have_effect,
                 );
-                let failure = result.as_ref().err().map(|error| WorkFailure {
-                    code: "backend_sync_failed",
-                    message: error.to_string(),
-                    definitely_no_effect: false,
-                    phase: FailurePhase::BackendBarrier,
-                });
                 let receipt_result = finish_contextual_receipt(
                     &ledger,
                     &context,
@@ -1938,16 +1972,11 @@ impl<B: Backend> Runtime<B> {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let result = Self::barrier_result(
+            let (result, failure) = Self::barrier_outcome(
                 self.backend.sync().await.map_err(Error::backend),
                 pending_errors,
+                processing_may_have_effect,
             );
-            let failure = result.as_ref().err().map(|error| WorkFailure {
-                code: "backend_sync_failed",
-                message: error.to_string(),
-                definitely_no_effect: false,
-                phase: FailurePhase::BackendBarrier,
-            });
             finish_contextual_receipt(
                 &self.mutation_ledger,
                 &context,
@@ -2425,6 +2454,7 @@ impl<B: Backend> Runtime<B> {
                 }
                 if let Err(e) = execution.result {
                     tracing::warn!("Reload apply failed: {}", e);
+                    self.pending_errors_may_have_effect = true;
                     self.pending_errors.push(e);
                 }
             } else {
@@ -4146,8 +4176,9 @@ impl<B: Backend> Runtime<B> {
 
     #[cfg(feature = "midi")]
     fn collect_scheduled_midi_errors(&mut self) {
-        self.pending_errors
-            .extend(self.midi.take_scheduled_output_errors());
+        let failures = self.midi.take_scheduled_output_errors();
+        self.pending_errors_may_have_effect |= !failures.is_empty();
+        self.pending_errors.extend(failures);
     }
 
     /// Opens MIDI devices and dispatches immediate MIDI output messages before voices are created.
@@ -7044,10 +7075,33 @@ impl RuntimeHandle {
     /// Result-bearing backend barrier with an explicit native deadline.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn sync_and_wait_timeout(&self, deadline: Duration) -> Result<()> {
+        self.sync_and_wait_with_sinks(
+            deadline,
+            None,
+            MutationReplySink::default(),
+            MutationEventSink::default(),
+        )
+        .await
+    }
+
+    /// Run one backend barrier with caller-owned request correlation and sinks.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn sync_and_wait_with_sinks(
+        &self,
+        deadline: Duration,
+        submission: Option<Submission>,
+        reply_sink: MutationReplySink,
+        event_sink: MutationEventSink,
+    ) -> Result<()> {
         let (tx, rx) = crate::compat::oneshot();
         let message = Message::Sync(SyncMessage::SyncAndNotify { notify: tx });
-        let submission = self.legacy_submission(&message)?;
-        let receipt = self.submit(message, submission).await?;
+        let submission = match submission {
+            Some(submission) => submission,
+            None => self.legacy_submission(&message)?,
+        };
+        let receipt = self
+            .submit_with_sinks(message, submission, reply_sink.clone(), event_sink.clone())
+            .await?;
         self.ensure_legacy_admitted(&receipt)?;
         match timeout(deadline, rx).await {
             Ok(Ok(Ok(()))) => Ok(()),
@@ -7066,6 +7120,8 @@ impl RuntimeHandle {
             Ok(Err(_)) => {
                 self.finish_incomplete_sync(
                     receipt.attempt_id,
+                    reply_sink.clone(),
+                    event_sink.clone(),
                     "acknowledgement_lost",
                     "the backend barrier completed without delivering its acknowledgement",
                 )?;
@@ -7074,6 +7130,8 @@ impl RuntimeHandle {
             Err(_) => {
                 self.finish_incomplete_sync(
                     receipt.attempt_id,
+                    reply_sink,
+                    event_sink,
                     "sync_timeout",
                     "the backend barrier did not complete before its deadline",
                 )?;
@@ -7208,6 +7266,8 @@ impl RuntimeHandle {
     fn finish_incomplete_sync(
         &self,
         attempt_id: crate::mutation::AttemptId,
+        reply_sink: MutationReplySink,
+        event_sink: MutationEventSink,
         code: &'static str,
         message: &'static str,
     ) -> Result<()> {
@@ -7223,8 +7283,8 @@ impl RuntimeHandle {
             receipt.attempt_id,
             receipt.runtime_epoch,
             receipt.request.idempotency_key_present,
-            MutationReplySink::default(),
-            MutationEventSink::default(),
+            reply_sink,
+            event_sink,
         );
         let context = match receipt.revision {
             Some(revision) => context
@@ -22370,6 +22430,38 @@ mod tests {
         ] {
             let mut runtime = Runtime::new(MockBackend);
             disable_test_midi_threads(&mut runtime);
+            process_edit_ack(
+                &mut runtime,
+                PatternMessage::Create {
+                    id: crate::types::PatternId::new(7),
+                    config: crate::traits::PatternConfig::without_voice("p", Beat::from_f64(4.0)),
+                    owner: crate::state::PatternOwner::Script,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+            process_edit_ack(
+                &mut runtime,
+                MelodyMessage::Create {
+                    id: crate::types::MelodyId::new(8),
+                    config: crate::traits::MelodyConfig::without_voice("m", Beat::from_f64(4.0)),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+            let before = {
+                let state = runtime.state.read().await;
+                (
+                    state.patterns[&crate::types::PatternId::new(7)]
+                        .content
+                        .clone(),
+                    state.melodies[&crate::types::MelodyId::new(8)]
+                        .content
+                        .clone(),
+                )
+            };
             let (inner, inner_received) = edit_ack_message(operation);
             let (middle, middle_received) = edit_ack_message(inner);
             let (outer, outer_received) = edit_ack_message(middle);
@@ -22388,6 +22480,21 @@ mod tests {
                 runtime.handle().mutation_status().live_state,
                 LiveState::Clean
             ));
+            let state = runtime.state.read().await;
+            assert_eq!(
+                format!(
+                    "{:?}",
+                    state.patterns[&crate::types::PatternId::new(7)].content
+                ),
+                format!("{:?}", before.0)
+            );
+            assert_eq!(
+                format!(
+                    "{:?}",
+                    state.melodies[&crate::types::MelodyId::new(8)].content
+                ),
+                format!("{:?}", before.1)
+            );
         }
     }
 
@@ -22518,7 +22625,11 @@ mod tests {
         tokio::pin!(barrier);
         assert!(barrier.as_mut().now_or_never().is_none());
         runtime.tick().await;
-        assert!(matches!(barrier.await, Err(Error::Backend(_))));
+        let Err(Error::OperationsFailed { failures }) = barrier.await else {
+            panic!("backend barrier must retain its aggregate error");
+        };
+        assert_eq!(failures.len(), 1);
+        assert!(matches!(&failures[0], Error::Backend(detail) if detail == "mock error"));
         assert_eq!(
             runtime.state.read().await.patterns[&p].content.length,
             Beat::from_f64(8.0)
@@ -22527,6 +22638,183 @@ mod tests {
             handle.mutation_status().live_state,
             LiveState::Partial { fenced: true, .. }
         ));
+    }
+
+    #[tokio::test]
+    async fn receipt_barrier_validation_is_rejected_without_fencing_and_keeps_local_error() {
+        use futures::FutureExt;
+        for melody in [false, true] {
+            let mut runtime = Runtime::new(RecordingBackend::new());
+            disable_test_midi_threads(&mut runtime);
+            let operation = if melody {
+                MelodyMessage::Edit {
+                    id: crate::types::MelodyId::new(8),
+                    notes: None,
+                    length: Some(Beat::ZERO),
+                    params: ParamMap::new(),
+                }
+                .into()
+            } else {
+                PatternMessage::Edit {
+                    id: crate::types::PatternId::new(7),
+                    steps: None,
+                    pattern_string: None,
+                    length: Some(Beat::ZERO),
+                    params: ParamMap::new(),
+                }
+                .into()
+            };
+            let create = if melody {
+                MelodyMessage::Create {
+                    id: crate::types::MelodyId::new(8),
+                    config: crate::traits::MelodyConfig::without_voice("m", Beat::from_f64(4.0)),
+                }
+                .into()
+            } else {
+                PatternMessage::Create {
+                    id: crate::types::PatternId::new(7),
+                    config: crate::traits::PatternConfig::without_voice("p", Beat::from_f64(4.0)),
+                    owner: crate::state::PatternOwner::Script,
+                }
+                .into()
+            };
+            process_edit_ack(&mut runtime, create).await.unwrap();
+            let handle = runtime.handle();
+            let confirmed = handle.mutation_status().last_confirmed_revision;
+            let (message, received) = edit_ack_message(operation);
+            let accepted = handle
+                .submit(message.clone(), handle.legacy_submission(&message).unwrap())
+                .await
+                .unwrap();
+            runtime.tick().await;
+            let operation = handle.mutation_receipt(accepted.attempt_id).unwrap();
+            assert!(matches!(
+                operation.state,
+                ReceiptState::Terminal(TerminalOutcome::Rejected(_))
+            ));
+            let receipts = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let sink = receipts.clone();
+            let outsider = handle.sync_and_wait_with_sinks(
+                Duration::from_secs(1),
+                None,
+                MutationReplySink::new(move |receipt| sink.lock().unwrap().push(receipt)),
+                MutationEventSink::default(),
+            );
+            tokio::pin!(outsider);
+            assert!(outsider.as_mut().now_or_never().is_none());
+            runtime.tick().await;
+            let Err(Error::OperationsFailed { failures }) = outsider.await else {
+                panic!("validation must remain aggregated");
+            };
+            assert_eq!(failures.len(), 1);
+            let local_error = received.await.unwrap().unwrap_err();
+            assert_eq!(failures[0].to_string(), local_error.to_string());
+            assert!(matches!(
+                handle.mutation_status().live_state,
+                LiveState::Clean
+            ));
+            assert_eq!(handle.mutation_status().last_confirmed_revision, confirmed);
+            let rejected = receipts.lock().unwrap().last().unwrap().clone();
+            assert!(
+                matches!(&rejected.state, ReceiptState::Terminal(TerminalOutcome::Rejected(rejected)) if rejected.code == "processing_failed")
+            );
+            let fresh = handle.sync_and_wait();
+            tokio::pin!(fresh);
+            assert!(fresh.as_mut().now_or_never().is_none());
+            runtime.tick().await;
+            fresh.await.unwrap();
+            assert!(handle.mutation_status().last_confirmed_revision > confirmed);
+            let state = runtime.state.read().await;
+            if melody {
+                assert_eq!(
+                    state.melodies[&crate::types::MelodyId::new(8)]
+                        .content
+                        .length,
+                    Beat::from_f64(4.0)
+                );
+            } else {
+                assert_eq!(
+                    state.patterns[&crate::types::PatternId::new(7)]
+                        .content
+                        .length,
+                    Beat::from_f64(4.0)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn receipt_barrier_preserves_mixed_errors_and_unknown_processing_effects() {
+        let validation = Error::InvalidConfig("known validation detail".into());
+        let backend = Error::backend_msg("independent backend detail");
+        let (result, failure) = Runtime::<RecordingBackend>::barrier_outcome(
+            Err(backend),
+            vec![validation.clone()],
+            false,
+        );
+        let Err(Error::OperationsFailed { failures }) = result else {
+            panic!("aggregate required");
+        };
+        assert_eq!(failures.len(), 2);
+        assert_eq!(failures[0].to_string(), validation.to_string());
+        assert!(
+            matches!(&failures[1], Error::Backend(detail) if detail == "independent backend detail")
+        );
+        let failure = failure.unwrap();
+        assert!(!failure.definitely_no_effect);
+        assert_eq!(failure.phase, FailurePhase::BackendBarrier);
+        let (result, failure) =
+            Runtime::<RecordingBackend>::barrier_outcome(Ok(()), vec![validation], true);
+        assert!(result.is_err());
+        assert!(
+            !failure.unwrap().definitely_no_effect,
+            "unknown/post-effect processing cannot borrow validation certainty"
+        );
+    }
+
+    #[tokio::test]
+    async fn receipt_barrier_deadline_and_lost_ack_publish_through_caller_sinks() {
+        use futures::FutureExt;
+        for closed in [false, true] {
+            let runtime = Runtime::new(MockBackend);
+            let handle = runtime.handle();
+            let receipts = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let sink = receipts.clone();
+            let future = handle.sync_and_wait_with_sinks(
+                Duration::from_millis(1),
+                None,
+                MutationReplySink::new(move |receipt| sink.lock().unwrap().push(receipt)),
+                MutationEventSink::default(),
+            );
+            tokio::pin!(future);
+            assert!(future.as_mut().now_or_never().is_none());
+            if closed {
+                drop(runtime);
+            }
+            let error = future.await.unwrap_err();
+            if closed {
+                assert!(matches!(error, Error::AcknowledgementLost));
+            } else {
+                assert!(matches!(error, Error::SyncTimeout));
+            }
+            let receipts = receipts.lock().unwrap();
+            let accepted = receipts
+                .iter()
+                .find(|receipt| matches!(receipt.state, ReceiptState::Accepted { .. }))
+                .unwrap();
+            let terminal = receipts.last().unwrap();
+            assert_eq!(accepted.attempt_id, terminal.attempt_id);
+            assert_eq!(accepted.revision, terminal.revision);
+            assert!(terminal.event_sequence > accepted.event_sequence);
+            assert_eq!(
+                &handle.mutation_receipt(terminal.attempt_id).unwrap(),
+                terminal
+            );
+            assert!(matches!(
+                terminal.state,
+                ReceiptState::Terminal(TerminalOutcome::Partial(_))
+            ));
+        }
     }
 
     #[tokio::test]

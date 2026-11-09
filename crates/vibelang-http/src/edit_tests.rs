@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use std::{
     path::Path,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex,
     },
     time::{Duration, Instant},
@@ -30,6 +30,9 @@ use vibelang_core::{
 pub(super) struct EditBackend {
     pub(super) fail_sync: Arc<AtomicBool>,
     fail_gate: Arc<AtomicBool>,
+    sync_calls: Arc<AtomicUsize>,
+    hold_sync: Arc<AtomicBool>,
+    sync_release: Arc<tokio::sync::Notify>,
     pub(super) triggers: Arc<Mutex<Vec<ParamMap>>>,
 }
 
@@ -121,6 +124,10 @@ impl Backend for EditBackend {
     }
 
     async fn sync(&self) -> Result<(), Self::Error> {
+        self.sync_calls.fetch_add(1, Ordering::SeqCst);
+        if self.hold_sync.load(Ordering::SeqCst) {
+            self.sync_release.notified().await;
+        }
         if self.fail_sync.load(Ordering::SeqCst) {
             Err(std::io::Error::other("injected backend barrier failure"))
         } else {
@@ -721,6 +728,8 @@ async fn backend_failure_is_returned_with_live_mutation_truth_and_complete_proce
             .length,
         Beat::from_f64(8.0)
     );
+    let (mut runtime, app, backend) = fixture().await;
+    backend.fail_sync.store(true, Ordering::SeqCst);
     let (status, body) = call(
         &mut runtime,
         &app,
@@ -956,5 +965,465 @@ async fn melody_stop_and_delete_preserve_note_release_backend_errors_even_when_s
             state.melodies.contains_key(&MelodyId::new(8)),
             "failed delete retains the stopped entity"
         );
+    }
+}
+
+fn production_router(runtime: &Runtime<EditBackend>) -> Router {
+    super::create_router(crate::test_support::app_state_for_runtime(
+        runtime,
+        None,
+        crate::HttpSecurityMode::loopback_local(),
+    ))
+}
+
+fn correlated_attempts(
+    handle: &vibelang_core::RuntimeHandle,
+    body: &Value,
+    expected_method: &str,
+    path: &str,
+) -> Vec<vibelang_core::mutation::MutationReceipt> {
+    use vibelang_core::mutation::{MutationReceipt, MutationSource};
+    let primary: MutationReceipt = serde_json::from_value(body["receipt"].clone()).unwrap();
+    let related: Vec<MutationReceipt> =
+        serde_json::from_value(body["related_receipts"].clone()).unwrap();
+    assert_eq!(
+        related.len(),
+        1,
+        "the single edit and its existing single barrier must both survive"
+    );
+    let mut receipts = vec![primary, related[0].clone()];
+    receipts.sort_by_key(|receipt| receipt.revision);
+    assert_ne!(receipts[0].attempt_id, receipts[1].attempt_id);
+    assert_eq!(
+        receipts[0].revision.unwrap().checked_next().unwrap(),
+        receipts[1].revision.unwrap()
+    );
+    assert_eq!(
+        receipts[1].request.kind,
+        vibelang_core::mutation::MutationKind::Command {
+            domain: vibelang_core::mutation::MessageDomain::Sync,
+            operation: "syncandnotify".into(),
+        }
+    );
+    let mut request_ids = Vec::new();
+    for receipt in &receipts {
+        assert_eq!(
+            handle.mutation_receipt(receipt.attempt_id).unwrap(),
+            *receipt
+        );
+        let MutationSource::Http {
+            method,
+            path: actual,
+            request_id,
+        } = &receipt.request.source
+        else {
+            panic!("HTTP source required");
+        };
+        assert_eq!(method, expected_method);
+        assert_eq!(actual, path);
+        request_ids.push(request_id);
+    }
+    assert_eq!(request_ids[0], request_ids[1]);
+    receipts
+}
+
+#[tokio::test]
+async fn production_router_correlates_one_edit_and_one_barrier_for_all_backend_validation_outcomes()
+{
+    use vibelang_core::mutation::{LiveState, ReceiptState, TerminalOutcome};
+    for invalid in [false, true] {
+        for backend_fails in [false, true] {
+            let (mut runtime, _, backend) = fixture().await;
+            let app = production_router(&runtime);
+            let handle = runtime.handle();
+            let before = handle.mutation_status();
+            let syncs = backend.sync_calls.load(Ordering::SeqCst);
+            backend.fail_sync.store(backend_fails, Ordering::SeqCst);
+            let path = if invalid {
+                "/melodies/m"
+            } else {
+                "/patterns/p"
+            };
+            let (status, body) = call(
+                &mut runtime,
+                &app,
+                "PATCH",
+                path,
+                json!({"loop_beats": if invalid { 0.01 } else { 8.0 }}),
+            )
+            .await;
+            let receipts = correlated_attempts(&handle, &body, "PATCH", path);
+            assert_eq!(
+                receipts[0].revision,
+                before
+                    .accepted_through
+                    .map(|revision| revision.checked_next().unwrap())
+            );
+            assert_eq!(backend.sync_calls.load(Ordering::SeqCst), syncs + 1);
+            assert_eq!(
+                handle.mutation_status().accepted_through,
+                receipts[1].revision
+            );
+            if backend_fails {
+                assert_eq!(status, StatusCode::CONFLICT, "{body}");
+                assert_eq!(
+                    body["receipt"]["attempt_id"],
+                    receipts[1].attempt_id.to_string()
+                );
+                assert!(
+                    matches!(&receipts[1].state, ReceiptState::Terminal(TerminalOutcome::Partial(partial)) if partial.fenced)
+                );
+                assert!(body["legacy_result"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("injected backend barrier failure"));
+                assert!(matches!(
+                    handle.mutation_status().live_state,
+                    LiveState::Partial { fenced: true, .. }
+                ));
+                let accepted = handle.mutation_status().accepted_through;
+                let confirmed = handle.mutation_status().last_confirmed_revision;
+                let (status, fenced) = call(
+                    &mut runtime,
+                    &app,
+                    "PATCH",
+                    "/patterns/p",
+                    json!({"loop_beats": 16}),
+                )
+                .await;
+                assert_eq!(status, StatusCode::CONFLICT, "{fenced}");
+                for receipt in std::iter::once(&fenced["receipt"])
+                    .chain(fenced["related_receipts"].as_array().unwrap())
+                {
+                    assert_eq!(receipt["state"]["details"]["outcome"], "rejected");
+                    assert_eq!(
+                        receipt["state"]["details"]["details"]["code"],
+                        "runtime_fenced"
+                    );
+                    assert!(receipt["revision"].is_null());
+                }
+                assert_eq!(handle.mutation_status().accepted_through, accepted);
+                assert_eq!(handle.mutation_status().last_confirmed_revision, confirmed);
+                assert_eq!(backend.sync_calls.load(Ordering::SeqCst), syncs + 1);
+            } else if invalid {
+                assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+                assert!(matches!(
+                    receipts[1].state,
+                    ReceiptState::Terminal(TerminalOutcome::Rejected(_))
+                ));
+                assert!(matches!(
+                    handle.mutation_status().live_state,
+                    LiveState::Clean
+                ));
+                assert_eq!(
+                    handle.mutation_status().last_confirmed_revision,
+                    before.last_confirmed_revision
+                );
+            } else {
+                assert_eq!(status, StatusCode::OK, "{body}");
+                assert_eq!(body["legacy_result"]["loop_beats"], 8.0);
+                let ReceiptState::Terminal(TerminalOutcome::Applied(edit)) = &receipts[0].state
+                else {
+                    panic!("applied edit required");
+                };
+                assert_eq!(
+                    edit.confirmations,
+                    vec![vibelang_core::mutation::Confirmation::RuntimeCommit]
+                );
+                let ReceiptState::Terminal(TerminalOutcome::Applied(barrier)) = &receipts[1].state
+                else {
+                    panic!("applied backend barrier required");
+                };
+                assert!(
+                    matches!(&barrier.confirmations[..], [vibelang_core::mutation::Confirmation::BackendBarrier { token, .. }] if token == &receipts[1].attempt_id.to_string())
+                );
+
+                assert!(receipts.iter().all(|receipt| matches!(
+                    receipt.state,
+                    ReceiptState::Terminal(TerminalOutcome::Applied(_))
+                )));
+                assert_eq!(
+                    handle.mutation_status().last_confirmed_revision,
+                    receipts[1].revision
+                );
+            }
+            if invalid {
+                assert!(body["legacy_result"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("melody length must be at least"));
+                assert!(matches!(
+                    receipts[0].state,
+                    ReceiptState::Terminal(TerminalOutcome::Rejected(_))
+                ));
+            } else {
+                assert!(matches!(
+                    receipts[0].state,
+                    ReceiptState::Terminal(TerminalOutcome::Applied(_))
+                ));
+            }
+            let state = runtime.state().read().await;
+            assert_eq!(
+                state.patterns[&PatternId::new(7)].content.length,
+                Beat::from_f64(if invalid { 4.0 } else { 8.0 })
+            );
+            assert_eq!(
+                state.melodies[&MelodyId::new(8)].content.length,
+                Beat::from_f64(4.0)
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn production_router_preserves_post_effect_note_release_failure_and_related_barrier() {
+    for operation in ["stop", "delete"] {
+        let (mut runtime, _, backend) = fixture().await;
+        let app = production_router(&runtime);
+        let (status, body) = call(&mut runtime, &app, "POST", "/melodies/m/start", json!({})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(!backend.triggers.lock().unwrap().is_empty());
+        backend.fail_gate.store(true, Ordering::SeqCst);
+        let (method, path) = if operation == "stop" {
+            ("POST", "/melodies/m/stop")
+        } else {
+            ("DELETE", "/melodies/m")
+        };
+        let (status, body) = call(&mut runtime, &app, method, path, json!({})).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        correlated_attempts(&runtime.handle(), &body, method, path);
+        assert_eq!(body["receipt"]["state"]["details"]["outcome"], "partial");
+        assert_eq!(body["related_receipts"].as_array().unwrap().len(), 1);
+        assert!(body["legacy_result"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("injected backend note release failure"));
+        let state = runtime.state().read().await;
+        assert!(!state.melodies[&MelodyId::new(8)].playing);
+        assert!(state.melodies.contains_key(&MelodyId::new(8)));
+    }
+}
+
+#[tokio::test]
+async fn production_router_queue_closure_before_and_after_admission_preserves_attempts() {
+    for after in [false, true] {
+        let (runtime, _, backend) = fixture().await;
+        let app = production_router(&runtime);
+        let handle = runtime.handle();
+        let syncs = backend.sync_calls.load(Ordering::SeqCst);
+        let before = handle.mutation_status();
+        let live_state = runtime.state().clone();
+        let future = app.oneshot(request("PATCH", "/patterns/p", json!({"loop_beats": 8})));
+        tokio::pin!(future);
+        if after {
+            assert!(future.as_mut().now_or_never().is_none());
+        }
+        drop(runtime);
+        let (status, body) = response(future.await.unwrap()).await;
+        if after {
+            assert_eq!(status, StatusCode::CONFLICT, "{body}");
+            correlated_attempts(&handle, &body, "PATCH", "/patterns/p");
+            assert_eq!(body["receipt"]["state"]["details"]["outcome"], "partial");
+            assert_eq!(body["related_receipts"].as_array().unwrap().len(), 1);
+        } else {
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+            assert_eq!(
+                body["receipt"]["state"]["details"]["details"]["code"],
+                "queue_closed"
+            );
+            assert!(body.get("related_receipts").is_none());
+            assert!(body["receipt"]["revision"].is_null());
+            assert_eq!(
+                handle.mutation_status().accepted_through,
+                before.accepted_through
+            );
+        }
+        assert!(body["legacy_result"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("closed"));
+        assert_eq!(backend.sync_calls.load(Ordering::SeqCst), syncs);
+        assert_eq!(
+            live_state.read().await.patterns[&PatternId::new(7)]
+                .content
+                .length,
+            Beat::from_f64(4.0)
+        );
+        assert_eq!(
+            handle.mutation_status().last_confirmed_revision,
+            before.last_confirmed_revision
+        );
+    }
+}
+
+#[tokio::test]
+async fn production_router_pending_timeout_keeps_both_attempts_then_applies_same_revisions() {
+    use vibelang_core::mutation::{ReceiptState, TerminalOutcome};
+    let (mut runtime, _, _) = fixture().await;
+    let app = production_router(&runtime);
+    let before = runtime.handle().mutation_status();
+    let response = tokio::time::timeout(
+        Duration::from_secs(6),
+        app.clone()
+            .oneshot(request("PATCH", "/patterns/p", json!({"loop_beats": 8}))),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let reply = super::named_schema_tests::decode(response).await;
+    assert_eq!(reply.status, StatusCode::ACCEPTED);
+    assert_eq!(reply.body["legacy_result"]["error"], "apply_timeout");
+    assert!(reply.body["legacy_result"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("queued mutation may still apply"));
+    let receipts = correlated_attempts(&runtime.handle(), &reply.body, "PATCH", "/patterns/p");
+    assert!(receipts
+        .iter()
+        .all(|receipt| matches!(receipt.state, ReceiptState::Accepted { .. })));
+    assert_eq!(
+        runtime.handle().mutation_status().last_confirmed_revision,
+        before.last_confirmed_revision
+    );
+    assert_eq!(
+        runtime.state().read().await.patterns[&PatternId::new(7)]
+            .content
+            .length,
+        Beat::from_f64(4.0)
+    );
+    for _ in 0..100 {
+        runtime.tick().await;
+        tokio::task::yield_now().await;
+        if runtime.handle().mutation_status().pending.is_empty() {
+            break;
+        }
+    }
+    for accepted in receipts {
+        let current = runtime
+            .handle()
+            .mutation_receipt(accepted.attempt_id)
+            .unwrap();
+        assert_eq!(current.revision, accepted.revision);
+        assert!(current.event_sequence > accepted.event_sequence);
+        assert!(matches!(
+            current.state,
+            ReceiptState::Terminal(TerminalOutcome::Applied(_))
+        ));
+    }
+    assert_eq!(
+        runtime.state().read().await.patterns[&PatternId::new(7)]
+            .content
+            .length,
+        Beat::from_f64(8.0)
+    );
+}
+
+#[tokio::test]
+async fn production_router_higher_edit_receipts_wait_for_lower_backend_barrier() {
+    use vibelang_core::mutation::{
+        EventQueryResult, MutationSource, ReceiptState, TerminalOutcome,
+    };
+    for invalid in [false, true] {
+        let (mut runtime, _, backend) = fixture().await;
+        let app = production_router(&runtime);
+        let handle = runtime.handle();
+        let before = handle.mutation_status();
+        backend.hold_sync.store(true, Ordering::SeqCst);
+        let lower = handle.sync_and_wait();
+        tokio::pin!(lower);
+        assert!(lower.as_mut().now_or_never().is_none());
+        runtime.tick().await;
+        let future = app.oneshot(request(
+            "PATCH",
+            "/patterns/p",
+            json!({"loop_beats": if invalid { 0.01 } else { 8.0 }}),
+        ));
+        tokio::pin!(future);
+        assert!(future.as_mut().now_or_never().is_none());
+        runtime.tick().await;
+        assert!(future.as_mut().now_or_never().is_none());
+        assert_eq!(
+            runtime.state().read().await.patterns[&PatternId::new(7)]
+                .content
+                .length,
+            Beat::from_f64(if invalid { 4.0 } else { 8.0 })
+        );
+        assert_eq!(
+            handle.mutation_status().last_confirmed_revision,
+            before.last_confirmed_revision
+        );
+        let EventQueryResult::Events { events } =
+            handle.mutation_events_after(before.runtime_epoch, before.event_sequence)
+        else {
+            panic!("retained events required");
+        };
+        let mut attempts = std::collections::BTreeSet::new();
+        for event in events {
+            if matches!(&event.receipt.request.source, MutationSource::Http { path, .. } if path == "/patterns/p")
+            {
+                attempts.insert(event.receipt.attempt_id.to_string());
+            }
+        }
+        assert_eq!(attempts.len(), 2);
+        backend.hold_sync.store(false, Ordering::SeqCst);
+        backend.sync_release.notify_one();
+        lower.await.unwrap();
+        let (status, body) = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if let Some(result) = future.as_mut().now_or_never() {
+                    break response(result.unwrap()).await;
+                }
+                runtime.tick().await;
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            status,
+            if invalid {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::OK
+            },
+            "{body}"
+        );
+        let receipts = correlated_attempts(&handle, &body, "PATCH", "/patterns/p");
+        assert_eq!(
+            receipts
+                .iter()
+                .map(|receipt| receipt.attempt_id.to_string())
+                .collect::<std::collections::BTreeSet<_>>(),
+            attempts
+        );
+        if invalid {
+            assert!(receipts.iter().all(|receipt| matches!(
+                receipt.state,
+                ReceiptState::Terminal(TerminalOutcome::Rejected(_))
+            )));
+            assert!(body["legacy_result"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("pattern length must be at least"));
+            assert!(matches!(
+                handle.mutation_status().live_state,
+                vibelang_core::mutation::LiveState::Clean
+            ));
+            assert_eq!(
+                handle.mutation_status().last_confirmed_revision,
+                before
+                    .accepted_through
+                    .map(|revision| revision.checked_next().unwrap())
+            );
+        } else {
+            assert!(receipts.iter().all(|receipt| matches!(
+                receipt.state,
+                ReceiptState::Terminal(TerminalOutcome::Applied(_))
+            )));
+            assert_eq!(
+                handle.mutation_status().last_confirmed_revision,
+                receipts[1].revision
+            );
+        }
     }
 }
