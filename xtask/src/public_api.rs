@@ -281,7 +281,7 @@ const NATIVE_AUTHORITY_SHA256: &str =
 const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
     (
         "xtask/src/public_api.rs",
-        "7a1eb34c8d4f0699c002287531be7a76a63e2edb77aa175ad63a95bf2e5464fa",
+        "9ef3e3dfeeacd5c6fac5e003a019ad9070ba7afbfc65557184941c15be411f63",
     ),
     (
         "xtask/src/public_artifacts.rs",
@@ -369,7 +369,7 @@ const NATIVE_HTTP_RECEIPT_SOURCE_REPAIRS: &[(&str, &str)] = &[
     ),
     (
         "crates/vibelang-http/src/edit_tests.rs",
-        "24a142bf385a3a297817e046e305e56a014c3ada6c5d3037432312917c2bb324",
+        "ec3a8f7ba5bf11d4c26f89c4c13b0dd73fe35c0356fb406c685e3e59f95f5a3f",
     ),
     (
         "crates/vibelang-http/src/fade_receipt_tests.rs",
@@ -401,7 +401,7 @@ const NATIVE_HTTP_RECEIPT_SOURCE_REPAIRS: &[(&str, &str)] = &[
     ),
     (
         "crates/vibelang-http/src/routes/patterns.rs",
-        "d81e27d1dec115a5981feeeb137018d83c2c401a936cddbf6f87cfeee4b200fb",
+        "8230502090eae7ed1f033a12f8cfd2c1162ba12d76c423a3406157996d04fc6a",
     ),
     (
         "crates/vibelang-http/src/truthfulness_tests.rs",
@@ -6850,6 +6850,75 @@ mod native_compatibility_tests {
             &serde_json::to_vec(&historical_receipt).unwrap()
         )
         .is_err());
+    }
+
+    #[test]
+    fn native_closure_repair_rejects_stale_pins_drift_and_previous_receipt_inventory() {
+        let directory = ugen_projection_fixture();
+        prepare_ugen_projections(&directory, false).unwrap();
+        let authority = native_authority(&directory).unwrap();
+        let previous = [
+            (
+                "crates/vibelang-http/src/routes/patterns.rs",
+                concat!(
+                    "d81e27d1dec115a5981feeeb137018d83",
+                    "c2c401a936cddbf6f87cfeee4b200fb"
+                ),
+            ),
+            (
+                "crates/vibelang-http/src/edit_tests.rs",
+                concat!(
+                    "24a142bf385a3a297817e046e305e56a0",
+                    "14c3ada6c5d3037432312917c2bb324"
+                ),
+            ),
+            (
+                "xtask/src/public_api.rs",
+                concat!(
+                    "7a1eb34c8d4f0699c002287531be7a76",
+                    "a63e2edb77aa175ad63a95bf2e5464fa"
+                ),
+            ),
+        ];
+        let mut previous_inventory = authority.source_files.clone();
+        for (path, digest) in previous {
+            assert_ne!(authority.source_files[path], digest, "{path}");
+            let mut stale = native_authority(&directory).unwrap();
+            stale.source_files.insert(path.into(), digest.into());
+            assert!(authenticate_source(&directory, &stale)
+                .unwrap_err()
+                .contains(path));
+            previous_inventory.insert(path.into(), digest.into());
+            let file = directory.join(path);
+            let bytes = fs::read(&file).unwrap();
+            let mut changed = bytes.clone();
+            changed.extend_from_slice(b"\n// unreviewed closure status drift\n");
+            fs::write(&file, changed).unwrap();
+            assert!(authenticate_source(&directory, &authority)
+                .unwrap_err()
+                .contains(path));
+            fs::write(&file, bytes).unwrap();
+        }
+        authenticate_source(&directory, &authority).unwrap();
+        let content = b"native closure status source identity";
+        let mut receipt = current_provenance(&directory, CURRENT_MANIFEST_PATH, content).unwrap();
+        validate_current_receipt(
+            &directory,
+            CURRENT_MANIFEST_PATH,
+            content,
+            &serde_json::to_vec(&receipt).unwrap(),
+        )
+        .unwrap();
+        receipt.source_inventory_sha256 =
+            vibelang_api_manifest::canonical::canonical_sha256_hex(&previous_inventory).unwrap();
+        assert!(validate_current_receipt(
+            &directory,
+            CURRENT_MANIFEST_PATH,
+            content,
+            &serde_json::to_vec(&receipt).unwrap()
+        )
+        .is_err());
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

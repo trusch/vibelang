@@ -88,6 +88,22 @@ pub(crate) mod test_support {
 }
 
 fn runtime_error(error: Error) -> ApiError {
+    // A lost acknowledgement alone does not prove runtime unavailability. It
+    // can accompany a confirmed closure without changing that status, provided
+    // no other failure is hidden by the aggregate (including nested batches).
+    fn closure_evidence(error: &Error) -> Option<bool> {
+        match error {
+            Error::ChannelClosed => Some(true),
+            Error::AcknowledgementLost => Some(false),
+            Error::OperationsFailed { failures } if !failures.is_empty() => {
+                failures.iter().try_fold(false, |closed, failure| {
+                    Some(closed | closure_evidence(failure)?)
+                })
+            }
+            _ => None,
+        }
+    }
+
     fn status(error: &Error) -> StatusCode {
         match error {
             Error::PatternNotFound(_) | Error::MelodyNotFound(_) | Error::VoiceNotFound(_) => {
@@ -96,7 +112,11 @@ fn runtime_error(error: Error) -> ApiError {
             Error::InvalidParam { .. } | Error::InvalidConfig(_) => StatusCode::BAD_REQUEST,
             Error::PatternExists(_) | Error::MelodyExists(_) => StatusCode::CONFLICT,
             Error::ChannelClosed => StatusCode::SERVICE_UNAVAILABLE,
+            Error::SyncTimeout => StatusCode::GATEWAY_TIMEOUT,
             Error::OperationsFailed { failures } if !failures.is_empty() => {
+                if closure_evidence(error) == Some(true) {
+                    return StatusCode::SERVICE_UNAVAILABLE;
+                }
                 let first = status(&failures[0]);
                 if failures.iter().all(|failure| status(failure) == first) {
                     first
@@ -468,4 +488,80 @@ pub async fn delete_pattern(
     apply(&state, PatternMessage::Delete { id: pattern_id }.into()).await?;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod runtime_error_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn failed(failures: Vec<Error>) -> Error {
+        Error::OperationsFailed { failures }
+    }
+
+    #[test]
+    fn closure_classification_preserves_unknown_mixed_nested_and_timeout_details() {
+        let cases = [
+            (Error::ChannelClosed, StatusCode::SERVICE_UNAVAILABLE,
+             "message channel closed"),
+            (Error::AcknowledgementLost, StatusCode::INTERNAL_SERVER_ERROR,
+             "backend synchronization acknowledgement was lost"),
+            (Error::SyncTimeout, StatusCode::GATEWAY_TIMEOUT,
+             "backend synchronization timed out"),
+            (Error::Backend("mock error".into()), StatusCode::INTERNAL_SERVER_ERROR,
+             "backend error: mock error"),
+            (Error::MutationLedger("unknown outcome".into()), StatusCode::INTERNAL_SERVER_ERROR,
+             "mutation ledger error: unknown outcome"),
+            (Error::InvalidConfig("invalid edit".into()), StatusCode::BAD_REQUEST,
+             "invalid configuration: invalid edit"),
+            (failed(vec![Error::ChannelClosed]), StatusCode::SERVICE_UNAVAILABLE,
+             "1 operation(s) failed\n  - message channel closed"),
+            (failed(vec![Error::ChannelClosed, Error::ChannelClosed]), StatusCode::SERVICE_UNAVAILABLE,
+             "2 operation(s) failed\n  - message channel closed\n  - message channel closed"),
+            (failed(vec![Error::ChannelClosed, Error::AcknowledgementLost]), StatusCode::SERVICE_UNAVAILABLE,
+             "2 operation(s) failed\n  - message channel closed\n  - backend synchronization acknowledgement was lost"),
+            (failed(vec![Error::AcknowledgementLost, Error::ChannelClosed]), StatusCode::SERVICE_UNAVAILABLE,
+             "2 operation(s) failed\n  - backend synchronization acknowledgement was lost\n  - message channel closed"),
+            (failed(vec![Error::AcknowledgementLost]), StatusCode::INTERNAL_SERVER_ERROR,
+             "1 operation(s) failed\n  - backend synchronization acknowledgement was lost"),
+            (failed(vec![Error::AcknowledgementLost, failed(vec![Error::AcknowledgementLost])]), StatusCode::INTERNAL_SERVER_ERROR,
+             "2 operation(s) failed\n  - backend synchronization acknowledgement was lost\n  - 1 operation(s) failed\n  - backend synchronization acknowledgement was lost"),
+            (failed(vec![failed(vec![Error::ChannelClosed, Error::AcknowledgementLost]), Error::AcknowledgementLost]), StatusCode::SERVICE_UNAVAILABLE,
+             "2 operation(s) failed\n  - 2 operation(s) failed\n  - message channel closed\n  - backend synchronization acknowledgement was lost\n  - backend synchronization acknowledgement was lost"),
+            (failed(vec![Error::AcknowledgementLost, failed(vec![Error::ChannelClosed])]), StatusCode::SERVICE_UNAVAILABLE,
+             "2 operation(s) failed\n  - backend synchronization acknowledgement was lost\n  - 1 operation(s) failed\n  - message channel closed"),
+            (failed(vec![Error::ChannelClosed, Error::AcknowledgementLost, Error::Backend("mock error".into())]), StatusCode::INTERNAL_SERVER_ERROR,
+             "3 operation(s) failed\n  - message channel closed\n  - backend synchronization acknowledgement was lost\n  - backend error: mock error"),
+            (failed(vec![failed(vec![Error::ChannelClosed, Error::AcknowledgementLost]), Error::MutationLedger("unknown outcome".into())]), StatusCode::INTERNAL_SERVER_ERROR,
+             "2 operation(s) failed\n  - 2 operation(s) failed\n  - message channel closed\n  - backend synchronization acknowledgement was lost\n  - mutation ledger error: unknown outcome"),
+            (failed(vec![Error::ChannelClosed, failed(vec![Error::AcknowledgementLost, Error::Backend("mock error".into())])]), StatusCode::INTERNAL_SERVER_ERROR,
+             "2 operation(s) failed\n  - message channel closed\n  - 2 operation(s) failed\n  - backend synchronization acknowledgement was lost\n  - backend error: mock error"),
+            (failed(vec![Error::InvalidConfig("invalid edit".into()), Error::AcknowledgementLost]), StatusCode::INTERNAL_SERVER_ERROR,
+             "2 operation(s) failed\n  - invalid configuration: invalid edit\n  - backend synchronization acknowledgement was lost"),
+            (failed(vec![Error::ChannelClosed, Error::InvalidConfig("invalid edit".into())]), StatusCode::INTERNAL_SERVER_ERROR,
+             "2 operation(s) failed\n  - message channel closed\n  - invalid configuration: invalid edit"),
+            (failed(vec![Error::InvalidConfig("first".into()), failed(vec![Error::InvalidConfig("second".into())])]), StatusCode::BAD_REQUEST,
+             "2 operation(s) failed\n  - invalid configuration: first\n  - 1 operation(s) failed\n  - invalid configuration: second"),
+            (failed(vec![Error::SyncTimeout, failed(vec![Error::SyncTimeout])]), StatusCode::GATEWAY_TIMEOUT,
+             "2 operation(s) failed\n  - backend synchronization timed out\n  - 1 operation(s) failed\n  - backend synchronization timed out"),
+            (failed(vec![Error::ChannelClosed, Error::SyncTimeout]), StatusCode::INTERNAL_SERVER_ERROR,
+             "2 operation(s) failed\n  - message channel closed\n  - backend synchronization timed out"),
+            (failed(vec![Error::AcknowledgementLost, Error::SyncTimeout]), StatusCode::INTERNAL_SERVER_ERROR,
+             "2 operation(s) failed\n  - backend synchronization acknowledgement was lost\n  - backend synchronization timed out"),
+            (failed(vec![]), StatusCode::INTERNAL_SERVER_ERROR, "0 operation(s) failed"),
+            (failed(vec![Error::ChannelClosed, failed(vec![])]), StatusCode::INTERNAL_SERVER_ERROR,
+             "2 operation(s) failed\n  - message channel closed\n  - 0 operation(s) failed"),
+        ];
+        for (error, expected_status, expected_message) in cases {
+            let (status, Json(body)) = runtime_error(error);
+            assert_eq!(status, expected_status, "{expected_message}");
+            assert_eq!(
+                serde_json::to_value(body).unwrap(),
+                json!({
+                    "error": "runtime_error",
+                    "message": expected_message,
+                })
+            );
+        }
+    }
 }

@@ -1427,3 +1427,167 @@ async fn production_router_higher_edit_receipts_wait_for_lower_backend_barrier()
         }
     }
 }
+
+#[tokio::test]
+async fn production_router_closure_keeps_exact_errors_uncertainty_and_watermarks() {
+    use vibelang_core::mutation::{
+        ComponentState, FailurePhase, LiveState, MutationReceipt, MutationSource, ReceiptState,
+        RollbackState, TerminalOutcome,
+    };
+    for path in ["/patterns/p", "/melodies/m"] {
+        for after_admission in [false, true] {
+            let (runtime, _, backend) = fixture().await;
+            let app = production_router(&runtime);
+            let handle = runtime.handle();
+            let before = handle.mutation_status();
+            let live_state = runtime.state().clone();
+            let syncs = backend.sync_calls.load(Ordering::SeqCst);
+            let future = app
+                .clone()
+                .oneshot(request("PATCH", path, json!({"loop_beats": 8})));
+            tokio::pin!(future);
+            if after_admission {
+                assert!(future.as_mut().now_or_never().is_none());
+            }
+            drop(runtime);
+            let reply = super::named_schema_tests::decode(future.await.unwrap()).await;
+            let body = &reply.body;
+            assert_eq!(reply.content_type, "application/json");
+            let primary: MutationReceipt = serde_json::from_value(body["receipt"].clone()).unwrap();
+            assert_eq!(primary.schema_version, 1);
+            assert_eq!(
+                primary.previous_confirmed_revision,
+                before.last_confirmed_revision
+            );
+            assert_eq!(
+                handle.mutation_receipt(primary.attempt_id).unwrap(),
+                primary
+            );
+            assert_eq!(
+                reply.headers["location"],
+                format!("/receipts/{}", primary.attempt_id)
+            );
+            assert_eq!(
+                reply.headers[super::RUNTIME_EPOCH_HEADER],
+                primary.runtime_epoch.to_string()
+            );
+            assert_eq!(
+                reply.headers[super::EVENT_SEQUENCE_HEADER],
+                primary.event_sequence.to_string()
+            );
+            assert!(!reply
+                .headers
+                .contains_key(super::LEGACY_SUCCESS_SCOPE_HEADER));
+            let after = handle.mutation_status();
+            assert!(after.event_sequence > before.event_sequence);
+            assert_eq!(after.event_sequence, Some(primary.event_sequence));
+            assert_eq!(
+                after.last_confirmed_revision,
+                before.last_confirmed_revision
+            );
+            if after_admission {
+                // Legacy status is 503; production preserves the stronger uncertain
+                // backend receipt and the separately admitted, unprocessed edit.
+                assert_eq!(reply.status, StatusCode::CONFLICT, "{body}");
+                assert_eq!(
+                    body["legacy_result"],
+                    json!({
+                        "error": "runtime_error",
+                        "message": "2 operation(s) failed\n  - message channel closed\n  - backend synchronization acknowledgement was lost",
+                    })
+                );
+                let receipts = correlated_attempts(&handle, body, "PATCH", path);
+                assert_eq!(
+                    receipts[0].revision,
+                    before.accepted_through.map(|r| r.checked_next().unwrap())
+                );
+                assert!(matches!(receipts[0].state, ReceiptState::Accepted { .. }));
+                assert_eq!(after.pending.len(), 1);
+                assert_eq!(after.pending[0].attempt_id, receipts[0].attempt_id);
+                assert_eq!(after.pending[0].state, receipts[0].state);
+                assert_eq!(primary.attempt_id, receipts[1].attempt_id);
+                assert_eq!(after.accepted_through, receipts[1].revision);
+                assert_eq!(
+                    reply.headers[super::REVISION_HEADER],
+                    receipts[1].revision.unwrap().to_string()
+                );
+                let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = &primary.state
+                else {
+                    panic!("lost barrier acknowledgement must retain unknown effects");
+                };
+                assert_eq!(partial.phase, FailurePhase::BackendBarrier);
+                assert_eq!(partial.code, "acknowledgement_lost");
+                assert_eq!(partial.rollback, RollbackState::Uncertain);
+                assert!(partial.fenced);
+                assert_eq!(
+                    partial.last_confirmed_revision,
+                    before.last_confirmed_revision
+                );
+                assert_eq!(partial.components.len(), 1);
+                let component = &partial.components[0];
+                assert_eq!(component.path, "sync/backend_barrier");
+                assert_eq!(component.action, "sync_and_wait");
+                assert_eq!(component.state, ComponentState::Uncertain);
+                assert_eq!(component.effective_at, None);
+                assert_eq!(component.confirmation, None);
+                let diagnostic = component.diagnostic.as_ref().unwrap();
+                assert_eq!(diagnostic.code, "acknowledgement_lost");
+                assert_eq!(
+                    diagnostic.message,
+                    "the backend barrier completed without delivering its acknowledgement"
+                );
+                assert_eq!(
+                    diagnostic.component_path.as_deref(),
+                    Some("sync/backend_barrier")
+                );
+                assert!(
+                    matches!(after.live_state, LiveState::Partial { revision, fenced: true } if Some(revision) == primary.revision)
+                );
+            } else {
+                assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+                assert_eq!(
+                    body["legacy_result"],
+                    json!({
+                        "error": "runtime_error", "message": "message channel closed",
+                    })
+                );
+                assert!(body.get("related_receipts").is_none());
+                assert_eq!(primary.revision, None);
+                assert!(!reply.headers.contains_key(super::REVISION_HEADER));
+                let ReceiptState::Terminal(TerminalOutcome::Rejected(rejected)) = &primary.state
+                else {
+                    panic!("closed queue must reject before admission");
+                };
+                assert_eq!(rejected.phase, FailurePhase::Admission);
+                assert_eq!(rejected.code, "queue_closed");
+                assert_eq!(rejected.message, "the runtime mutation queue is closed");
+                assert_eq!(rejected.rollback, RollbackState::NotNeeded);
+                assert_eq!(rejected.preserved_revision, before.last_confirmed_revision);
+                assert_eq!(after.accepted_through, before.accepted_through);
+                assert_eq!(after.live_state, before.live_state);
+                assert_eq!(after.pending, before.pending);
+                let MutationSource::Http {
+                    method,
+                    path: actual,
+                    request_id,
+                } = &primary.request.source
+                else {
+                    panic!("HTTP source required");
+                };
+                assert_eq!(method, "PATCH");
+                assert_eq!(actual, path);
+                assert!(!request_id.is_empty());
+            }
+            assert_eq!(backend.sync_calls.load(Ordering::SeqCst), syncs);
+            let state = live_state.read().await;
+            assert_eq!(
+                state.patterns[&PatternId::new(7)].content.length,
+                Beat::from_f64(4.0)
+            );
+            assert_eq!(
+                state.melodies[&MelodyId::new(8)].content.length,
+                Beat::from_f64(4.0)
+            );
+        }
+    }
+}
