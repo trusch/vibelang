@@ -281,7 +281,7 @@ const NATIVE_AUTHORITY_SHA256: &str =
 const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
     (
         "xtask/src/public_api.rs",
-        "b19250a4a80952224094ba77f8f6733b9fb6eeb71092381d08e643e5d7daf207",
+        "9f626c0e53c07a0f93c755b5f1b03442122e690d5589ad45f36e31a089a2b4e2",
     ),
     (
         "xtask/src/public_artifacts.rs",
@@ -293,6 +293,11 @@ const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
 const HTTP_AUDIT_SOURCE_REPAIR: (&str, &str) = (
     "xtask/src/effective_contract.rs",
     "7fb0b493153c2c17be5605f84dc13a6764464b31564fd11ae978dacaae0dab7b",
+);
+
+const NATIVE_FADE_SOURCE_REPAIR: (&str, &str) = (
+    "crates/vibelang-http/src/lib.rs",
+    "03828afb47069ffd98829778d4d35f9a8bebab82acfd244d26ecc98be9acbfd4",
 );
 
 const UGEN_PROJECTION_TOOL_SOURCE: (&str, &str) = (
@@ -425,6 +430,7 @@ fn current_native_authority(root: &Path) -> Result<NativeAuthority, String> {
     for (path, digest) in EDITOR_AUDIT_SOURCE_REPAIR
         .iter()
         .chain(std::iter::once(&HTTP_AUDIT_SOURCE_REPAIR))
+        .chain(std::iter::once(&NATIVE_FADE_SOURCE_REPAIR))
     {
         let expected = authority
             .source_files
@@ -6641,6 +6647,7 @@ mod native_compatibility_tests {
         assert_eq!(
             changed,
             [
+                "crates/vibelang-http/src/lib.rs",
                 "crates/vibelang-lsp/src/data/ugen_manifests/buffers.json",
                 "crates/vibelang-lsp/src/data/ugen_manifests/info.json",
                 "crates/vibelang-lsp/src/data/ugen_manifests/math.json",
@@ -6708,6 +6715,60 @@ mod native_compatibility_tests {
             &serde_json::to_vec(&historical_receipt).unwrap()
         )
         .is_err());
+    }
+
+    #[test]
+    fn native_fade_repair_rejects_previous_identity_unrelated_drift_and_stale_receipts() {
+        let directory = ugen_projection_fixture();
+        prepare_ugen_projections(&directory, false).unwrap();
+        let mut authority = native_authority(&directory).unwrap();
+        let old = reviewed_native_authority(&directory).unwrap();
+        let path = NATIVE_FADE_SOURCE_REPAIR.0;
+        assert_eq!(authority.source_files[path], NATIVE_FADE_SOURCE_REPAIR.1);
+        assert_eq!(authority.source_checkpoint, old.source_checkpoint);
+        assert_eq!(authority.source_tree, old.source_tree);
+        for invalid in [old.source_files[path].clone(), "arbitrary drift".into()] {
+            authority.source_files.insert(path.into(), invalid);
+            assert!(authenticate_source(&directory, &authority)
+                .unwrap_err()
+                .contains(path));
+        }
+        authority
+            .source_files
+            .insert(path.into(), NATIVE_FADE_SOURCE_REPAIR.1.into());
+        authenticate_source(&directory, &authority).unwrap();
+        let unrelated = "crates/vibelang-http/src/models.rs";
+        let expected = authority.source_files[unrelated].clone();
+        authority
+            .source_files
+            .insert(unrelated.into(), "unrelated drift".into());
+        assert!(authenticate_source(&directory, &authority)
+            .unwrap_err()
+            .contains(unrelated));
+        authority.source_files.insert(unrelated.into(), expected);
+        authenticate_source(&directory, &authority).unwrap();
+        let content = b"native fade current-source provenance control";
+        let mut stale = current_provenance(&directory, CURRENT_MANIFEST_PATH, content).unwrap();
+        let mut previous = authority.source_files.clone();
+        previous.insert(path.into(), old.source_files[path].clone());
+        previous.insert(
+            "xtask/src/public_api.rs".into(),
+            concat!(
+                "b19250a4a80952224094ba77f8f6733b9fb6",
+                "eeb71092381d08e643e5d7daf207"
+            )
+            .into(),
+        );
+        stale.source_inventory_sha256 =
+            vibelang_api_manifest::canonical::canonical_sha256_hex(&previous).unwrap();
+        assert!(validate_current_receipt(
+            &directory,
+            CURRENT_MANIFEST_PATH,
+            content,
+            &serde_json::to_vec(&stale).unwrap()
+        )
+        .is_err());
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

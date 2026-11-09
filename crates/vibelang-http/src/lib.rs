@@ -3664,6 +3664,12 @@ async fn resolve_fade_target(
                             .find(|(_, voice)| voice.config.name == target_name)
                             .map(|(id, _)| id.raw())
                     }),
+                FadeTargetType::Pattern => {
+                    routes::resolve::find_pattern(runtime, target_name).map(|id| id.raw())
+                }
+                FadeTargetType::Melody => {
+                    routes::resolve::find_melody(runtime, target_name).map(|id| id.raw())
+                }
                 FadeTargetType::Effect => numeric.filter(|raw| {
                     runtime
                         .effects
@@ -5073,6 +5079,305 @@ mod gate_remediation_tests {
         Applied, AttemptId, Confirmation, EffectiveAt, EventSequence, FailurePhase, Superseded,
         SupersessionReason, Timestamp,
     };
+
+    async fn fade_resolution_fixture() -> (vibelang_core::Runtime<test_support::NoopBackend>, Router)
+    {
+        use vibelang_core::{
+            traits::{MelodyConfig, PatternConfig},
+            Beat, EffectId, EffectMessage, GroupId, GroupMessage, MelodyId, MelodyMessage,
+            PatternId, PatternMessage, PatternOwner, SynthDefMessage, VoiceConfig, VoiceId,
+            VoiceMessage,
+        };
+        let (mut runtime, state) = app_state(HttpServerOptions::default().security);
+        runtime
+            .send(
+                GroupMessage::Create {
+                    id: GroupId::new(41),
+                    name: "shared".into(),
+                    parent: None,
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.send(GroupMessage::Finalize.into()).await.unwrap();
+        runtime
+            .send(
+                SynthDefMessage::Load {
+                    name: "fade_test".into(),
+                    data: vec![],
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        for (raw, name) in [(41, "shared"), (78, "voice_only")] {
+            runtime
+                .send(
+                    VoiceMessage::Create {
+                        id: VoiceId::new(raw),
+                        config: Box::new(VoiceConfig::new(name, "fade_test", GroupId::new(41))),
+                    }
+                    .into(),
+                )
+                .await
+                .unwrap();
+        }
+        runtime
+            .send(
+                EffectMessage::Add {
+                    id: EffectId::new(41),
+                    name: "shared".into(),
+                    group: GroupId::new(41),
+                    synthdef: "fade_test".into(),
+                    params: Default::default(),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        for (raw, name) in [
+            (41, "shared"),
+            (42, "41"),
+            (43, "9999"),
+            (77, "pattern_only"),
+        ] {
+            runtime
+                .send(
+                    PatternMessage::Create {
+                        id: PatternId::new(raw),
+                        owner: PatternOwner::Script,
+                        config: PatternConfig::new(name, VoiceId::new(41), Beat::from_f64(4.0)),
+                    }
+                    .into(),
+                )
+                .await
+                .unwrap();
+            if raw != 77 {
+                runtime
+                    .send(
+                        MelodyMessage::Create {
+                            id: MelodyId::new(raw),
+                            config: MelodyConfig::new(name, VoiceId::new(41), Beat::from_f64(4.0)),
+                        }
+                        .into(),
+                    )
+                    .await
+                    .unwrap();
+            }
+        }
+        runtime.tick().await;
+        (runtime, create_router(state))
+    }
+
+    async fn fade_http_request(
+        app: &Router,
+        method: Method,
+        path: &str,
+        body: Value,
+    ) -> (StatusCode, Value) {
+        use tower::ServiceExt;
+        let mut request = Request::builder()
+            .method(method.clone())
+            .uri(path)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(IDEMPOTENCY_KEY_HEADER, uuid::Uuid::new_v4().to_string());
+        if method == Method::DELETE {
+            request = request.header(UNCONDITIONAL_HEADER, "best-effort");
+        }
+        let response = app
+            .clone()
+            .oneshot(request.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    fn fade_request_body(kind: &str, reference: &str) -> Value {
+        json!({"target_type":kind, "target_name":reference, "param_name":"detune",
+            "start_value":0.25, "target_value":0.75, "duration_beats":1000.0})
+    }
+
+    #[tokio::test]
+    async fn native_fade_generic_normalization_preserves_pattern_and_melody_identity() {
+        use vibelang_core::{traits::FadeTarget, MelodyId, PatternId};
+        for kind in ["pattern", "melody"] {
+            for (reference, raw) in [("shared", 41), ("41", 41), ("9999", 43)] {
+                let (mut runtime, app) = fade_resolution_fixture().await;
+                let (status, response) = fade_http_request(
+                    &app,
+                    Method::POST,
+                    "/v2/fades",
+                    fade_request_body(kind, reference),
+                )
+                .await;
+                assert_eq!(status, StatusCode::ACCEPTED, "{response}");
+                assert_eq!(response["state"]["state"], "accepted");
+                assert!(runtime.state().read().await.active_fades.is_empty());
+                runtime.tick().await;
+                let target = if kind == "pattern" {
+                    FadeTarget::Pattern(PatternId::new(raw))
+                } else {
+                    FadeTarget::Melody(MelodyId::new(raw))
+                };
+                {
+                    let state = runtime.state().read().await;
+                    assert_eq!(state.active_fades.len(), 1);
+                    assert_eq!(state.active_fades[0].config.target, target);
+                    assert_eq!(state.active_fades[0].config.param, "detune");
+                    assert_eq!(state.active_fades[0].config.from, Some(0.25));
+                    assert_eq!(state.active_fades[0].config.to, 0.75);
+                }
+                let (status, active) =
+                    fade_http_request(&app, Method::GET, "/fades", Value::Null).await;
+                assert_eq!(status, StatusCode::OK);
+                assert_eq!(active[0]["target_type"], kind);
+                assert_eq!(active[0]["target_name"], raw.to_string());
+                let (status, response) = fade_http_request(
+                    &app,
+                    Method::DELETE,
+                    "/v2/fades",
+                    json!({"target_type":kind,"target_name":reference,"param":"detune"}),
+                )
+                .await;
+                assert_eq!(status, StatusCode::ACCEPTED, "{response}");
+                assert_eq!(runtime.state().read().await.active_fades.len(), 1);
+                runtime.tick().await;
+                assert!(runtime.state().read().await.active_fades.is_empty());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn native_fade_dedicated_and_generic_routes_keep_cross_kind_collisions_separate() {
+        let (mut runtime, app) = fade_resolution_fixture().await;
+        let kinds = ["group", "voice", "effect", "pattern", "melody"];
+        for kind in kinds {
+            let (status, response) = fade_http_request(
+                &app,
+                Method::POST,
+                &format!("/v2/fades/{kind}/shared"),
+                json!({"param":"detune","from":0.25,"to":0.75,"duration_beats":1000.0}),
+            )
+            .await;
+            assert_eq!(status, StatusCode::ACCEPTED, "{kind}: {response}");
+        }
+        runtime.tick().await;
+        assert_eq!(runtime.state().read().await.active_fades.len(), 5);
+        for kind in kinds {
+            let (status, response) = fade_http_request(
+                &app,
+                Method::POST,
+                "/v2/fades",
+                fade_request_body(kind, "41"),
+            )
+            .await;
+            assert_eq!(status, StatusCode::ACCEPTED, "{kind}: {response}");
+        }
+        runtime.tick().await;
+        let (status, active) =
+            fade_http_request(&app, Method::GET, "/live/fades", Value::Null).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(active.as_array().unwrap().len(), 5);
+        for kind in kinds {
+            assert_eq!(
+                active
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|fade| fade["target_type"] == kind && fade["target_name"] == "41")
+                    .count(),
+                1
+            );
+        }
+        let before = runtime
+            .state()
+            .read()
+            .await
+            .active_fades
+            .iter()
+            .map(|fade| fade.config.clone())
+            .collect::<Vec<_>>();
+        let (status, response) = fade_http_request(
+            &app,
+            Method::DELETE,
+            "/v2/fades",
+            json!({"target_type":"pattern","target_name":"shared","param":"detune"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{response}");
+        runtime.tick().await;
+        let after = runtime
+            .state()
+            .read()
+            .await
+            .active_fades
+            .iter()
+            .map(|fade| fade.config.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            after,
+            before
+                .into_iter()
+                .filter(|fade| fade.target
+                    != vibelang_core::traits::FadeTarget::Pattern(vibelang_core::PatternId::new(
+                        41
+                    )))
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[tokio::test]
+    async fn native_fade_missing_invalid_and_wrong_kind_targets_never_submit_a_fade() {
+        let (mut runtime, app) = fade_resolution_fixture().await;
+        for kind in ["pattern", "melody"] {
+            for reference in ["absent", "voice_only", "78", "4294967296", "-1", ""] {
+                for method in [Method::POST, Method::DELETE] {
+                    let body = if method == Method::POST {
+                        fade_request_body(kind, reference)
+                    } else {
+                        json!({"target_type":kind,"target_name":reference,"param":"detune"})
+                    };
+                    let (status, response) =
+                        fade_http_request(&app, method, "/v2/fades", body).await;
+                    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{response}");
+                    assert_eq!(response["error"]["code"], "fade_target_not_found");
+                    assert_eq!(response["error"]["field"], "target_name");
+                    runtime.tick().await;
+                    assert!(runtime.state().read().await.active_fades.is_empty());
+                }
+            }
+            let (status, _) = fade_http_request(
+                &app,
+                Method::POST,
+                &format!("/v2/fades/{kind}/voice_only"),
+                json!({"param":"detune","to":0.75,"duration_beats":1000.0}),
+            )
+            .await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+        }
+        let (status, _) = fade_http_request(
+            &app,
+            Method::POST,
+            "/v2/fades",
+            fade_request_body("melody", "77"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        for body in [
+            json!({"target_type":"pattern"}),
+            fade_request_body("sequence", "41"),
+            json!({"target_type":"melody","target_name":41,"param_name":"detune",
+                "target_value":0.75,"duration_beats":1000.0}),
+        ] {
+            let (status, _) = fade_http_request(&app, Method::POST, "/v2/fades", body).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+        }
+        runtime.tick().await;
+        assert!(runtime.state().read().await.active_fades.is_empty());
+    }
 
     #[test]
     fn reload_ack_configuration_access_allows_local_and_requires_remote_privilege() {
