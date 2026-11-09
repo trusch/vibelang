@@ -6207,6 +6207,17 @@ pub(crate) fn audit_native_http(
     current: &HttpSnapshot,
     frozen: &HttpSnapshot,
 ) -> Result<(), String> {
+    let historical = native_http_historical_projection(current, frozen)?;
+    if &historical != frozen {
+        return Err("HTTP route/type/field changed outside the explicit native 0.5 delta".into());
+    }
+    Ok(())
+}
+
+fn native_http_historical_projection(
+    current: &HttpSnapshot,
+    frozen: &HttpSnapshot,
+) -> Result<HttpSnapshot, String> {
     if current.routes.len() != CURRENT_HTTP_ROUTES
         || current.types.len() != CURRENT_HTTP_TYPES
         || current
@@ -6319,38 +6330,57 @@ pub(crate) fn audit_native_http(
         }
     }
     for ty in &mut historical.types {
-        if ty.source != "crates/vibelang-http/src/models.rs" {
-            continue;
-        }
-        for (name, field, expected_type) in [
-            ("TransportState", "link", "LinkState"),
-            ("TransportUpdate", "link", "Option<bool>"),
-            ("TransportUpdate", "link_quantum", "Option<f64>"),
-        ] {
-            if ty.name != name {
-                continue;
+        if ty.source == "crates/vibelang-http/src/models.rs" {
+            if ty.name == "FadeTargetType" {
+                // 58043b9 added these two identities between Voice and Effect.
+                if ty.variants != ["Group", "Voice", "Pattern", "Melody", "Effect"] {
+                    return Err("native HTTP FadeTargetType variants changed".into());
+                }
+                ty.variants = ["Group", "Voice", "Effect"].map(String::from).to_vec();
             }
-            let index = ty
-                .fields
-                .iter()
-                .position(|member| {
-                    member.name == field
-                        && member.rust_type.replace(' ', "") == expected_type
-                        && member.serde.is_empty()
-                })
-                .ok_or_else(|| format!("native HTTP field changed: {name}.{field}"))?;
-            ty.fields.remove(index);
+            for (name, field, expected_type) in [
+                ("TransportState", "link", "LinkState"),
+                ("TransportUpdate", "link", "Option<bool>"),
+                ("TransportUpdate", "link_quantum", "Option<f64>"),
+            ] {
+                if ty.name != name {
+                    continue;
+                }
+                let index = ty
+                    .fields
+                    .iter()
+                    .position(|member| {
+                        member.name == field
+                            && member.rust_type.replace(' ', "") == expected_type
+                            && member.serde.is_empty()
+                    })
+                    .ok_or_else(|| format!("native HTTP field changed: {name}.{field}"))?;
+                ty.fields.remove(index);
+            }
         }
         for field in &mut ty.fields {
-            let deserializer = match (ty.name.as_str(), field.name.as_str()) {
-                ("MelodyCreate" | "PatternCreate", "events") | ("SequenceCreate", "clips") => {
+            let deserializer = match (ty.source.as_str(), ty.name.as_str(), field.name.as_str()) {
+                (
+                    "crates/vibelang-http/src/models.rs",
+                    "MelodyCreate" | "PatternCreate",
+                    "events",
+                )
+                | ("crates/vibelang-http/src/models.rs", "SequenceCreate", "clips") => {
                     Some("deserialize_object_vec")
                 }
-                ("MelodyUpdate" | "PatternUpdate", "events") | ("SequenceUpdate", "clips") => {
+                (
+                    "crates/vibelang-http/src/models.rs",
+                    "MelodyUpdate" | "PatternUpdate",
+                    "events",
+                )
+                | ("crates/vibelang-http/src/models.rs", "SequenceUpdate", "clips") => {
                     Some("deserialize_optional_object_vec")
                 }
-                ("TransportUpdate", "time_signature") => Some("deserialize_optional_object"),
+                ("crates/vibelang-http/src/models.rs", "TransportUpdate", "time_signature") => {
+                    Some("deserialize_optional_object")
+                }
                 (
+                    "crates/vibelang-http/src/routes/fades.rs",
                     "EffectFadeRequest" | "GroupFadeRequest" | "MelodyFadeRequest"
                     | "PatternFadeRequest" | "VoiceFadeRequest",
                     "curve",
@@ -6382,10 +6412,7 @@ pub(crate) fn audit_native_http(
             }
         }
     }
-    if &historical != frozen {
-        return Err("HTTP route/type/field changed outside the explicit native 0.5 delta".into());
-    }
-    Ok(())
+    Ok(historical)
 }
 
 fn validate_v1_inventory(v1: &PublicApiManifest, http: &HttpSnapshot) -> Result<(), String> {
@@ -7174,6 +7201,223 @@ mod tests {
             .parent()
             .unwrap()
             .to_path_buf()
+    }
+
+    fn native_http_pair() -> (HttpSnapshot, HttpSnapshot) {
+        let frozen = serde_json::from_str(&read(&root(), V1_HTTP_PATH).unwrap()).unwrap();
+        let current =
+            serde_json::from_str(&public_artifacts::current_http_snapshot_json(&root()).unwrap())
+                .unwrap();
+        (current, frozen)
+    }
+
+    #[test]
+    fn native_http_inherited_fade_variants_restore_exact_historical_projection() {
+        let (current, frozen) = native_http_pair();
+        let variants = |snapshot: &HttpSnapshot| {
+            snapshot
+                .types
+                .iter()
+                .find(|ty| {
+                    ty.source == "crates/vibelang-http/src/models.rs" && ty.name == "FadeTargetType"
+                })
+                .unwrap()
+                .variants
+                .clone()
+        };
+        assert_eq!(
+            variants(&current),
+            ["Group", "Voice", "Pattern", "Melody", "Effect"]
+        );
+        assert_eq!(variants(&frozen), ["Group", "Voice", "Effect"]);
+        assert_eq!(
+            native_http_historical_projection(&current, &frozen).unwrap(),
+            frozen
+        );
+        audit_native_http(&current, &frozen).unwrap();
+    }
+
+    #[test]
+    fn native_http_fade_variants_reject_missing_extra_reordered_and_renamed() {
+        let (current, frozen) = native_http_pair();
+        for variants in [
+            vec!["Group", "Voice", "Effect"],
+            vec!["Group", "Voice", "Pattern", "Effect"],
+            vec!["Group", "Voice", "Melody", "Effect"],
+            vec!["Group", "Voice", "Pattern", "Melody", "Effect", "Other"],
+            vec!["Group", "Voice", "Melody", "Pattern", "Effect"],
+            vec!["Voice", "Group", "Pattern", "Melody", "Effect"],
+            vec!["Group", "Voice", "Pattern", "Sequence", "Effect"],
+        ] {
+            let mut changed = current.clone();
+            changed
+                .types
+                .iter_mut()
+                .find(|ty| ty.name == "FadeTargetType")
+                .unwrap()
+                .variants = variants.into_iter().map(String::from).collect();
+            assert!(audit_native_http(&changed, &frozen).is_err());
+        }
+    }
+
+    #[test]
+    fn native_http_fade_reconciliation_preserves_unrelated_structural_guards() {
+        let (current, frozen) = native_http_pair();
+        for mutation in 0..13 {
+            let mut changed = current.clone();
+            let ty = changed
+                .types
+                .iter_mut()
+                .find(|ty| ty.name == "FadeTargetType")
+                .unwrap();
+            match mutation {
+                0 => ty.kind = "struct".into(),
+                1 => ty.derives.pop().map(|_| ()).unwrap(),
+                2 => ty.availability.push("cfg(feature = unreviewed)".into()),
+                3 => ty.source = "crates/vibelang-http/src/unreviewed.rs".into(),
+                4 => changed.routes[0].path = "/unreviewed".into(),
+                5 => changed.routes[0].handler = "routes::unreviewed".into(),
+                6 => changed.routes[0]
+                    .availability
+                    .push("cfg(unreviewed)".into()),
+                7 => changed.routes.swap(0, 1),
+                8 => changed.types.swap(0, 1),
+                _ => {
+                    let fields = &mut changed
+                        .types
+                        .iter_mut()
+                        .find(|ty| ty.name == "TransportState")
+                        .unwrap()
+                        .fields;
+                    match mutation {
+                        9 => fields[0].name = "unreviewed".into(),
+                        10 => fields[0].rust_type = "String".into(),
+                        11 => fields[0]
+                            .serde
+                            .push("serde(rename = \"unreviewed\")".into()),
+                        12 => fields.swap(0, 1),
+                        _ => unreachable!(),
+                    }
+                }
+            }
+            assert!(
+                audit_native_http(&changed, &frozen).is_err(),
+                "mutation {mutation}"
+            );
+        }
+    }
+
+    #[test]
+    fn native_http_fade_curve_deserializers_restore_only_reviewed_attributes() {
+        let (current, frozen) = native_http_pair();
+        let projected = native_http_historical_projection(&current, &frozen).unwrap();
+        for name in [
+            "VoiceFadeRequest",
+            "GroupFadeRequest",
+            "EffectFadeRequest",
+            "PatternFadeRequest",
+            "MelodyFadeRequest",
+        ] {
+            let ty = current.types.iter().find(|ty| ty.name == name).unwrap();
+            assert_eq!(ty.source, "crates/vibelang-http/src/routes/fades.rs");
+            let curve = ty
+                .fields
+                .iter()
+                .find(|field| field.name == "curve")
+                .unwrap();
+            assert_eq!(
+                curve
+                    .serde
+                    .iter()
+                    .map(|s| s.split_whitespace().collect::<String>())
+                    .collect::<Vec<_>>(),
+                ["serde(default,deserialize_with=\"deserialize_curve_spec\")"]
+            );
+            let old = projected
+                .types
+                .iter()
+                .find(|old| old.source == ty.source && old.name == name)
+                .unwrap();
+            assert_eq!(
+                old.fields
+                    .iter()
+                    .find(|field| field.name == "curve")
+                    .unwrap()
+                    .serde,
+                ["serde (default)"]
+            );
+            assert_eq!(
+                old,
+                frozen
+                    .types
+                    .iter()
+                    .find(|old| old.source == ty.source && old.name == name)
+                    .unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn native_http_fade_curve_deserializers_reject_missing_extra_and_renamed_attributes() {
+        let (current, frozen) = native_http_pair();
+        for name in [
+            "VoiceFadeRequest",
+            "GroupFadeRequest",
+            "EffectFadeRequest",
+            "PatternFadeRequest",
+            "MelodyFadeRequest",
+        ] {
+            for serde in [
+                vec![],
+                vec!["serde (default)"],
+                vec!["serde (default, deserialize_with = \"unreviewed\")"],
+                vec![
+                    "serde (default, deserialize_with = \"deserialize_curve_spec\")",
+                    "serde (rename = \"unreviewed\")",
+                ],
+            ] {
+                let mut changed = current.clone();
+                changed
+                    .types
+                    .iter_mut()
+                    .find(|ty| ty.name == name)
+                    .unwrap()
+                    .fields
+                    .iter_mut()
+                    .find(|field| field.name == "curve")
+                    .unwrap()
+                    .serde = serde.into_iter().map(String::from).collect();
+                assert!(audit_native_http(&changed, &frozen).is_err(), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn native_http_projection_keeps_current_and_frozen_authorities_isolated() {
+        let root = root();
+        public_api::authenticate_historical(&root).unwrap();
+        let original = fs::read(root.join(V1_HTTP_PATH)).unwrap();
+        let (current, frozen) = native_http_pair();
+        let saved_current = current.clone();
+        let saved_frozen = frozen.clone();
+        assert_eq!(
+            native_http_historical_projection(&current, &frozen).unwrap(),
+            frozen
+        );
+        assert_eq!(current, saved_current);
+        assert_eq!(frozen, saved_frozen);
+        assert!(audit_native_http(&current, &current).is_err());
+        let mut drift = frozen.clone();
+        drift
+            .types
+            .iter_mut()
+            .find(|ty| ty.name == "FadeTargetType")
+            .unwrap()
+            .variants
+            .swap(0, 1);
+        assert!(audit_native_http(&current, &drift).is_err());
+        assert_eq!(original, fs::read(root.join(V1_HTTP_PATH)).unwrap());
+        public_api::authenticate_historical(&root).unwrap();
     }
 
     #[test]

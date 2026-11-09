@@ -280,13 +280,19 @@ const NATIVE_AUTHORITY_SHA256: &str =
 const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
     (
         "xtask/src/public_api.rs",
-        "433250aed2e0af3d098681b92505613dced89491d3bbc00c094e9c98bdfd1a44",
+        "b276b05a608aa83f32f42fa17baa9b8168bc36032630e468a23fa741cb4ae92f",
     ),
     (
         "xtask/src/public_artifacts.rs",
         "defe85c48a2a6eae0b299f93ea311442d0b9afe465adf2ff7ac30bc2074691f5",
     ),
 ];
+
+// Exact HTTP audit repair; no historical or semantic source authority is advanced.
+const HTTP_AUDIT_SOURCE_REPAIR: (&str, &str) = (
+    "xtask/src/effective_contract.rs",
+    "c8e402e719dee21518c6ed165c7216ea23fcffc6ed443098650d44c060b25805",
+);
 
 #[derive(Deserialize)]
 struct NativeAuthority {
@@ -332,7 +338,10 @@ fn native_authority(root: &Path) -> Result<NativeAuthority, String> {
     if authority.schema != "vibelang-native-v1-reconciliation" || authority.schema_version != 1 {
         return Err("unsupported native reconciliation schema/version".into());
     }
-    for (path, digest) in EDITOR_AUDIT_SOURCE_REPAIR {
+    for (path, digest) in EDITOR_AUDIT_SOURCE_REPAIR
+        .iter()
+        .chain(std::iter::once(&HTTP_AUDIT_SOURCE_REPAIR))
+    {
         let expected = authority
             .source_files
             .get_mut(*path)
@@ -6088,7 +6097,11 @@ mod native_compatibility_tests {
             .collect::<Vec<_>>();
         assert_eq!(
             changed,
-            ["xtask/src/public_api.rs", "xtask/src/public_artifacts.rs"]
+            [
+                "xtask/src/effective_contract.rs",
+                "xtask/src/public_api.rs",
+                "xtask/src/public_artifacts.rs"
+            ]
         );
         assert_eq!(current.source_files.len(), frozen.source_files.len());
         assert_eq!(current.source_checkpoint, frozen.source_checkpoint);
@@ -6120,6 +6133,59 @@ mod native_compatibility_tests {
             CURRENT_MANIFEST_PATH,
             b"test content",
             &serde_json::to_vec(&historical_receipt).unwrap()
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn http_audit_repair_rejects_old_code_pins_arbitrary_drift_and_stale_receipts() {
+        let root = root();
+        let mut authority = native_authority(&root).unwrap();
+        let path = HTTP_AUDIT_SOURCE_REPAIR.0;
+        let old: NativeAuthority =
+            serde_json::from_slice(&fs::read(root.join(NATIVE_AUTHORITY_PATH)).unwrap()).unwrap();
+        assert_eq!(authority.source_files[path], HTTP_AUDIT_SOURCE_REPAIR.1);
+        assert_eq!(authority.source_checkpoint, old.source_checkpoint);
+        assert_eq!(authority.source_tree, old.source_tree);
+        for invalid in [old.source_files[path].clone(), "arbitrary drift".into()] {
+            authority.source_files.insert(path.into(), invalid);
+            assert!(authenticate_source(&root, &authority)
+                .unwrap_err()
+                .contains(path));
+        }
+        authority
+            .source_files
+            .insert(path.into(), HTTP_AUDIT_SOURCE_REPAIR.1.into());
+        authenticate_source(&root, &authority).unwrap();
+        let unrelated = "crates/vibelang-http/src/models.rs";
+        let unchanged = authority.source_files[unrelated].clone();
+        authority
+            .source_files
+            .insert(unrelated.into(), "arbitrary fourth-file drift".into());
+        assert!(authenticate_source(&root, &authority)
+            .unwrap_err()
+            .contains(unrelated));
+        authority.source_files.insert(unrelated.into(), unchanged);
+        authenticate_source(&root, &authority).unwrap();
+        let content = b"independent HTTP audit provenance control";
+        let mut stale = current_provenance(&root, CURRENT_MANIFEST_PATH, content).unwrap();
+        let mut previous = authority.source_files.clone();
+        previous.insert(path.into(), old.source_files[path].clone());
+        previous.insert(
+            "xtask/src/public_api.rs".into(),
+            concat!(
+                "433250aed2e0af3d098681b92505613dced",
+                "89491d3bbc00c094e9c98bdfd1a44"
+            )
+            .into(),
+        );
+        stale.source_inventory_sha256 =
+            vibelang_api_manifest::canonical::canonical_sha256_hex(&previous).unwrap();
+        assert!(validate_current_receipt(
+            &root,
+            CURRENT_MANIFEST_PATH,
+            content,
+            &serde_json::to_vec(&stale).unwrap()
         )
         .is_err());
     }
