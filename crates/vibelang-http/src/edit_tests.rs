@@ -1431,13 +1431,19 @@ async fn production_router_higher_edit_receipts_wait_for_lower_backend_barrier()
 #[tokio::test]
 async fn production_router_closure_keeps_exact_errors_uncertainty_and_watermarks() {
     use vibelang_core::mutation::{
-        ComponentState, FailurePhase, LiveState, MutationReceipt, MutationSource, ReceiptState,
-        RollbackState, TerminalOutcome,
+        ComponentState, FailurePhase, LiveState, MessageDomain, MutationKind, MutationReceipt,
+        MutationSource, ReceiptState, RollbackState, TerminalOutcome,
     };
     for path in ["/patterns/p", "/melodies/m"] {
         for after_admission in [false, true] {
             let (runtime, _, backend) = fixture().await;
-            let app = production_router(&runtime);
+            let app_state = crate::test_support::app_state_for_runtime(
+                &runtime,
+                None,
+                crate::HttpSecurityMode::loopback_local(),
+            );
+            let mut events = app_state.ws_tx.subscribe();
+            let app = super::create_router(app_state);
             let handle = runtime.handle();
             let before = handle.mutation_status();
             let live_state = runtime.state().clone();
@@ -1446,11 +1452,116 @@ async fn production_router_closure_keeps_exact_errors_uncertainty_and_watermarks
                 .clone()
                 .oneshot(request("PATCH", path, json!({"loop_beats": 8})));
             tokio::pin!(future);
-            if after_admission {
+            let admitted = if after_admission {
+                // Force a Pending poll before admission: resolving either entity
+                // needs the state read lock. Pending alone cannot witness delivery.
+                let guard = live_state.write().await;
                 assert!(future.as_mut().now_or_never().is_none());
-            }
+                let unchanged = handle.mutation_status();
+                assert_eq!(unchanged.event_sequence, before.event_sequence);
+                assert_eq!(unchanged.accepted_through, before.accepted_through);
+                assert_eq!(unchanged.pending, before.pending);
+                assert_eq!(unchanged.live_state, before.live_state);
+                assert_eq!(
+                    unchanged.last_confirmed_revision,
+                    before.last_confirmed_revision
+                );
+                drop(guard);
+                let mut admitted = Vec::new();
+                tokio::time::timeout(Duration::from_secs(2), async {
+                    while admitted.len() < 2 {
+                        tokio::select! {
+                            result = future.as_mut() => {
+                                panic!("{path}: request completed before edit and Sync admission: {result:?}");
+                            }
+                            event = events.recv() => {
+                                let event = event.expect("admission receipt stream must remain available");
+                                let receipt = event.receipt.expect("canonical receipt event required");
+                                assert_eq!(receipt.runtime_epoch, before.runtime_epoch);
+                                let MutationSource::Http { method, path: actual, request_id } =
+                                    &receipt.request.source
+                                else {
+                                    panic!("{path}: HTTP admission source required");
+                                };
+                                assert_eq!(method, "PATCH");
+                                assert_eq!(actual, path);
+                                assert!(uuid::Uuid::parse_str(request_id).is_ok());
+                                if matches!(receipt.state, ReceiptState::Accepted { .. }) {
+                                    assert_eq!(handle.mutation_receipt(receipt.attempt_id).unwrap(), receipt);
+                                    admitted.push(receipt);
+                                }
+                            }
+                        }
+                    }
+                })
+                .await
+                .unwrap_or_else(|_| panic!("{path}: edit and Sync admission not witnessed; receipts={admitted:?}; status={:?}", handle.mutation_status()));
+                admitted.sort_by_key(|receipt| receipt.revision);
+                assert_ne!(admitted[0].attempt_id, admitted[1].attempt_id);
+                assert_eq!(
+                    admitted[0].request.kind,
+                    MutationKind::Command {
+                        domain: if path == "/patterns/p" {
+                            MessageDomain::Pattern
+                        } else {
+                            MessageDomain::Melody
+                        },
+                        operation: "applyandnotify".into(),
+                    }
+                );
+                assert_eq!(
+                    admitted[1].request.kind,
+                    MutationKind::Command {
+                        domain: MessageDomain::Sync,
+                        operation: "syncandnotify".into()
+                    }
+                );
+                assert_eq!(admitted[0].request.source, admitted[1].request.source);
+                assert_eq!(
+                    admitted[0].revision,
+                    before.accepted_through.map(|r| r.checked_next().unwrap())
+                );
+                assert_eq!(
+                    admitted[1].revision,
+                    Some(admitted[0].revision.unwrap().checked_next().unwrap())
+                );
+                let queued = handle.mutation_status();
+                assert_eq!(queued.pending.len(), 2);
+                assert_eq!(queued.accepted_through, admitted[1].revision);
+                assert_eq!(
+                    queued.last_confirmed_revision,
+                    before.last_confirmed_revision
+                );
+                assert_eq!(queued.live_state, before.live_state);
+                for receipt in &admitted {
+                    assert!(queued
+                        .pending
+                        .iter()
+                        .any(|pending| pending.attempt_id == receipt.attempt_id
+                            && pending.state == receipt.state));
+                }
+                assert!(future.as_mut().now_or_never().is_none());
+                admitted
+            } else {
+                let unchanged = handle.mutation_status();
+                assert_eq!(unchanged.event_sequence, before.event_sequence);
+                assert_eq!(unchanged.accepted_through, before.accepted_through);
+                assert_eq!(unchanged.pending, before.pending);
+                assert_eq!(unchanged.live_state, before.live_state);
+                assert_eq!(
+                    unchanged.last_confirmed_revision,
+                    before.last_confirmed_revision
+                );
+                Vec::new()
+            };
             drop(runtime);
-            let reply = super::named_schema_tests::decode(future.await.unwrap()).await;
+            let response = tokio::time::timeout(Duration::from_secs(2), future)
+                .await
+                .unwrap_or_else(|_| {
+                    panic!("{path}: request did not settle after runtime destruction")
+                })
+                .unwrap();
+            let reply = super::named_schema_tests::decode(response).await;
             let body = &reply.body;
             assert_eq!(reply.content_type, "application/json");
             let primary: MutationReceipt = serde_json::from_value(body["receipt"].clone()).unwrap();
@@ -1497,6 +1608,13 @@ async fn production_router_closure_keeps_exact_errors_uncertainty_and_watermarks
                     })
                 );
                 let receipts = correlated_attempts(&handle, body, "PATCH", path);
+                for (receipt, witness) in receipts.iter().zip(&admitted) {
+                    assert_eq!(receipt.attempt_id, witness.attempt_id);
+                    assert_eq!(receipt.revision, witness.revision);
+                    assert_eq!(receipt.request, witness.request);
+                }
+                assert_eq!(receipts[0], admitted[0]);
+                assert!(primary.event_sequence > admitted[1].event_sequence);
                 assert_eq!(
                     receipts[0].revision,
                     before.accepted_through.map(|r| r.checked_next().unwrap())
