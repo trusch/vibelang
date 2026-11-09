@@ -678,6 +678,22 @@ fn main() {
     .unwrap();
 
     for ugen in &manifest {
+        let snake_name = to_snake_case(&ugen.name);
+        for rate_str in &ugen.rates {
+            if build_support::is_quarantined_rate(rate_str) || rate_str == "builder" {
+                continue;
+            }
+            writeln!(
+                f,
+                "    register_generated_{}_{}(engine, profile);",
+                snake_name, rate_str
+            )
+            .unwrap();
+        }
+    }
+    writeln!(f, "}}\n").unwrap();
+
+    for ugen in &manifest {
         let name = &ugen.name;
         let rates = &ugen.rates;
 
@@ -695,6 +711,14 @@ fn main() {
                 continue;
             }
             let func_name = format!("{}_{}", snake_name, rate_str);
+
+            writeln!(f, "#[inline(never)]").unwrap();
+            writeln!(
+                f,
+                "fn register_generated_{}(engine: &mut rhai::Engine, profile: helpers::UgenAdapterProfile) {{",
+                func_name
+            )
+            .unwrap();
 
             // Register per-arity overloads so default arguments work for
             // calls with fewer than `inputs.len()` positional args. Arities
@@ -863,10 +887,9 @@ fn main() {
                 writeln!(f, "        }},").unwrap();
                 writeln!(f, "    );").unwrap();
             }
+            writeln!(f, "}}\n").unwrap();
         }
     }
-
-    writeln!(f, "}}").unwrap();
 }
 
 fn numeric_default_literal(input: &UGenInput) -> Option<String> {

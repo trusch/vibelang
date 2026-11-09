@@ -82,6 +82,59 @@ fn array_call(function: &str, arity: usize) -> String {
 }
 
 #[test]
+fn split_registration_preserves_immutable_generated_baseline() {
+    fn fingerprint(source: &str) -> u64 {
+        source.bytes().fold(0xcbf29ce484222325, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+        })
+    }
+
+    // Independently captured from 5666c2c8877d48bdbf67d7a89dad5f69101ee49c,
+    // generated.rs SHA256 95b0aa28ff9f427675ef804dea0419be9742b7fadc815eef65c6de449fe76799.
+    // Only helper boundaries are removed: wrapper graphs, typed closures, defaults,
+    // validation, profile branches, Array handling and their order remain byte exact.
+    let source = include_str!(concat!(env!("OUT_DIR"), "/generated.rs"));
+    let (wrappers, _) = source
+        .split_once("/// Register generated UGens with v1 compatibility recovery.\n")
+        .expect("public registration entrypoints");
+    assert_eq!(fingerprint(wrappers), 0x0665b2f5f68f12e0);
+
+    let (_, registrations) = source
+        .split_once(concat!(
+            "pub(crate) fn register_generated_ugens_for_profile(engine: &mut rhai::Engine, ",
+            "profile: helpers::UgenAdapterProfile) {\n"
+        ))
+        .expect("profile dispatcher");
+    let (dispatcher, mut helpers) = registrations
+        .split_once("}\n\n")
+        .expect("dispatcher closing boundary");
+    let manifests = load_manifests();
+    let functions: Vec<_> = concrete_functions(&manifests)
+        .map(|(function, _)| function)
+        .collect();
+    let expected_dispatcher: String = functions
+        .iter()
+        .map(|function| format!("    register_generated_{function}(engine, profile);\n"))
+        .collect();
+    assert_eq!(dispatcher, expected_dispatcher);
+
+    let mut original_body = String::new();
+    for function in functions {
+        let signature = format!(
+            "#[inline(never)]\nfn register_generated_{function}(engine: &mut rhai::Engine, profile: helpers::UgenAdapterProfile) {{\n"
+        );
+        let body = helpers
+            .strip_prefix(&signature)
+            .unwrap_or_else(|| panic!("missing ordered non-generic helper for {function}"));
+        let (body, remaining) = body.split_once("}\n\n").expect("helper closing boundary");
+        original_body.push_str(body);
+        helpers = remaining;
+    }
+    assert!(helpers.is_empty(), "unexpected extra registrations");
+    assert_eq!(fingerprint(&original_body), 0x0dc8235222a350e5);
+}
+
+#[test]
 fn strict_v2_exercises_every_audited_ugen_overload_without_unwinding() {
     let manifests = load_manifests();
     let mut engine = Engine::new();
