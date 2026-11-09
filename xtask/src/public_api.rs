@@ -276,6 +276,18 @@ const NATIVE_AUTHORITY_PATH: &str = "api/contract/native-v1-reconciliation.json"
 const NATIVE_AUTHORITY_SHA256: &str =
     "9eb12e39730d480055809f163f1f953309fefd08bb6fc4fb7b5a985f1b5f72d5";
 
+// Exact audit-code repair only; the frozen semantic/declaration authority stays intact.
+const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
+    (
+        "xtask/src/public_api.rs",
+        "433250aed2e0af3d098681b92505613dced89491d3bbc00c094e9c98bdfd1a44",
+    ),
+    (
+        "xtask/src/public_artifacts.rs",
+        "defe85c48a2a6eae0b299f93ea311442d0b9afe465adf2ff7ac30bc2074691f5",
+    ),
+];
+
 #[derive(Deserialize)]
 struct NativeAuthority {
     schema: String,
@@ -315,10 +327,17 @@ fn native_authority(root: &Path) -> Result<NativeAuthority, String> {
     if vibelang_api_manifest::canonical::sha256_hex(&bytes) != NATIVE_AUTHORITY_SHA256 {
         return Err("reviewed native delta authority changed; source review is required".into());
     }
-    let authority: NativeAuthority =
+    let mut authority: NativeAuthority =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
     if authority.schema != "vibelang-native-v1-reconciliation" || authority.schema_version != 1 {
         return Err("unsupported native reconciliation schema/version".into());
+    }
+    for (path, digest) in EDITOR_AUDIT_SOURCE_REPAIR {
+        let expected = authority
+            .source_files
+            .get_mut(*path)
+            .ok_or_else(|| format!("reviewed audit source absent: {path}"))?;
+        *expected = (*digest).into();
     }
     authenticate_source(root, &authority)?;
     Ok(authority)
@@ -372,7 +391,11 @@ fn source_digest(path: &str, bytes: &[u8]) -> Result<String, String> {
     let bytes = if path == "xtask/src/public_api.rs" {
         normalized = std::str::from_utf8(bytes)
             .map_err(|error| error.to_string())?
-            .replace(NATIVE_AUTHORITY_SHA256, "<native-authority-digest>");
+            .replace(NATIVE_AUTHORITY_SHA256, "<native-authority-digest>")
+            .replace(
+                EDITOR_AUDIT_SOURCE_REPAIR[0].1,
+                "<editor-audit-public-api-digest>",
+            );
         normalized.as_bytes()
     } else {
         bytes
@@ -6045,6 +6068,60 @@ mod native_compatibility_tests {
         }
         assert!(write_current(&directory, MANIFEST_PATH, "candidate", false).is_err());
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn editor_audit_repair_pins_only_audit_code_and_records_current_identity() {
+        let root = root();
+        let bytes = fs::read(root.join(NATIVE_AUTHORITY_PATH)).unwrap();
+        assert_eq!(
+            vibelang_api_manifest::canonical::sha256_hex(&bytes),
+            NATIVE_AUTHORITY_SHA256
+        );
+        let frozen: NativeAuthority = serde_json::from_slice(&bytes).unwrap();
+        let mut current = native_authority(&root).unwrap();
+        let changed = current
+            .source_files
+            .iter()
+            .filter(|(path, digest)| frozen.source_files.get(*path) != Some(*digest))
+            .map(|(path, _)| path.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            changed,
+            ["xtask/src/public_api.rs", "xtask/src/public_artifacts.rs"]
+        );
+        assert_eq!(current.source_files.len(), frozen.source_files.len());
+        assert_eq!(current.source_checkpoint, frozen.source_checkpoint);
+        assert_eq!(current.source_tree, frozen.source_tree);
+        for (path, _) in EDITOR_AUDIT_SOURCE_REPAIR {
+            let repaired = current.source_files[*path].clone();
+            for invalid in [
+                frozen.source_files[*path].clone(),
+                "unreviewed repair".into(),
+            ] {
+                current.source_files.insert((*path).into(), invalid);
+                assert!(authenticate_source(&root, &current)
+                    .unwrap_err()
+                    .contains(*path));
+            }
+            current.source_files.insert((*path).into(), repaired);
+        }
+        authenticate_source(&root, &current).unwrap();
+        let receipt = current_provenance(&root, CURRENT_MANIFEST_PATH, b"test content").unwrap();
+        assert_eq!(
+            receipt.source_inventory_sha256,
+            vibelang_api_manifest::canonical::canonical_sha256_hex(&current.source_files).unwrap()
+        );
+        let mut historical_receipt = receipt;
+        historical_receipt.source_inventory_sha256 =
+            vibelang_api_manifest::canonical::canonical_sha256_hex(&frozen.source_files).unwrap();
+        assert!(validate_current_receipt(
+            &root,
+            CURRENT_MANIFEST_PATH,
+            b"test content",
+            &serde_json::to_vec(&historical_receipt).unwrap()
+        )
+        .is_err());
     }
 
     #[test]

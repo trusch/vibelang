@@ -1620,8 +1620,9 @@ fn validate_editor_source(
         ));
     }
     if reject_stale_rows {
+        let metadata = mask_protocol_operation_literals(source);
         for name in STALE_ROWS {
-            if contains_identifier(source, name) {
+            if contains_identifier(&metadata, name) {
                 return Err(format!(
                     "{} retains stale editor metadata row `{name}` without a manifest source",
                     path.display()
@@ -1630,6 +1631,90 @@ fn validate_editor_source(
         }
     }
     Ok(())
+}
+
+fn mask_protocol_operation_literals(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let mut metadata = bytes.to_vec();
+    // Recognize only operation: 'value' (and literal-type unions). Never mask
+    // a whole declaration/file: adjacent API names and completion rows still count.
+    let mut operation_key = false;
+    let mut expect_value = false;
+    let mut after_value = false;
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte.is_ascii_whitespace() {
+            index += 1;
+            continue;
+        }
+        if source[index..].starts_with("//") {
+            index += source[index..].find('\n').unwrap_or(bytes.len() - index);
+            continue;
+        }
+        if source[index..].starts_with("/*") {
+            let mut depth = 1;
+            index += 2;
+            while index < bytes.len() && depth > 0 {
+                if source[index..].starts_with("/*") {
+                    depth += 1;
+                    index += 2;
+                } else if source[index..].starts_with("*/") {
+                    depth -= 1;
+                    index += 2;
+                } else {
+                    index += source[index..].chars().next().unwrap().len_utf8();
+                }
+            }
+            continue;
+        }
+        let start = index;
+        if matches!(byte, b'\'' | b'"' | b'`') {
+            index += 1;
+            while index < bytes.len() {
+                if bytes[index] == b'\\' {
+                    index = (index + 2).min(bytes.len());
+                } else if bytes[index] == byte {
+                    break;
+                } else {
+                    index += 1;
+                }
+            }
+            if index == bytes.len() {
+                break;
+            }
+            index += 1;
+            let value = &source[start + 1..index - 1];
+            let protocol_literal = expect_value
+                && byte != b'`'
+                && !value.is_empty()
+                && value
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'_');
+            if protocol_literal {
+                metadata[start..index].fill(b' ');
+            }
+            operation_key = byte != b'`' && value == "operation";
+            expect_value = false;
+            after_value = protocol_literal;
+        } else if byte.is_ascii_alphabetic() || byte == b'_' {
+            index += 1;
+            while index < bytes.len()
+                && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_')
+            {
+                index += 1;
+            }
+            operation_key = &source[start..index] == "operation";
+            expect_value = false;
+            after_value = false;
+        } else {
+            expect_value = (byte == b':' && operation_key) || (byte == b'|' && after_value);
+            operation_key = false;
+            after_value = false;
+            index += source[index..].chars().next().unwrap().len_utf8();
+        }
+    }
+    String::from_utf8(metadata).unwrap()
 }
 
 fn contains_member_call(source: &str, name: &str) -> bool {
@@ -2725,6 +2810,109 @@ mod tests {
             let error =
                 validate_editor_source(Path::new("signature_help.rs"), &source, true).unwrap_err();
             assert!(error.contains(&format!("stale editor metadata row `{name}`")));
+        }
+    }
+
+    #[test]
+    fn editor_consumer_accepts_actual_http_operation_discriminator() {
+        let root = root();
+        let path = Path::new("vscode-extension/src/api/types.ts");
+        let source = fs::read_to_string(root.join(path)).unwrap();
+        assert!(source.contains("operation: 'create_voice' | 'create_sequence' | 'load_sample'"));
+        let handler =
+            fs::read_to_string(root.join("crates/vibelang-http/src/routes/samples.rs")).unwrap();
+        assert!(handler.contains("QueuedOperation::new(\n            \"load_sample\","));
+        validate_editor_source(path, &source, true).unwrap();
+    }
+
+    #[test]
+    fn editor_consumer_accepts_protocol_literals_without_path_or_name_exemptions() {
+        for source in [
+            "interface Ack { operation: 'create_voice' | 'load_sample'; id: string; }",
+            r#"const ack = { operation: "load_sample", state: "queued" };"#,
+            r#"const ack = { "operation" /* wire label */ : "load_sample" };"#,
+            "// café\ninterface Ack { operation: /* nested /* comment */ end */ 'load_sample'; }",
+            "interface Ack { operation: 'at_bar' | 'midi_out' | 'midi_in'; }",
+        ] {
+            for path in ["vscode-extension/src/api/types.ts", "other-consumer.rs"] {
+                validate_editor_source(Path::new(path), source, true).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn protocol_literals_do_not_hide_stale_rows_in_the_same_consumer() {
+        let root = root();
+        let path = Path::new("vscode-extension/src/api/types.ts");
+        let protocol = fs::read_to_string(root.join(path)).unwrap();
+        for name in ["load_sample", "at_bar", "midi_out", "midi_in"] {
+            for row in [
+                format!(r#"const row = {{ name: '{name}', signature: 'legacy' }};"#),
+                format!(r#"const row = {{ "label": "{name}" }};"#),
+                format!(r#"let row = ("{name}", "legacy signature");"#),
+                format!(r#"let row = ApiFunctionDoc {{ name: "{name}".into() }};"#),
+                format!(r#"let row = CompletionItem {{ label: "{name}".into() }};"#),
+                format!(r#"const row = new vscode.CompletionItem('{name}', kind);"#),
+                format!(r#"const row = {{ operation: '{name}', name: '{name}' }};"#),
+                format!(r#"const row = {{ operation: '{name}', insertText: '{name}' }};"#),
+                format!(r#"type PublicRhaiFunction = {name};"#),
+                format!(r#"const row = `operation: '{name}'`;"#),
+            ] {
+                let error =
+                    validate_editor_source(path, &format!("{protocol}\n{row}"), true).unwrap_err();
+                assert!(
+                    error.contains(&format!("stale editor metadata row `{name}`")),
+                    "{row}: {error}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn protocol_literals_do_not_hide_fictional_calls_or_other_editor_gates() {
+        let path = Path::new("vscode-extension/src/api/types.ts");
+        let protocol = "interface Ack { operation: 'load_sample'; }";
+        for name in [
+            "load_sample",
+            "at_bar",
+            "after",
+            "fade_in",
+            "fade_out",
+            "midi_out",
+            "midi_in",
+            "export_audio",
+        ] {
+            for snippet in [
+                format!("{name}();"),
+                format!("const snippet = `{name}()`;"),
+                format!(r#"const ack = {{ operation: "{name}()" }};"#),
+            ] {
+                let error = validate_editor_source(path, &format!("{protocol}\n{snippet}"), true)
+                    .unwrap_err();
+                assert!(error.contains(&format!("fictional public editor call `{name}`")));
+            }
+        }
+        for (snippet, diagnostic) in [
+            (
+                r#"const code = `group("mix").fade("amp", 0, 1, 4)`;"#,
+                "fictional member",
+            ),
+            (
+                r#"const code = `drums.add_effect("verb")`;"#,
+                "GroupHandle.add_effect",
+            ),
+            (
+                "type GroupOutput = GroupHandle.add_effect;",
+                "GroupHandle.add_effect",
+            ),
+            (
+                r#"const code = 'set_quantization("bar")';"#,
+                "string-valued `set_quantization`",
+            ),
+        ] {
+            let error =
+                validate_editor_source(path, &format!("{protocol}\n{snippet}"), true).unwrap_err();
+            assert!(error.contains(diagnostic), "{error}");
         }
     }
 
