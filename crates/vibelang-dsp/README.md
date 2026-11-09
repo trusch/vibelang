@@ -109,6 +109,45 @@ comb_l_ar(input, max_delay, delay_time, decay)
 // And 100+ more...
 ```
 
+### Generated registration and build resources
+
+The generator retains the original Rust wrappers and emits one immutable binding
+per UGen/rate: ordered input names, numeric ranges, default values and their
+sources, positional/Array exposure, and a constructor calling that wrapper.
+`helpers::register_ugen_binding` and the shared invocation path use these
+bindings for every overload. The 5,962 signatures per profile share 25 typed
+bridge shapes per return type (NodeRef or Dynamic), plus the raw Array bridge.
+Adding a UGen does not create a new typed adapter closure for each overload.
+
+Rhai 1.23.6's `register_fn` supplies Pure/no-context/nonvolatile behavior and
+parameter/return metadata. Its `register_raw_fn` supplies Method/context/volatile
+behavior without typed metadata, so it remains confined to the existing Array
+path. Strict positional arguments after position 16 retain `f64` matching; v1
+retains its all-Dynamic high-arity metadata and existing dispatch limitations.
+Registration order, numeric validation, omission diagnostics, and custom graph
+lowerings remain part of the compatibility contract.
+
+`ugen_runtime_boundaries` pins wrapper bytes, complete descriptor/default/range
+metadata and both installed signature-type catalogues to independently retained
+pre-refactor expectations. The library tests compare shared-adapter graphs and
+returns with the original wrappers. The xtask metadata test compares installed
+parameters, returns and signatures with the accepted v1/v2 catalogues. Existing
+high-arity, pseudo-UGen and binary graph tests remain required.
+
+For resource comparisons, first commit a clean source checkpoint, then run
+`cargo run --locked --release -j2 -p xtask -- public-api generate` with the normal
+production profile/features/toolchain and `CARGO_INCREMENTAL=0`. On the development
+host this must run inside the existing whole-lock verification wrapper with its
+quota, thermal, workload, memory, disk and indexing restoration safeguards; this
+command alone is not the host admission procedure. Follow with the focused DSP
+and metadata tests in that same bounded window. Preserve command stdout/stderr,
+exit status, elapsed time, sampled per-compiler RSS and scope peak memory, source
+commit/tree, target-cache state, toolchain/features and cleanup receipts. Keep
+failed peaks separate from completed build demand. CI's existing workspace tests
+exercise the regressions, but its debug build timing is not a production resource
+baseline. No resource improvement or new threshold is established until an
+admitted optimized build completes; generated line counts cannot establish it.
+
 ### `helpers/` - High-Level DSP Functions
 
 ```rust

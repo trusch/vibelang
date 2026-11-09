@@ -111,6 +111,55 @@ mod tests {
     }
 
     #[test]
+    fn shared_adapters_match_original_wrappers_and_custom_graphs() {
+        use rhai::{Dynamic, Engine};
+        type Wrapper = fn() -> Result<Dynamic>;
+        let cases: &[(&str, Wrapper)] = &[
+            ("sin_osc_ar(440.0, 0.0)", || {
+                ugens::sin_osc_ar(&440.0.into(), &0.0.into()).map(Dynamic::from)
+            }),
+            ("changed_kr(0.5, 0.1)", || {
+                ugens::changed_kr(&0.5.into(), &0.1.into())
+            }),
+            ("mix_ar([1.0, 2.0, 3.0])", || {
+                let values: rhai::Array = vec![1.0.into(), 2.0.into(), 3.0.into()];
+                ugens::mix_ar(&values.into())
+            }),
+            ("local_in_ar(2, [0.25, 0.5])", || {
+                let values: rhai::Array = vec![0.25.into(), 0.5.into()];
+                ugens::local_in_ar(&2_i64.into(), &values.into()).map(Dynamic::from)
+            }),
+            ("buf_wr_ar([0.25, 0.5], 12, 3.0, 0)", || {
+                let values: rhai::Array = vec![0.25.into(), 0.5.into()];
+                ugens::buf_wr_ar(&values.into(), &12_i64.into(), &3.0.into(), &0_i64.into())
+                    .map(Dynamic::from)
+            }),
+        ];
+        for (script, wrapper) in cases {
+            set_active_builder(GraphBuilderInner::new());
+            let expected = wrapper();
+            let graph = clear_active_builder().unwrap();
+            let expected = expected.unwrap();
+            let bytes = encode_synthdef(&GraphIR::from_builder("parity".into(), graph)).unwrap();
+            for register in [register_dsp_api as fn(&mut Engine), register_dsp_api_v2] {
+                let mut engine = Engine::new();
+                register(&mut engine);
+                set_active_builder(GraphBuilderInner::new());
+                let actual = engine.eval::<Dynamic>(script);
+                let graph = clear_active_builder().unwrap();
+                let actual = actual.unwrap_or_else(|error| panic!("{script}: {error}"));
+                assert_eq!(actual.type_id(), expected.type_id(), "{script}");
+                assert_eq!(format!("{actual:?}"), format!("{expected:?}"), "{script}");
+                assert_eq!(
+                    encode_synthdef(&GraphIR::from_builder("parity".into(), graph)).unwrap(),
+                    bytes,
+                    "{script}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn generated_runtime_adapter_source_has_no_unwind_or_silent_default_path() {
         let source = include_str!(concat!(env!("OUT_DIR"), "/generated.rs"));
         let helpers_source = include_str!("helpers.rs");
@@ -126,28 +175,23 @@ mod tests {
                 "generated adapter source contains forbidden path {forbidden}"
             );
         }
-        let accepted_overloads = 5_962;
-        let profile_split_overloads = source
-            .matches("helpers::UgenAdapterProfile::V1Compatibility => {")
-            .count();
-        assert_eq!(profile_split_overloads, 12);
         assert_eq!(
             source
-                .matches("helpers::UgenAdapterProfile::V2Strict => {")
+                .matches("static BINDING: helpers::UgenBinding")
                 .count(),
-            profile_split_overloads
-        );
-        let generated_adapter_sites = source.matches("helpers::adapt_ugen_call(").count();
-        assert_eq!(
-            generated_adapter_sites,
-            accepted_overloads + profile_split_overloads,
-            "profile-split overloads must have exactly one adapter site per registration body"
+            1_174
         );
         assert_eq!(
-            generated_adapter_sites - profile_split_overloads,
-            accepted_overloads,
-            "each installed profile must retain one adapter per accepted overload"
+            source
+                .matches("helpers::register_ugen_binding(engine, profile, &BINDING)")
+                .count(),
+            1_174
         );
+        assert!(!source.contains("engine.register_fn("));
+        assert!(!source.contains("engine.register_raw_fn("));
+        assert!(!source.contains("helpers::adapt_ugen_call("));
+        assert!(helpers_source.contains("fn register_ugen_binding("));
+        assert!(helpers_source.contains("fn prepare_ugen_arguments("));
 
         let v1_typed_dc_helpers = helpers_source
             .split_once("if profile == UgenAdapterProfile::V1Compatibility {")

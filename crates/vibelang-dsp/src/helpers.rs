@@ -25,6 +25,185 @@ pub(crate) enum UgenNumericRange {
     IntegerNonnegative,
 }
 
+/// Immutable metadata shared by every overload of a generated UGen/rate.
+pub(crate) struct UgenBinding {
+    pub(crate) name: &'static str,
+    pub(crate) inputs: &'static [UgenInputDescriptor],
+    pub(crate) positional_max: usize,
+    pub(crate) array_overload: bool,
+    pub(crate) constructor: UgenConstructor,
+}
+
+pub(crate) struct UgenInputDescriptor {
+    pub(crate) name: &'static str,
+    pub(crate) range: UgenNumericRange,
+    pub(crate) default: f64,
+    pub(crate) source: UgenDefaultSource,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum UgenConstructor {
+    Node(fn(&[Dynamic]) -> Result<NodeRef>),
+    Dynamic(fn(&[Dynamic]) -> Result<Dynamic>),
+}
+
+// Rhai 1.23.6 register_raw_fn uses Method/context/volatile with no typed
+// metadata. Ordinary overloads must retain register_fn's Pure/no-context ABI,
+// metadata and overload priority. Expand only by signature shape, never UGen.
+macro_rules! register_ugen_arity {
+    ($engine:ident, $profile:ident, $binding:ident, $constructor:ident, $invoke:ident; 0;) => {
+        $engine.register_fn($binding.name, move || {
+            $invoke($binding, $profile, $constructor, Vec::new())
+        });
+    };
+    ($engine:ident, $profile:ident, $binding:ident, $constructor:ident, $invoke:ident;
+     $arity:literal; $($argument:ident: $ty:ty),*) => {
+        if $binding.positional_max >= $arity {
+            $engine.register_fn($binding.name, move |$($argument: $ty),*| {
+                $invoke($binding, $profile, $constructor, vec![$(Dynamic::from($argument)),*])
+            });
+        }
+    };
+}
+
+macro_rules! register_ugen_shapes {
+    ($engine:ident, $profile:ident, $binding:ident, $constructor:ident, $invoke:ident) => {
+        register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 0; );
+        register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 1; a0: Dynamic);
+        register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 2; a0: Dynamic, a1: Dynamic);
+        register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 3; a0: Dynamic, a1: Dynamic, a2: Dynamic);
+        register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 4; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic);
+        register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 5; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic);
+        register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 6; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic);
+        register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 7; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic, a6: Dynamic);
+        register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 8; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic, a6: Dynamic, a7: Dynamic);
+        register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 9; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic, a6: Dynamic, a7: Dynamic, a8: Dynamic);
+        register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 10; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic, a6: Dynamic, a7: Dynamic, a8: Dynamic, a9: Dynamic);
+        register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 11; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic, a6: Dynamic, a7: Dynamic, a8: Dynamic, a9: Dynamic, a10: Dynamic);
+        register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 12; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic, a6: Dynamic, a7: Dynamic, a8: Dynamic, a9: Dynamic, a10: Dynamic, a11: Dynamic);
+        register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 13; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic, a6: Dynamic, a7: Dynamic, a8: Dynamic, a9: Dynamic, a10: Dynamic, a11: Dynamic, a12: Dynamic);
+        register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 14; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic, a6: Dynamic, a7: Dynamic, a8: Dynamic, a9: Dynamic, a10: Dynamic, a11: Dynamic, a12: Dynamic, a13: Dynamic);
+        register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 15; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic, a6: Dynamic, a7: Dynamic, a8: Dynamic, a9: Dynamic, a10: Dynamic, a11: Dynamic, a12: Dynamic, a13: Dynamic, a14: Dynamic);
+        register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 16; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic, a6: Dynamic, a7: Dynamic, a8: Dynamic, a9: Dynamic, a10: Dynamic, a11: Dynamic, a12: Dynamic, a13: Dynamic, a14: Dynamic, a15: Dynamic);
+        if $profile == UgenAdapterProfile::V1Compatibility {
+            register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 17; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic, a6: Dynamic, a7: Dynamic, a8: Dynamic, a9: Dynamic, a10: Dynamic, a11: Dynamic, a12: Dynamic, a13: Dynamic, a14: Dynamic, a15: Dynamic, a16: Dynamic);
+            register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 18; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic, a6: Dynamic, a7: Dynamic, a8: Dynamic, a9: Dynamic, a10: Dynamic, a11: Dynamic, a12: Dynamic, a13: Dynamic, a14: Dynamic, a15: Dynamic, a16: Dynamic, a17: Dynamic);
+            register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 19; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic, a6: Dynamic, a7: Dynamic, a8: Dynamic, a9: Dynamic, a10: Dynamic, a11: Dynamic, a12: Dynamic, a13: Dynamic, a14: Dynamic, a15: Dynamic, a16: Dynamic, a17: Dynamic, a18: Dynamic);
+            register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 20; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic, a6: Dynamic, a7: Dynamic, a8: Dynamic, a9: Dynamic, a10: Dynamic, a11: Dynamic, a12: Dynamic, a13: Dynamic, a14: Dynamic, a15: Dynamic, a16: Dynamic, a17: Dynamic, a18: Dynamic, a19: Dynamic);
+        } else {
+            register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 17; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic, a6: Dynamic, a7: Dynamic, a8: Dynamic, a9: Dynamic, a10: Dynamic, a11: Dynamic, a12: Dynamic, a13: Dynamic, a14: Dynamic, a15: Dynamic, a16: f64);
+            register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 18; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic, a6: Dynamic, a7: Dynamic, a8: Dynamic, a9: Dynamic, a10: Dynamic, a11: Dynamic, a12: Dynamic, a13: Dynamic, a14: Dynamic, a15: Dynamic, a16: f64, a17: f64);
+            register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 19; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic, a6: Dynamic, a7: Dynamic, a8: Dynamic, a9: Dynamic, a10: Dynamic, a11: Dynamic, a12: Dynamic, a13: Dynamic, a14: Dynamic, a15: Dynamic, a16: f64, a17: f64, a18: f64);
+            register_ugen_arity!($engine, $profile, $binding, $constructor, $invoke; 20; a0: Dynamic, a1: Dynamic, a2: Dynamic, a3: Dynamic, a4: Dynamic, a5: Dynamic, a6: Dynamic, a7: Dynamic, a8: Dynamic, a9: Dynamic, a10: Dynamic, a11: Dynamic, a12: Dynamic, a13: Dynamic, a14: Dynamic, a15: Dynamic, a16: f64, a17: f64, a18: f64, a19: f64);
+        }
+        if $binding.array_overload {
+            $engine.register_raw_fn(
+                $binding.name,
+                &[std::any::TypeId::of::<Array>()],
+                move |_ctx, arguments: &mut [&mut Dynamic]| {
+                    let array = ugen_array_arguments($binding, arguments)?;
+                    $invoke($binding, $profile, $constructor, array)
+                },
+            );
+        }
+    };
+}
+
+#[inline(never)]
+pub(crate) fn register_ugen_binding(
+    engine: &mut rhai::Engine,
+    profile: UgenAdapterProfile,
+    binding: &'static UgenBinding,
+) {
+    match binding.constructor {
+        UgenConstructor::Node(constructor) => {
+            register_ugen_shapes!(engine, profile, binding, constructor, invoke_ugen_node);
+        }
+        UgenConstructor::Dynamic(constructor) => {
+            register_ugen_shapes!(engine, profile, binding, constructor, invoke_ugen_dynamic);
+        }
+    }
+}
+
+fn ugen_array_arguments(
+    binding: &UgenBinding,
+    arguments: &mut [&mut Dynamic],
+) -> std::result::Result<Array, Box<rhai::EvalAltResult>> {
+    let argument = arguments.first_mut().ok_or_else(|| {
+        ugen_error_to_eval(SynthDefError::WrongArity {
+            ugen: binding.name.into(),
+            expected: 1,
+            got: 0,
+        })
+    })?;
+    let array = std::mem::take(*argument)
+        .try_cast::<Array>()
+        .ok_or_else(|| {
+            ugen_error_to_eval(SynthDefError::WrongType {
+                ugen: binding.name.into(),
+                arg: "arguments".into(),
+                expected: "Array".into(),
+            })
+        })?;
+    if array.len() != binding.inputs.len() {
+        return Err(ugen_error_to_eval(SynthDefError::WrongArity {
+            ugen: binding.name.into(),
+            expected: binding.inputs.len(),
+            got: array.len(),
+        }));
+    }
+    Ok(array)
+}
+
+#[inline(never)]
+fn prepare_ugen_arguments(
+    binding: &UgenBinding,
+    profile: UgenAdapterProfile,
+    mut arguments: Vec<Dynamic>,
+) -> Result<Vec<Dynamic>> {
+    let provided: Vec<_> = binding
+        .inputs
+        .iter()
+        .zip(&arguments)
+        .map(|(input, value)| UgenInputSpec::new(input.name, input.range, value))
+        .collect();
+    let omitted: Vec<_> = binding
+        .inputs
+        .iter()
+        .skip(arguments.len())
+        .map(|input| UgenOmittedInput::new(input.name, input.default, input.source))
+        .collect();
+    let adapted = adapt_ugen_call(profile, binding.name, &provided, &omitted)?;
+    for index in 0..omitted.len() {
+        arguments.push(adapted.recovered(index)?.clone());
+    }
+    Ok(arguments)
+}
+
+#[inline(never)]
+fn invoke_ugen_node(
+    binding: &UgenBinding,
+    profile: UgenAdapterProfile,
+    constructor: fn(&[Dynamic]) -> Result<NodeRef>,
+    arguments: Vec<Dynamic>,
+) -> std::result::Result<NodeRef, Box<rhai::EvalAltResult>> {
+    let arguments =
+        prepare_ugen_arguments(binding, profile, arguments).map_err(ugen_error_to_eval)?;
+    constructor(&arguments).map_err(ugen_error_to_eval)
+}
+
+#[inline(never)]
+fn invoke_ugen_dynamic(
+    binding: &UgenBinding,
+    profile: UgenAdapterProfile,
+    constructor: fn(&[Dynamic]) -> Result<Dynamic>,
+    arguments: Vec<Dynamic>,
+) -> std::result::Result<Dynamic, Box<rhai::EvalAltResult>> {
+    let arguments =
+        prepare_ugen_arguments(binding, profile, arguments).map_err(ugen_error_to_eval)?;
+    constructor(&arguments).map_err(ugen_error_to_eval)
+}
+
 pub(crate) struct UgenInputSpec<'a> {
     name: &'static str,
     range: UgenNumericRange,

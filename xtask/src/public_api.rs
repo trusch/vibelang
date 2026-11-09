@@ -4609,6 +4609,54 @@ mod tests {
     }
 
     #[test]
+    fn shared_dsp_metadata_matches_accepted_profile_catalogues() {
+        fn signatures(
+            entries: &serde_json::Value,
+            surface: &str,
+        ) -> BTreeMap<String, serde_json::Value> {
+            entries.as_array().unwrap().iter()
+                .filter(|entry| entry["surface"] == surface)
+                .flat_map(|entry| entry["overloads"].as_array().unwrap().iter().map(|overload| {
+                    let parameters: Vec<_> = overload["parameters"].as_array().unwrap().iter().map(|parameter| {
+                        serde_json::json!({
+                            "position": parameter["position"], "name": parameter["name"],
+                            "accepted_types": parameter["accepted_types"], "optional": parameter["optional"],
+                            "default": parameter["default"],
+                        })
+                    }).collect();
+                    (format!("{}|{}", entry["registered_name"], overload["signature"]), serde_json::json!({
+                        "return_type": overload["return_type"], "parameters": parameters, "receiver": entry["receiver"],
+                    }))
+                })).collect()
+        }
+        let root = root();
+        for (actual, fixture, surface) in [
+            (
+                build_manifest(&root).unwrap(),
+                "api/public-api-manifest-v1.json",
+                "dsp_ugen",
+            ),
+            (
+                installed_v2_manifest(&root).unwrap(),
+                "api/public-api-manifest-v2.json",
+                "dsp_ugen_v2",
+            ),
+        ] {
+            let accepted: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(root.join(fixture)).unwrap()).unwrap();
+            // v2 has a richer entry schema; compare the shared installed signature
+            // fields directly so lifecycle projection cannot hide metadata drift.
+            let actual = signatures(&serde_json::to_value(&actual.entries).unwrap(), surface);
+            assert_eq!(actual.len(), 5_962);
+            assert_eq!(
+                actual,
+                signatures(&accepted["entries"], surface),
+                "{fixture}"
+            );
+        }
+    }
+
+    #[test]
     fn generated_manifest_matches_committed_snapshot() {
         std::thread::Builder::new()
             .stack_size(16 * 1024 * 1024)

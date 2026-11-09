@@ -8,13 +8,14 @@ use build_support::{
 };
 use rhai::{Dynamic, Engine};
 use serde::Deserialize;
+use std::any::TypeId;
 use std::fs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, Once};
 use vibelang_dsp::{
-    clear_active_builder, register_dsp_api, register_dsp_api_v2, set_active_builder,
-    GraphBuilderInner, Input, Rate,
+    clear_active_builder, register_dsp_api, register_dsp_api_v2, register_generated_ugens,
+    register_generated_ugens_v2, set_active_builder, GraphBuilderInner, Input, Rate,
 };
 
 const MANIFESTS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/ugen_manifests");
@@ -27,6 +28,10 @@ const EXPECTED_OVERLOADS: usize = 5_962;
 const EXPECTED_FALLBACK_EXPOSURES: usize = 4_788;
 const EXPECTED_POTENTIAL_PANIC_EXPOSURES: usize = 5_962;
 const COMPAT_DIAGNOSTIC: &str = "diagnostic.compat.dsp_ugen_recovery";
+// Derived independently from the retained pre-refactor executable adapters.
+const DESCRIPTOR_CONTRACT_FINGERPRINT: u64 = 0xdd5fa4e4353d8e26;
+const V1_SIGNATURE_FINGERPRINT: u64 = 0x66033ed9d768e13b;
+const V2_SIGNATURE_FINGERPRINT: u64 = 0xea2f76102cd81e8b;
 
 fn load_manifests() -> Vec<UGenManifest> {
     let mut paths: Vec<PathBuf> = fs::read_dir(Path::new(MANIFESTS_DIR))
@@ -81,18 +86,18 @@ fn array_call(function: &str, arity: usize) -> String {
     )
 }
 
-#[test]
-fn split_registration_preserves_immutable_generated_baseline() {
-    fn fingerprint(source: &str) -> u64 {
-        source.bytes().fold(0xcbf29ce484222325, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
-        })
-    }
+fn fingerprint(source: &str) -> u64 {
+    source.bytes().fold(0xcbf29ce484222325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+    })
+}
 
+#[test]
+fn shared_registration_preserves_immutable_wrapper_and_descriptor_contract() {
     // Independently captured from 5666c2c8877d48bdbf67d7a89dad5f69101ee49c,
     // generated.rs SHA256 95b0aa28ff9f427675ef804dea0419be9742b7fadc815eef65c6de449fe76799.
-    // Only helper boundaries are removed: wrapper graphs, typed closures, defaults,
-    // validation, profile branches, Array handling and their order remain byte exact.
+    // Stage1's flattened-body fingerprint 0x0dc8235222a350e5 remains in its
+    // immutable commit. Descriptors replace that executable-body architecture.
     let source = include_str!(concat!(env!("OUT_DIR"), "/generated.rs"));
     let (wrappers, _) = source
         .split_once("/// Register generated UGens with v1 compatibility recovery.\n")
@@ -105,7 +110,7 @@ fn split_registration_preserves_immutable_generated_baseline() {
             "profile: helpers::UgenAdapterProfile) {\n"
         ))
         .expect("profile dispatcher");
-    let (dispatcher, mut helpers) = registrations
+    let (dispatcher, helpers) = registrations
         .split_once("}\n\n")
         .expect("dispatcher closing boundary");
     let manifests = load_manifests();
@@ -118,20 +123,139 @@ fn split_registration_preserves_immutable_generated_baseline() {
         .collect();
     assert_eq!(dispatcher, expected_dispatcher);
 
-    let mut original_body = String::new();
-    for function in functions {
-        let signature = format!(
-            "#[inline(never)]\nfn register_generated_{function}(engine: &mut rhai::Engine, profile: helpers::UgenAdapterProfile) {{\n"
-        );
+    let mut contract = String::new();
+    for function in &functions {
+        let marker = format!("fn register_generated_{function}(");
+        let binding = helpers
+            .split_once(&marker)
+            .expect("binding helper")
+            .1
+            .split_once("    };\n")
+            .expect("binding boundary")
+            .0;
+        let value = |key: &str| {
+            binding
+                .split_once(key)
+                .expect("descriptor field")
+                .1
+                .split_once(",\n")
+                .expect("descriptor field end")
+                .0
+        };
+        assert_eq!(value("        name: "), format!("\"{function}\""));
+        let positional_max = value("        positional_max: ");
+        let array = value("        array_overload: ");
+        let constructor = binding
+            .split_once("constructor: helpers::UgenConstructor::")
+            .unwrap()
+            .1
+            .split_once('(')
+            .unwrap()
+            .0;
+        assert!(binding.contains(&format!(
+            "UgenConstructor::{constructor}(construct_generated_{function})"
+        )));
+        contract.push_str(&format!(
+            "{function}|{positional_max}|{array}|{constructor}\n"
+        ));
+        let manifest = concrete_functions(&manifests)
+            .find(|(name, _)| name == function)
+            .unwrap()
+            .1;
+        let arguments = (0..manifest.inputs.len())
+            .map(|index| format!("arg_{index}"))
+            .collect::<Vec<_>>()
+            .join(", ");
         let body = helpers
-            .strip_prefix(&signature)
-            .unwrap_or_else(|| panic!("missing ordered non-generic helper for {function}"));
-        let (body, remaining) = body.split_once("}\n\n").expect("helper closing boundary");
-        original_body.push_str(body);
-        helpers = remaining;
+            .split_once(&format!("fn construct_generated_{function}("))
+            .unwrap()
+            .1
+            .split_once("}\n\n")
+            .unwrap()
+            .0;
+        assert!(body.contains(&format!("[{arguments}] => {function}({arguments}),")));
+
+        for line in binding
+            .lines()
+            .filter(|line| line.contains("helpers::UgenInputDescriptor {"))
+        {
+            let name = line
+                .split_once("name: \"")
+                .unwrap()
+                .1
+                .split_once('"')
+                .unwrap()
+                .0;
+            let range = line
+                .split_once("range: helpers::UgenNumericRange::")
+                .unwrap()
+                .1
+                .split_once(',')
+                .unwrap()
+                .0;
+            let default = line
+                .split_once("default: ")
+                .unwrap()
+                .1
+                .split_once(',')
+                .unwrap()
+                .0;
+            let source = line
+                .split_once("source: helpers::UgenDefaultSource::")
+                .unwrap()
+                .1
+                .split_once(' ')
+                .unwrap()
+                .0;
+            contract.push_str(&format!("{name}|{range}|{default}|{source}\n"));
+        }
     }
-    assert!(helpers.is_empty(), "unexpected extra registrations");
-    assert_eq!(fingerprint(&original_body), 0x0dc8235222a350e5);
+    assert_eq!(functions.len(), EXPECTED_FUNCTIONS);
+    assert_eq!(fingerprint(&contract), DESCRIPTOR_CONTRACT_FINGERPRINT);
+}
+
+#[test]
+fn installed_signature_types_match_both_immutable_baseline_profiles() {
+    for (register, expected) in [
+        (
+            register_generated_ugens as fn(&mut Engine),
+            V1_SIGNATURE_FINGERPRINT,
+        ),
+        (
+            register_generated_ugens_v2 as fn(&mut Engine),
+            V2_SIGNATURE_FINGERPRINT,
+        ),
+    ] {
+        let mut engine = Engine::new();
+        register(&mut engine);
+        let mut signatures = engine.collect_fn_metadata(
+            None,
+            |info| {
+                let types = info
+                    .metadata
+                    .param_types
+                    .iter()
+                    .map(|ty| {
+                        if *ty == TypeId::of::<Dynamic>() {
+                            "D"
+                        } else if *ty == TypeId::of::<f64>() {
+                            "F"
+                        } else if *ty == TypeId::of::<rhai::Array>() {
+                            "A"
+                        } else {
+                            panic!("unexpected generated type for {}", info.metadata.name)
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(",");
+                Some(format!("{}|{types}\n", info.metadata.name))
+            },
+            false,
+        );
+        signatures.sort();
+        assert_eq!(signatures.len(), EXPECTED_OVERLOADS);
+        assert_eq!(fingerprint(&signatures.concat()), expected);
+    }
 }
 
 #[test]
@@ -223,6 +347,42 @@ fn strict_error(script: &str, expected_id: &str) {
         builder.nodes.is_empty() && builder.constants.is_empty(),
         "{script}: strict rejection reached graph dispatch"
     );
+}
+
+#[test]
+fn shared_adapters_preserve_error_order_context_and_overload_precedence() {
+    let mut engine = Engine::new();
+    register_dsp_api_v2(&mut engine);
+    let error = engine.eval::<Dynamic>("\nsin_osc_ar(-1.0)").unwrap_err();
+    assert_eq!(error.position().line(), Some(2));
+    assert!(error.to_string().contains("dsp.ugen.numeric.below_range"));
+    assert!(!error.to_string().contains("dsp.ugen.argument.omitted"));
+
+    for register in [register_dsp_api as fn(&mut Engine), register_dsp_api_v2] {
+        let mut engine = Engine::new();
+        engine.register_fn("sin_osc_ar", |_: Dynamic, _: Dynamic| -1_i64);
+        register(&mut engine);
+        set_active_builder(GraphBuilderInner::new());
+        let result = engine.eval_expression::<Dynamic>("sin_osc_ar(440.0, 0.0)");
+        let graph = clear_active_builder().unwrap();
+        assert!(result.unwrap().is::<vibelang_dsp::NodeRef>());
+        assert_eq!(graph.nodes.len(), 1);
+        engine.register_fn("sin_osc_ar", |_: Dynamic, _: Dynamic| 7_i64);
+        assert_eq!(
+            engine
+                .eval_expression::<i64>("sin_osc_ar(440.0, 0.0)")
+                .unwrap(),
+            7
+        );
+        engine.register_fn("sin_osc_ar", |_: f64, _: f64| 11_i64);
+        register(&mut engine);
+        assert_eq!(
+            engine
+                .eval_expression::<i64>("sin_osc_ar(440.0, 0.0)")
+                .unwrap(),
+            11
+        );
+    }
 }
 
 #[test]
@@ -368,38 +528,36 @@ struct QuantityClassification {
 
 #[test]
 fn generated_profiles_preserve_v1_high_arity_metadata_shape() {
-    let source = include_str!(concat!(env!("OUT_DIR"), "/generated.rs"));
-    let compatibility_marker = concat!(
-        "helpers::UgenAdapterProfile::V1Compatibility => {\n",
-        "            engine.register_fn(\n",
-        "                \"mi_elements_ar\",\n",
-        "                move |"
-    );
-    let strict_marker = concat!(
-        "helpers::UgenAdapterProfile::V2Strict => {\n",
-        "            engine.register_fn(\n",
-        "                \"mi_elements_ar\",\n",
-        "                move |"
-    );
-    let compatibility_params = source
-        .split_once(compatibility_marker)
-        .expect("v1 mi_elements_ar high-arity registration")
-        .1
-        .split_once("| {")
-        .expect("v1 mi_elements_ar closure")
-        .0;
-    let strict_params = source
-        .split_once(strict_marker)
-        .expect("v2 mi_elements_ar high-arity registration")
-        .1
-        .split_once("| {")
-        .expect("v2 mi_elements_ar closure")
-        .0;
-
-    assert_eq!(compatibility_params.matches(": Dynamic").count(), 17);
-    assert!(!compatibility_params.contains(": f64"));
-    assert_eq!(strict_params.matches(": Dynamic").count(), 16);
-    assert_eq!(strict_params.matches(": f64").count(), 1);
+    for (register, expected_dynamic, expected_float) in [
+        (register_generated_ugens as fn(&mut Engine), 17, 0),
+        (register_generated_ugens_v2 as fn(&mut Engine), 16, 1),
+    ] {
+        let mut engine = Engine::new();
+        register(&mut engine);
+        let types = engine.collect_fn_metadata(
+            None,
+            |info| {
+                (info.metadata.name == "mi_elements_ar" && info.metadata.num_params == 17)
+                    .then(|| info.metadata.param_types.to_vec())
+            },
+            false,
+        );
+        assert_eq!(types.len(), 1);
+        assert_eq!(
+            types[0]
+                .iter()
+                .filter(|ty| **ty == TypeId::of::<Dynamic>())
+                .count(),
+            expected_dynamic
+        );
+        assert_eq!(
+            types[0]
+                .iter()
+                .filter(|ty| **ty == TypeId::of::<f64>())
+                .count(),
+            expected_float
+        );
+    }
 }
 
 #[test]

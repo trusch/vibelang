@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 mod build_support;
 use build_support::{
     has_array_overload, positional_arity_max, runtime_rate_rust, to_snake_case, ugen_numeric_range,
-    UGenInput, UGenManifest, MAX_DYNAMIC_PARAMETERS,
+    UGenInput, UGenManifest,
 };
 
 // `demand` is the SuperCollider demand-rate (used by Dseq, Dser, Dwhite, …).
@@ -694,199 +694,72 @@ fn main() {
     writeln!(f, "}}\n").unwrap();
 
     for ugen in &manifest {
-        let name = &ugen.name;
-        let rates = &ugen.rates;
-
-        // Skip documentation-only entries (like fluent builder API docs)
-        let has_only_builder_rate = rates.iter().all(|r| r == "builder");
-        if has_only_builder_rate {
-            continue;
-        }
-
-        let inputs = &ugen.inputs;
-        let snake_name = to_snake_case(name);
-
-        for rate_str in rates {
-            if build_support::is_quarantined_rate(rate_str) || rate_str == "builder" {
+        for rate in &ugen.rates {
+            if runtime_rate_rust(rate).is_none() {
                 continue;
             }
-            let func_name = format!("{}_{}", snake_name, rate_str);
-
+            let function = format!("{}_{}", to_snake_case(&ugen.name), rate);
+            let dynamic_result = pseudo_lowering_expr(&function, rate).is_some();
+            let (constructor, result_type) = if dynamic_result {
+                ("Dynamic", "Dynamic")
+            } else {
+                ("Node", "crate::NodeRef")
+            };
             writeln!(f, "#[inline(never)]").unwrap();
+            writeln!(f, "fn register_generated_{function}(engine: &mut rhai::Engine, profile: helpers::UgenAdapterProfile) {{").unwrap();
             writeln!(
                 f,
-                "fn register_generated_{}(engine: &mut rhai::Engine, profile: helpers::UgenAdapterProfile) {{",
-                func_name
+                "    static BINDING: helpers::UgenBinding = helpers::UgenBinding {{"
             )
             .unwrap();
-
-            // Register per-arity overloads so default arguments work for
-            // calls with fewer than `inputs.len()` positional args. Arities
-            // ≤ 20 use `register_fn` (typed-tuple `IntoFuncArgs` / `def_register!`
-            // path). UGens with > 20 inputs exceed Rhai's `def_register!(A:20, …)`
-            // cap *and* `register_raw_fn`'s exact-TypeId matching defeats a
-            // `&[Dynamic; N]` slot for `f64`-typed user calls — so the >20 case
-            // falls back to a single `rhai::Array` parameter, validated and
-            // unpacked inside the closure. See `kb/synthdef-arity-limits-plan.md`
-            // §3.1.
-            let positional_max = positional_arity_max(inputs.len());
-            for arity in 0..=positional_max {
-                let mut closure_params = Vec::new();
-                let mut call_args = Vec::new();
-                let mut provided_specs = Vec::new();
-                let mut omitted_specs = Vec::new();
-                let mut recovered_names = Vec::new();
-                let mut concrete_params = Vec::new();
-                let mut compatibility_params = Vec::new();
-
-                for (index, input) in inputs.iter().take(arity).enumerate() {
-                    let escaped_name = param_to_snake_case(&input.name);
-                    compatibility_params.push(format!("{}: Dynamic", escaped_name));
-                    if index < MAX_DYNAMIC_PARAMETERS {
-                        closure_params.push(format!("{}: Dynamic", escaped_name));
-                    } else {
-                        closure_params.push(format!("{}: f64", escaped_name));
-                        concrete_params.push(escaped_name.clone());
-                    }
-                    call_args.push(format!("&{}", escaped_name));
-                    let range = ugen_numeric_range(&func_name, input)
-                        .expect("generated UGen input must have a numeric range");
-                    provided_specs.push(format!(
-                        "helpers::UgenInputSpec::new(\"{}\", helpers::UgenNumericRange::{}, &{})",
-                        input.name,
-                        range.rust_variant(),
-                        escaped_name
-                    ));
-                }
-
-                for (index, input) in inputs.iter().skip(arity).enumerate() {
-                    let (default, source) = match numeric_default_literal(input) {
-                        Some(default) => (default, "Manifest"),
-                        None => ("0.0f64".to_string(), "LegacyZero"),
-                    };
-                    omitted_specs.push(format!(
-                        "helpers::UgenOmittedInput::new(\"{}\", {}, helpers::UgenDefaultSource::{})",
-                        input.name, default, source
-                    ));
-                    let recovered_name = format!("__vibelang_omitted_{}", index);
-                    call_args.push(recovered_name.clone());
-                    recovered_names.push(recovered_name);
-                }
-
-                if arity > MAX_DYNAMIC_PARAMETERS {
-                    writeln!(f, "    match profile {{").unwrap();
-                    writeln!(
-                        f,
-                        "        helpers::UgenAdapterProfile::V1Compatibility => {{"
-                    )
-                    .unwrap();
-                    write_positional_registration(
-                        &mut f,
-                        "            ",
-                        &func_name,
-                        &compatibility_params,
-                        &[],
-                        &provided_specs,
-                        &omitted_specs,
-                        &recovered_names,
-                        &call_args,
-                    );
-                    writeln!(
-                        f,
-                        "        }}\n        helpers::UgenAdapterProfile::V2Strict => {{"
-                    )
-                    .unwrap();
-                    write_positional_registration(
-                        &mut f,
-                        "            ",
-                        &func_name,
-                        &closure_params,
-                        &concrete_params,
-                        &provided_specs,
-                        &omitted_specs,
-                        &recovered_names,
-                        &call_args,
-                    );
-                    writeln!(f, "        }}\n    }}").unwrap();
-                } else {
-                    write_positional_registration(
-                        &mut f,
-                        "    ",
-                        &func_name,
-                        &closure_params,
-                        &concrete_params,
-                        &provided_specs,
-                        &omitted_specs,
-                        &recovered_names,
-                        &call_args,
-                    );
-                }
+            writeln!(f, "        name: \"{function}\",").unwrap();
+            writeln!(
+                f,
+                "        positional_max: {},",
+                positional_arity_max(ugen.inputs.len())
+            )
+            .unwrap();
+            writeln!(
+                f,
+                "        array_overload: {},",
+                has_array_overload(ugen.inputs.len())
+            )
+            .unwrap();
+            writeln!(f, "        inputs: &[").unwrap();
+            for input in &ugen.inputs {
+                let range = ugen_numeric_range(&function, input)
+                    .expect("generated UGen input must have a numeric range");
+                let (default, source) = match numeric_default_literal(input) {
+                    Some(default) => (default, "Manifest"),
+                    None => ("0.0f64".to_string(), "LegacyZero"),
+                };
+                writeln!(f, "            helpers::UgenInputDescriptor {{ name: \"{}\", range: helpers::UgenNumericRange::{}, default: {}, source: helpers::UgenDefaultSource::{} }},", input.name, range.rust_variant(), default, source).unwrap();
             }
+            writeln!(f, "        ],").unwrap();
+            writeln!(f, "        constructor: helpers::UgenConstructor::{constructor}(construct_generated_{function}),").unwrap();
+            writeln!(f, "    }};").unwrap();
+            writeln!(
+                f,
+                "    helpers::register_ugen_binding(engine, profile, &BINDING);"
+            )
+            .unwrap();
+            writeln!(f, "}}\n").unwrap();
 
-            if has_array_overload(inputs.len()) {
-                let arity = inputs.len();
-                writeln!(f, "    engine.register_raw_fn(").unwrap();
-                writeln!(f, "        \"{}\",", func_name).unwrap();
-                writeln!(f, "        &[std::any::TypeId::of::<rhai::Array>()],").unwrap();
-                writeln!(f, "        move |_ctx, args: &mut [&mut Dynamic]| {{").unwrap();
-                writeln!(
-                    f,
-                    "            let argument = args.first_mut().ok_or_else(|| ugen_error_to_eval(SynthDefError::WrongArity {{ ugen: \"{}\".into(), expected: 1, got: 0 }}))?;",
-                    func_name
-                )
-                .unwrap();
-                writeln!(
-                    f,
-                    "            let array = std::mem::take(*argument).try_cast::<rhai::Array>().ok_or_else(|| ugen_error_to_eval(SynthDefError::WrongType {{ ugen: \"{}\".into(), arg: \"arguments\".into(), expected: \"Array\".into() }}))?;",
-                    func_name
-                )
-                .unwrap();
-                writeln!(f, "            if array.len() != {} {{", arity).unwrap();
-                writeln!(
-                    f,
-                    "                return Err(ugen_error_to_eval(SynthDefError::WrongArity {{ ugen: \"{}\".into(), expected: {}, got: array.len() }}));",
-                    func_name, arity,
-                )
-                .unwrap();
-                writeln!(f, "            }}").unwrap();
-                let mut call_args = Vec::new();
-                let mut provided_specs = Vec::new();
-                for (index, input) in inputs.iter().enumerate() {
-                    let argument = format!("__vibelang_array_{}", index);
-                    writeln!(
-                        f,
-                        "            let {} = array.get({}).ok_or_else(|| ugen_error_to_eval(SynthDefError::WrongArity {{ ugen: \"{}\".into(), expected: {}, got: array.len() }}))?;",
-                        argument, index, func_name, arity
-                    )
-                    .unwrap();
-                    let range = ugen_numeric_range(&func_name, input)
-                        .expect("generated UGen input must have a numeric range");
-                    provided_specs.push(format!(
-                        "helpers::UgenInputSpec::new(\"{}\", helpers::UgenNumericRange::{}, {})",
-                        input.name,
-                        range.rust_variant(),
-                        argument
-                    ));
-                    call_args.push(argument);
-                }
-                write_adapter_invocation(
-                    &mut f,
-                    "            ",
-                    &func_name,
-                    &provided_specs,
-                    &[],
-                    &[],
-                );
-                writeln!(
-                    f,
-                    "            {}({}).map_err(ugen_error_to_eval)",
-                    func_name,
-                    call_args.join(", ")
-                )
-                .unwrap();
-                writeln!(f, "        }},").unwrap();
-                writeln!(f, "    );").unwrap();
-            }
+            writeln!(f, "#[inline(never)]").unwrap();
+            writeln!(f, "fn construct_generated_{function}(arguments: &[Dynamic]) -> Result<{result_type}> {{").unwrap();
+            let parameters: Vec<_> = (0..ugen.inputs.len())
+                .map(|index| format!("arg_{index}"))
+                .collect();
+            writeln!(f, "    match arguments {{").unwrap();
+            writeln!(
+                f,
+                "        [{}] => {function}({}),",
+                parameters.join(", "),
+                parameters.join(", ")
+            )
+            .unwrap();
+            writeln!(f, "        _ => Err(SynthDefError::WrongArity {{ ugen: \"{function}\".into(), expected: {}, got: arguments.len() }}),", ugen.inputs.len()).unwrap();
+            writeln!(f, "    }}").unwrap();
             writeln!(f, "}}\n").unwrap();
         }
     }
@@ -894,77 +767,6 @@ fn main() {
 
 fn numeric_default_literal(input: &UGenInput) -> Option<String> {
     input.default.as_ref().map(|value| format!("{value}f64"))
-}
-
-fn write_positional_registration(
-    file: &mut File,
-    indent: &str,
-    function: &str,
-    closure_params: &[String],
-    concrete_params: &[String],
-    provided: &[String],
-    omitted: &[String],
-    recovered: &[String],
-    call_args: &[String],
-) {
-    let argument_indent = format!("{indent}    ");
-    let body_indent = format!("{indent}        ");
-    writeln!(file, "{indent}engine.register_fn(").unwrap();
-    writeln!(file, "{argument_indent}\"{function}\",").unwrap();
-    if closure_params.is_empty() {
-        writeln!(file, "{argument_indent}move || {{").unwrap();
-    } else {
-        writeln!(
-            file,
-            "{argument_indent}move |{}| {{",
-            closure_params.join(", ")
-        )
-        .unwrap();
-    }
-    for parameter in concrete_params {
-        writeln!(
-            file,
-            "{body_indent}let {parameter} = Dynamic::from({parameter});"
-        )
-        .unwrap();
-    }
-    write_adapter_invocation(file, &body_indent, function, provided, omitted, recovered);
-    writeln!(
-        file,
-        "{body_indent}{function}({}).map_err(ugen_error_to_eval)",
-        call_args.join(", ")
-    )
-    .unwrap();
-    writeln!(file, "{argument_indent}}}").unwrap();
-    writeln!(file, "{indent});").unwrap();
-}
-
-fn write_adapter_invocation(
-    file: &mut File,
-    indent: &str,
-    function: &str,
-    provided: &[String],
-    omitted: &[String],
-    recovered: &[String],
-) {
-    writeln!(
-        file,
-        "{indent}let __vibelang_ugen_call = helpers::adapt_ugen_call("
-    )
-    .unwrap();
-    writeln!(file, "{indent}    profile,").unwrap();
-    writeln!(file, "{indent}    \"{}\",", function).unwrap();
-    writeln!(file, "{indent}    &[{}],", provided.join(", ")).unwrap();
-    writeln!(file, "{indent}    &[{}],", omitted.join(", ")).unwrap();
-    writeln!(file, "{indent}).map_err(ugen_error_to_eval)?;").unwrap();
-    for (index, recovered) in recovered.iter().enumerate() {
-        writeln!(
-            file,
-            "{indent}let {} = __vibelang_ugen_call.recovered({}).map_err(ugen_error_to_eval)?;",
-            recovered, index,
-        )
-        .unwrap();
-    }
 }
 
 fn pseudo_lowering_expr(func_name: &str, rate_str: &str) -> Option<&'static str> {
