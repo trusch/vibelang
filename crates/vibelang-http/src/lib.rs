@@ -274,6 +274,7 @@ impl HttpSecurityPolicy {
 struct HttpRequestContext {
     method: Method,
     path: String,
+    request_id: String,
     v2: bool,
     semantic_body: Option<Value>,
     caller_namespace: String,
@@ -291,6 +292,7 @@ impl HttpRequestContext {
         Self {
             method,
             path,
+            request_id: uuid::Uuid::new_v4().to_string(),
             v2: false,
             semantic_body: None,
             caller_namespace: "compat.vibelang.v1.http.local".into(),
@@ -469,13 +471,18 @@ impl AppState {
     }
 
     pub(crate) async fn sync_and_wait(&self) -> Result<(), vibelang_core::Error> {
-        let submission = self.http_submission(
-            MutationKind::Command {
-                domain: MessageDomain::Sync,
-                operation: "syncandnotify".into(),
-            },
+        let kind = MutationKind::Command {
+            domain: MessageDomain::Sync,
+            operation: "syncandnotify".into(),
+        };
+        let mut submission = self.http_submission(
+            kind.clone(),
             json!({ "message_type": "Sync::SyncAndNotify" }),
         );
+        submission.kind = kind;
+        submission.idempotency_key = None;
+        submission.require_idempotency_key = false;
+        submission.expected_revision = None;
         let (latest, reply_sink, event_sink) = self.mutation_sinks();
         let result = self
             .handle
@@ -581,7 +588,10 @@ impl AppState {
             source: MutationSource::Http {
                 method,
                 path,
-                request_id: uuid::Uuid::new_v4().to_string(),
+                request_id: context
+                    .as_ref()
+                    .map(|context| context.request_id.clone())
+                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
             },
             caller_namespace: context
                 .as_ref()
@@ -1357,6 +1367,7 @@ async fn project_http_mutation_response(
         HttpRequestContext {
             method: method.clone(),
             path: path.clone(),
+            request_id: uuid::Uuid::new_v4().to_string(),
             v2: true,
             semantic_body: request_identity_body,
             caller_namespace: authorized.caller_namespace.clone(),
@@ -4462,6 +4473,74 @@ mod receipt_projection_tests {
         // The bounded wait ended without a terminal receipt, so the
         // wait=terminal preference was not honored and must not be asserted.
         assert!(response.headers().get(PREFERENCE_APPLIED_HEADER).is_none());
+    }
+
+    #[tokio::test]
+    async fn request_identity_and_outer_preconditions_do_not_replace_the_internal_barrier() {
+        use futures::FutureExt;
+        use vibelang_core::{Beat, PatternId, PatternMessage};
+        for v2 in [false, true] {
+            let (mut runtime, _, _) = crate::edit_tests::fixture().await;
+            let state = crate::test_support::app_state_for_runtime(
+                &runtime,
+                None,
+                HttpSecurityMode::loopback_local(),
+            );
+            let before = runtime.handle().mutation_status();
+            let path = if v2 { "/v2/patterns/p" } else { "/patterns/p" };
+            let mut context = HttpRequestContext::legacy(Method::PATCH, path.into());
+            context.v2 = v2;
+            if v2 {
+                context.semantic_body = Some(json!({ "loop_beats": 8 }));
+                context.idempotency_key = Some("outer-edit-key".into());
+                context.expected_revision = before.accepted_through;
+            }
+            let request_id = context.request_id.clone();
+            HTTP_REQUEST_CONTEXT.scope(context.clone(), async {
+                state.send(PatternMessage::Edit {
+                    id: PatternId::new(7),
+                    steps: None,
+                    pattern_string: None,
+                    length: Some(Beat::from_f64(8.0)),
+                    params: Default::default(),
+                }.into()).await.unwrap();
+                let barrier = state.sync_and_wait();
+                tokio::pin!(barrier);
+                assert!(barrier.as_mut().now_or_never().is_none());
+                let mut receipts = context.current_receipts();
+                receipts.sort_by_key(|receipt| receipt.revision);
+                assert_eq!(receipts.len(), 2);
+                assert_ne!(receipts[0].attempt_id, receipts[1].attempt_id);
+                assert_eq!(receipts[0].revision.unwrap().checked_next().unwrap(), receipts[1].revision.unwrap());
+                for receipt in &receipts {
+                    assert!(matches!(&receipt.request.source, MutationSource::Http { method, path: actual_path, request_id: actual_id }
+                        if method == "PATCH" && actual_path == path && actual_id == &request_id));
+                    assert!(matches!(receipt.state, ReceiptState::Accepted { .. }));
+                }
+                assert_eq!(receipts[0].request.idempotency_key_present, v2);
+                assert_eq!(receipts[0].request.expected_revision, if v2 { before.accepted_through } else { None });
+                assert_eq!(receipts[1].request.kind, MutationKind::Command { domain: MessageDomain::Sync, operation: "syncandnotify".into() });
+                assert!(!receipts[1].request.idempotency_key_present);
+                assert!(receipts[1].request.expected_revision.is_none());
+                runtime.tick().await;
+                barrier.await.unwrap();
+                for receipt in receipts {
+                    let current = runtime.handle().mutation_receipt(receipt.attempt_id).unwrap();
+                    assert_eq!(current.revision, receipt.revision);
+                    assert!(matches!(current.state, ReceiptState::Terminal(TerminalOutcome::Applied(_))));
+                }
+            }).await;
+            assert_eq!(
+                runtime.state().read().await.patterns[&PatternId::new(7)]
+                    .content
+                    .length,
+                Beat::from_f64(8.0)
+            );
+            assert_ne!(
+                HttpRequestContext::legacy(Method::PATCH, path.into()).request_id,
+                request_id
+            );
+        }
     }
 
     #[tokio::test]

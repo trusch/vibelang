@@ -281,7 +281,7 @@ const NATIVE_AUTHORITY_SHA256: &str =
 const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
     (
         "xtask/src/public_api.rs",
-        "447864331e4c1efacd1f0636631c955c94e59a0741dd5dd8a74cc4cfa5c29f78",
+        "7a1eb34c8d4f0699c002287531be7a76a63e2edb77aa175ad63a95bf2e5464fa",
     ),
     (
         "xtask/src/public_artifacts.rs",
@@ -381,7 +381,7 @@ const NATIVE_HTTP_RECEIPT_SOURCE_REPAIRS: &[(&str, &str)] = &[
     ),
     (
         "crates/vibelang-http/src/lib.rs",
-        "b0d8d6cd983a70477cf98d0934ddb655c3e9503e4cdf6283b0b7c213e237524e",
+        "fcc8fe54a53a658ced9cd99ce8b899ee987fdbceee211366277ad15d0169d3a2",
     ),
     (
         "crates/vibelang-http/src/melody_application_integration_tests.rs",
@@ -6958,6 +6958,32 @@ mod native_compatibility_tests {
                 ),
             ),
         ];
+        let recovered = [
+            (
+                "crates/vibelang-http/src/lib.rs",
+                concat!(
+                    "b0d8d6cd983a70477cf98d0934ddb655",
+                    "c3e9503e4cdf6283b0b7c213e237524e"
+                ),
+            ),
+            (
+                "xtask/src/public_api.rs",
+                concat!(
+                    "447864331e4c1efacd1f0636631c955c",
+                    "94e59a0741dd5dd8a74cc4cfa5c29f78"
+                ),
+            ),
+        ];
+        let mut recovered_inventory = authority.source_files.clone();
+        for (path, digest) in recovered {
+            assert_ne!(authority.source_files[path], digest, "{path}");
+            let mut stale = native_authority(&directory).unwrap();
+            stale.source_files.insert(path.into(), digest.into());
+            assert!(authenticate_source(&directory, &stale)
+                .unwrap_err()
+                .contains(path));
+            recovered_inventory.insert(path.into(), digest.into());
+        }
         let mut previous_inventory = authority.source_files.clone();
         for (path, digest) in previous {
             assert_ne!(authority.source_files[path], digest, "{path}");
@@ -6998,6 +7024,15 @@ mod native_compatibility_tests {
         )
         .unwrap();
         let mut stale = receipt;
+        stale.source_inventory_sha256 =
+            vibelang_api_manifest::canonical::canonical_sha256_hex(&recovered_inventory).unwrap();
+        assert!(validate_current_receipt(
+            &directory,
+            CURRENT_MANIFEST_PATH,
+            content,
+            &serde_json::to_vec(&stale).unwrap()
+        )
+        .is_err());
         stale.source_inventory_sha256 =
             vibelang_api_manifest::canonical::canonical_sha256_hex(&previous_inventory).unwrap();
         assert!(validate_current_receipt(
