@@ -30,6 +30,7 @@ fn run() -> Result<(), String> {
         _ => return Err(format!("unknown {task} command: {command}")),
     };
 
+    public_api::authenticate_historical(&root)?;
     match task.as_str() {
         "public-api" => {
             if args.next().is_some() {
@@ -73,21 +74,7 @@ fn usage() -> String {
 }
 
 fn sync_packaged_api(root: &std::path::Path, check: bool) -> Result<(), String> {
-    for name in [
-        "public-api-manifest-v1.json",
-        "public-api-manifest-v2.json",
-        "effective-metadata-v1.json",
-    ] {
-        let source =
-            std::fs::read(root.join("api").join(name)).map_err(|error| error.to_string())?;
-        let target = root.join("crates/vibelang-api-manifest/api").join(name);
-        if check {
-            if std::fs::read(&target).map_err(|error| error.to_string())? != source {
-                return Err(format!("packaged API bytes differ: {}", target.display()));
-            }
-        } else {
-            std::fs::write(&target, source).map_err(|error| error.to_string())?;
-        }
-    }
-    Ok(())
+    // Packaged historical authorities are authenticated, never repaired by copying.
+    let _ = check;
+    public_api::authenticate_historical(root)
 }

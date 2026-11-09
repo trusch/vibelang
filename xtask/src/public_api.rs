@@ -29,11 +29,77 @@ const MANIFEST_TEST_SYMBOL: &str =
 const V2_MANIFEST_TEST_SYMBOL: &str =
     "public_api::tests::noun_metadata_discovers_production_v2_and_keeps_v1_separate";
 
+// Accepted a799c87e authorities and their shipped copies. Never generation targets.
+pub(crate) const HISTORICAL_AUTHORITIES: &[(&str, &str)] = &[
+    (
+        "api/public-api-manifest-v1.json",
+        "24e973fa95143f996823a38e2a359a5c72443d16b9391f3a9cc2ae76c5f1d184",
+    ),
+    (
+        "api/public-api-manifest-v2.json",
+        "075ae01018d44b6105306cc6fceb6c9a07d19142e10b7d9e39c4d01c3efbdafa",
+    ),
+    (
+        "api/effective-metadata-v1.json",
+        "c8b004751cb42f31660b16417896a02eacfeee8f90b9a849e4d303ab2330132b",
+    ),
+    (
+        "api/public-api-coverage-v2.json",
+        "47becd69bf5da49decead68535eaebfb346de19319dfbfbcafd6c21da0caeddd",
+    ),
+    (
+        "api/public-api-compatibility-diff-v1-to-v2.json",
+        "90f835bffad73bd5ab3cc585f7a95c9c834a22a3defe8fc93f11a236c3361dcb",
+    ),
+    (
+        "api/http-api-snapshot-v1.json",
+        "d93913c5d95d799c93a96e727d88e5ddd996a55a8a2ed4c014f0f35ce579a0cd",
+    ),
+    (
+        "api/public-api-compatibility-debt-v1.json",
+        "e9fb66c2b91dbe3b96d70330ff6101c92804fa1f37146f52fdfa576875c87974",
+    ),
+    (
+        "api/public-api-package-index-v1.json",
+        "b11a615fd72ecfc737a53a2f673c305c8f833840442a3c8cd634813bbc60de49",
+    ),
+    (
+        "api/baselines/public-artifacts-v1.json",
+        "dfc96022f446b63ae91ee83cfde1a9f1bd10bff2e70eb2d0811556f959ff08e9",
+    ),
+    (
+        "crates/vibelang-api-manifest/api/public-api-manifest-v1.json",
+        "24e973fa95143f996823a38e2a359a5c72443d16b9391f3a9cc2ae76c5f1d184",
+    ),
+    (
+        "crates/vibelang-api-manifest/api/public-api-manifest-v2.json",
+        "075ae01018d44b6105306cc6fceb6c9a07d19142e10b7d9e39c4d01c3efbdafa",
+    ),
+    (
+        "crates/vibelang-api-manifest/api/effective-metadata-v1.json",
+        "c8b004751cb42f31660b16417896a02eacfeee8f90b9a849e4d303ab2330132b",
+    ),
+];
+
+pub(crate) fn authenticate_historical(root: &Path) -> Result<(), String> {
+    for (path, expected) in HISTORICAL_AUTHORITIES {
+        let bytes = fs::read(root.join(path))
+            .map_err(|error| format!("historical authority {path}: {error}"))?;
+        if vibelang_api_manifest::canonical::sha256_hex(&bytes) != *expected {
+            return Err(format!(
+                "historical authority changed: {path}; separate acceptance is required"
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn generate(root: &Path, check: bool) -> Result<(), String> {
+    authenticate_historical(root)?;
     let manifest = frozen_manifest(root)?;
     let current = build_manifest(root)?;
-    audit_historical_v1(&current, &manifest)?;
-    write_or_check(
+    audit_historical_v1(root, &current, &manifest)?;
+    write_current(
         root,
         CURRENT_MANIFEST_PATH,
         &to_pretty_json(&current).map_err(|error| error.to_string())?,
@@ -42,7 +108,7 @@ pub fn generate(root: &Path, check: bool) -> Result<(), String> {
     let json = to_pretty_json(&manifest).map_err(|error| error.to_string())?;
     let stdlib_reference = render_stdlib_reference(&manifest)?;
 
-    write_or_check(root, MANIFEST_PATH, &json, check)?;
+    write_or_check(root, MANIFEST_PATH, &json, true)?;
     write_or_check(root, STDLIB_REFERENCE_PATH, &stdlib_reference, check)?;
 
     println!(
@@ -195,6 +261,7 @@ fn markdown_anchor(anchor: &Anchor) -> String {
 
 /// The accepted v1 source map is historical evidence, not a projection of v2 source lines.
 pub(crate) fn frozen_manifest(root: &Path) -> Result<PublicApiManifest, String> {
+    authenticate_historical(root)?;
     let json = fs::read(root.join(MANIFEST_PATH)).map_err(|error| error.to_string())?;
     let digest = vibelang_api_manifest::canonical::sha256_hex(&json);
     if digest != vibelang_core::capabilities::CAPABILITY_CATALOG_AUTHORITY_SHA256 {
@@ -205,135 +272,417 @@ pub(crate) fn frozen_manifest(root: &Path) -> Result<PublicApiManifest, String> 
     serde_json::from_slice(&json).map_err(|error| error.to_string())
 }
 
-fn signature_surface(manifest: &PublicApiManifest) -> Vec<serde_json::Value> {
-    manifest
-        .entries
-        .iter()
-        .map(|entry| {
-            serde_json::json!({
-                "id": entry.id, "surface": entry.surface, "kind": entry.kind,
-                "name": entry.registered_name, "receiver": entry.receiver,
-                "availability": entry.availability,
-                "overloads": entry.overloads.iter().map(|overload| serde_json::json!({
-                    "id": overload.id, "signature": overload.signature,
-                    "return_type": overload.return_type, "parameters": overload.parameters,
-                    "availability": overload.availability,
-                })).collect::<Vec<_>>(),
-            })
+const NATIVE_AUTHORITY_PATH: &str = "api/contract/native-v1-reconciliation.json";
+const NATIVE_AUTHORITY_SHA256: &str =
+    "9eb12e39730d480055809f163f1f953309fefd08bb6fc4fb7b5a985f1b5f72d5";
+
+#[derive(Deserialize)]
+struct NativeAuthority {
+    schema: String,
+    schema_version: u32,
+    source_checkpoint: String,
+    source_tree: String,
+    review_sha256: String,
+    ledger_sha256: String,
+    source_scopes: Vec<String>,
+    source_files: BTreeMap<String, String>,
+    declarations: Vec<ReviewedDeclaration>,
+    historical_stats: BTreeMap<String, u64>,
+    stat_delta: BTreeMap<String, u64>,
+    current_types: Vec<RhaiCustomType>,
+    current_entry_keys: Vec<(String, String, String, Option<String>)>,
+    metadata_edits: Vec<MetadataEdit>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct ReviewedDeclaration {
+    path: String,
+    line: u32,
+    function: String,
+    method: String,
+    name: String,
+    callable: String,
+}
+
+#[derive(Deserialize)]
+struct MetadataEdit {
+    before: Option<String>,
+    after: Option<String>,
+}
+
+fn native_authority(root: &Path) -> Result<NativeAuthority, String> {
+    let bytes = fs::read(root.join(NATIVE_AUTHORITY_PATH)).map_err(|error| error.to_string())?;
+    if vibelang_api_manifest::canonical::sha256_hex(&bytes) != NATIVE_AUTHORITY_SHA256 {
+        return Err("reviewed native delta authority changed; source review is required".into());
+    }
+    let authority: NativeAuthority =
+        serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    if authority.schema != "vibelang-native-v1-reconciliation" || authority.schema_version != 1 {
+        return Err("unsupported native reconciliation schema/version".into());
+    }
+    authenticate_source(root, &authority)?;
+    Ok(authority)
+}
+
+fn source_inventory(
+    root: &Path,
+    authority: &NativeAuthority,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut paths = BTreeSet::new();
+    for scope in &authority.source_scopes {
+        for file in WalkDir::new(root.join(scope)) {
+            let file = file.map_err(|error| error.to_string())?;
+            if file.file_type().is_file()
+                && matches!(
+                    file.path().extension().and_then(|value| value.to_str()),
+                    Some("rs" | "vibe" | "json" | "toml" | "ts" | "jsx" | "el")
+                )
+            {
+                let path = relative_path(root, file.path())?;
+                if path != NATIVE_AUTHORITY_PATH
+                    && !crate::public_artifacts::editor_projection_paths().contains(&path.as_str())
+                    && path != "vscode-extension/src/data/stdlib.json"
+                {
+                    paths.insert(path);
+                }
+            }
+        }
+    }
+    // Single-file inputs, including the production features and locked dependencies.
+    for path in authority.source_files.keys().filter(|path| {
+        !authority
+            .source_scopes
+            .iter()
+            .any(|scope| path.starts_with(&format!("{scope}/")))
+    }) {
+        paths.insert(path.clone());
+    }
+    paths
+        .into_iter()
+        .map(|path| {
+            let bytes = fs::read(root.join(&path))
+                .map_err(|error| format!("native source {path}: {error}"))?;
+            Ok((path.clone(), source_digest(&path, &bytes)?))
         })
         .collect()
 }
 
-// Deliberate native 0.5 changes to the historical installed language-1 surface.
-// These keys do not exempt the current snapshot from exact signature checks.
-fn native_v1_change(entry: &ApiEntry) -> bool {
-    let receiver = entry.receiver.as_deref().unwrap_or("");
-    let short = receiver.rsplit("::").next().unwrap_or(receiver);
-    match (
-        entry.surface.as_str(),
-        short,
-        entry.registered_name.as_str(),
-    ) {
-        ("rhai", "", "link" | "link_quantum" | "looper") => true,
-        ("rhai", "", "allocate_buffer" | "..") => true,
-        ("rhai", "GroupHandle", "output") => true,
-        ("rhai", "SampleHandle", "bufnum" | "buffer_id") => true,
-        ("rhai", "Voice", "on") => true,
-        ("rhai", "Pattern", "len" | "euclid") => true,
-        ("rhai", "Sequence", "clip") => true,
-        ("rhai", "Melody", "gate_ratio" | "apply" | "start" | "launch") => true,
-        ("stdlib", "", "looper_audio" | "looper_audio_stereo" | "_looper_audio_graph") => true,
-        ("rhai", "MidiDevice", "looper" | "pedal" | "cc_button" | "button") => true,
-        ("rhai", "", "LooperBuilder" | "LooperSwitch") => true,
-        (
-            "rhai",
-            "LooperBuilder",
-            "source" | "channel" | "control" | "footswitch" | "record" | "play" | "stop"
-            | "overdub" | "clear" | "undo" | "feedback" | "level" | "bars" | "free" | "quantize"
-            | "silence" | "threshold" | "silence_threshold" | "lookback" | "max_seconds" | "stereo"
-            | "mono" | "to" | "apply" | "device_id" | "quantize_beats" | "silence_bars",
-        ) => true,
-        ("rhai", "LooperSwitch", "channel" | "latching") => true,
-        _ => false,
+fn source_digest(path: &str, bytes: &[u8]) -> Result<String, String> {
+    let normalized;
+    let bytes = if path == "xtask/src/public_api.rs" {
+        normalized = std::str::from_utf8(bytes)
+            .map_err(|error| error.to_string())?
+            .replace(NATIVE_AUTHORITY_SHA256, "<native-authority-digest>");
+        normalized.as_bytes()
+    } else {
+        bytes
+    };
+    Ok(vibelang_api_manifest::canonical::sha256_hex(bytes))
+}
+
+fn authenticate_source(root: &Path, authority: &NativeAuthority) -> Result<(), String> {
+    let actual = source_inventory(root, authority)?;
+    if actual != authority.source_files {
+        let changed = actual
+            .keys()
+            .chain(authority.source_files.keys())
+            .filter(|path| actual.get(*path) != authority.source_files.get(*path))
+            .take(8)
+            .cloned()
+            .collect::<Vec<_>>();
+        return Err(format!(
+            "native source identity differs from reviewed tree {}: {}",
+            authority.source_tree,
+            changed.join(", ")
+        ));
+    }
+    Ok(())
+}
+
+fn declaration_identity(source: &SourceRegistration) -> ReviewedDeclaration {
+    let (function, method) = source.anchor.symbol.rsplit_once("::").unwrap();
+    ReviewedDeclaration {
+        path: source.anchor.path.clone(),
+        line: source.anchor.line.unwrap_or_default(),
+        function: function.into(),
+        method: method.into(),
+        name: source.name.clone(),
+        callable: source.callable.clone(),
     }
 }
 
+fn validate_reviewed_declarations(
+    sources: &SourceIndex,
+    authority: &NativeAuthority,
+) -> Result<(), String> {
+    let mut actual = sources
+        .registrations
+        .iter()
+        .map(declaration_identity)
+        .collect::<Vec<_>>();
+    // syn visits the outer member of a chain first; the reviewed lexical ledger is textual.
+    actual.sort_by(|a, b| (&a.path, a.line, &a.name).cmp(&(&b.path, b.line, &b.name)));
+    let mut expected = authority.declarations.clone();
+    expected.sort_by(|a, b| (&a.path, a.line, &a.name).cmp(&(&b.path, b.line, &b.name)));
+    for rows in [&mut actual, &mut expected] {
+        for row in rows {
+            row.callable.retain(|c| !c.is_whitespace());
+        }
+    }
+    if actual != expected {
+        return Err("native source declaration identity/order differs from the reviewed 685 + 60 - 4 ledger (including provider anchors and four replacements)".into());
+    }
+    Ok(())
+}
+
+// Decode accepted signatures, never observed current output. The explicit source-authored
+// edits below operate on complete overload identities, including retained overloads in a key.
+fn metadata_function(signature: &str) -> Result<RhaiFunction, String> {
+    let open = signature
+        .find('(')
+        .ok_or("reviewed signature lacks arguments")?;
+    let (arguments, return_type) =
+        if let Some((args, result)) = signature[open + 1..].rsplit_once(") -> ") {
+            (args, result)
+        } else {
+            (
+                signature[open + 1..]
+                    .strip_suffix(')')
+                    .ok_or("reviewed signature lacks closing parenthesis")?,
+                "",
+            )
+        };
+    let mut args = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0;
+    for (index, ch) in arguments.char_indices() {
+        match ch {
+            '<' | '(' | '[' => depth += 1,
+            '>' | ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                args.push(arguments[start..index].trim());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    if !arguments.trim().is_empty() {
+        args.push(arguments[start..].trim());
+    }
+    let params = if args.iter().all(|arg| *arg == "_") {
+        Vec::new()
+    } else {
+        args.iter()
+            .map(|arg| {
+                let (name, ty) = arg
+                    .split_once(": ")
+                    .ok_or_else(|| format!("reviewed parameter has no type: {arg}"))?;
+                Ok(RhaiParameter {
+                    name: (name != "_").then(|| name.to_string()),
+                    parameter_type: Some(ty.into()),
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?
+    };
+    Ok(RhaiFunction {
+        name: signature[..open].into(),
+        this_type: None,
+        num_params: args.len(),
+        params,
+        return_type: return_type.into(),
+        signature: signature.into(),
+    })
+}
+
+fn expected_native_manifest(
+    root: &Path,
+    frozen: &PublicApiManifest,
+    authority: &NativeAuthority,
+) -> Result<PublicApiManifest, String> {
+    validate_historical_stats(&frozen.stats)?;
+    if frozen.stats != authority.historical_stats {
+        return Err("historical statistics differ from reviewed authority".into());
+    }
+    let mut signatures = BTreeSet::new();
+    for entry in frozen
+        .entries
+        .iter()
+        .filter(|entry| entry.surface != "stdlib")
+    {
+        for overload in &entry.overloads {
+            if !signatures.insert(overload.signature.clone()) {
+                return Err("duplicate historical overload".into());
+            }
+        }
+    }
+    for edit in &authority.metadata_edits {
+        if let Some(before) = &edit.before {
+            if !signatures.remove(before) {
+                return Err(format!(
+                    "reviewed before overload missing/duplicated: {before}"
+                ));
+            }
+        }
+    }
+    for edit in &authority.metadata_edits {
+        if let Some(after) = &edit.after {
+            if !signatures.insert(after.clone()) {
+                return Err(format!("reviewed after overload duplicated: {after}"));
+            }
+        }
+    }
+    let metadata = RhaiMetadata {
+        custom_types: authority.current_types.clone(),
+        functions: signatures
+            .iter()
+            .map(|sig| metadata_function(sig))
+            .collect::<Result<_, _>>()?,
+    };
+    build_manifest_from_metadata(root, &metadata, authority)
+}
+
 fn audit_historical_v1(
+    root: &Path,
     current: &PublicApiManifest,
     frozen: &PublicApiManifest,
 ) -> Result<(), String> {
-    for name in ["gate_ratio", "link", "link_quantum", "looper"] {
-        if !current
-            .entries
-            .iter()
-            .any(|entry| entry.surface == "rhai" && entry.registered_name == name)
-        {
-            return Err(format!("required native v1 registration missing: {name}"));
-        }
-    }
-    for old in frozen
-        .entries
-        .iter()
-        .filter(|entry| native_v1_change(entry))
-    {
-        let receiver = old.receiver.as_deref().unwrap_or("");
-        if receiver.rsplit("::").next() == Some("LooperBuilder") {
-            continue;
-        }
-        if !current.entries.iter().any(|entry| {
-            entry.surface == old.surface
-                && entry.kind == old.kind
-                && entry.receiver == old.receiver
-                && entry.registered_name == old.registered_name
-        }) {
-            return Err(format!(
-                "historical native key removed: {}",
-                old.registered_name
-            ));
-        }
-    }
-    let retained = |manifest: &PublicApiManifest| {
-        let mut projection = manifest.clone();
-        projection.entries.retain(|entry| !native_v1_change(entry));
-        signature_surface(&projection)
-    };
-    if retained(current) != retained(frozen) {
-        return Err(
-            "unexpected change to historical v1 signatures outside the explicit native 0.5 delta"
-                .into(),
-        );
-    }
-    Ok(())
+    let authority = native_authority(root)?;
+    let expected = expected_native_manifest(root, frozen, &authority)?;
+    audit_candidate_v1(current, &expected)
 }
 
 fn audit_candidate_v1(
     current: &PublicApiManifest,
     candidate: &PublicApiManifest,
 ) -> Result<(), String> {
-    if signature_surface(current) != signature_surface(candidate) {
-        return Err("current v1 candidate signatures differ: removed/added overload, parameter, receiver or availability".into());
+    if current != candidate {
+        let mismatch = current
+            .entries
+            .iter()
+            .zip(&candidate.entries)
+            .find(|(a, b)| a != b)
+            .map(|(a, b)| format!("{} / {}", a.id, b.id))
+            .unwrap_or_else(|| "schema/version/stats/cardinality".into());
+        return Err(format!("current v1 differs from exact reviewed semantic projection: {mismatch} (overloads, receiver, aliases, defaults, availability, boundaries and source coverage are authenticated)"));
     }
     Ok(())
 }
 
+#[derive(Debug, PartialEq, serde::Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CurrentProvenance {
+    schema: String,
+    schema_version: u32,
+    artifact: String,
+    artifact_sha256: String,
+    authority_sha256: String,
+    reviewed_source_checkpoint: String,
+    reviewed_source_tree: String,
+    review_sha256: String,
+    ledger_sha256: String,
+    source_inventory_sha256: String,
+}
+
+fn current_provenance(root: &Path, path: &str, bytes: &[u8]) -> Result<CurrentProvenance, String> {
+    let a = native_authority(root)?;
+    Ok(CurrentProvenance {
+        schema: "vibelang-current-projection-provenance".into(),
+        schema_version: 1,
+        artifact: path.into(),
+        artifact_sha256: vibelang_api_manifest::canonical::sha256_hex(bytes),
+        authority_sha256: NATIVE_AUTHORITY_SHA256.into(),
+        reviewed_source_checkpoint: a.source_checkpoint,
+        reviewed_source_tree: a.source_tree,
+        review_sha256: a.review_sha256,
+        ledger_sha256: a.ledger_sha256,
+        source_inventory_sha256: vibelang_api_manifest::canonical::canonical_sha256_hex(
+            &a.source_files,
+        )
+        .map_err(|error| error.to_string())?,
+    })
+}
+
+pub(crate) fn read_current(root: &Path, path: &str) -> Result<String, String> {
+    authenticate_historical(root)?;
+    let bytes = fs::read(root.join(path)).map_err(|error| {
+        format!(
+            "current prerequisite absent: {path}: {error}; generate the audited prerequisite first"
+        )
+    })?;
+    let receipt = fs::read(root.join(format!("{path}.provenance.json")))
+        .map_err(|error| format!("current provenance absent for {path}: {error}"))?;
+    validate_current_receipt(root, path, &bytes, &receipt)?;
+    String::from_utf8(bytes).map_err(|error| error.to_string())
+}
+
+fn validate_current_receipt(
+    root: &Path,
+    path: &str,
+    bytes: &[u8],
+    receipt: &[u8],
+) -> Result<(), String> {
+    let receipt: CurrentProvenance = serde_json::from_slice(receipt)
+        .map_err(|error| format!("invalid current provenance {path}: {error}"))?;
+    if receipt != current_provenance(root, path, bytes)? {
+        return Err(format!(
+            "current prerequisite stale or unauthenticated: {path}"
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn write_current(
+    root: &Path,
+    path: &str,
+    content: &str,
+    check: bool,
+) -> Result<(), String> {
+    authenticate_historical(root)?;
+    if HISTORICAL_AUTHORITIES
+        .iter()
+        .any(|(frozen, _)| *frozen == path)
+        || (!path.contains("-current-")
+            && !crate::public_artifacts::editor_projection_paths().contains(&path))
+    {
+        return Err(format!(
+            "current projection cannot write historical path: {path}"
+        ));
+    }
+    let receipt =
+        serde_json::to_string_pretty(&current_provenance(root, path, content.as_bytes())?)
+            .map_err(|error| error.to_string())?
+            + "\n";
+    if check {
+        read_current(root, path)?;
+    }
+    write_or_check(root, path, content, check)?;
+    write_or_check(root, &format!("{path}.provenance.json"), &receipt, check)
+}
+
 pub(crate) fn candidate_manifest(root: &Path) -> Result<PublicApiManifest, String> {
-    serde_json::from_slice(
-        &fs::read(root.join(CURRENT_MANIFEST_PATH)).map_err(|error| {
-            format!("candidate v1 metadata pending: {error}; run public-api generate")
-        })?,
-    )
-    .map_err(|error| error.to_string())
+    let frozen = frozen_manifest(root)?;
+    let json = read_current(root, CURRENT_MANIFEST_PATH)?;
+    let candidate: PublicApiManifest =
+        serde_json::from_str(&json).map_err(|error| error.to_string())?;
+    if to_pretty_json(&candidate).map_err(|error| error.to_string())? != json {
+        return Err("current v1 schema has unknown fields or noncanonical bytes".into());
+    }
+    audit_historical_v1(root, &candidate, &frozen)?;
+    Ok(candidate)
 }
 
 pub(crate) fn audit_current_v1(root: &Path, frozen: &PublicApiManifest) -> Result<(), String> {
     let current = build_manifest(root)?;
-    audit_historical_v1(&current, frozen)?;
+    audit_historical_v1(root, &current, frozen)?;
     audit_candidate_v1(&current, &candidate_manifest(root)?)?;
-    println!("historical v1 authenticated; native 0.5 candidate signatures match exactly");
+    println!(
+        "historical v1 authenticated; native source ledger and exact semantic projection match"
+    );
     Ok(())
 }
 
 pub(crate) fn installed_v2_manifest(root: &Path) -> Result<PublicApiManifest, String> {
+    native_authority(root)?;
     let sources = SourceIndex::load_for(root, true)?;
     let ugens = UgenCatalog::load(root)?;
     let mut metadata: RhaiMetadata = serde_json::from_str(
@@ -414,13 +763,43 @@ fn normalize_v2_metadata(metadata: &mut RhaiMetadata) {
 }
 
 pub(crate) fn build_manifest(root: &Path) -> Result<PublicApiManifest, String> {
-    let source_index = SourceIndex::load(root)?;
-    let ugen_catalog = UgenCatalog::load(root)?;
+    let authority = native_authority(root)?;
     let metadata_json = vibelang_rhai::public_api_metadata_json()?;
     let metadata: RhaiMetadata =
         serde_json::from_str(&metadata_json).map_err(|error| error.to_string())?;
+    build_manifest_from_metadata(root, &metadata, &authority)
+}
 
-    let mut entries = rhai_entries(&metadata, &source_index, &ugen_catalog, root)?;
+fn build_manifest_from_metadata(
+    root: &Path,
+    metadata: &RhaiMetadata,
+    authority: &NativeAuthority,
+) -> Result<PublicApiManifest, String> {
+    let source_index = SourceIndex::load(root)?;
+    validate_reviewed_declarations(&source_index, authority)?;
+    let ugen_catalog = UgenCatalog::load(root)?;
+    let mut entries = rhai_entries(metadata, &source_index, &ugen_catalog, root)?;
+    let actual_keys = entries
+        .iter()
+        .map(|e| {
+            (
+                e.surface.clone(),
+                e.kind.clone(),
+                e.registered_name.clone(),
+                e.receiver.clone(),
+            )
+        })
+        .collect::<BTreeSet<_>>();
+    let expected_keys = authority
+        .current_entry_keys
+        .iter()
+        .cloned()
+        .collect::<BTreeSet<_>>();
+    if actual_keys != expected_keys {
+        return Err(
+            "current entry keys differ from exact source-reviewed overload inventory".into(),
+        );
+    }
     let type_entries = rhai_type_entries(&metadata, &source_index);
     validate_type_declaration_coverage(&type_entries, &source_index)?;
     entries.extend(type_entries);
@@ -575,7 +954,7 @@ pub(crate) fn build_manifest(root: &Path) -> Result<PublicApiManifest, String> {
     );
     stats.insert("ugen_records".into(), ugen_catalog.records.len() as u64);
 
-    validate_baseline(&stats)?;
+    validate_current_stats(&stats, authority)?;
 
     Ok(PublicApiManifest {
         schema: SCHEMA_URI.into(),
@@ -667,7 +1046,7 @@ fn classify_lifecycles(entries: &mut [ApiEntry]) {
     }
 }
 
-fn validate_baseline(stats: &BTreeMap<String, u64>) -> Result<(), String> {
+fn validate_historical_stats(stats: &BTreeMap<String, u64>) -> Result<(), String> {
     let expected = [
         ("registration_declarations", 685),
         ("registered_type_declarations", 34),
@@ -700,6 +1079,25 @@ fn validate_baseline(stats: &BTreeMap<String, u64>) -> Result<(), String> {
     Ok(())
 }
 
+fn validate_current_stats(
+    stats: &BTreeMap<String, u64>,
+    authority: &NativeAuthority,
+) -> Result<(), String> {
+    for (name, before) in &authority.historical_stats {
+        let expected = before + authority.stat_delta.get(name).copied().unwrap_or_default();
+        if stats.get(name) != Some(&expected) {
+            return Err(format!(
+                "reviewed current inventory changed for {name}: expected {expected}, got {:?}",
+                stats.get(name)
+            ));
+        }
+    }
+    if stats.len() != authority.historical_stats.len() {
+        return Err("current inventory statistic keys changed".into());
+    }
+    Ok(())
+}
+
 fn workspace_api_version(root: &Path) -> Result<String, String> {
     let cargo_toml = fs::read_to_string(root.join("crates/vibelang-rhai/Cargo.toml"))
         .map_err(|error| error.to_string())?;
@@ -723,7 +1121,7 @@ struct RhaiMetadata {
     functions: Vec<RhaiFunction>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RhaiCustomType {
     type_name: String,
@@ -1534,7 +1932,7 @@ fn merge_sorted(current: &mut Vec<String>, additional: &[String]) {
     current.dedup();
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct SourceIndex {
     registrations: Vec<SourceRegistration>,
     types: Vec<SourceType>,
@@ -5218,13 +5616,13 @@ mod tests {
                     })
                     .collect::<Vec<_>>();
 
-                assert_eq!(generated.len(), 239);
+                assert_eq!(generated.len(), 273);
                 assert_eq!(
                     generated
                         .iter()
                         .filter(|overload| overload.return_type.contains("EvalAltResult"))
                         .count(),
-                    30
+                    37
                 );
                 assert!(generated
                     .iter()
@@ -5332,53 +5730,383 @@ mod native_compatibility_tests {
         assert_eq!(vibelang_api_manifest::canonical::sha256_hex(&fs::read(root.join("tests/fixtures/api-unification/v1/source-oracles/accepted-golden-harness-v1.rs")).unwrap()), "ac56349b74578f5e00ee6d1243b62dd8fb853f383aebf8a74c05475dc245fdac");
     }
 
-    #[test]
-    fn current_snapshot_rejects_removed_overload_parameter_and_availability_drift() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let candidate = candidate_manifest(root).unwrap();
-        assert!(audit_candidate_v1(&candidate, &candidate).is_ok());
-        let mut removed = candidate.clone();
-        removed.entries.remove(0);
-        assert!(audit_candidate_v1(&removed, &candidate).is_err());
-        let mut overload = candidate.clone();
-        overload
-            .entries
-            .iter_mut()
-            .find(|entry| !entry.overloads.is_empty())
+    fn root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
             .unwrap()
-            .overloads
-            .remove(0);
-        assert!(audit_candidate_v1(&overload, &candidate).is_err());
-        let mut parameter = candidate.clone();
-        let param = parameter
-            .entries
-            .iter_mut()
-            .flat_map(|entry| &mut entry.overloads)
-            .flat_map(|overload| &mut overload.parameters)
-            .next()
-            .unwrap();
-        param.accepted_types.push("unexpected".into());
-        assert!(audit_candidate_v1(&parameter, &candidate).is_err());
-        let mut availability = candidate.clone();
-        availability.entries[0]
-            .availability
-            .features
-            .push("unexpected".into());
-        assert!(audit_candidate_v1(&availability, &candidate).is_err());
+            .to_path_buf()
+    }
+
+    fn reviewed_expected() -> PublicApiManifest {
+        static EXPECTED: std::sync::OnceLock<PublicApiManifest> = std::sync::OnceLock::new();
+        EXPECTED
+            .get_or_init(|| {
+                std::thread::Builder::new()
+                    .stack_size(32 * 1024 * 1024)
+                    .spawn(|| {
+                        let root = root();
+                        let frozen = frozen_manifest(&root).unwrap();
+                        expected_native_manifest(&root, &frozen, &native_authority(&root).unwrap())
+                            .unwrap()
+                    })
+                    .unwrap()
+                    .join()
+                    .unwrap()
+            })
+            .clone()
     }
 
     #[test]
-    fn historical_validation_rejects_unreviewed_changes_even_with_an_updated_candidate() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let frozen = frozen_manifest(root).unwrap();
-        let mut changed = candidate_manifest(root).unwrap();
+    fn reviewed_current_inventory_is_derived_from_historical_sources() {
+        let root = root();
+        let frozen = frozen_manifest(&root).unwrap();
+        let authority = native_authority(&root).unwrap();
+        assert_eq!(frozen.stats["registration_declarations"], 685);
+        assert_eq!(frozen.stats["registered_type_declarations"], 34);
+        assert_eq!(frozen.stats["stdlib_files"], 829);
+        let expected = reviewed_expected();
+        for (name, count) in [
+            ("registration_declarations", 741),
+            ("registered_type_declarations", 35),
+            ("stdlib_files", 831),
+            ("stdlib_definition_names", 889),
+            ("stdlib_function_classified", 708),
+            ("generated_custom_type_accessor_declarations", 302),
+            ("effective_generated_property_overloads", 273),
+            ("effective_fallible_generated_property_setters", 37),
+            ("effective_rhai_functions", 6926),
+            ("manifest_entries", 3705),
+            ("manifest_overloads", 8523),
+            ("ugen_generated_names", 1174),
+            ("ugen_generated_overloads", 5962),
+            ("ugen_records", 875),
+        ] {
+            assert_eq!(expected.stats[name], count, "{name}");
+        }
+        assert_eq!(authority.declarations.len(), 741);
+        let bytes = fs::read(root.join(NATIVE_AUTHORITY_PATH)).unwrap();
+        let ledger: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(ledger["source_additions"].as_array().unwrap().len(), 60);
+        assert_eq!(ledger["source_retirements"].as_array().unwrap().len(), 4);
+        assert_eq!(ledger["source_replacements"].as_array().unwrap().len(), 4);
+        let actual = std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(move || build_manifest(&root).unwrap())
+            .unwrap()
+            .join()
+            .unwrap();
+        audit_candidate_v1(&actual, &expected).unwrap();
+    }
+
+    #[test]
+    fn equal_count_source_substitutions_duplicates_order_and_retirements_are_rejected() {
+        let root = root();
+        let authority = native_authority(&root).unwrap();
+        let sources = SourceIndex::load(&root).unwrap();
+        validate_reviewed_declarations(&sources, &authority).unwrap();
+        let mut changed = sources.clone();
+        changed.registrations[0].name = "unreviewed".into();
+        assert_eq!(changed.registrations.len(), 741);
+        assert!(validate_reviewed_declarations(&changed, &authority).is_err());
+        let mut changed = sources.clone();
+        changed.registrations[0] = changed.registrations[1].clone();
+        assert!(validate_reviewed_declarations(&changed, &authority).is_err());
+        let mut changed = sources.clone();
+        let a = changed.registrations[0].anchor.line;
+        changed.registrations[0].anchor.line = changed.registrations[1].anchor.line;
+        changed.registrations[1].anchor.line = a;
+        assert!(validate_reviewed_declarations(&changed, &authority).is_err());
+        let mut changed = sources.clone();
+        let replacement = changed
+            .registrations
+            .iter_mut()
+            .find(|r| r.name == "synth" && r.callable.contains("synth_checked"))
+            .unwrap();
+        replacement.callable = "Voice :: synth".into();
+        assert!(validate_reviewed_declarations(&changed, &authority).is_err());
+        let mut changed = sources;
+        let retired = changed
+            .registrations
+            .iter_mut()
+            .find(|r| r.name == "looper" && r.anchor.path.ends_with("/looper.rs"))
+            .unwrap();
+        retired.name = "to".into();
+        retired.callable = "LooperBuilder :: to".into();
+        retired.anchor.path = "crates/vibelang-rhai/src/api/midi/mod.rs".into();
+        assert!(validate_reviewed_declarations(&changed, &authority).is_err());
+    }
+
+    #[test]
+    fn optional_provider_has_three_source_anchors_without_three_installed_overloads() {
+        let root = root();
+        let authority = native_authority(&root).unwrap();
+        let mut sources = SourceIndex::load(&root).unwrap();
+        let provider = sources
+            .registrations
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.anchor.symbol.starts_with("register_device_inventory::"))
+            .map(|(i, _)| i)
+            .collect::<Vec<_>>();
+        assert_eq!(provider.len(), 3);
+        let expected = reviewed_expected();
+        for (name, count) in [("midi_device", 2), ("list_midi_devices", 1)] {
+            let entry = expected
+                .entries
+                .iter()
+                .find(|e| e.surface == "rhai" && e.registered_name == name && e.receiver.is_none())
+                .unwrap();
+            assert_eq!(entry.overloads.len(), count);
+            for overload in &entry.overloads {
+                assert_eq!(
+                    overload
+                        .source_anchors
+                        .iter()
+                        .filter(|a| a.symbol.starts_with("register_device_inventory::"))
+                        .count(),
+                    1
+                );
+                assert_eq!(
+                    overload
+                        .source_anchors
+                        .iter()
+                        .filter(|a| a.symbol == "register::register_fn"
+                            && a.path.ends_with("/midi/mod.rs"))
+                        .count(),
+                    1
+                );
+            }
+        }
+        sources.registrations[provider[0]].name = "unreviewed_provider".into();
+        assert!(validate_reviewed_declarations(&sources, &authority).is_err());
+    }
+
+    #[test]
+    fn optional_provider_overrides_production_at_equal_metadata_cardinality() {
+        use vibelang_core::types::MidiDeviceId;
+        use vibelang_rhai::api::midi::{self, MidiDevice, MidiDeviceInventory};
+        let mut engine = rhai::Engine::new();
+        midi::register(&mut engine);
+        let before: serde_json::Value =
+            serde_json::from_str(&engine.gen_fn_metadata_to_json(false).unwrap()).unwrap();
+        midi::register_device_inventory(
+            &mut engine,
+            std::sync::Arc::new(|| MidiDeviceInventory {
+                inputs: vec![(MidiDeviceId::new(17), "reviewed_provider".into())],
+                ..Default::default()
+            }),
+        );
+        let after: serde_json::Value =
+            serde_json::from_str(&engine.gen_fn_metadata_to_json(false).unwrap()).unwrap();
+        let signatures = |v: &serde_json::Value| {
+            v["functions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| f["signature"].as_str().unwrap().to_string())
+                .collect::<BTreeSet<_>>()
+        };
+        assert_eq!(signatures(&before), signatures(&after));
+        let device = engine
+            .eval::<MidiDevice>(r#"midi_device("reviewed_provider")"#)
+            .unwrap();
+        assert_eq!(device.name, "reviewed_provider");
+        assert_eq!(device.id, MidiDeviceId::new(17));
+        let devices = engine.eval::<rhai::Array>("list_midi_devices()").unwrap();
+        assert_eq!(devices.len(), 1);
+    }
+
+    #[test]
+    fn updated_candidate_cannot_bless_an_unchanged_overload_in_a_changed_key() {
+        let root = root();
+        let frozen = frozen_manifest(&root).unwrap();
+        let mut changed = reviewed_expected();
+        let unchanged = changed
+            .entries
+            .iter_mut()
+            .find(|e| e.receiver.as_deref() == Some("Voice") && e.registered_name == "on")
+            .unwrap()
+            .overloads
+            .iter_mut()
+            .find(|o| o.signature.contains("SfzHandle"))
+            .unwrap();
+        unchanged.parameters[0]
+            .accepted_types
+            .push("unreviewed".into());
+        assert!(audit_historical_v1(&root, &changed, &frozen).is_err());
+        let mut changed = reviewed_expected();
         changed
             .entries
             .iter_mut()
-            .find(|entry| !native_v1_change(entry))
+            .find(|e| {
+                e.receiver.as_deref() == Some("LooperBuilder") && e.registered_name == "quantize"
+            })
             .unwrap()
-            .availability
-            .status = "unexpected".into();
-        assert!(audit_historical_v1(&changed, &frozen).is_err());
+            .overloads
+            .pop();
+        assert!(audit_historical_v1(&root, &changed, &frozen).is_err());
+    }
+
+    #[test]
+    fn exact_current_projection_rejects_schema_stats_alias_boundary_and_default_corruption() {
+        let expected = reviewed_expected();
+        for field in [
+            "schema",
+            "version",
+            "api",
+            "stats",
+            "alias",
+            "boundary",
+            "availability",
+            "default",
+            "receiver",
+            "overload",
+            "duplicate",
+            "order",
+        ] {
+            let mut changed = expected.clone();
+            let index = changed
+                .entries
+                .iter()
+                .position(|e| e.receiver.as_deref() == Some("Voice") && e.registered_name == "on")
+                .unwrap();
+            match field {
+                "schema" => changed.schema = "unreviewed".into(),
+                "version" => changed.schema_version += 1,
+                "api" => changed.api_version = "unreviewed".into(),
+                "stats" => {
+                    changed
+                        .stats
+                        .insert("registration_declarations".into(), 685);
+                }
+                "alias" => changed.entries[index].overloads[0]
+                    .aliases
+                    .push("unreviewed".into()),
+                "boundary" => changed.entries[index].overloads[0]
+                    .boundary
+                    .structured_errors
+                    .details
+                    .clear(),
+                "availability" => changed.entries[index]
+                    .availability
+                    .features
+                    .push("unreviewed".into()),
+                "default" => {
+                    changed.entries[index].overloads[0].parameters[0].default =
+                        Some(serde_json::json!(42))
+                }
+                "receiver" => changed.entries[index].receiver = Some("unreviewed".into()),
+                "overload" => {
+                    changed.entries[index].overloads.pop();
+                }
+                "duplicate" => changed.entries[index] = changed.entries[index + 1].clone(),
+                "order" => changed.entries.swap(index, index + 1),
+                _ => unreachable!(),
+            }
+            assert!(audit_candidate_v1(&changed, &expected).is_err(), "{field}");
+        }
+    }
+
+    fn authority_fixture() -> PathBuf {
+        let root = root();
+        let directory = std::env::temp_dir().join(format!(
+            "vibelang-native-authorities-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        for (path, _) in HISTORICAL_AUTHORITIES {
+            let target = directory.join(path);
+            fs::create_dir_all(target.parent().unwrap()).unwrap();
+            fs::copy(root.join(path), target).unwrap();
+        }
+        directory
+    }
+
+    #[test]
+    fn every_frozen_and_packaged_byte_is_authenticated_before_writes() {
+        let directory = authority_fixture();
+        authenticate_historical(&directory).unwrap();
+        for (path, _) in HISTORICAL_AUTHORITIES {
+            let file = directory.join(path);
+            let original = fs::read(&file).unwrap();
+            let mut changed = original.clone();
+            changed.push(b' ');
+            fs::write(&file, changed).unwrap();
+            assert!(authenticate_historical(&directory)
+                .unwrap_err()
+                .contains(path));
+            assert!(crate::sync_packaged_api(&directory, false).is_err());
+            assert!(write_current(&directory, CURRENT_MANIFEST_PATH, "candidate", false).is_err());
+            assert!(!directory.join(CURRENT_MANIFEST_PATH).exists());
+            fs::write(&file, original).unwrap();
+        }
+        assert!(write_current(&directory, MANIFEST_PATH, "candidate", false).is_err());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn prerequisites_and_reviewed_provenance_fail_closed() {
+        let root = root();
+        let authority = native_authority(&root).unwrap();
+        let receipt =
+            current_provenance(&root, CURRENT_MANIFEST_PATH, b"independent-test-content").unwrap();
+        for field in [
+            "schema",
+            "schema_version",
+            "artifact_sha256",
+            "authority_sha256",
+            "reviewed_source_tree",
+            "review_sha256",
+            "ledger_sha256",
+            "source_inventory_sha256",
+        ] {
+            let mut value = serde_json::to_value(&receipt).unwrap();
+            value[field] = if field == "schema_version" {
+                serde_json::json!(2)
+            } else {
+                serde_json::json!("corrupted")
+            };
+            let changed: CurrentProvenance = serde_json::from_value(value).unwrap();
+            assert!(
+                validate_current_receipt(
+                    &root,
+                    CURRENT_MANIFEST_PATH,
+                    b"independent-test-content",
+                    &serde_json::to_vec(&changed).unwrap()
+                )
+                .is_err(),
+                "{field}"
+            );
+        }
+        let mut changed = authority.source_files.clone();
+        let source = "crates/vibelang-rhai/src/api/voice.rs";
+        changed.insert(
+            source.into(),
+            vibelang_api_manifest::canonical::sha256_hex(
+                b"same-count changed return/error semantics or registration order",
+            ),
+        );
+        assert_ne!(source_inventory(&root, &authority).unwrap(), changed);
+        let directory = authority_fixture();
+        for path in [
+            CURRENT_MANIFEST_PATH,
+            crate::public_artifacts::CURRENT_HTTP_PATH,
+        ] {
+            assert!(read_current(&directory, path)
+                .unwrap_err()
+                .contains("prerequisite absent"));
+            fs::write(directory.join(path), "{}").unwrap();
+            assert!(read_current(&directory, path)
+                .unwrap_err()
+                .contains("provenance absent"));
+            fs::write(directory.join(format!("{path}.provenance.json")), "{}").unwrap();
+            assert!(read_current(&directory, path)
+                .unwrap_err()
+                .contains("invalid current provenance"));
+        }
+        fs::remove_dir_all(directory).unwrap();
     }
 }

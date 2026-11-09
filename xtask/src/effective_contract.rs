@@ -35,11 +35,11 @@ use vibelang_api_manifest::{
 };
 use walkdir::WalkDir;
 
-const V2_PATH: &str = "api/public-api-manifest-v2.json";
-const COVERAGE_PATH: &str = "api/public-api-coverage-v2.json";
-const DIFF_PATH: &str = "api/public-api-compatibility-diff-v1-to-v2.json";
-const PACKAGE_INDEX_PATH: &str = "api/public-api-package-index-v1.json";
-const DEBT_PATH: &str = "api/public-api-compatibility-debt-v1.json";
+const V2_PATH: &str = "api/public-api-manifest-current-v2.json";
+const COVERAGE_PATH: &str = "api/public-api-coverage-current-v2.json";
+const DIFF_PATH: &str = "api/public-api-compatibility-diff-current-v1-to-v2.json";
+const PACKAGE_INDEX_PATH: &str = "api/public-api-package-index-current-v1.json";
+const DEBT_PATH: &str = "api/public-api-compatibility-debt-current-v1.json";
 const V1_MANIFEST_PATH: &str = "api/public-api-manifest-v1.json";
 const V1_HTTP_PATH: &str = "api/http-api-snapshot-v1.json";
 const BASELINE_PATH: &str = "api/baselines/public-artifacts-v1.json";
@@ -65,8 +65,21 @@ const CURRENT_HTTP_TYPES: usize = 110;
 const CURRENT_HTTP_FIELDS: usize = 434;
 
 pub fn generate(root: &Path, check: bool) -> Result<(), String> {
+    public_api::authenticate_historical(root)?;
     let discovery = discover(root)?;
     generate_discovered(root, root, &discovery, check)
+}
+
+pub(crate) fn current_manifest(root: &Path) -> Result<PublicApiManifestV2, String> {
+    let bytes = public_api::read_current(root, V2_PATH)?;
+    let discovery = discover(root)?;
+    let expected = compose(root, &discovery)?;
+    require_bytes(
+        "current v2 semantic projection",
+        expected.get(V2_PATH).ok_or("current v2 output absent")?,
+        &bytes,
+    )?;
+    vibelang_api_manifest::v2::parse_v2_manifest(&bytes).map_err(|error| error.to_string())
 }
 
 fn generate_discovered(
@@ -75,6 +88,7 @@ fn generate_discovered(
     discovery: &Discovery,
     check: bool,
 ) -> Result<(), String> {
+    public_api::authenticate_historical(source_root)?;
     let first = compose(source_root, discovery)?;
     let second = compose(source_root, discovery)?;
     if first != second {
@@ -82,7 +96,7 @@ fn generate_discovered(
     }
 
     for (path, content) in first {
-        write_or_check(output_root, path, &content, check)?;
+        public_api::write_current(output_root, path, &content, check)?;
     }
     println!(
         "effective contract: frozen v1 {EXPECTED_ENTRIES} entries / {EXPECTED_OVERLOADS} overloads plus installed v2 {} entries / {} overloads; {CURRENT_HTTP_ROUTES} current routes, zero orphan/unclassified records",
@@ -1984,6 +1998,7 @@ struct Discovery {
 }
 
 fn discover(root: &Path) -> Result<Discovery, String> {
+    public_api::authenticate_historical(root)?;
     let v1 = public_api::frozen_manifest(root)?;
     public_api::audit_current_v1(root, &v1)?;
     let v1_json = to_pretty_json(&v1).map_err(|error| error.to_string())?;
@@ -2000,7 +2015,7 @@ fn discover(root: &Path) -> Result<Discovery, String> {
     require_bytes(
         "current HTTP v1 snapshot",
         &http_json,
-        &read(root, public_artifacts::CURRENT_HTTP_PATH)?,
+        &public_api::read_current(root, public_artifacts::CURRENT_HTTP_PATH)?,
     )?;
     require_hash(
         V1_HTTP_PATH,
@@ -6188,7 +6203,10 @@ fn build_package_index(
     })
 }
 
-fn audit_native_http(current: &HttpSnapshot, frozen: &HttpSnapshot) -> Result<(), String> {
+pub(crate) fn audit_native_http(
+    current: &HttpSnapshot,
+    frozen: &HttpSnapshot,
+) -> Result<(), String> {
     if current.routes.len() != CURRENT_HTTP_ROUTES
         || current.types.len() != CURRENT_HTTP_TYPES
         || current
@@ -6218,11 +6236,58 @@ fn audit_native_http(current: &HttpSnapshot, frozen: &HttpSnapshot) -> Result<()
             .ok_or_else(|| format!("native HTTP route changed: {path}"))?;
         historical.routes.remove(index);
     }
-    for (name, fields) in [
-        ("LinkState", &["enabled", "peers", "quantum"][..]),
+    for (name, derives, fields) in [
+        (
+            "LinkState",
+            vec!["Deserialize", "Serialize"],
+            vec![
+                HttpField {
+                    name: "enabled".into(),
+                    rust_type: "bool".into(),
+                    serde: vec![],
+                },
+                HttpField {
+                    name: "peers".into(),
+                    rust_type: "usize".into(),
+                    serde: vec![],
+                },
+                HttpField {
+                    name: "quantum".into(),
+                    rust_type: "f64".into(),
+                    serde: vec![],
+                },
+            ],
+        ),
         (
             "QueuedOperation",
-            &["operation", "id", "name", "state", "pending"][..],
+            vec!["Serialize"],
+            vec![
+                HttpField {
+                    name: "operation".into(),
+                    rust_type: "& 'static str".into(),
+                    serde: vec![],
+                },
+                HttpField {
+                    name: "id".into(),
+                    rust_type: "String".into(),
+                    serde: vec![],
+                },
+                HttpField {
+                    name: "name".into(),
+                    rust_type: "Option < String >".into(),
+                    serde: vec!["serde (skip_serializing_if = \"Option::is_none\")".into()],
+                },
+                HttpField {
+                    name: "state".into(),
+                    rust_type: "& 'static str".into(),
+                    serde: vec![],
+                },
+                HttpField {
+                    name: "pending".into(),
+                    rust_type: "bool".into(),
+                    serde: vec![],
+                },
+            ],
         ),
     ] {
         let index = historical
@@ -6232,13 +6297,23 @@ fn audit_native_http(current: &HttpSnapshot, frozen: &HttpSnapshot) -> Result<()
             .ok_or_else(|| format!("native HTTP type missing: {name}"))?;
         let ty = historical.types.remove(index);
         if ty.kind != "struct"
+            || ty.derives != derives
             || !ty.availability.is_empty()
-            || ty
-                .fields
-                .iter()
-                .map(|field| field.name.as_str())
-                .collect::<Vec<_>>()
-                != fields
+            || !ty.variants.is_empty()
+            || ty.fields.len() != fields.len()
+            || ty.fields.iter().zip(&fields).any(|(a, b)| {
+                a.name != b.name
+                    || a.rust_type.split_whitespace().collect::<String>()
+                        != b.rust_type.split_whitespace().collect::<String>()
+                    || a.serde
+                        .iter()
+                        .map(|x| x.split_whitespace().collect::<String>())
+                        .collect::<Vec<_>>()
+                        != b.serde
+                            .iter()
+                            .map(|x| x.split_whitespace().collect::<String>())
+                            .collect::<Vec<_>>()
+            })
         {
             return Err(format!("native HTTP type shape changed: {name}"));
         }
@@ -7053,7 +7128,7 @@ struct BaselineFile {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct HttpSnapshot {
+pub(crate) struct HttpSnapshot {
     schema: String,
     schema_version: u32,
     routes: Vec<HttpRoute>,
@@ -7131,18 +7206,64 @@ mod tests {
     }
 
     #[test]
-    fn generated_contract_matches_all_committed_m02_outputs() {
+    fn current_http_added_type_fields_cannot_hide_equal_count_corruption() {
+        let historical: HttpSnapshot =
+            serde_json::from_str(&read(&root(), V1_HTTP_PATH).unwrap()).unwrap();
+        let current: HttpSnapshot =
+            serde_json::from_str(&public_artifacts::current_http_snapshot_json(&root()).unwrap())
+                .unwrap();
+        for name in ["LinkState", "QueuedOperation"] {
+            let mut changed = current.clone();
+            changed
+                .types
+                .iter_mut()
+                .find(|t| t.name == name)
+                .unwrap()
+                .fields[0]
+                .rust_type = "unreviewed".into();
+            assert!(audit_native_http(&changed, &historical).is_err());
+        }
+        let mut changed = current;
+        changed.schema_version += 1;
+        assert!(audit_native_http(&changed, &historical).is_err());
+    }
+
+    #[test]
+    fn generated_current_contract_preserves_all_historical_authorities() {
         std::thread::Builder::new()
             .stack_size(32 * 1024 * 1024)
             .spawn(|| {
                 let root = root();
+                public_api::authenticate_historical(&root).unwrap();
+                let frozen = public_api::HISTORICAL_AUTHORITIES
+                    .iter()
+                    .map(|(path, _)| (*path, fs::read(root.join(path)).unwrap()))
+                    .collect::<Vec<_>>();
                 let discovery = discover(&root).unwrap();
                 let first = compose(&root, &discovery).unwrap();
                 let second = compose(&root, &discovery).unwrap();
                 assert_eq!(first, second);
+                assert_eq!(discovery.http.routes.len(), 104);
+                let historical: HttpSnapshot =
+                    serde_json::from_str(&read(&root, V1_HTTP_PATH).unwrap()).unwrap();
+                assert_eq!(historical.routes.len(), 102);
+                assert_eq!(discovery.v1.stats["registration_declarations"], 685);
+                assert_eq!(discovery.v1.entries.len(), 3626);
+                let current =
+                    vibelang_api_manifest::v2::parse_v2_manifest(first.get(V2_PATH).unwrap())
+                        .unwrap();
+                assert_eq!(current.stats["http_routes"], 104);
+                assert_eq!(current.stats["manifest_entries"], 3626);
                 for (path, content) in first {
-                    assert_eq!(content, fs::read_to_string(root.join(path)).unwrap());
+                    assert!(!public_api::HISTORICAL_AUTHORITIES
+                        .iter()
+                        .any(|(authority, _)| *authority == path));
+                    assert_eq!(content, public_api::read_current(&root, path).unwrap());
                 }
+                for (path, bytes) in frozen {
+                    assert_eq!(bytes, fs::read(root.join(path)).unwrap());
+                }
+                public_api::authenticate_historical(&root).unwrap();
             })
             .unwrap()
             .join()

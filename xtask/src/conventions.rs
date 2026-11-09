@@ -22,6 +22,7 @@ const PARAMETER_COUNT: usize = 18_789;
 const UGEN_INPUT_COUNT: usize = 5_089;
 
 pub fn generate(root: &Path, check: bool) -> Result<(), String> {
+    public_api::authenticate_historical(root)?;
     let manifest = public_api::frozen_manifest(root)?;
     let first = build(&manifest)?;
     let second = build(&manifest)?;
@@ -33,7 +34,8 @@ pub fn generate(root: &Path, check: bool) -> Result<(), String> {
     if first != second {
         return Err("effective metadata double serialization produced different bytes".into());
     }
-    write_or_check(root, &first, check)?;
+    let _ = check;
+    write_or_check(root, &first, true)?;
     println!(
         "effective metadata: {PARAMETER_COUNT} parameter occurrences, {UGEN_INPUT_COUNT} UGen inputs, zero unknown/heuristic/stale rows"
     );

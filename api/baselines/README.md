@@ -71,3 +71,63 @@ The active harness uses an explicit finite native expectation projection and
 keeps the original nine `.vibe` and `.snapshot` files unchanged. Its mutation
 checks now reject loss of the native Pattern parameter effect, and invalid Group
 outputs must produce errors. No current snapshot is blessed from observed output.
+
+
+## Reviewed historical/current reconciliation
+
+`api/contract/native-v1-reconciliation.json` is source-owned repair data, not a
+snapshot of generator output. It pins the independently reviewed 2026-11-09
+ledger and review hashes, the original source checkpoint/tree, all 741 ordered
+literal declarations (60 additions, four retirements and four net-zero Voice
+replacements), exact before/after overload signatures, registered Rust types,
+generated field changes and the complete semantic-input file inventory.
+The three optional MIDI provider declarations share production overloads; each
+source anchor is covered once, without adding installed signatures.
+
+The historical a799c87e catalogue remains 685 declarations / 34 types / 829 stdlib
+files and retains all accepted statistics and IDs. Current expectations are
+741 / 35 / 831, with 302 generated accessor declarations, 273 effective generated
+property overloads and 37 fallible generated setters. The explicit overload and
+field edits derive 6,926 installed functions, 3,705 entries and 8,523 overloads;
+two new stdlib definitions and one internal function are accounted separately.
+Unchanged UGen names/overloads/records/quarantine denominators stay enforced.
+
+Both generate and check authenticate every historical catalogue and packaged
+copy before writing. `public-api` audits production metadata against accepted
+signatures plus exact source-authored edits and authenticated source ASTs, then
+writes only `public-api-manifest-current-v1.json` and its provenance. Current
+readers validate the full schema/version/statistics/entry/overload/alias/default/
+availability/boundary/source projection, rather than exempting changed names.
+Rehashing a modified candidate does not make it an expected contract.
+
+`public-artifacts` first generates/checks current v1, then current HTTP and the
+other source projections; `effective-contract` requires those audited current
+prerequisites and composes twice before any output writes. It emits
+`public-api-manifest-current-v2.json`, `public-api-coverage-current-v2.json`,
+`public-api-compatibility-diff-current-v1-to-v2.json`,
+`public-api-compatibility-debt-current-v1.json` and
+`public-api-package-index-current-v1.json`. Editor projections are emitted once
+from that final composition. These outputs carry `.provenance.json` receipts
+binding their bytes to the reviewed delta and reproducible source inventory.
+The current HTTP contract has 104 routes; the historical 102-route authority,
+M00 hashes, capability authority, historical denominators and package copies
+are never overwritten. Package synchronization authenticates frozen copies.
+Missing/stale prerequisites fail explicitly; standalone effective-contract does
+not manufacture them.
+
+The M00 package inventory also requires `crates/vibelang-wasm/package-lock.json`.
+It is absent from the isolated native checkout. The accepted
+`a799c87e57bf43deb04753199a0a38c6ca4fdf86` Git blob
+`9963ac867dc0984c2f80e7f7af6a0f18b2dfde2e` contains the exact 748-byte file with
+M00 SHA-256 `5f9f11e2a071bd8840744aeb24f8742fd1fdccdf2bd2c8be63d1be8a64162c52`.
+Integration can restore those authenticated existing-source bytes before
+composition; generating a replacement lockfile would change the authority.
+The source repair leaves the file absent and keeps the package check intact.
+
+Changes to the source inventory or explicit overload edits require source review,
+not a regeneration-based baseline refresh. The projection-source fingerprint
+normalizes only its own authority-digest literal to avoid a hash cycle. No
+current derived outputs were generated during the static-only source repair;
+new Rust tests are UNRUN until the existing integration lane executes them.
+All original Stage2, native, profile, package, upgrade/migration, editor, NRT
+and independent release requirements remain REQUIRED/HOLD.

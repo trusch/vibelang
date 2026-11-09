@@ -27,6 +27,7 @@ const UGEN_PROJECTION_DIRS: &[&str] = &[
 ];
 
 pub fn generate(root: &Path, cli_help_path: &Path, check: bool) -> Result<(), String> {
+    crate::public_api::authenticate_historical(root)?;
     let manifest = crate::public_api::candidate_manifest(root)?;
     validate_manifest_availability(&manifest)?;
     validate_example_imports(root)?;
@@ -37,24 +38,26 @@ pub fn generate(root: &Path, cli_help_path: &Path, check: bool) -> Result<(), St
             .map_err(|error| format!("failed to read {}: {error}", cli_help_path.display()))?,
     );
     let http = build_http_snapshot(root)?;
-    let v2 = vibelang_api_manifest::v2::parse_v2_manifest(
-        &fs::read_to_string(root.join("api/public-api-manifest-v2.json"))
-            .map_err(|error| error.to_string())?,
+    let historical = serde_json::from_slice(
+        &fs::read(root.join(HTTP_SNAPSHOT_PATH)).map_err(|error| error.to_string())?,
     )
     .map_err(|error| error.to_string())?;
-    let editor = versioned_editor_rhai(&manifest, &v2)?;
+    let current = serde_json::from_str(&pretty_json(&http)?).map_err(|error| error.to_string())?;
+    crate::effective_contract::audit_native_http(&current, &historical)?;
     let artifacts = [
         (CLI_HELP_PATH, cli_help),
         (UGEN_REFERENCE_PATH, render_ugen_reference(&manifest)?),
         (WASM_TYPES_PATH, render_wasm_types(root)?),
-        (EDITOR_RHAI_PATH, editor.clone()),
-        (LSP_RHAI_PATH, editor),
         (EDITOR_STDLIB_PATH, render_editor_stdlib(root, &manifest)?),
         (CURRENT_HTTP_PATH, pretty_json(&http)?),
         (HTTP_REFERENCE_PATH, render_http_reference(&http)),
     ];
     for (path, content) in artifacts {
-        write_or_check(root, path, &content, check)?;
+        if path == CURRENT_HTTP_PATH {
+            crate::public_api::write_current(root, path, &content, check)?;
+        } else {
+            write_or_check(root, path, &content, check)?;
+        }
     }
     sync_ugen_projections(root, check)?;
 
@@ -2539,28 +2542,13 @@ mod tests {
             render_wasm_types(&root).unwrap(),
             fs::read_to_string(root.join(WASM_TYPES_PATH)).unwrap()
         );
-        assert_eq!(
-            versioned_editor_rhai(
-                &manifest,
-                &vibelang_api_manifest::v2::parse_v2_manifest(
-                    &fs::read_to_string(root.join("api/public-api-manifest-v2.json")).unwrap()
-                )
-                .unwrap()
-            )
-            .unwrap(),
-            fs::read_to_string(root.join(EDITOR_RHAI_PATH)).unwrap()
-        );
-        assert_eq!(
-            versioned_editor_rhai(
-                &manifest,
-                &vibelang_api_manifest::v2::parse_v2_manifest(
-                    &fs::read_to_string(root.join("api/public-api-manifest-v2.json")).unwrap()
-                )
-                .unwrap()
-            )
-            .unwrap(),
-            fs::read_to_string(root.join(LSP_RHAI_PATH)).unwrap()
-        );
+        let v2 = crate::effective_contract::current_manifest(&root).unwrap();
+        for path in [EDITOR_RHAI_PATH, LSP_RHAI_PATH] {
+            assert_eq!(
+                versioned_editor_rhai(&manifest, &v2).unwrap(),
+                crate::public_api::read_current(&root, path).unwrap()
+            );
+        }
         assert_eq!(
             render_editor_stdlib(&root, &manifest).unwrap(),
             fs::read_to_string(root.join(EDITOR_STDLIB_PATH)).unwrap()
@@ -2568,7 +2556,7 @@ mod tests {
         let http = build_http_snapshot(&root).unwrap();
         assert_eq!(
             pretty_json(&http).unwrap(),
-            fs::read_to_string(root.join(CURRENT_HTTP_PATH)).unwrap()
+            crate::public_api::read_current(&root, CURRENT_HTTP_PATH).unwrap()
         );
         assert_eq!(
             render_http_reference(&http),
@@ -2689,7 +2677,7 @@ mod tests {
         let snapshot = build_http_snapshot(&root).unwrap();
         assert_eq!(
             pretty_json(&snapshot).unwrap(),
-            fs::read_to_string(root.join(CURRENT_HTTP_PATH)).unwrap()
+            crate::public_api::read_current(&root, CURRENT_HTTP_PATH).unwrap()
         );
         assert_eq!(
             render_http_reference(&snapshot),
