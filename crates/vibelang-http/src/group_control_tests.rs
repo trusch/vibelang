@@ -263,6 +263,7 @@ async fn assert_rejected(
     let before = snapshot(app).await;
     let effects = runtime.backend().effects();
     for (method, path, body) in requests(reference) {
+        let admission = runtime.handle().mutation_status();
         let reply = send(app, method, &path, &body).await;
         assert_eq!(reply.status, status, "{method} {path}: {}", reply.body);
         assert_eq!(reply.body["error"], json!(code));
@@ -278,6 +279,19 @@ async fn assert_rejected(
                 .contains("no operation queued")
                 || code == "bad_request"
         );
+        let rejected = runtime.handle().mutation_status();
+        assert_eq!(rejected.event_sequence, admission.event_sequence);
+        assert_eq!(rejected.accepted_through, admission.accepted_through);
+        assert_eq!(
+            rejected.last_confirmed_revision,
+            admission.last_confirmed_revision
+        );
+        assert_eq!(
+            rejected.last_rejected_revision,
+            admission.last_rejected_revision
+        );
+        assert_eq!(rejected.pending, admission.pending);
+        assert_eq!(rejected.live_state, admission.live_state);
         assert_eq!(snapshot(app).await, before);
         assert_eq!(runtime.backend().effects(), effects);
         assert_empty_queue(runtime, count).await;
@@ -574,7 +588,6 @@ async fn generic_cancel_uses_full_ancestry_and_preserves_the_other_leafs_fade() 
 
 #[tokio::test]
 async fn missing_numeric_and_malformed_references_fail_before_every_group_enqueue() {
-    let (mut runtime, app) = fixture(false).await;
     for (reference, status, code) in [
         ("missing", StatusCode::NOT_FOUND, "not_found"),
         ("99999", StatusCode::NOT_FOUND, "not_found"),
@@ -590,6 +603,9 @@ async fn missing_numeric_and_malformed_references_fail_before_every_group_enqueu
         ("-1", StatusCode::BAD_REQUEST, "bad_request"),
         ("4294967296", StatusCode::BAD_REQUEST, "bad_request"),
     ] {
+        // Each queue-slot probe submits real mutations; keep their retained
+        // receipt history local to one reference's complete route matrix.
+        let (mut runtime, app) = fixture(false).await;
         assert_rejected(
             &mut runtime,
             &app,
@@ -604,9 +620,10 @@ async fn missing_numeric_and_malformed_references_fail_before_every_group_enqueu
         )
         .await;
     }
-    let count = capacity(&mut runtime).await;
-    let before = snapshot(&app).await;
     for method in ["POST", "DELETE"] {
+        let (mut runtime, app) = fixture(false).await;
+        let count = capacity(&mut runtime).await;
+        let before = snapshot(&app).await;
         let body = if method == "POST" {
             json!({"target_type":"group","target_name":"","param_name":"amp","target_value":0.5,"duration_beats":4})
         } else {
@@ -618,8 +635,8 @@ async fn missing_numeric_and_malformed_references_fail_before_every_group_enqueu
         );
         assert_empty_queue(&mut runtime, count).await;
         assert_eq!(snapshot(&app).await, before);
+        assert!(runtime.backend().effects().is_empty());
     }
-    assert!(runtime.backend().effects().is_empty());
 }
 
 #[tokio::test]

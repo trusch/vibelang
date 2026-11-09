@@ -281,7 +281,7 @@ const NATIVE_AUTHORITY_SHA256: &str =
 const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
     (
         "xtask/src/public_api.rs",
-        "18b4c9712ee3c2ed2e822283b97be3874f94afa9d543feaf7e13ea1ba2885b61",
+        "7a47f3c01722d799a0befe20d6ceb37cf402792638502849fc42015ad8c0de74",
     ),
     (
         "xtask/src/public_artifacts.rs",
@@ -377,7 +377,7 @@ const NATIVE_HTTP_RECEIPT_SOURCE_REPAIRS: &[(&str, &str)] = &[
     ),
     (
         "crates/vibelang-http/src/group_control_tests.rs",
-        "efaac8e90e758e6182fae2d4f97cb1f9b2347f0872bc019246a4e3a07e37e75f",
+        "5aba2992ec899d636f694b3be47f1c07890e64a63bb8f143a7127fecae7d8a03",
     ),
     (
         "crates/vibelang-http/src/lib.rs",
@@ -6963,6 +6963,68 @@ mod native_compatibility_tests {
         }
         authenticate_source(&directory, &authority).unwrap();
         let content = b"native admission witness source identity";
+        let mut receipt = current_provenance(&directory, CURRENT_MANIFEST_PATH, content).unwrap();
+        validate_current_receipt(
+            &directory,
+            CURRENT_MANIFEST_PATH,
+            content,
+            &serde_json::to_vec(&receipt).unwrap(),
+        )
+        .unwrap();
+        receipt.source_inventory_sha256 =
+            vibelang_api_manifest::canonical::canonical_sha256_hex(&previous_inventory).unwrap();
+        assert!(validate_current_receipt(
+            &directory,
+            CURRENT_MANIFEST_PATH,
+            content,
+            &serde_json::to_vec(&receipt).unwrap()
+        )
+        .is_err());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn native_group_control_fixture_rejects_previous_pins_drift_and_receipts() {
+        let directory = ugen_projection_fixture();
+        prepare_ugen_projections(&directory, false).unwrap();
+        let authority = native_authority(&directory).unwrap();
+        let previous = [
+            (
+                "crates/vibelang-http/src/group_control_tests.rs",
+                concat!(
+                    "efaac8e90e758e6182fae2d4f97cb1f9b2",
+                    "347f0872bc019246a4e3a07e37e75f"
+                ),
+            ),
+            (
+                "xtask/src/public_api.rs",
+                concat!(
+                    "18b4c9712ee3c2ed2e822283b97be387",
+                    "4f94afa9d543feaf7e13ea1ba2885b61"
+                ),
+            ),
+        ];
+        let mut previous_inventory = authority.source_files.clone();
+        for (path, digest) in previous {
+            assert_ne!(authority.source_files[path], digest, "{path}");
+            let mut stale = native_authority(&directory).unwrap();
+            stale.source_files.insert(path.into(), digest.into());
+            assert!(authenticate_source(&directory, &stale)
+                .unwrap_err()
+                .contains(path));
+            previous_inventory.insert(path.into(), digest.into());
+            let file = directory.join(path);
+            let bytes = fs::read(&file).unwrap();
+            let mut changed = bytes.clone();
+            changed.extend_from_slice(b"\n// unreviewed group control fixture drift\n");
+            fs::write(&file, changed).unwrap();
+            assert!(authenticate_source(&directory, &authority)
+                .unwrap_err()
+                .contains(path));
+            fs::write(&file, bytes).unwrap();
+        }
+        authenticate_source(&directory, &authority).unwrap();
+        let content = b"native group control fixture source identity";
         let mut receipt = current_provenance(&directory, CURRENT_MANIFEST_PATH, content).unwrap();
         validate_current_receipt(
             &directory,
