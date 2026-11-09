@@ -820,6 +820,56 @@ async fn resolved_controls_keep_later_core_and_backend_barrier_uncertainty() {
             .unwrap_err();
         if delete_first {
             assert!(error.to_string().contains("37"), "{error}");
+            assert!(!runtime
+                .state()
+                .read()
+                .await
+                .groups
+                .contains_key(&GroupId::new(37)));
+            assert_eq!(
+                send(&app, "GET", "/groups/g%2Fmain", "").await.status,
+                StatusCode::NOT_FOUND
+            );
+            assert_eq!(
+                send(&app, "GET", "/groups/00037", "").await.status,
+                StatusCode::NOT_FOUND
+            );
+            // With ID 37 gone, its spelling resolves to the distinct group
+            // named "37". It must remain live and unaffected by the failed mute.
+            let fallback = send(&app, "GET", "/groups/37", "").await;
+            assert_eq!(fallback.status, StatusCode::OK);
+            assert_eq!(
+                fallback.body["node_id"],
+                json!(runtime.state().read().await.groups[&GroupId::new(97)]
+                    .node_id
+                    .raw())
+            );
+            assert!(!runtime.state().read().await.groups[&GroupId::new(97)].muted);
+
+            // Only after both the numeric target and its stored-name fallback
+            // are actually deleted does this exact spelling become a 404.
+            runtime
+                .send(
+                    GroupMessage::Delete {
+                        id: GroupId::new(97),
+                    }
+                    .into(),
+                )
+                .await
+                .unwrap();
+            assert!(runtime
+                .state()
+                .read()
+                .await
+                .groups
+                .contains_key(&GroupId::new(97)));
+            runtime.tick().await;
+            assert!(!runtime
+                .state()
+                .read()
+                .await
+                .groups
+                .contains_key(&GroupId::new(97)));
             assert_eq!(
                 send(&app, "GET", "/groups/37", "").await.status,
                 StatusCode::NOT_FOUND
