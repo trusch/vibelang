@@ -281,7 +281,7 @@ const NATIVE_AUTHORITY_SHA256: &str =
 const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
     (
         "xtask/src/public_api.rs",
-        "50cca2a7e2530617b57fde813e635ba46cb4232d08c8c5f9aad237f603cc57f5",
+        "6818490f5d8d8eff2a517513824bc1cf674da00ef44f400e9f0e1f0a28a7d221",
     ),
     (
         "xtask/src/public_artifacts.rs",
@@ -425,6 +425,45 @@ const NATIVE_HTTP_RECEIPT_SOURCE_REPAIRS: &[(&str, &str)] = &[
     ),
 ];
 
+const RELEASE_FINALIZATION_SOURCE_REPAIRS: &[(&str, &str)] = &[
+    (
+        "crates/vibelang-core/src/mutation/ledger.rs",
+        "923e3b1084ef8c2e35a15a2dafb948d6bf0af82e1d0d5c21ba6f7f44f66ce351",
+    ),
+    (
+        "crates/vibelang-core/src/runtime.rs",
+        "889eed43bc0f94ba09d5d5f499522fbcb6720612afcf9b76e4142b1ca96a526e",
+    ),
+    (
+        "crates/vibelang-http/src/named_schema_tests.rs",
+        "46d110cb326eebc69d0aff9ec86a7a1e292d3f826afe82b13f3eab66710c9537",
+    ),
+    (
+        "crates/vibelang-http/src/param_duration_integration_tests.rs",
+        "9bffef3505c6eaaca6f0350526883434d9de5b128916496a8ad4ee443556c470",
+    ),
+    (
+        "crates/vibelang-http/src/param_duration_tests.rs",
+        "1359b2d28f644d8ded1bad4b845ee3f0b553c781bb5aa925044ed7031aa87778",
+    ),
+    (
+        "crates/vibelang-http/src/routes/effects.rs",
+        "81c134e1cddaf20e079e195be046e6262067db635fd897613eea826b5f8cc52e",
+    ),
+    (
+        "crates/vibelang-http/src/routes/fade_identity_integration_tests.rs",
+        "aba245479e00e820800e77fbe7bf1c6fd933e2bcb64923801107912a45e42249",
+    ),
+    (
+        "crates/vibelang-http/src/truthfulness_tests.rs",
+        "8ac0139e689171465871029b879d77843c8f2af61ce9b98431d190e2b7c70276",
+    ),
+    (
+        "crates/vibelang-http/src/ui_extension_tests.rs",
+        "79b8ac0e45239e840c628ae74105ee36133861da26402a1a6efc6e1646ab9676",
+    ),
+];
+
 const UGEN_PROJECTION_TOOL_SOURCE: (&str, &str) = (
     "vscode-extension/scripts/add-snake-case-names.js",
     "b478e2da14fa0b04a20882925008a4f8a494d421a80e0410c3768bd670d7a0f7",
@@ -559,6 +598,7 @@ fn current_native_authority(root: &Path) -> Result<NativeAuthority, String> {
         .chain(HTTP_TEST_FIXTURE_SOURCE_REPAIRS)
         .chain(NATIVE_EDIT_ACK_SOURCE_REPAIRS)
         .chain(NATIVE_HTTP_RECEIPT_SOURCE_REPAIRS)
+        .chain(RELEASE_FINALIZATION_SOURCE_REPAIRS)
     {
         let expected = authority
             .source_files
@@ -7566,6 +7606,97 @@ mod native_compatibility_tests {
             authority.source_files.len(),
             historical.source_files.len() + 25
         );
+        assert_eq!(
+            reviewed_native_authority(&directory).unwrap().source_files,
+            historical.source_files
+        );
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn release_finalization_sources_reject_previous_pins_drift_and_stale_receipts() {
+        let directory = ugen_projection_fixture();
+        prepare_ugen_projections(&directory, false).unwrap();
+        let authority = native_authority(&directory).unwrap();
+        let historical = reviewed_native_authority(&directory).unwrap();
+        let previous = [
+            (
+                "crates/vibelang-core/src/mutation/ledger.rs",
+                "cd971c62204d742fde1096ba0fe31d6656f5b4364d92f361dfd19b55396016b6",
+            ),
+            (
+                "crates/vibelang-core/src/runtime.rs",
+                "7559837c2ff5c08988b672f45eec8efc926460cbeeefb6db066d44ebc233385a",
+            ),
+            (
+                "crates/vibelang-http/src/named_schema_tests.rs",
+                "ba18ef401b90154c26abc4ab03fe0f9f19894b10a681a6a883c2feddf637365e",
+            ),
+            (
+                "crates/vibelang-http/src/param_duration_integration_tests.rs",
+                "3f77e736a4cd70e59f65aede229001d9fbb6d5e2dd18a0af2e8da2ea5314dc4c",
+            ),
+            (
+                "crates/vibelang-http/src/param_duration_tests.rs",
+                "0f99a8220ef9989082d8b9bd19452316410eb6e62ac2cca54987f3523e44bdf6",
+            ),
+            (
+                "crates/vibelang-http/src/routes/effects.rs",
+                "d0657f3b6ac7718014c0f3e5383539026ebf1f3329e1017076686b3f6a514428",
+            ),
+            (
+                "crates/vibelang-http/src/routes/fade_identity_integration_tests.rs",
+                "8fd94f585079bdb865b6186c32009133bd4ea6abb5a7f256b371a7d53ed9b4b3",
+            ),
+            (
+                "crates/vibelang-http/src/truthfulness_tests.rs",
+                "6a09acd42fe13dcf159b7a5298a321f4ea47ce6d19d242b1c0eececd2eab0729",
+            ),
+            (
+                "crates/vibelang-http/src/ui_extension_tests.rs",
+                "17330a6b8b89d3f86e100d247601c0fb10cf00dab9e63ea07327812d072832e7",
+            ),
+        ];
+        let mut previous_inventory = authority.source_files.clone();
+        for (path, old_digest) in previous {
+            assert_ne!(authority.source_files[path], old_digest, "{path}");
+            let mut stale = current_native_authority(&directory).unwrap();
+            stale.source_files.insert(path.into(), old_digest.into());
+            assert!(authenticate_source(&directory, &stale)
+                .unwrap_err()
+                .contains(path));
+            previous_inventory.insert(path.into(), old_digest.into());
+            let file = directory.join(path);
+            let bytes = fs::read(&file).unwrap();
+            let mut changed = bytes.clone();
+            changed.extend_from_slice(b"\n// unreviewed finalization source drift\n");
+            fs::write(&file, changed).unwrap();
+            assert!(authenticate_source(&directory, &authority)
+                .unwrap_err()
+                .contains(path));
+            fs::write(file, bytes).unwrap();
+        }
+        authenticate_source(&directory, &authority).unwrap();
+        let content = b"release finalization source identity";
+        let mut receipt = current_provenance(&directory, CURRENT_MANIFEST_PATH, content).unwrap();
+        validate_current_receipt(
+            &directory,
+            CURRENT_MANIFEST_PATH,
+            content,
+            &serde_json::to_vec(&receipt).unwrap(),
+        )
+        .unwrap();
+        receipt.source_inventory_sha256 =
+            vibelang_api_manifest::canonical::canonical_sha256_hex(&previous_inventory).unwrap();
+        assert!(validate_current_receipt(
+            &directory,
+            CURRENT_MANIFEST_PATH,
+            content,
+            &serde_json::to_vec(&receipt).unwrap()
+        )
+        .is_err());
+        assert_eq!(authority.source_checkpoint, historical.source_checkpoint);
+        assert_eq!(authority.source_tree, historical.source_tree);
         assert_eq!(
             reviewed_native_authority(&directory).unwrap().source_files,
             historical.source_files
