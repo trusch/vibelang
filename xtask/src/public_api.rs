@@ -281,7 +281,7 @@ const NATIVE_AUTHORITY_SHA256: &str =
 const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
     (
         "xtask/src/public_api.rs",
-        "e509668ea918dd06176c7d8ddad120000b1d870d3ce47981f1d2a72b7e0bfb33",
+        "09124005ad9364e9ed84e145c31a83a5d206834df3e1ea98ac0dfc59bdf90ff3",
     ),
     (
         "xtask/src/public_artifacts.rs",
@@ -292,7 +292,7 @@ const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
 // Exact HTTP and TypeScript audit repairs; historical and semantic authority stay intact.
 const HTTP_AUDIT_SOURCE_REPAIR: (&str, &str) = (
     "xtask/src/effective_contract.rs",
-    "f797827c26511c994015117509b5443cfbe165568b148d5941f34c8a7928b168",
+    "68972a36f80a8423da27f4bd1c1c0a5aa2df3e838b1cd70aa2794a23b9722bdd",
 );
 
 const NATIVE_FADE_SOURCE_REPAIR: (&str, &str) = (
@@ -8072,7 +8072,11 @@ mod native_compatibility_tests {
         assert_eq!(authority.source_files[path], HTTP_AUDIT_SOURCE_REPAIR.1);
         assert_eq!(authority.source_checkpoint, old.source_checkpoint);
         assert_eq!(authority.source_tree, old.source_tree);
-        for invalid in [old.source_files[path].clone(), "arbitrary drift".into()] {
+        for invalid in [
+            old.source_files[path].clone(),
+            "f797827c26511c994015117509b5443cfbe165568b148d5941f34c8a7928b168".into(),
+            "arbitrary drift".into(),
+        ] {
             authority.source_files.insert(path.into(), invalid);
             assert!(authenticate_source(&root, &authority)
                 .unwrap_err()
