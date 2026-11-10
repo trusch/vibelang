@@ -8639,12 +8639,16 @@ export type ArbitraryUnion = string | number;
                     assert_eq!(coverage.base_denominator, expected[family], "{family}");
                     assert!(coverage.denominator >= expected[family], "{family}");
                 }
-                let current_manifest_denominator = manifest
+                let current_denominators = manifest
                     .consumers
                     .iter()
-                    .find(|consumer| consumer.eligibility.surfaces == ["manifest"])
-                    .map(|consumer| manifest.coverage[&consumer.metadata.id].denominator)
-                    .unwrap();
+                    .map(|consumer| {
+                        (
+                            consumer.eligibility.surfaces[0].as_str(),
+                            manifest.coverage[&consumer.metadata.id].denominator,
+                        )
+                    })
+                    .collect::<BTreeMap<_, _>>();
 
                 discovery.mechanical.push(
                     classify_mechanical_declaration(raw_declaration(
@@ -8661,8 +8665,8 @@ export type ArbitraryUnion = string | number;
                     .sort_by(|left, right| left.id.cmp(&right.id));
                 let grown = build_v2(&discovery).unwrap();
                 for (family, denominator, accepted) in [
-                    ("cli", 34, 33),
-                    ("manifest", current_manifest_denominator + 1, 13_001),
+                    ("cli", current_denominators["cli"] + 1, 33),
+                    ("manifest", current_denominators["manifest"] + 1, 13_001),
                 ] {
                     let consumer = grown
                         .consumers
