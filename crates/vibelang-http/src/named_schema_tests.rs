@@ -88,6 +88,16 @@ pub(super) fn pending_receipt(
     method: &str,
     path: &str,
 ) -> vibelang_core::mutation::MutationReceipt {
+    let receipt = accepted_receipt(reply, method, path);
+    assert!(reply.body.get("related_receipts").is_none());
+    receipt
+}
+
+fn accepted_receipt(
+    reply: &Reply,
+    method: &str,
+    path: &str,
+) -> vibelang_core::mutation::MutationReceipt {
     use vibelang_core::mutation::{
         MutationReceipt, MutationSource, ReceiptState, MUTATION_SCHEMA_VERSION,
     };
@@ -124,10 +134,74 @@ pub(super) fn pending_receipt(
         reply.headers["x-vibelang-legacy-success-scope"],
         "queue_admitted"
     );
-    for field in ["related_receipts", "success", "applied", "pending", "state"] {
+    for field in ["success", "applied", "pending", "state"] {
         assert!(reply.body.get(field).is_none(), "{field}: {}", reply.body);
     }
     receipt
+}
+
+async fn confirm_after_tick(
+    runtime: &mut TestRuntime,
+    app: &Router,
+    admitted: &[vibelang_core::mutation::MutationReceipt],
+) {
+    use vibelang_core::mutation::{Confirmation, MutationReceipt, ReceiptState, TerminalOutcome};
+    let handle = runtime.handle();
+    let mut barrier = Box::pin(handle.sync_and_wait());
+    assert!(barrier.as_mut().now_or_never().is_none());
+    let status = handle.mutation_status();
+    let barrier_revision = status.accepted_through.unwrap();
+    let barrier_attempt = status
+        .pending
+        .iter()
+        .find(|pending| pending.revision == barrier_revision)
+        .unwrap()
+        .attempt_id;
+    for accepted in admitted {
+        assert!(Some(barrier_revision) > accepted.revision);
+    }
+    runtime.tick().await;
+    tokio::time::timeout(Duration::from_secs(1), barrier)
+        .await
+        .expect("backend barrier must complete after the runtime tick")
+        .unwrap();
+    let confirmed = handle.mutation_receipt(barrier_attempt).unwrap();
+    assert_eq!(confirmed.revision, Some(barrier_revision));
+    assert!(
+        matches!(&confirmed.state, ReceiptState::Terminal(TerminalOutcome::Applied(applied))
+        if applied.confirmations.contains(&Confirmation::BackendBarrier {
+            backend: "runtime".into(), token: barrier_attempt.to_string(),
+        }))
+    );
+    assert_eq!(
+        handle.mutation_status().last_confirmed_revision,
+        Some(barrier_revision)
+    );
+    for accepted in admitted {
+        let reply = send(
+            app,
+            "GET",
+            &format!("/receipts/{}", accepted.attempt_id),
+            "",
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::OK);
+        let current: MutationReceipt = serde_json::from_value(reply.body).unwrap();
+        assert_eq!(
+            current,
+            handle.mutation_receipt(accepted.attempt_id).unwrap()
+        );
+        assert_eq!(current.attempt_id, accepted.attempt_id);
+        assert_eq!(current.runtime_epoch, accepted.runtime_epoch);
+        assert_eq!(current.revision, accepted.revision);
+        assert_eq!(current.request, accepted.request);
+        assert!(current.event_sequence > accepted.event_sequence);
+        assert!(
+            matches!(&current.state, ReceiptState::Terminal(TerminalOutcome::Applied(applied))
+            if applied.confirmations.contains(&Confirmation::RuntimeCommit))
+        );
+        assert!(handle.mutation_status().last_confirmed_revision >= current.revision);
+    }
 }
 
 pub(super) fn closed_receipt(reply: &Reply) -> vibelang_core::mutation::MutationReceipt {
@@ -391,6 +465,8 @@ async fn nested_named_records_reject_arrays_before_any_earlier_field_can_enqueue
 async fn named_field_duplicates_and_type_errors_keep_axum_diagnostics_without_enqueue() {
     let (mut runtime, app) = fixture().await;
     let capacity = queue_capacity(&mut runtime).await;
+    let before = snapshot(&app).await;
+    let admitted_before = runtime.handle().mutation_status().accepted_through;
     for (method, path, body, detail) in [
         (
             "PATCH",
@@ -514,6 +590,11 @@ async fn named_field_duplicates_and_type_errors_keep_axum_diagnostics_without_en
             "{}",
             reply.body
         );
+        assert_eq!(
+            runtime.handle().mutation_status().accepted_through,
+            admitted_before
+        );
+        assert_eq!(snapshot(&app).await, before);
     }
     assert_empty_queue(&mut runtime, capacity).await;
 }
@@ -616,9 +697,9 @@ async fn proper_object_updates_and_controls_keep_queue_only_timing_then_apply_in
     ] {
         let before = send(&app, "GET", read_path, "").await.body;
         let reply = send(&app, "PATCH", path, body).await;
-        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        let admitted = pending_receipt(&reply, "PATCH", path);
         assert_eq!(
-            reply.body, before,
+            reply.body["legacy_result"], before,
             "response still reports state before runtime processing"
         );
         let bpm = runtime.state().read().await.tempo;
@@ -628,6 +709,17 @@ async fn proper_object_updates_and_controls_keep_queue_only_timing_then_apply_in
         for (param, value) in expected.as_object().unwrap() {
             assert_eq!(&after["params"][param], value);
         }
+        confirm_after_tick(&mut runtime, &app, &[admitted]).await;
+    }
+    for bpm in [1.0, 10.0, 999.0] {
+        let before = runtime.state().read().await.tempo;
+        let reply = send(&app, "PATCH", "/transport", &json!({"bpm":bpm}).to_string()).await;
+        let admitted = pending_receipt(&reply, "PATCH", "/transport");
+        assert_eq!(reply.body["legacy_result"]["bpm"], json!(before));
+        assert_eq!(runtime.state().read().await.tempo, before);
+        runtime.tick().await;
+        assert_eq!(runtime.state().read().await.tempo, bpm);
+        confirm_after_tick(&mut runtime, &app, &[admitted]).await;
     }
     let reply = send(
         &app,
@@ -636,8 +728,39 @@ async fn proper_object_updates_and_controls_keep_queue_only_timing_then_apply_in
         r#"{"bpm":130,"time_signature":{"numerator":3,"denominator":4}}"#,
     )
     .await;
-    assert_eq!(reply.status, StatusCode::OK);
-    assert_ne!(reply.body["bpm"], json!(130.0));
+    let primary = accepted_receipt(&reply, "PATCH", "/transport");
+    let related: Vec<vibelang_core::mutation::MutationReceipt> =
+        serde_json::from_value(reply.body["related_receipts"].clone()).unwrap();
+    assert_eq!(related.len(), 1);
+    let mut admitted = vec![primary];
+    admitted.extend(related);
+    admitted.sort_by_key(|receipt| receipt.revision);
+    assert_ne!(admitted[0].attempt_id, admitted[1].attempt_id);
+    assert_eq!(
+        admitted[0].revision.unwrap().checked_next().unwrap(),
+        admitted[1].revision.unwrap()
+    );
+    assert_eq!(admitted[0].request.source, admitted[1].request.source);
+    assert_eq!(admitted[0].runtime_epoch, admitted[1].runtime_epoch);
+    assert!(admitted.iter().all(|receipt| matches!(
+        receipt.state,
+        vibelang_core::mutation::ReceiptState::Accepted { .. }
+    )));
+    assert_eq!(
+        admitted[0].request.kind,
+        vibelang_core::mutation::MutationKind::Command {
+            domain: vibelang_core::mutation::MessageDomain::Transport,
+            operation: "settempo".into(),
+        }
+    );
+    assert_eq!(
+        admitted[1].request.kind,
+        vibelang_core::mutation::MutationKind::Command {
+            domain: vibelang_core::mutation::MessageDomain::Transport,
+            operation: "settimesignature".into(),
+        }
+    );
+    assert_ne!(reply.body["legacy_result"]["bpm"], json!(130.0));
     runtime.tick().await;
     let transport = send(&app, "GET", "/transport", "").await.body;
     assert_eq!(transport["bpm"], json!(130.0));
@@ -645,27 +768,31 @@ async fn proper_object_updates_and_controls_keep_queue_only_timing_then_apply_in
         transport["time_signature"],
         json!({"numerator":3,"denominator":4})
     );
+    confirm_after_tick(&mut runtime, &app, &admitted).await;
     let reply = send(&app, "POST", "/transport/seek", r#"{"beat":8}"#).await;
-    assert_eq!(reply.status, StatusCode::OK);
-    assert_ne!(reply.body["current_beat"], json!(8.0));
+    let admitted = pending_receipt(&reply, "POST", "/transport/seek");
+    assert_ne!(reply.body["legacy_result"]["current_beat"], json!(8.0));
     runtime.tick().await;
     assert_eq!(
         send(&app, "GET", "/transport", "").await.body["current_beat"],
         json!(8.0)
     );
+    confirm_after_tick(&mut runtime, &app, &[admitted]).await;
     for (body, once) in [("{}", false), (r#"{"play_once":true}"#, true)] {
         let reply = send(&app, "POST", "/sequences/s/start", body).await;
-        assert_eq!(reply.status, StatusCode::OK);
+        let admitted = pending_receipt(&reply, "POST", "/sequences/s/start");
         assert!(!runtime.state().read().await.sequences[&SequenceId::new(3)].playing);
         runtime.tick().await;
         let sequence = send(&app, "GET", "/sequences/s", "").await.body;
         assert_eq!(sequence["active"], json!(true));
         assert_eq!(sequence["play_once"], json!(once));
-        assert_eq!(
-            send(&app, "POST", "/sequences/s/stop", "{}").await.status,
-            StatusCode::OK
-        );
+        confirm_after_tick(&mut runtime, &app, &[admitted]).await;
+        let reply = send(&app, "POST", "/sequences/s/stop", "{}").await;
+        let admitted = pending_receipt(&reply, "POST", "/sequences/s/stop");
+        assert!(runtime.state().read().await.sequences[&SequenceId::new(3)].playing);
         runtime.tick().await;
+        assert!(!runtime.state().read().await.sequences[&SequenceId::new(3)].playing);
+        confirm_after_tick(&mut runtime, &app, &[admitted]).await;
     }
 }
 
@@ -673,11 +800,27 @@ async fn proper_object_updates_and_controls_keep_queue_only_timing_then_apply_in
 async fn domain_validation_and_closed_queue_errors_remain_distinct_from_shape_errors() {
     let (mut runtime, app) = fixture().await;
     let capacity = queue_capacity(&mut runtime).await;
+    let before = snapshot(&app).await;
+    let admitted_before = runtime.handle().mutation_status().accepted_through;
     for (method, path, body, status, detail) in [
         (
             "PATCH",
             "/transport",
-            r#"{"bpm":10}"#,
+            r#"{"bpm":0}"#,
+            StatusCode::BAD_REQUEST,
+            "BPM must be between",
+        ),
+        (
+            "PATCH",
+            "/transport",
+            r#"{"bpm":1000}"#,
+            StatusCode::BAD_REQUEST,
+            "BPM must be between",
+        ),
+        (
+            "PATCH",
+            "/transport",
+            r#"{"bpm":0,"link_quantum":0}"#,
             StatusCode::BAD_REQUEST,
             "BPM must be between",
         ),
@@ -685,6 +828,13 @@ async fn domain_validation_and_closed_queue_errors_remain_distinct_from_shape_er
             "PATCH",
             "/transport",
             r#"{"link_quantum":0}"#,
+            StatusCode::BAD_REQUEST,
+            "positive number of beats",
+        ),
+        (
+            "PATCH",
+            "/transport",
+            r#"{"bpm":130,"time_signature":{"numerator":3,"denominator":4},"link_quantum":0}"#,
             StatusCode::BAD_REQUEST,
             "positive number of beats",
         ),
@@ -727,6 +877,12 @@ async fn domain_validation_and_closed_queue_errors_remain_distinct_from_shape_er
         let reply = send(&app, method, path, body).await;
         assert_eq!(reply.status, status, "{}", reply.body);
         assert!(reply.body.to_string().contains(detail), "{}", reply.body);
+        assert!(reply.body.get("receipt").is_none());
+        assert_eq!(
+            runtime.handle().mutation_status().accepted_through,
+            admitted_before
+        );
+        assert_eq!(snapshot(&app).await, before);
     }
     assert_empty_queue(&mut runtime, capacity).await;
     drop(runtime);
@@ -957,6 +1113,13 @@ async fn eval_named_objects_preserve_the_real_job_and_result_boundary() {
         .try_recv()
         .expect("proper object reached real eval channel");
     assert_eq!(job.code, r#"throw("no");"#);
+    let attempt_id = job.attempt.receipt().attempt_id;
+    assert!(job.attempt.receipt().revision.is_none());
+    assert!(matches!(
+        rx.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty)
+    ));
+    assert!(future.as_mut().now_or_never().is_none());
     let receipt = runtime
         .handle()
         .finish_attempt_failure(
@@ -966,6 +1129,12 @@ async fn eval_named_objects_preserve_the_real_job_and_result_boundary() {
             "evaluation failed",
         )
         .unwrap();
+    assert_eq!(receipt.attempt_id, attempt_id);
+    assert!(receipt.revision.is_none());
+    assert_eq!(
+        runtime.handle().mutation_receipt(attempt_id).unwrap(),
+        receipt
+    );
     assert!(job
         .response_tx
         .send(EvalResult {
@@ -1043,6 +1212,8 @@ async fn midi_objects_keep_defaults_and_enqueue_semantics_without_opening_device
 async fn midi_duplicate_and_integer_type_diagnostics_are_preserved_before_enqueue() {
     let (mut runtime, app) = fixture().await;
     let capacity = queue_capacity(&mut runtime).await;
+    let before = send(&app, "GET", "/midi/readiness", "").await.body;
+    let admitted_before = runtime.handle().mutation_status().accepted_through;
     for (path, body, detail) in [
         (
             "/midi/input/open",
@@ -1087,6 +1258,11 @@ async fn midi_duplicate_and_integer_type_diagnostics_are_preserved_before_enqueu
             "{}",
             reply.body
         );
+        assert_eq!(
+            runtime.handle().mutation_status().accepted_through,
+            admitted_before
+        );
+        assert_eq!(send(&app, "GET", "/midi/readiness", "").await.body, before);
     }
     assert_empty_queue(&mut runtime, capacity).await;
 }

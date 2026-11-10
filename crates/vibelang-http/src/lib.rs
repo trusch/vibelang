@@ -1200,10 +1200,14 @@ async fn project_http_mutation_response(
             );
         }
     }
-    let request_bytes = semantic_body
-        .as_ref()
-        .and_then(|body| serde_json::to_vec(body).ok())
-        .unwrap_or_else(|| bytes.to_vec());
+    let request_bytes = if v2 {
+        semantic_body
+            .as_ref()
+            .and_then(|body| serde_json::to_vec(body).ok())
+            .unwrap_or_else(|| bytes.to_vec())
+    } else {
+        bytes.to_vec()
+    };
     if v2 && semantic_body.is_some() {
         parts.headers.remove(header::CONTENT_LENGTH);
         parts.headers.insert(

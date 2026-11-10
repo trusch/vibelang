@@ -66,7 +66,6 @@ pub async fn update_transport(
     reject_unsupported_fields(&[("quantization_beats", update.quantization_beats.is_some())])
         .map_err(|error| (StatusCode::UNPROCESSABLE_ENTITY, Json(error)))?;
 
-    // Apply BPM change
     if let Some(bpm) = update.bpm {
         if !(1.0..=999.0).contains(&bpm) {
             return Err((
@@ -74,6 +73,20 @@ pub async fn update_transport(
                 Json(ErrorResponse::bad_request("BPM must be between 1 and 999")),
             ));
         }
+    }
+    if let Some(q) = update.link_quantum {
+        if !(q.is_finite() && q > 0.0) {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(ErrorResponse::bad_request(
+                    "link_quantum must be a positive number of beats",
+                )),
+            ));
+        }
+    }
+
+    // Apply BPM change
+    if let Some(bpm) = update.bpm {
         if let Err(e) = state.send(TransportMessage::SetTempo { bpm }.into()).await {
             return Err((
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -108,16 +121,6 @@ pub async fn update_transport(
     // Apply Ableton Link change. `link` alone toggles; `link_quantum` alone
     // keeps the current enable flag and only updates the quantum.
     if update.link.is_some() || update.link_quantum.is_some() {
-        if let Some(q) = update.link_quantum {
-            if !(q.is_finite() && q > 0.0) {
-                return Err((
-                    StatusCode::BAD_REQUEST,
-                    Json(ErrorResponse::bad_request(
-                        "link_quantum must be a positive number of beats",
-                    )),
-                ));
-            }
-        }
         let enabled = match update.link {
             Some(enabled) => enabled,
             None => state.with_state(|s| s.link.enabled).await,

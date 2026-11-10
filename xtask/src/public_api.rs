@@ -281,7 +281,7 @@ const NATIVE_AUTHORITY_SHA256: &str =
 const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
     (
         "xtask/src/public_api.rs",
-        "49149756622d7b975af10800160b744386624fd00dbc6a9638d2310652996040",
+        "c6c9854d34d2b62ff21e95ff76a9b309af54046171df9739a55e6f82c89ce9cb",
     ),
     (
         "xtask/src/public_artifacts.rs",
@@ -381,7 +381,7 @@ const NATIVE_HTTP_RECEIPT_SOURCE_REPAIRS: &[(&str, &str)] = &[
     ),
     (
         "crates/vibelang-http/src/lib.rs",
-        "fcc8fe54a53a658ced9cd99ce8b899ee987fdbceee211366277ad15d0169d3a2",
+        "9cceaa04ab50a0e1437533d92e56635f19e67034dc94abf5c6bc4f9f3d3b341d",
     ),
     (
         "crates/vibelang-http/src/melody_application_integration_tests.rs",
@@ -393,7 +393,7 @@ const NATIVE_HTTP_RECEIPT_SOURCE_REPAIRS: &[(&str, &str)] = &[
     ),
     (
         "crates/vibelang-http/src/named_schema_tests.rs",
-        "a95b66ec2e97a89f99f5072678bad91194c9c58dc838f4919b61aeba112a75e6",
+        "ba18ef401b90154c26abc4ab03fe0f9f19894b10a681a6a883c2feddf637365e",
     ),
     (
         "crates/vibelang-http/src/param_duration_tests.rs",
@@ -414,6 +414,10 @@ const NATIVE_HTTP_RECEIPT_SOURCE_REPAIRS: &[(&str, &str)] = &[
     (
         "vscode-extension/src/api/runtimeManager.ts",
         "82ebecccc33d8be06d6721ebd9e12b24ff3f2b7b1704c5b70649e9a4b6a0e24c",
+    ),
+    (
+        "crates/vibelang-http/src/routes/transport.rs",
+        "ba18a28933385fdb271c06d063261246b6db309b17d50e75948c7429f9fd448e",
     ),
 ];
 
@@ -6781,6 +6785,7 @@ mod native_compatibility_tests {
                 "crates/vibelang-http/src/routes/eval.rs",
                 "crates/vibelang-http/src/routes/fade_identity_integration_tests.rs",
                 "crates/vibelang-http/src/routes/patterns.rs",
+                "crates/vibelang-http/src/routes/transport.rs",
                 "crates/vibelang-http/src/ui_contract_tests.rs",
                 "crates/vibelang-lsp/src/data/ugen_manifests/buffers.json",
                 "crates/vibelang-lsp/src/data/ugen_manifests/info.json",
@@ -7197,6 +7202,79 @@ mod native_compatibility_tests {
         prepare_ugen_projections(&directory, false).unwrap();
         let authority = native_authority(&directory).unwrap();
         let historical = reviewed_native_authority(&directory).unwrap();
+        let named_schema_previous = [
+            (
+                "crates/vibelang-http/src/lib.rs",
+                concat!(
+                    "fcc8fe54a53a658ced9cd99ce8b899ee",
+                    "987fdbceee211366277ad15d0169d3a2"
+                ),
+            ),
+            (
+                "crates/vibelang-http/src/named_schema_tests.rs",
+                concat!(
+                    "a95b66ec2e97a89f99f5072678bad911",
+                    "94c9c58dc838f4919b61aeba112a75e6"
+                ),
+            ),
+            (
+                "crates/vibelang-http/src/routes/transport.rs",
+                concat!(
+                    "28deba2c197cb084ca222a9cc3298c07",
+                    "a8283f8da3b7505ff06533288f415f9b"
+                ),
+            ),
+            (
+                "xtask/src/public_api.rs",
+                concat!(
+                    "49149756622d7b975af10800160b7443",
+                    "86624fd00dbc6a9638d2310652996040"
+                ),
+            ),
+        ];
+        let mut named_schema_inventory = authority.source_files.clone();
+        for (path, digest) in named_schema_previous {
+            assert_ne!(authority.source_files[path], digest, "{path}");
+            let mut stale = native_authority(&directory).unwrap();
+            stale.source_files.insert(path.into(), digest.into());
+            assert!(authenticate_source(&directory, &stale)
+                .unwrap_err()
+                .contains(path));
+            named_schema_inventory.insert(path.into(), digest.into());
+            let file = directory.join(path);
+            let bytes = fs::read(&file).unwrap();
+            let mut changed = bytes.clone();
+            changed.extend_from_slice(b"\n// unreviewed named schema source drift\n");
+            fs::write(&file, changed).unwrap();
+            assert!(authenticate_source(&directory, &authority)
+                .unwrap_err()
+                .contains(path));
+            fs::write(file, bytes).unwrap();
+        }
+        authenticate_source(&directory, &authority).unwrap();
+        let mut named_schema_receipt = current_provenance(
+            &directory,
+            CURRENT_MANIFEST_PATH,
+            b"named schema source identity",
+        )
+        .unwrap();
+        validate_current_receipt(
+            &directory,
+            CURRENT_MANIFEST_PATH,
+            b"named schema source identity",
+            &serde_json::to_vec(&named_schema_receipt).unwrap(),
+        )
+        .unwrap();
+        named_schema_receipt.source_inventory_sha256 =
+            vibelang_api_manifest::canonical::canonical_sha256_hex(&named_schema_inventory)
+                .unwrap();
+        assert!(validate_current_receipt(
+            &directory,
+            CURRENT_MANIFEST_PATH,
+            b"named schema source identity",
+            &serde_json::to_vec(&named_schema_receipt).unwrap(),
+        )
+        .is_err());
         let previous = [
             (
                 "crates/vibelang-core/src/runtime.rs",
