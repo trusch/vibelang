@@ -1069,6 +1069,192 @@ fn expected_revision_and_cancellation_races_have_one_coherent_winner() {
 }
 
 #[test]
+fn pending_order_and_queue_positions_survive_retained_terminal_history() {
+    let ledger = MutationLedger::new(LedgerConfig::default()).unwrap();
+    for offset in 0..64 {
+        apply_one(&ledger, None, offset * 5);
+    }
+    let mut receipts = Vec::new();
+    for index in 0..3 {
+        let receipt = new_receipt(
+            ledger
+                .submit(
+                    submission(None, None, json!({"index": index}), json!({"index": index})),
+                    now(400),
+                )
+                .unwrap(),
+        );
+        let accepted = ledger.accept(receipt.attempt_id, None, now(400)).unwrap();
+        assert_eq!(
+            accepted.state,
+            ReceiptState::Accepted {
+                queue_position: Some(index),
+            }
+        );
+        receipts.push(accepted);
+    }
+    let [first, second, third] = receipts.as_slice() else {
+        unreachable!();
+    };
+    assert!(matches!(
+        ledger.begin_planning(third.attempt_id, vec![planned("third")], now(401)),
+        Err(LedgerError::RevisionOrder(error)) if error.contains(&first.revision.unwrap().to_string())
+    ));
+    assert!(matches!(
+        ledger.cancel(first.attempt_id, now(402)),
+        CancelResult::Receipt(_)
+    ));
+    assert!(matches!(
+        ledger.begin_planning(third.attempt_id, vec![planned("third")], now(403)),
+        Err(LedgerError::RevisionOrder(error)) if error.contains(&second.revision.unwrap().to_string())
+    ));
+    ledger
+        .begin_planning(second.attempt_id, vec![planned("second")], now(404))
+        .unwrap();
+    assert!(matches!(
+        ledger.cancel(second.attempt_id, now(405)),
+        CancelResult::Rejected(MutationError { code, .. }) if code == "too_late_to_cancel"
+    ));
+    assert!(ledger
+        .begin_planning(third.attempt_id, vec![planned("third")], now(405))
+        .is_err());
+    let confirmed = ledger.status(now(405)).last_confirmed_revision;
+    ledger
+        .transition(
+            second.attempt_id,
+            ReceiptState::Terminal(TerminalOutcome::Rejected(Rejected {
+                phase: FailurePhase::Planning,
+                code: "fixture_rejected".into(),
+                message: "fixture rejected".into(),
+                rollback: RollbackState::NotNeeded,
+                preserved_revision: confirmed,
+            })),
+            now(406),
+        )
+        .unwrap();
+    ledger
+        .begin_planning(third.attempt_id, vec![planned("third")], now(407))
+        .unwrap();
+    let pending = ledger.status(now(407)).pending;
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].attempt_id, third.attempt_id);
+    assert_eq!(pending[0].state, ReceiptState::Planning);
+    assert!(ledger
+        .receipt(first.attempt_id)
+        .unwrap()
+        .state
+        .is_terminal());
+    assert!(ledger
+        .receipt(second.attempt_id)
+        .unwrap()
+        .state
+        .is_terminal());
+}
+
+#[test]
+fn retained_event_cursors_return_exact_ordered_suffixes_and_expiration_gaps() {
+    let ledger = MutationLedger::new(LedgerConfig {
+        minimum_event_count: 4,
+        minimum_event_age: Duration::from_secs(100),
+        idempotency_capacity: 4,
+    })
+    .unwrap();
+    let epoch = ledger.runtime_epoch();
+    for index in 0..8 {
+        let receipt = new_receipt(
+            ledger
+                .submit(
+                    submission(None, None, json!({"index": index}), json!({"index": index})),
+                    now(index),
+                )
+                .unwrap(),
+        );
+        ledger.cancel(receipt.attempt_id, now(index));
+    }
+    let EventQueryResult::Events { events } = ledger.events_after(epoch, None, now(8)) else {
+        panic!("all recent events must remain readable");
+    };
+    assert_eq!(events.len(), 16);
+    for (index, event) in events.iter().enumerate() {
+        assert_eq!(
+            ledger.events_after(epoch, Some(event.event_sequence), now(8)),
+            EventQueryResult::Events {
+                events: events[index + 1..].to_vec(),
+            }
+        );
+    }
+    ledger.prune(now(200)).unwrap();
+    let retained = events[12..].to_vec();
+    assert_eq!(
+        ledger.events_after(epoch, Some(events[11].event_sequence), now(200)),
+        EventQueryResult::Events { events: retained }
+    );
+    assert!(matches!(
+        ledger.events_after(epoch, Some(events[10].event_sequence), now(200)),
+        EventQueryResult::ResetRequired {
+            reason: ResetReason::RetentionExpired,
+            ..
+        }
+    ));
+    assert_eq!(
+        ledger.events_after(epoch, Some(events[15].event_sequence), now(200)),
+        EventQueryResult::Events { events: Vec::new() }
+    );
+}
+
+#[test]
+fn pruning_protects_pending_events_until_the_attempt_finishes() {
+    let ledger = MutationLedger::new(LedgerConfig {
+        minimum_event_count: 2,
+        minimum_event_age: Duration::ZERO,
+        idempotency_capacity: 4,
+    })
+    .unwrap();
+    let pending = new_receipt(
+        ledger
+            .submit(submission(None, None, json!({}), json!({})), now(0))
+            .unwrap(),
+    );
+    for index in 1..5 {
+        let receipt = new_receipt(
+            ledger
+                .submit(
+                    submission(None, None, json!({"index": index}), json!({"index": index})),
+                    now(index),
+                )
+                .unwrap(),
+        );
+        ledger.cancel(receipt.attempt_id, now(index));
+    }
+    ledger.prune(now(10)).unwrap();
+    assert_eq!(ledger.receipt(pending.attempt_id).unwrap(), pending);
+    assert!(matches!(
+        ledger.events_after(pending.runtime_epoch, None, now(10)),
+        EventQueryResult::Events { events } if events.first().unwrap().receipt == pending
+    ));
+    ledger.cancel(pending.attempt_id, now(11));
+    ledger.prune(now(12)).unwrap();
+    assert!(ledger
+        .receipt(pending.attempt_id)
+        .unwrap()
+        .state
+        .is_terminal());
+    for index in 13..15 {
+        let receipt = new_receipt(
+            ledger
+                .submit(submission(None, None, json!({}), json!({})), now(index))
+                .unwrap(),
+        );
+        ledger.cancel(receipt.attempt_id, now(index));
+    }
+    ledger.prune(now(16)).unwrap();
+    assert!(matches!(
+        ledger.receipt(pending.attempt_id),
+        Err(LedgerError::ReceiptNotFound)
+    ));
+}
+
+#[test]
 fn retention_tombstones_gaps_epoch_reset_and_restart_are_explicit() {
     let ledger = MutationLedger::new(LedgerConfig {
         minimum_event_count: 2,

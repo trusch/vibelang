@@ -40,6 +40,23 @@ async fn barrier_error(runtime: &mut GroupRuntime) -> String {
 
 async fn scenario(name: &str) {
     let (mut runtime, app) = group_control_tests::fixture(false).await;
+    // Each client exchange also observes two nine-route snapshots. Keep that
+    // instrumentation out of the real client's unchanged 600/minute budget.
+    let mut observation_state = crate::test_support::app_state_for_runtime(
+        &runtime,
+        None,
+        crate::HttpSecurityMode::loopback_local(),
+    );
+    std::sync::Arc::get_mut(&mut observation_state)
+        .unwrap()
+        .security = std::sync::Arc::new(
+        crate::HttpSecurityPolicy::new(crate::HttpServerOptions {
+            rate_limit_per_minute: 20 * crate::HttpServerOptions::default().rate_limit_per_minute,
+            ..crate::HttpServerOptions::default()
+        })
+        .unwrap(),
+    );
+    let observation_app = crate::create_router(observation_state);
     runtime
         .send(
             SynthDefMessage::Load {
@@ -126,7 +143,7 @@ async fn scenario(name: &str) {
     runtime.tick().await;
     runtime.backend().clear();
     runtime.backend().inner.triggers.lock().unwrap().clear();
-    let before = snapshot(&app).await;
+    let before = snapshot(&observation_app).await;
     let shared = runtime.state().clone();
     let backend = runtime.backend().clone();
     if name == "extension-preview-late" {
@@ -187,7 +204,7 @@ async fn scenario(name: &str) {
                             }
                         }
                     }
-                    let pre_request = snapshot(&app).await;
+                    let pre_request = snapshot(&observation_app).await;
                     let prior_effects = backend.effects();
                     let prior_triggers = backend.inner.triggers.lock().unwrap().clone();
                     let mut request = Request::builder().method(method).uri(path);
@@ -203,7 +220,7 @@ async fn scenario(name: &str) {
                         .map(|v| v.to_str().unwrap()).unwrap_or("").to_owned();
                     let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
                     let decoded: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-                    assert_eq!(snapshot(&app).await, pre_request, "HTTP receipt does not process core");
+                    assert_eq!(snapshot(&observation_app).await, pre_request, "HTTP receipt does not process core");
                     assert_eq!(backend.effects(), prior_effects);
                     assert_eq!(*backend.inner.triggers.lock().unwrap(), prior_triggers);
                     let admitted = if status == 202 {
@@ -242,7 +259,7 @@ async fn scenario(name: &str) {
                         assert_eq!(group_control_tests::fill_free_slots(runtime), capacity,
                             "rejected public caller must enqueue nothing");
                         runtime.tick().await;
-                        assert_eq!(snapshot(&app).await, pre_request);
+                        assert_eq!(snapshot(&observation_app).await, pre_request);
                         assert_eq!(backend.effects(), prior_effects);
                         assert_eq!(*backend.inner.triggers.lock().unwrap(), prior_triggers);
                     }
@@ -344,7 +361,7 @@ async fn scenario(name: &str) {
                 | "extension-preview-invalid"
         )
     {
-        assert_eq!(snapshot(&app).await, before);
+        assert_eq!(snapshot(&observation_app).await, before);
         assert!(backend.effects().is_empty());
         assert!(backend.inner.triggers.lock().unwrap().is_empty());
     }

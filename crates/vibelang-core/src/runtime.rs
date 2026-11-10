@@ -7390,8 +7390,8 @@ fn mutation_is_fenced(
     ledger: &MutationLedger,
     policy: &parking_lot::Mutex<MutationPolicy>,
 ) -> bool {
-    let status = ledger.status(SystemTime::now());
-    let fenced = match status.live_state {
+    let live_state = ledger.live_state();
+    let fenced = match live_state {
         LiveState::Partial { fenced, .. }
         | LiveState::PreAdmissionPartial { fenced, .. }
         | LiveState::Unknown { fenced, .. } => fenced,
@@ -7405,7 +7405,7 @@ fn mutation_is_fenced(
         let Ok(receipt) = ledger.receipt(attempt_id) else {
             return true;
         };
-        match status.live_state {
+        match live_state {
             LiveState::Partial { revision, fenced } => {
                 !fenced || receipt.revision != Some(revision)
             }

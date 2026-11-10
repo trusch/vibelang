@@ -129,7 +129,7 @@ struct LedgerInner {
     last_rejected_revision: Option<RevisionId>,
     live_state: LiveState,
     receipts: BTreeMap<AttemptId, ReceiptRecord>,
-    revisions: BTreeMap<RevisionId, AttemptId>,
+    pending_revisions: BTreeMap<RevisionId, AttemptId>,
     events: VecDeque<StoredEvent>,
     idempotency: HashMap<IdempotencyKeyFingerprint, IdempotencyRecord>,
     tombstones: HashMap<IdempotencyKeyFingerprint, IdempotencyTombstone>,
@@ -390,16 +390,7 @@ impl MutationLedger {
                 )?;
             }
         }
-        let queue_position = u32::try_from(
-            inner
-                .receipts
-                .values()
-                .filter(|record| {
-                    record.receipt.revision.is_some() && !record.receipt.state.is_terminal()
-                })
-                .count(),
-        )
-        .ok();
+        let queue_position = u32::try_from(inner.pending_revisions.len()).ok();
         let record = inner
             .receipts
             .get_mut(&attempt_id)
@@ -407,7 +398,7 @@ impl MutationLedger {
         record.receipt.previous_confirmed_revision = confirmed_revision;
         record.receipt.revision = Some(revision);
         record.receipt.request.operation_digest = operation_digest;
-        inner.revisions.insert(revision, attempt_id);
+        inner.pending_revisions.insert(revision, attempt_id);
         inner.accepted_through = Some(revision);
         inner.transition(attempt_id, ReceiptState::Accepted { queue_position }, now)
     }
@@ -450,15 +441,10 @@ impl MutationLedger {
         }
         if require_previous_terminal {
             if let Some(blocking) = inner
-                .revisions
+                .pending_revisions
                 .range(..revision)
-                .find_map(|(revision, id)| {
-                    inner
-                        .receipts
-                        .get(id)
-                        .filter(|record| !record.receipt.state.is_terminal())
-                        .map(|_| *revision)
-                })
+                .next()
+                .map(|(revision, _)| *revision)
             {
                 return Err(LedgerError::RevisionOrder(format!(
                     "revision {revision} is blocked by non-terminal revision {blocking}"
@@ -597,6 +583,10 @@ impl MutationLedger {
         self.inner.lock().status(now)
     }
 
+    pub(crate) fn live_state(&self) -> LiveState {
+        self.inner.lock().live_state.clone()
+    }
+
     #[must_use]
     pub fn capabilities(&self) -> MutationCapabilities {
         self.inner.lock().capabilities()
@@ -643,7 +633,7 @@ impl LedgerInner {
             last_rejected_revision: None,
             live_state: LiveState::Clean,
             receipts: BTreeMap::new(),
-            revisions: BTreeMap::new(),
+            pending_revisions: BTreeMap::new(),
             events: VecDeque::new(),
             idempotency: HashMap::new(),
             tombstones: HashMap::new(),
@@ -662,7 +652,7 @@ impl LedgerInner {
         self.last_rejected_revision = None;
         self.live_state = LiveState::Clean;
         self.receipts.clear();
-        self.revisions.clear();
+        self.pending_revisions.clear();
         self.events.clear();
         self.idempotency.clear();
         self.tombstones.clear();
@@ -859,6 +849,9 @@ impl LedgerInner {
         }
         if receipt.state.is_terminal() {
             receipt.timestamps.terminal_at = Some(timestamp);
+            if let Some(revision) = receipt.revision {
+                self.pending_revisions.remove(&revision);
+            }
         }
 
         if let ReceiptState::Terminal(outcome) = &receipt.state {
@@ -1090,17 +1083,20 @@ impl LedgerInner {
                 };
             }
         }
+        let start = self.events.partition_point(|event| {
+            after.is_some_and(|after| event.event.event_sequence <= after)
+        });
         EventQueryResult::Events {
             events: self
                 .events
-                .iter()
-                .filter(|event| after.is_none_or(|after| event.event.event_sequence > after))
+                .range(start..)
                 .map(|event| event.event.clone())
                 .collect(),
         }
     }
 
     fn prune(&mut self, now: SystemTime) -> Result<(), LedgerError> {
+        let retained_count = self.events.len();
         while self.events.len() > self.config.minimum_event_count {
             let Some(front) = self.events.front() else {
                 break;
@@ -1122,6 +1118,11 @@ impl LedgerInner {
             self.events.pop_front();
         }
 
+        // A receipt's last transition stays retained until its event is evicted.
+        if self.events.len() == retained_count {
+            return Ok(());
+        }
+
         let first_retained = self.events.front().map(|event| event.event.event_sequence);
         let expired_attempts = self
             .receipts
@@ -1137,7 +1138,7 @@ impl LedgerInner {
                 continue;
             };
             if let Some(revision) = record.receipt.revision {
-                self.revisions.remove(&revision);
+                self.pending_revisions.remove(&revision);
             }
             if let Some(key) = record.idempotency_key {
                 if let Some(idempotency) = self.idempotency.remove(&key) {

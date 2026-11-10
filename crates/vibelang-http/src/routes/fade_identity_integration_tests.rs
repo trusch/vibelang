@@ -390,7 +390,11 @@ async fn request(app: &Router, method: &str, path: &str, body: &str, media: Opti
         .await
         .unwrap();
     let status = response.status();
-    let headers = json!({ "content-type": response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("") });
+    let headers = json!(response
+        .headers()
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.to_str().unwrap()))
+        .collect::<std::collections::BTreeMap<_, _>>());
     let body = String::from_utf8(
         to_bytes(response.into_body(), 1024 * 1024)
             .await
