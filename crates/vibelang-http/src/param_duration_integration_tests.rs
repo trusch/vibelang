@@ -262,6 +262,7 @@ async fn apply_pattern(
 #[tokio::test]
 async fn exported_client_errors_and_immediate_receipts_precede_real_node_updates() {
     let (mut runtime, app, capacity) = fixture().await;
+    let observation_app = super::named_schema_tests::snapshot_observer(&runtime);
     let (link, nodes, effect) = {
         let state = runtime.state().read().await;
         (
@@ -320,7 +321,7 @@ async fn exported_client_errors_and_immediate_receipts_precede_real_node_updates
                     let method = wire["method"].as_str().unwrap();
                     let path = wire["path"].as_str().unwrap();
                     let body = wire["body"].as_str().unwrap();
-                    let before = snapshot(&app).await;
+                    let before = snapshot(&observation_app).await;
                     let calls = runtime.backend().calls();
                     let response = request(&app, method, path, body).await;
                     let headers = response.headers().clone();
@@ -331,7 +332,7 @@ async fn exported_client_errors_and_immediate_receipts_precede_real_node_updates
                         headers,
                         body: json_body(&actual_body),
                     };
-                    assert_eq!(snapshot(&app).await, before);
+                    assert_eq!(snapshot(&observation_app).await, before);
                     assert_eq!(runtime.backend().calls(), calls);
                     if method == "PUT" {
                         assert!([GROUP, VOICE, EFFECT].contains(&path));
@@ -347,7 +348,7 @@ async fn exported_client_errors_and_immediate_receipts_precede_real_node_updates
                                 transcript.push(json!({"method": if path == GROUP {"setGroupParam"} else if path == VOICE {"setVoiceParam"} else {"setEffectParam"}, "path":path,"error":format!("HTTP {status}: {actual_body}")}));
                                 assert_eq!(fill(&runtime), capacity);
                                 runtime.tick().await;
-                                assert_eq!(snapshot(&app).await, before);
+                                assert_eq!(snapshot(&observation_app).await, before);
                                 assert!(runtime.backend().calls().is_empty());
                             }
                             _ => {
@@ -394,10 +395,10 @@ async fn exported_client_errors_and_immediate_receipts_precede_real_node_updates
                         }
                         "local-rejection" => {
                             assert!(pending.is_none());
-                            let before = snapshot(&app).await;
+                            let before = snapshot(&observation_app).await;
                             assert_eq!(fill(&runtime), capacity);
                             runtime.tick().await;
-                            assert_eq!(snapshot(&app).await, before);
+                            assert_eq!(snapshot(&observation_app).await, before);
                             assert!(runtime.backend().calls().is_empty());
                         }
                         phase => panic!("unknown caller checkpoint {phase}"),

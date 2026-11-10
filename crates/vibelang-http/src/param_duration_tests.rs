@@ -315,7 +315,8 @@ async fn positive_duration_rejects_every_actual_consumer_before_enqueue_or_mutat
 #[tokio::test]
 async fn invalid_duration_and_named_body_errors_remain_effectless_for_all_consumers() {
     let (mut runtime, app, capacity) = fixture().await;
-    let before = snapshot(&app).await;
+    let observation_app = super::named_schema_tests::snapshot_observer(&runtime);
+    let before = snapshot(&observation_app).await;
     for (path, _) in setters() {
         for (body, status) in [
             (
@@ -367,7 +368,7 @@ async fn invalid_duration_and_named_body_errors_remain_effectless_for_all_consum
             if body.contains("-1.5") {
                 assert_eq!(reply.body["error"], "bad_request");
             }
-            unchanged(&mut runtime, &app, capacity, &before).await;
+            unchanged(&mut runtime, &observation_app, capacity, &before).await;
         }
         let reply = send_with_type(
             &app,
@@ -378,7 +379,7 @@ async fn invalid_duration_and_named_body_errors_remain_effectless_for_all_consum
         )
         .await;
         assert_eq!(reply.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
-        unchanged(&mut runtime, &app, capacity, &before).await;
+        unchanged(&mut runtime, &observation_app, capacity, &before).await;
     }
 }
 

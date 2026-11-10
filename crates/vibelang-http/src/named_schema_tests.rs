@@ -30,6 +30,45 @@ fn app(runtime: &TestRuntime, eval_tx: Option<super::EvalSender>) -> Router {
     ))
 }
 
+pub(super) fn snapshot_observer<B: vibelang_core::Backend>(runtime: &Runtime<B>) -> Router {
+    // Repeated nine-route observations must not consume the client request budget.
+    let mut state = crate::test_support::app_state_for_runtime(
+        runtime,
+        None,
+        crate::HttpSecurityMode::loopback_local(),
+    );
+    std::sync::Arc::get_mut(&mut state).unwrap().security = std::sync::Arc::new(
+        crate::HttpSecurityPolicy::new(crate::HttpServerOptions {
+            rate_limit_per_minute: 20 * crate::HttpServerOptions::default().rate_limit_per_minute,
+            ..crate::HttpServerOptions::default()
+        })
+        .unwrap(),
+    );
+    create_router(state)
+}
+
+#[tokio::test]
+async fn snapshot_observer_preserves_default_client_rate_limit() {
+    let (runtime, client) = fixture().await;
+    let observer = snapshot_observer(&runtime);
+    let before = snapshot(&observer).await;
+    for _ in 0..67 {
+        assert_eq!(snapshot(&observer).await, before);
+    }
+    let limit = crate::HttpServerOptions::default().rate_limit_per_minute;
+    assert_eq!(limit, 600);
+    for _ in 0..limit {
+        assert_eq!(
+            send(&client, "GET", "/transport", "").await.status,
+            StatusCode::OK
+        );
+    }
+    let rejected = send(&client, "GET", "/transport", "").await;
+    assert_eq!(rejected.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(rejected.body["error"], "rate_limit_exceeded");
+    assert_eq!(snapshot(&observer).await, before);
+}
+
 pub(super) async fn fixture() -> (TestRuntime, Router) {
     let (mut runtime, _, _) = edit_tests::fixture().await;
     runtime
