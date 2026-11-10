@@ -281,7 +281,7 @@ const NATIVE_AUTHORITY_SHA256: &str =
 const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
     (
         "xtask/src/public_api.rs",
-        "8bc1888bfc26ac7d7f628c7e6835ffedb36659c84ff6070f2a02c1d523feb3b3",
+        "49149756622d7b975af10800160b744386624fd00dbc6a9638d2310652996040",
     ),
     (
         "xtask/src/public_artifacts.rs",
@@ -385,7 +385,7 @@ const NATIVE_HTTP_RECEIPT_SOURCE_REPAIRS: &[(&str, &str)] = &[
     ),
     (
         "crates/vibelang-http/src/melody_application_integration_tests.rs",
-        "c270b55edcf8100f38b20f6cbff3aed16ee944b957be5de549962db910c05cd0",
+        "46c81dd9e93be07736c21bf25127b1732e9337be4c1d6cf1902a452264622149",
     ),
     (
         "crates/vibelang-http/src/melody_fade_tests.rs",
@@ -7113,59 +7113,81 @@ mod native_compatibility_tests {
         prepare_ugen_projections(&directory, false).unwrap();
         let authority = native_authority(&directory).unwrap();
         let previous = [
-            (
-                "crates/vibelang-http/src/melody_application_integration_tests.rs",
-                concat!(
-                    "c026e7ab440c1bc066fd2333c91c589c",
-                    "7b8bbebf5cfe7d0880a91c0c771282af"
+            [
+                (
+                    "crates/vibelang-http/src/melody_application_integration_tests.rs",
+                    concat!(
+                        "c026e7ab440c1bc066fd2333c91c589c",
+                        "7b8bbebf5cfe7d0880a91c0c771282af"
+                    ),
                 ),
-            ),
-            (
-                "xtask/src/public_api.rs",
-                concat!(
-                    "edff727c2d256b97364a40323923b73c",
-                    "2f530753f850b4446128e778e5ab886f"
+                (
+                    "xtask/src/public_api.rs",
+                    concat!(
+                        "edff727c2d256b97364a40323923b73c",
+                        "2f530753f850b4446128e778e5ab886f"
+                    ),
                 ),
-            ),
+            ],
+            [
+                (
+                    "crates/vibelang-http/src/melody_application_integration_tests.rs",
+                    concat!(
+                        "c270b55edcf8100f38b20f6cbff3aed",
+                        "16ee944b957be5de549962db910c05cd0"
+                    ),
+                ),
+                (
+                    "xtask/src/public_api.rs",
+                    concat!(
+                        "8bc1888bfc26ac7d7f628c7e6835ffe",
+                        "db36659c84ff6070f2a02c1d523feb3b3"
+                    ),
+                ),
+            ],
         ];
-        let mut previous_inventory = authority.source_files.clone();
-        for (path, digest) in previous {
-            assert_ne!(authority.source_files[path], digest, "{path}");
-            let mut stale = native_authority(&directory).unwrap();
-            stale.source_files.insert(path.into(), digest.into());
-            assert!(authenticate_source(&directory, &stale)
-                .unwrap_err()
-                .contains(path));
-            previous_inventory.insert(path.into(), digest.into());
-            let file = directory.join(path);
-            let bytes = fs::read(&file).unwrap();
-            let mut changed = bytes.clone();
-            changed.extend_from_slice(b"\n// unreviewed melody application fixture drift\n");
-            fs::write(&file, changed).unwrap();
-            assert!(authenticate_source(&directory, &authority)
-                .unwrap_err()
-                .contains(path));
-            fs::write(&file, bytes).unwrap();
+        for previous in previous {
+            let mut previous_inventory = authority.source_files.clone();
+            for (path, digest) in previous {
+                assert_ne!(authority.source_files[path], digest, "{path}");
+                let mut stale = native_authority(&directory).unwrap();
+                stale.source_files.insert(path.into(), digest.into());
+                assert!(authenticate_source(&directory, &stale)
+                    .unwrap_err()
+                    .contains(path));
+                previous_inventory.insert(path.into(), digest.into());
+                let file = directory.join(path);
+                let bytes = fs::read(&file).unwrap();
+                let mut changed = bytes.clone();
+                changed.extend_from_slice(b"\n// unreviewed melody application fixture drift\n");
+                fs::write(&file, changed).unwrap();
+                assert!(authenticate_source(&directory, &authority)
+                    .unwrap_err()
+                    .contains(path));
+                fs::write(&file, bytes).unwrap();
+            }
+            authenticate_source(&directory, &authority).unwrap();
+            let content = b"native melody application fixture source identity";
+            let mut receipt =
+                current_provenance(&directory, CURRENT_MANIFEST_PATH, content).unwrap();
+            validate_current_receipt(
+                &directory,
+                CURRENT_MANIFEST_PATH,
+                content,
+                &serde_json::to_vec(&receipt).unwrap(),
+            )
+            .unwrap();
+            receipt.source_inventory_sha256 =
+                vibelang_api_manifest::canonical::canonical_sha256_hex(&previous_inventory)
+                    .unwrap();
+            assert!(validate_current_receipt(
+                &directory,
+                CURRENT_MANIFEST_PATH,
+                content,
+                &serde_json::to_vec(&receipt).unwrap()
+            )
+            .is_err());
         }
-        authenticate_source(&directory, &authority).unwrap();
-        let content = b"native melody application fixture source identity";
-        let mut receipt = current_provenance(&directory, CURRENT_MANIFEST_PATH, content).unwrap();
-        validate_current_receipt(
-            &directory,
-            CURRENT_MANIFEST_PATH,
-            content,
-            &serde_json::to_vec(&receipt).unwrap(),
-        )
-        .unwrap();
-        receipt.source_inventory_sha256 =
-            vibelang_api_manifest::canonical::canonical_sha256_hex(&previous_inventory).unwrap();
-        assert!(validate_current_receipt(
-            &directory,
-            CURRENT_MANIFEST_PATH,
-            content,
-            &serde_json::to_vec(&receipt).unwrap()
-        )
-        .is_err());
         fs::remove_dir_all(directory).unwrap();
     }
 

@@ -440,14 +440,14 @@ async fn processed(
     assert_eq!(
         admitted[0].request.kind,
         MutationKind::Command {
-            domain: vibelang_core::MessageDomain::Melody,
+            domain: vibelang_core::mutation::MessageDomain::Melody,
             operation: "applyandnotify".into(),
         }
     );
     assert_eq!(
         admitted[1].request.kind,
         MutationKind::Command {
-            domain: vibelang_core::MessageDomain::Sync,
+            domain: vibelang_core::mutation::MessageDomain::Sync,
             operation: "syncandnotify".into(),
         }
     );
