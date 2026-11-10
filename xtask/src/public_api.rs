@@ -281,11 +281,11 @@ const NATIVE_AUTHORITY_SHA256: &str =
 const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
     (
         "xtask/src/public_api.rs",
-        "6818490f5d8d8eff2a517513824bc1cf674da00ef44f400e9f0e1f0a28a7d221",
+        "1b031b5bd2d7255464527f0be7bcd88f981a7c9e2679b5c3ff80f39fa76d8608",
     ),
     (
         "xtask/src/public_artifacts.rs",
-        "3c94baf4c2569e76a9728307863c4a425ca91e3688f7a4194f1d1f47af269979",
+        "36911427964496a19607585f8b04d9eb7c4714f7eafcd4a559c9cecf755f8a6d",
     ),
 ];
 

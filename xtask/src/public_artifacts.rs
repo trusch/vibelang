@@ -1694,6 +1694,8 @@ fn mask_protocol_operation_literals(source: &str) -> String {
     // Recognize only operation: 'value' (and literal-type unions). Never mask
     // a whole declaration/file: adjacent API names and completion rows still count.
     let mut operation_key = false;
+    let mut operation_member = false;
+    let mut comparison = false;
     let mut expect_value = false;
     let mut after_value = false;
     let mut index = 0;
@@ -1750,6 +1752,8 @@ fn mask_protocol_operation_literals(source: &str) -> String {
                 metadata[start..index].fill(b' ');
             }
             operation_key = byte != b'`' && value == "operation";
+            operation_member = false;
+            comparison = false;
             expect_value = false;
             after_value = protocol_literal;
         } else if byte.is_ascii_alphabetic() || byte == b'_' {
@@ -1760,16 +1764,108 @@ fn mask_protocol_operation_literals(source: &str) -> String {
                 index += 1;
             }
             operation_key = &source[start..index] == "operation";
+            operation_member = operation_key && source[..start].trim_end().ends_with('.');
+            comparison = false;
+            expect_value = false;
+            after_value = false;
+        } else if operation_member
+            && ["===", "!==", "==", "!="]
+                .iter()
+                .any(|op| source[index..].starts_with(op))
+        {
+            let operator = ["===", "!==", "==", "!="]
+                .into_iter()
+                .find(|op| source[index..].starts_with(op))
+                .unwrap();
+            index += operator.len();
+            expect_value = true;
+            comparison = true;
+            operation_key = false;
+            operation_member = false;
+        } else if comparison && expect_value && byte == b'(' {
+            if let Ok(end) = javascript_call_end(source, index) {
+                mask_protocol_comparison_value(&source[index + 1..end], index + 1, &mut metadata);
+                index = end + 1;
+            } else {
+                index += 1;
+            }
+            comparison = false;
             expect_value = false;
             after_value = false;
         } else {
             expect_value = (byte == b':' && operation_key) || (byte == b'|' && after_value);
+            comparison = false;
+            operation_member = false;
             operation_key = false;
             after_value = false;
             index += source[index..].chars().next().unwrap().len_utf8();
         }
     }
     String::from_utf8(metadata).unwrap()
+}
+
+fn mask_protocol_comparison_value(source: &str, offset: usize, metadata: &mut [u8]) {
+    let value = source.trim();
+    let offset = offset + source.len() - source.trim_start().len();
+    if let Some(literal) = javascript_string_literal(value) {
+        if !literal.is_empty()
+            && literal
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'_')
+        {
+            metadata[offset..offset + value.len()].fill(b' ');
+        }
+        return;
+    }
+    if value.starts_with('(') && javascript_call_end(value, 0).ok() == Some(value.len() - 1) {
+        mask_protocol_comparison_value(&value[1..value.len() - 1], offset + 1, metadata);
+        return;
+    }
+    let bytes = value.as_bytes();
+    let mut quote = None;
+    let mut escaped = false;
+    let mut depth = 0usize;
+    let mut question = None;
+    let mut conditional_depth = 0usize;
+    for (index, &byte) in bytes.iter().enumerate() {
+        if let Some(delimiter) = quote {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == delimiter {
+                quote = None;
+            }
+            continue;
+        }
+        match byte {
+            b'\'' | b'"' | b'`' => quote = Some(byte),
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            b'?' if depth == 0 => {
+                question.get_or_insert(index);
+                conditional_depth += 1;
+            }
+            b':' if depth == 0 && conditional_depth > 0 => {
+                conditional_depth -= 1;
+                if conditional_depth == 0 {
+                    let question = question.unwrap();
+                    mask_protocol_comparison_value(
+                        &value[question + 1..index],
+                        offset + question + 1,
+                        metadata,
+                    );
+                    mask_protocol_comparison_value(
+                        &value[index + 1..],
+                        offset + index + 1,
+                        metadata,
+                    );
+                    return;
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 fn contains_member_call(source: &str, name: &str) -> bool {
@@ -2955,6 +3051,44 @@ mod tests {
             for path in ["vscode-extension/src/api/types.ts", "other-consumer.rs"] {
                 validate_editor_source(Path::new(path), source, true).unwrap();
             }
+        }
+    }
+
+    #[test]
+    fn editor_consumer_accepts_operation_comparisons_without_hiding_metadata() {
+        let path = Path::new("arbitrary-consumer.ts");
+        let root = root();
+        let actual =
+            fs::read_to_string(root.join("vscode-extension/src/api/runtimeManager.ts")).unwrap();
+        validate_editor_source(path, &actual, true).unwrap();
+        for comparison in [
+            "ack.operation === 'load_sample'",
+            "ack.operation !== (path === '/voices' ? 'create_voice' : 'load_sample')",
+            "ack.operation != (ready ? ('load_sample') : (voice ? 'create_voice' : 'load_sample'))",
+        ] {
+            validate_editor_source(path, comparison, true).unwrap();
+            for stale in [
+                "const row = { name: 'load_sample' };",
+                "const row = new vscode.CompletionItem('load_sample', kind);",
+                "const row = `operation: 'load_sample'`;",
+            ] {
+                assert!(
+                    validate_editor_source(path, &format!("{comparison}; {stale}"), true)
+                        .unwrap_err()
+                        .contains("stale editor metadata row `load_sample`")
+                );
+            }
+        }
+        for source in [
+            "ack.operation !== ({ name: 'load_sample' })",
+            "ack.label !== (path === '/voices' ? 'create_voice' : 'load_sample')",
+            "ack.operation !== (ready ? { name: 'load_sample' } : 'create_voice')",
+            "ack.operation !== (ready ? 'load_sample()' : 'create_voice')",
+        ] {
+            assert!(
+                validate_editor_source(path, source, true).is_err(),
+                "{source}"
+            );
         }
     }
 
