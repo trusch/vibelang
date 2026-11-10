@@ -342,7 +342,7 @@
   {
     "name": "adsr",
     "description": "Source-backed dsp_rhai method on EnvelopeBuilder registration; availability: available.",
-    "signature": "adsr(_: vibelang_dsp::helpers::EnvelopeBuilder, _: types::dynamic::Dynamic, _: types::dynamic::Dynamic, _: f64, _: types::dynamic::Dynamic) -> vibelang_dsp::helpers::EnvelopeBuilder",
+    "signature": "adsr(_: vibelang_dsp::helpers::EnvelopeBuilder, _: types::dynamic::Dynamic, _: types::dynamic::Dynamic, _: types::dynamic::Dynamic, _: types::dynamic::Dynamic) -> vibelang_dsp::helpers::EnvelopeBuilder",
     "example": "",
     "receiver": "EnvelopeBuilder",
     "lifecycle": {
@@ -402,7 +402,7 @@
   {
     "name": "asr",
     "description": "Source-backed dsp_rhai method on EnvelopeBuilder registration; availability: available.",
-    "signature": "asr(_: vibelang_dsp::helpers::EnvelopeBuilder, _: types::dynamic::Dynamic, _: f64, _: types::dynamic::Dynamic) -> vibelang_dsp::helpers::EnvelopeBuilder",
+    "signature": "asr(_: vibelang_dsp::helpers::EnvelopeBuilder, _: types::dynamic::Dynamic, _: types::dynamic::Dynamic, _: types::dynamic::Dynamic) -> vibelang_dsp::helpers::EnvelopeBuilder",
     "example": "",
     "receiver": "EnvelopeBuilder",
     "lifecycle": {
@@ -1040,9 +1040,49 @@
     }
   },
   {
+    "name": "env_adsr",
+    "description": "Source-backed dsp_rhai registration; availability: available.",
+    "signature": "env_adsr(_: f64, _: f64, _: vibelang_dsp::rhainodes::NodeRef, _: f64) -> vibelang_dsp::helpers::Env",
+    "example": "",
+    "receiver": null,
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "available",
+      "cfg": [],
+      "targets": [],
+      "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
     "name": "env_asr",
     "description": "Source-backed dsp_rhai registration; availability: available.",
     "signature": "env_asr(_: f64, _: f64, _: f64) -> vibelang_dsp::helpers::Env",
+    "example": "",
+    "receiver": null,
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "available",
+      "cfg": [],
+      "targets": [],
+      "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "env_asr",
+    "description": "Source-backed dsp_rhai registration; availability: available.",
+    "signature": "env_asr(_: f64, _: vibelang_dsp::rhainodes::NodeRef, _: f64) -> vibelang_dsp::helpers::Env",
     "example": "",
     "receiver": null,
     "lifecycle": {
@@ -2660,6 +2700,26 @@
     }
   },
   {
+    "name": "sustain",
+    "description": "Source-backed dsp_rhai method on EnvelopeBuilder registration; availability: available.",
+    "signature": "sustain(_: vibelang_dsp::helpers::EnvelopeBuilder, _: types::dynamic::Dynamic) -> vibelang_dsp::helpers::EnvelopeBuilder",
+    "example": "",
+    "receiver": "EnvelopeBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "available",
+      "cfg": [],
+      "targets": [],
+      "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
     "name": "tanh",
     "description": "Source-backed dsp_rhai registration; availability: available.",
     "signature": "tanh(_: vibelang_dsp::rhainodes::NodeRef) -> vibelang_dsp::rhainodes::NodeRef",
@@ -2942,7 +3002,7 @@
   {
     "name": "..",
     "description": "Source-backed rhai registration; availability: available.",
-    "signature": "..(_: f64, _: f64) -> range",
+    "signature": "..(_: f64, _: f64) -> core::result::Result<rhai::types::dynamic::Dynamic,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": null,
     "lifecycle": {
@@ -2962,7 +3022,7 @@
   {
     "name": "..",
     "description": "Source-backed rhai registration; availability: available.",
-    "signature": "..(_: f64, _: i64) -> range",
+    "signature": "..(_: f64, _: i64) -> core::result::Result<rhai::types::dynamic::Dynamic,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": null,
     "lifecycle": {
@@ -2982,7 +3042,7 @@
   {
     "name": "..",
     "description": "Source-backed rhai registration; availability: available.",
-    "signature": "..(_: i64, _: f64) -> range",
+    "signature": "..(_: i64, _: f64) -> core::result::Result<rhai::types::dynamic::Dynamic,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": null,
     "lifecycle": {
@@ -3062,7 +3122,7 @@
   {
     "name": "allocate_buffer",
     "description": "Source-backed rhai registration; availability: available.",
-    "signature": "allocate_buffer(_: string, _: i64, _: i64) -> BufferHandle",
+    "signature": "allocate_buffer(_: string, _: i64, _: i64) -> core::result::Result<vibelang_rhai::api::buffer::BufferHandle,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": null,
     "lifecycle": {
@@ -3141,8 +3201,32 @@
   },
   {
     "name": "apply",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "apply(_: LooperBuilder) -> core::result::Result<vibelang_rhai::api::looper::LooperBuilder,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "named_terminal",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "apply",
     "description": "Source-backed rhai method on Melody registration; availability: available.",
-    "signature": "apply(_: Melody) -> Melody",
+    "signature": "apply(_: Melody) -> core::result::Result<vibelang_rhai::api::melody::Melody,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "Melody",
     "lifecycle": {
@@ -3226,7 +3310,7 @@
   {
     "name": "apply",
     "description": "Source-backed rhai method on Voice registration; availability: available.",
-    "signature": "apply(_: Voice) -> Voice",
+    "signature": "apply(_: Voice) -> core::result::Result<vibelang_rhai::api::voice::Voice,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "Voice",
     "lifecycle": {
@@ -3925,6 +4009,30 @@
   },
   {
     "name": "bars",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "bars(_: LooperBuilder, _: i64) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "bars",
     "description": "Source-backed rhai method on RecordHandle registration; availability: conditional.",
     "signature": "bars(_: RecordHandle, _: f64) -> RecordHandle",
     "example": "",
@@ -4042,7 +4150,7 @@
   {
     "name": "buffer_id",
     "description": "Source-backed rhai method on SampleHandle registration; availability: available.",
-    "signature": "buffer_id(_: &mut SampleHandle) -> i64",
+    "signature": "buffer_id(_: &mut SampleHandle) -> core::result::Result<i64,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "SampleHandle",
     "lifecycle": {
@@ -4082,7 +4190,7 @@
   {
     "name": "bufnum",
     "description": "Source-backed rhai method on SampleHandle registration; availability: available.",
-    "signature": "bufnum(_: &mut SampleHandle) -> i64",
+    "signature": "bufnum(_: &mut SampleHandle) -> core::result::Result<i64,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "SampleHandle",
     "lifecycle": {
@@ -4095,6 +4203,30 @@
       "cfg": [],
       "targets": [],
       "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "button",
+    "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
+    "signature": "button(_: MidiDevice, _: types::dynamic::Dynamic) -> core::result::Result<vibelang_rhai::api::looper::LooperSwitch,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
+    "example": "",
+    "receiver": "MidiDevice",
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
       "plugins": [],
       "runtime_conditions": []
     }
@@ -4126,7 +4258,7 @@
   {
     "name": "cc",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
-    "signature": "cc(_: &mut MidiDevice, _: i64, _: i64, _: i64)",
+    "signature": "cc(_: &mut MidiDevice, _: i64, _: i64, _: i64) -> core::result::Result<(),alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "MidiDevice",
     "lifecycle": {
@@ -4151,6 +4283,30 @@
     "name": "cc32",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
     "signature": "cc32(_: MidiDevice, _: i64) -> vibelang_rhai::api::midi::midi2::Cc32Route",
+    "example": "",
+    "receiver": "MidiDevice",
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "cc_button",
+    "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
+    "signature": "cc_button(_: MidiDevice, _: i64) -> vibelang_rhai::api::looper::LooperSwitch",
     "example": "",
     "receiver": "MidiDevice",
     "lifecycle": {
@@ -4198,7 +4354,7 @@
   {
     "name": "cc_hires",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
-    "signature": "cc_hires(_: &mut MidiDevice, _: i64, _: i64, _: i64)",
+    "signature": "cc_hires(_: &mut MidiDevice, _: i64, _: i64, _: i64) -> core::result::Result<(),alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "MidiDevice",
     "lifecycle": {
@@ -4437,8 +4593,32 @@
   },
   {
     "name": "channel",
+    "description": "Source-backed rhai method on LooperSwitch registration; availability: conditional.",
+    "signature": "channel(_: LooperSwitch, _: i64) -> LooperSwitch",
+    "example": "",
+    "receiver": "LooperSwitch",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "channel",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
-    "signature": "channel(_: MidiDevice, _: i64) -> MidiDevice",
+    "signature": "channel(_: MidiDevice, _: i64) -> core::result::Result<vibelang_rhai::api::midi::device::MidiDevice,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "MidiDevice",
     "lifecycle": {
@@ -4752,6 +4932,30 @@
     }
   },
   {
+    "name": "clear",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "clear(_: LooperBuilder, _: LooperSwitch) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
     "name": "clear_effects",
     "description": "Source-backed rhai method on GroupHandle registration; availability: available.",
     "signature": "clear_effects(_: GroupHandle) -> GroupHandle",
@@ -4774,7 +4978,7 @@
   {
     "name": "clip",
     "description": "Source-backed rhai method on Sequence registration; availability: available.",
-    "signature": "clip(_: Sequence, _: core::ops::range::Range<f64>, _: Fade) -> Sequence",
+    "signature": "clip(_: Sequence, _: core::ops::range::Range<f64>, _: Fade) -> core::result::Result<vibelang_rhai::api::sequence::Sequence,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "Sequence",
     "lifecycle": {
@@ -4794,7 +4998,7 @@
   {
     "name": "clip",
     "description": "Source-backed rhai method on Sequence registration; availability: available.",
-    "signature": "clip(_: Sequence, _: core::ops::range::Range<f64>, _: Melody) -> Sequence",
+    "signature": "clip(_: Sequence, _: core::ops::range::Range<f64>, _: Melody) -> core::result::Result<vibelang_rhai::api::sequence::Sequence,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "Sequence",
     "lifecycle": {
@@ -4814,7 +5018,7 @@
   {
     "name": "clip",
     "description": "Source-backed rhai method on Sequence registration; availability: available.",
-    "signature": "clip(_: Sequence, _: core::ops::range::Range<f64>, _: Pattern) -> Sequence",
+    "signature": "clip(_: Sequence, _: core::ops::range::Range<f64>, _: Pattern) -> core::result::Result<vibelang_rhai::api::sequence::Sequence,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "Sequence",
     "lifecycle": {
@@ -4834,7 +5038,7 @@
   {
     "name": "clip",
     "description": "Source-backed rhai method on Sequence registration; availability: available.",
-    "signature": "clip(_: Sequence, _: core::ops::range::Range<f64>, _: Sequence) -> Sequence",
+    "signature": "clip(_: Sequence, _: core::ops::range::Range<f64>, _: Sequence) -> core::result::Result<vibelang_rhai::api::sequence::Sequence,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "Sequence",
     "lifecycle": {
@@ -4854,7 +5058,7 @@
   {
     "name": "clip",
     "description": "Source-backed rhai method on Sequence registration; availability: available.",
-    "signature": "clip(_: Sequence, _: types::dynamic::Dynamic, _: types::dynamic::Dynamic) -> Sequence",
+    "signature": "clip(_: Sequence, _: types::dynamic::Dynamic, _: types::dynamic::Dynamic) -> core::result::Result<vibelang_rhai::api::sequence::Sequence,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "Sequence",
     "lifecycle": {
@@ -4867,6 +5071,30 @@
       "cfg": [],
       "targets": [],
       "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "control",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "control(_: LooperBuilder, _: LooperSwitch) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
       "plugins": [],
       "runtime_conditions": []
     }
@@ -5258,7 +5486,7 @@
   {
     "name": "euclid",
     "description": "Source-backed rhai method on Pattern registration; availability: available.",
-    "signature": "euclid(_: Pattern, _: i64, _: i64) -> Pattern",
+    "signature": "euclid(_: Pattern, _: i64, _: i64) -> core::result::Result<vibelang_rhai::api::pattern::Pattern,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "Pattern",
     "lifecycle": {
@@ -5278,7 +5506,7 @@
   {
     "name": "euclid",
     "description": "Source-backed rhai method on Pattern registration; availability: available.",
-    "signature": "euclid(_: Pattern, _: i64, _: i64, _: i64) -> Pattern",
+    "signature": "euclid(_: Pattern, _: i64, _: i64, _: i64) -> core::result::Result<vibelang_rhai::api::pattern::Pattern,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "Pattern",
     "lifecycle": {
@@ -5396,6 +5624,78 @@
     }
   },
   {
+    "name": "feedback",
+    "description": "Source-backed rhai registration; availability: conditional.",
+    "signature": "feedback(_: LooperBuilder, _: i64) -> LooperBuilder",
+    "example": "",
+    "receiver": null,
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "feedback",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "feedback(_: LooperBuilder, _: LooperSwitch) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "feedback",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "feedback(_: LooperBuilder, _: f64) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
     "name": "fixed_velocity",
     "description": "Source-backed rhai method on KeyboardRoute registration; availability: conditional.",
     "signature": "fixed_velocity(_: KeyboardRoute, _: i64) -> KeyboardRoute",
@@ -5459,6 +5759,54 @@
       "cfg": [],
       "targets": [],
       "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "footswitch",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "footswitch(_: LooperBuilder, _: LooperSwitch) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "free",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "free(_: LooperBuilder) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
       "plugins": [],
       "runtime_conditions": []
     }
@@ -5708,6 +6056,26 @@
     }
   },
   {
+    "name": "gate_ratio",
+    "description": "Source-backed rhai method on Melody registration; availability: available.",
+    "signature": "gate_ratio(_: Melody, _: f64) -> core::result::Result<vibelang_rhai::api::melody::Melody,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
+    "example": "",
+    "receiver": "Melody",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "available",
+      "cfg": [],
+      "targets": [],
+      "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
     "name": "get_channel",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
     "signature": "get_channel(_: &mut MidiDevice) -> i64",
@@ -5755,6 +6123,66 @@
     "name": "get_gain",
     "description": "Source-backed rhai method on Voice registration; availability: available.",
     "signature": "get_gain(_: &mut Voice) -> f64",
+    "example": "",
+    "receiver": "Voice",
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "available",
+      "cfg": [],
+      "targets": [],
+      "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "get_length",
+    "description": "Source-backed rhai method on Pattern registration; availability: available.",
+    "signature": "get_length(_: &mut Pattern) -> f64",
+    "example": "",
+    "receiver": "Pattern",
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "available",
+      "cfg": [],
+      "targets": [],
+      "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "get_param",
+    "description": "Source-backed rhai method on Pattern registration; availability: available.",
+    "signature": "get_param(_: &mut Pattern, _: string) -> core::result::Result<f64,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
+    "example": "",
+    "receiver": "Pattern",
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "available",
+      "cfg": [],
+      "targets": [],
+      "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "get_param",
+    "description": "Source-backed rhai method on Voice registration; availability: available.",
+    "signature": "get_param(_: &mut Voice, _: string) -> core::result::Result<f64,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "Voice",
     "lifecycle": {
@@ -5837,6 +6265,30 @@
     "signature": "group(_: Cc32Route, _: i64) -> Cc32Route",
     "example": "",
     "receiver": "Cc32Route",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "group",
+    "description": "Source-backed rhai method on CcMapping registration; availability: conditional.",
+    "signature": "group(_: CcMapping, _: i64) -> CcMapping",
+    "example": "",
+    "receiver": "CcMapping",
     "lifecycle": {
       "phase": "builder_or_handle_call",
       "terminal": "non_terminal_chain",
@@ -6408,6 +6860,30 @@
     }
   },
   {
+    "name": "latching",
+    "description": "Source-backed rhai method on LooperSwitch registration; availability: conditional.",
+    "signature": "latching(_: LooperSwitch) -> LooperSwitch",
+    "example": "",
+    "receiver": "LooperSwitch",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
     "name": "launch",
     "description": "Source-backed rhai method on Fade registration; availability: available.",
     "signature": "launch(_: Fade) -> Fade",
@@ -6430,7 +6906,7 @@
   {
     "name": "launch",
     "description": "Source-backed rhai method on Melody registration; availability: available.",
-    "signature": "launch(_: Melody) -> Melody",
+    "signature": "launch(_: Melody) -> core::result::Result<vibelang_rhai::api::melody::Melody,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "Melody",
     "lifecycle": {
@@ -6510,7 +6986,7 @@
   {
     "name": "len",
     "description": "Source-backed rhai method on Pattern registration; availability: available.",
-    "signature": "len(_: Pattern, _: f64) -> Pattern",
+    "signature": "len(_: Pattern, _: f64) -> core::result::Result<vibelang_rhai::api::pattern::Pattern,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "Pattern",
     "lifecycle": {
@@ -6551,6 +7027,90 @@
     "name": "lerp",
     "description": "Source-backed rhai registration; availability: available.",
     "signature": "lerp(_: f64, _: f64, _: f64) -> f64",
+    "example": "",
+    "receiver": null,
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "available",
+      "cfg": [],
+      "targets": [],
+      "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "level",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "level(_: LooperBuilder, _: LooperSwitch) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "link",
+    "description": "Source-backed rhai registration; availability: available.",
+    "signature": "link(_: bool)",
+    "example": "",
+    "receiver": null,
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "available",
+      "cfg": [],
+      "targets": [],
+      "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "link_quantum",
+    "description": "Source-backed rhai registration; availability: available.",
+    "signature": "link_quantum(_: f64)",
+    "example": "",
+    "receiver": null,
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "available",
+      "cfg": [],
+      "targets": [],
+      "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "link_quantum",
+    "description": "Source-backed rhai registration; availability: available.",
+    "signature": "link_quantum(_: i64)",
     "example": "",
     "receiver": null,
     "lifecycle": {
@@ -6611,6 +7171,54 @@
         "cfg (not (target_arch = \"wasm32\"))"
       ],
       "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "lookback",
+    "description": "Source-backed rhai registration; availability: conditional.",
+    "signature": "lookback(_: LooperBuilder, _: i64) -> LooperBuilder",
+    "example": "",
+    "receiver": null,
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "lookback",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "lookback(_: LooperBuilder, _: f64) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
       "plugins": [],
       "runtime_conditions": []
     }
@@ -6697,8 +7305,32 @@
   },
   {
     "name": "looper",
+    "description": "Source-backed rhai registration; availability: conditional.",
+    "signature": "looper(_: string) -> LooperBuilder",
+    "example": "",
+    "receiver": null,
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "looper",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
-    "signature": "looper(_: MidiDevice) -> vibelang_rhai::api::midi::looper_builder::LooperBuilder",
+    "signature": "looper(_: MidiDevice) -> vibelang_rhai::api::looper::LooperBuilder",
     "example": "",
     "receiver": "MidiDevice",
     "lifecycle": {
@@ -6783,6 +7415,54 @@
       "cfg": [],
       "targets": [],
       "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "max_seconds",
+    "description": "Source-backed rhai registration; availability: conditional.",
+    "signature": "max_seconds(_: LooperBuilder, _: i64) -> LooperBuilder",
+    "example": "",
+    "receiver": null,
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "max_seconds",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "max_seconds(_: LooperBuilder, _: f64) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
       "plugins": [],
       "runtime_conditions": []
     }
@@ -6900,6 +7580,30 @@
     }
   },
   {
+    "name": "midi_input",
+    "description": "Source-backed rhai registration; availability: conditional.",
+    "signature": "midi_input(_: string, _: string) -> MidiDevice",
+    "example": "",
+    "receiver": null,
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
     "name": "modulate_by",
     "description": "Source-backed rhai method on ParamHandle registration; availability: available.",
     "signature": "modulate_by(_: ParamHandle, _: Voice, _: string) -> core::result::Result<vibelang_rhai::api::route::ParamHandle,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
@@ -6935,6 +7639,30 @@
       "cfg": [],
       "targets": [],
       "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "mono",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "mono(_: LooperBuilder) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
       "plugins": [],
       "runtime_conditions": []
     }
@@ -7186,7 +7914,7 @@
   {
     "name": "note",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
-    "signature": "note(_: MidiDevice, _: types::dynamic::Dynamic) -> MidiDevice",
+    "signature": "note(_: MidiDevice, _: types::dynamic::Dynamic) -> core::result::Result<vibelang_rhai::api::midi::device::MidiDevice,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "MidiDevice",
     "lifecycle": {
@@ -7234,7 +7962,7 @@
   {
     "name": "note_off",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
-    "signature": "note_off(_: &mut MidiDevice, _: i64, _: i64)",
+    "signature": "note_off(_: &mut MidiDevice, _: i64, _: i64) -> core::result::Result<(),alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "MidiDevice",
     "lifecycle": {
@@ -7258,7 +7986,7 @@
   {
     "name": "note_off_hires",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
-    "signature": "note_off_hires(_: &mut MidiDevice, _: i64, _: i64, _: i64)",
+    "signature": "note_off_hires(_: &mut MidiDevice, _: i64, _: i64, _: i64) -> core::result::Result<(),alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "MidiDevice",
     "lifecycle": {
@@ -7282,7 +8010,7 @@
   {
     "name": "note_on",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
-    "signature": "note_on(_: &mut MidiDevice, _: i64, _: i64, _: i64)",
+    "signature": "note_on(_: &mut MidiDevice, _: i64, _: i64, _: i64) -> core::result::Result<(),alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "MidiDevice",
     "lifecycle": {
@@ -7306,7 +8034,7 @@
   {
     "name": "note_on_hires",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
-    "signature": "note_on_hires(_: &mut MidiDevice, _: i64, _: i64, _: i64)",
+    "signature": "note_on_hires(_: &mut MidiDevice, _: i64, _: i64, _: i64) -> core::result::Result<(),alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "MidiDevice",
     "lifecycle": {
@@ -7622,7 +8350,7 @@
   {
     "name": "on",
     "description": "Source-backed rhai method on Voice registration; availability: available.",
-    "signature": "on(_: Voice, _: string) -> Voice",
+    "signature": "on(_: Voice, _: string) -> core::result::Result<vibelang_rhai::api::voice::Voice,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "Voice",
     "lifecycle": {
@@ -7642,7 +8370,7 @@
   {
     "name": "on",
     "description": "Source-backed rhai method on Voice registration; availability: conditional.",
-    "signature": "on(_: Voice, _: vibelang_rhai::api::midi::device::MidiDevice) -> Voice",
+    "signature": "on(_: Voice, _: vibelang_rhai::api::midi::device::MidiDevice) -> core::result::Result<vibelang_rhai::api::voice::Voice,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "Voice",
     "lifecycle": {
@@ -7666,7 +8394,7 @@
   {
     "name": "on",
     "description": "Source-backed rhai method on Voice registration; availability: available.",
-    "signature": "on(_: Voice, _: vibelang_rhai::api::sample::SampleHandle) -> Voice",
+    "signature": "on(_: Voice, _: vibelang_rhai::api::sample::SampleHandle) -> core::result::Result<vibelang_rhai::api::voice::Voice,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "Voice",
     "lifecycle": {
@@ -8022,7 +8750,7 @@
   {
     "name": "open_output",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
-    "signature": "open_output(_: MidiDevice) -> MidiDevice",
+    "signature": "open_output(_: MidiDevice) -> core::result::Result<vibelang_rhai::api::midi::device::MidiDevice,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "MidiDevice",
     "lifecycle": {
@@ -8046,7 +8774,7 @@
   {
     "name": "output",
     "description": "Source-backed rhai method on GroupHandle registration; availability: available.",
-    "signature": "output(_: GroupHandle, _: array) -> GroupHandle",
+    "signature": "output(_: GroupHandle, _: array) -> core::result::Result<vibelang_rhai::api::group::GroupHandle,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "GroupHandle",
     "lifecycle": {
@@ -8066,7 +8794,7 @@
   {
     "name": "output",
     "description": "Source-backed rhai method on GroupHandle registration; availability: available.",
-    "signature": "output(_: GroupHandle, _: i64) -> GroupHandle",
+    "signature": "output(_: GroupHandle, _: i64) -> core::result::Result<vibelang_rhai::api::group::GroupHandle,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "GroupHandle",
     "lifecycle": {
@@ -8179,6 +8907,30 @@
       "cfg": [],
       "targets": [],
       "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "overdub",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "overdub(_: LooperBuilder, _: LooperSwitch) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
       "plugins": [],
       "runtime_conditions": []
     }
@@ -8432,6 +9184,30 @@
     }
   },
   {
+    "name": "pedal",
+    "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
+    "signature": "pedal(_: MidiDevice, _: i64) -> vibelang_rhai::api::looper::LooperSwitch",
+    "example": "",
+    "receiver": "MidiDevice",
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
     "name": "per_note_controller",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
     "signature": "per_note_controller(_: MidiDevice, _: i64) -> vibelang_rhai::api::midi::midi2::PerNoteControllerBuilder",
@@ -8526,7 +9302,7 @@
   {
     "name": "pitch_bend",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
-    "signature": "pitch_bend(_: &mut MidiDevice, _: i64, _: i64)",
+    "signature": "pitch_bend(_: &mut MidiDevice, _: i64, _: i64) -> core::result::Result<(),alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "MidiDevice",
     "lifecycle": {
@@ -8550,12 +9326,36 @@
   {
     "name": "pitch_bend_hires",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
-    "signature": "pitch_bend_hires(_: &mut MidiDevice, _: i64, _: i64)",
+    "signature": "pitch_bend_hires(_: &mut MidiDevice, _: i64, _: i64) -> core::result::Result<(),alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "MidiDevice",
     "lifecycle": {
       "phase": "call",
       "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "play",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "play(_: LooperBuilder, _: LooperSwitch) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
       "classification": "signature-and-registration-derived"
     },
     "availability": {
@@ -8614,7 +9414,7 @@
   {
     "name": "poly_pressure_hires",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
-    "signature": "poly_pressure_hires(_: &mut MidiDevice, _: i64, _: i64, _: i64)",
+    "signature": "poly_pressure_hires(_: &mut MidiDevice, _: i64, _: i64, _: i64) -> core::result::Result<(),alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "MidiDevice",
     "lifecycle": {
@@ -8658,9 +9458,33 @@
   {
     "name": "program_change",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
-    "signature": "program_change(_: &mut MidiDevice, _: i64, _: i64)",
+    "signature": "program_change(_: &mut MidiDevice, _: i64, _: i64) -> core::result::Result<(),alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "MidiDevice",
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "quantize",
+    "description": "Source-backed rhai registration; availability: conditional.",
+    "signature": "quantize(_: LooperBuilder, _: i64) -> core::result::Result<vibelang_rhai::api::looper::LooperBuilder,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
+    "example": "",
+    "receiver": null,
     "lifecycle": {
       "phase": "call",
       "terminal": "call_result",
@@ -8702,7 +9526,7 @@
   {
     "name": "quantize",
     "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
-    "signature": "quantize(_: LooperBuilder, _: f64) -> LooperBuilder",
+    "signature": "quantize(_: LooperBuilder, _: f64) -> core::result::Result<vibelang_rhai::api::looper::LooperBuilder,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "LooperBuilder",
     "lifecycle": {
@@ -8870,6 +9694,30 @@
   {
     "name": "range",
     "description": "Source-backed rhai method on KeyboardRoute registration; availability: conditional.",
+    "signature": "range(_: KeyboardRoute, _: i64, _: i64) -> KeyboardRoute",
+    "example": "",
+    "receiver": "KeyboardRoute",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "range",
+    "description": "Source-backed rhai method on KeyboardRoute registration; availability: conditional.",
     "signature": "range(_: KeyboardRoute, _: string, _: string) -> KeyboardRoute",
     "example": "",
     "receiver": "KeyboardRoute",
@@ -9003,6 +9851,30 @@
         "cfg (not (target_arch = \"wasm32\"))"
       ],
       "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "record",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "record(_: LooperBuilder, _: LooperSwitch) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
       "plugins": [],
       "runtime_conditions": []
     }
@@ -9338,7 +10210,7 @@
   {
     "name": "run",
     "description": "Source-backed rhai method on Voice registration; availability: available.",
-    "signature": "run(_: Voice) -> Voice",
+    "signature": "run(_: Voice) -> core::result::Result<vibelang_rhai::api::voice::Voice,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "Voice",
     "lifecycle": {
@@ -9590,7 +10462,7 @@
   {
     "name": "send_per_note_bend",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
-    "signature": "send_per_note_bend(_: &mut MidiDevice, _: i64, _: i64, _: i64)",
+    "signature": "send_per_note_bend(_: &mut MidiDevice, _: i64, _: i64, _: i64) -> core::result::Result<(),alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "MidiDevice",
     "lifecycle": {
@@ -9614,7 +10486,7 @@
   {
     "name": "send_per_note_cc",
     "description": "Source-backed rhai method on MidiDevice registration; availability: conditional.",
-    "signature": "send_per_note_cc(_: &mut MidiDevice, _: i64, _: i64, _: i64, _: i64)",
+    "signature": "send_per_note_cc(_: &mut MidiDevice, _: i64, _: i64, _: i64, _: i64) -> core::result::Result<(),alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "MidiDevice",
     "lifecycle": {
@@ -9885,8 +10757,80 @@
   },
   {
     "name": "silence",
+    "description": "Source-backed rhai registration; availability: conditional.",
+    "signature": "silence(_: LooperBuilder, _: i64) -> LooperBuilder",
+    "example": "",
+    "receiver": null,
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "silence",
     "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
     "signature": "silence(_: LooperBuilder, _: f64) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "silence_threshold",
+    "description": "Source-backed rhai registration; availability: conditional.",
+    "signature": "silence_threshold(_: LooperBuilder, _: i64) -> LooperBuilder",
+    "example": "",
+    "receiver": null,
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "silence_threshold",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "silence_threshold(_: LooperBuilder, _: f64) -> LooperBuilder",
     "example": "",
     "receiver": "LooperBuilder",
     "lifecycle": {
@@ -10008,6 +10952,102 @@
     }
   },
   {
+    "name": "source",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "source(_: LooperBuilder, _: GroupHandle) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "source",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "source(_: LooperBuilder, _: MidiDevice) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "source",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "source(_: LooperBuilder, _: Voice) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "source",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "source(_: LooperBuilder, _: Voice, _: string) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
     "name": "speed",
     "description": "Source-backed rhai method on SampleHandle registration; availability: available.",
     "signature": "speed(_: SampleHandle, _: f64) -> SampleHandle",
@@ -10070,7 +11110,7 @@
   {
     "name": "start",
     "description": "Source-backed rhai method on Melody registration; availability: available.",
-    "signature": "start(_: Melody) -> Melody",
+    "signature": "start(_: Melody) -> core::result::Result<vibelang_rhai::api::melody::Melody,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "Melody",
     "lifecycle": {
@@ -10191,6 +11231,54 @@
       "cfg": [],
       "targets": [],
       "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "stereo",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "stereo(_: LooperBuilder) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "stop",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "stop(_: LooperBuilder, _: LooperSwitch) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "named_terminal",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
       "plugins": [],
       "runtime_conditions": []
     }
@@ -10362,7 +11450,7 @@
   {
     "name": "synth",
     "description": "Source-backed rhai method on Voice registration; availability: available.",
-    "signature": "synth(_: Voice, _: string) -> Voice",
+    "signature": "synth(_: Voice, _: string) -> core::result::Result<vibelang_rhai::api::voice::Voice,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "Voice",
     "lifecycle": {
@@ -10495,6 +11583,54 @@
       "cfg": [],
       "targets": [],
       "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "threshold",
+    "description": "Source-backed rhai registration; availability: conditional.",
+    "signature": "threshold(_: LooperBuilder, _: i64) -> LooperBuilder",
+    "example": "",
+    "receiver": null,
+    "lifecycle": {
+      "phase": "call",
+      "terminal": "call_result",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "threshold",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "threshold(_: LooperBuilder, _: f64) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
       "plugins": [],
       "runtime_conditions": []
     }
@@ -10714,12 +11850,36 @@
   {
     "name": "to",
     "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
-    "signature": "to(_: LooperBuilder, _: Voice)",
+    "signature": "to(_: LooperBuilder, _: GroupHandle) -> core::result::Result<vibelang_rhai::api::looper::LooperBuilder,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "LooperBuilder",
     "lifecycle": {
-      "phase": "call",
-      "terminal": "call_result",
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "to",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "to(_: LooperBuilder, _: Voice) -> core::result::Result<vibelang_rhai::api::looper::LooperBuilder,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
       "classification": "signature-and-registration-derived"
     },
     "availability": {
@@ -10738,7 +11898,7 @@
   {
     "name": "to",
     "description": "Source-backed rhai method on MultiRouteHandle registration; availability: available.",
-    "signature": "to(_: MultiRouteHandle, _: GroupHandle) -> MultiRouteHandle",
+    "signature": "to(_: MultiRouteHandle, _: GroupHandle) -> core::result::Result<vibelang_rhai::api::route::MultiRouteHandle,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "MultiRouteHandle",
     "lifecycle": {
@@ -10926,7 +12086,7 @@
   {
     "name": "to",
     "description": "Source-backed rhai method on RouteHandle registration; availability: available.",
-    "signature": "to(_: RouteHandle, _: GroupHandle) -> RouteHandle",
+    "signature": "to(_: RouteHandle, _: GroupHandle) -> core::result::Result<vibelang_rhai::api::route::RouteHandle,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "RouteHandle",
     "lifecycle": {
@@ -11031,6 +12191,26 @@
     "name": "to_input",
     "description": "Source-backed rhai method on RouteHandle registration; availability: available.",
     "signature": "to_input(_: RouteHandle, _: Voice, _: string) -> core::result::Result<vibelang_rhai::api::route::RouteHandle,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
+    "example": "",
+    "receiver": "RouteHandle",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "available",
+      "cfg": [],
+      "targets": [],
+      "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "to_input",
+    "description": "Source-backed rhai method on RouteHandle registration; availability: available.",
+    "signature": "to_input(_: RouteHandle, _: vibelang_rhai::api::sequence::Fx, _: string) -> core::result::Result<vibelang_rhai::api::route::RouteHandle,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "example": "",
     "receiver": "RouteHandle",
     "lifecycle": {
@@ -11423,6 +12603,30 @@
       "cfg": [],
       "targets": [],
       "features": [],
+      "plugins": [],
+      "runtime_conditions": []
+    }
+  },
+  {
+    "name": "undo",
+    "description": "Source-backed rhai method on LooperBuilder registration; availability: conditional.",
+    "signature": "undo(_: LooperBuilder, _: LooperSwitch) -> LooperBuilder",
+    "example": "",
+    "receiver": "LooperBuilder",
+    "lifecycle": {
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain",
+      "classification": "signature-and-registration-derived"
+    },
+    "availability": {
+      "status": "conditional",
+      "cfg": [
+        "cfg (feature = \"midi\")"
+      ],
+      "targets": [],
+      "features": [
+        "midi"
+      ],
       "plugins": [],
       "runtime_conditions": []
     }
@@ -23991,6 +25195,53 @@
     "parameters": [
       {
         "accepted_types": [
+          "Dynamic"
+        ],
+        "name": null
+      },
+      {
+        "accepted_types": [
+          "Dynamic"
+        ],
+        "name": null
+      },
+      {
+        "accepted_types": [
+          "Dynamic"
+        ],
+        "name": null
+      },
+      {
+        "accepted_types": [
+          "Dynamic"
+        ],
+        "name": null
+      }
+    ],
+    "receiver": "EnvelopeBuilder",
+    "return_type": "EnvelopeBuilder",
+    "signature": "adsr(_: vibelang_dsp::helpers::EnvelopeBuilder, _: types::dynamic::Dynamic, _: types::dynamic::Dynamic, _: types::dynamic::Dynamic, _: types::dynamic::Dynamic) -> EnvelopeBuilder"
+  },
+  {
+    "argument_count": 4,
+    "availability": {
+      "evidence": [],
+      "on_unavailable": "structured_error",
+      "status": "available",
+      "when": null
+    },
+    "description": "Production vibe-api 2 registration; explicit terminals validate candidate intent, not live completion.",
+    "example": "",
+    "language_version": 2,
+    "lifecycle": {
+      "classification": "installed-v2-and-authoring-fragment",
+      "phase": "configure",
+      "terminal": "non_materializing_or_field_edit"
+    },
+    "name": "adsr",
+    "parameters": [
+      {
+        "accepted_types": [
           "f64"
         ],
         "name": null
@@ -24017,53 +25268,6 @@
     "receiver": "EnvelopeBuilder",
     "return_type": "EnvelopeBuilder",
     "signature": "adsr(_: vibelang_dsp::helpers::EnvelopeBuilder, _: f64, _: f64, _: f64, _: f64) -> EnvelopeBuilder"
-  },
-  {
-    "argument_count": 4,
-    "availability": {
-      "evidence": [],
-      "on_unavailable": "structured_error",
-      "status": "available",
-      "when": null
-    },
-    "description": "Production vibe-api 2 registration; explicit terminals validate candidate intent, not live completion.",
-    "example": "",
-    "language_version": 2,
-    "lifecycle": {
-      "classification": "installed-v2-and-authoring-fragment",
-      "phase": "configure",
-      "terminal": "non_materializing_or_field_edit"
-    },
-    "name": "adsr",
-    "parameters": [
-      {
-        "accepted_types": [
-          "Dynamic"
-        ],
-        "name": null
-      },
-      {
-        "accepted_types": [
-          "Dynamic"
-        ],
-        "name": null
-      },
-      {
-        "accepted_types": [
-          "f64"
-        ],
-        "name": null
-      },
-      {
-        "accepted_types": [
-          "Dynamic"
-        ],
-        "name": null
-      }
-    ],
-    "receiver": "EnvelopeBuilder",
-    "return_type": "EnvelopeBuilder",
-    "signature": "adsr(_: vibelang_dsp::helpers::EnvelopeBuilder, _: types::dynamic::Dynamic, _: types::dynamic::Dynamic, _: f64, _: types::dynamic::Dynamic) -> EnvelopeBuilder"
   },
   {
     "argument_count": 1,
@@ -29307,6 +30511,35 @@
       "status": "available",
       "when": null
     },
+    "description": "Production vibe-api 2 registration; explicit terminals validate candidate intent, not live completion.",
+    "example": "",
+    "language_version": 2,
+    "lifecycle": {
+      "classification": "installed-v2-and-authoring-fragment",
+      "phase": "configure",
+      "terminal": "non_materializing_or_field_edit"
+    },
+    "name": "sustain",
+    "parameters": [
+      {
+        "accepted_types": [
+          "Dynamic"
+        ],
+        "name": null
+      }
+    ],
+    "receiver": "EnvelopeBuilder",
+    "return_type": "EnvelopeBuilder",
+    "signature": "sustain(_: vibelang_dsp::helpers::EnvelopeBuilder, _: types::dynamic::Dynamic) -> EnvelopeBuilder"
+  },
+  {
+    "argument_count": 1,
+    "availability": {
+      "evidence": [],
+      "on_unavailable": "structured_error",
+      "status": "available",
+      "when": null
+    },
     "description": "Fresh detached FadeBuilder value, NOT an alias of the shared noun. Copies remain independent; explicit terminals are create-only and duplicates/mixed owners reject. Detached Pattern/Melody/Fade/Sequence clip content becomes Dormant direct Parent-owned inline declarations.",
     "example": "",
     "language_version": 2,
@@ -30940,6 +32173,47 @@
     "receiver": null,
     "return_type": "array<Dynamic>",
     "signature": "detune_spread(_: i64, _: f64) -> array<Dynamic>"
+  },
+  {
+    "argument_count": 3,
+    "availability": {
+      "evidence": [],
+      "on_unavailable": "structured_error",
+      "status": "available",
+      "when": null
+    },
+    "description": "Production vibe-api 2 registration; explicit terminals validate candidate intent, not live completion.",
+    "example": "",
+    "language_version": 2,
+    "lifecycle": {
+      "classification": "installed-v2-and-authoring-fragment",
+      "phase": "construct",
+      "terminal": "non_materializing_or_field_edit"
+    },
+    "name": "env_asr",
+    "parameters": [
+      {
+        "accepted_types": [
+          "f64"
+        ],
+        "name": null
+      },
+      {
+        "accepted_types": [
+          "NodeRef"
+        ],
+        "name": null
+      },
+      {
+        "accepted_types": [
+          "f64"
+        ],
+        "name": null
+      }
+    ],
+    "receiver": null,
+    "return_type": "Env",
+    "signature": "env_asr(_: f64, _: vibelang_dsp::rhainodes::NodeRef, _: f64) -> Env"
   },
   {
     "argument_count": 3,
@@ -32840,7 +34114,7 @@
       },
       {
         "accepted_types": [
-          "f64"
+          "Dynamic"
         ],
         "name": null
       },
@@ -32853,7 +34127,7 @@
     ],
     "receiver": "EnvelopeBuilder",
     "return_type": "EnvelopeBuilder",
-    "signature": "asr(_: vibelang_dsp::helpers::EnvelopeBuilder, _: types::dynamic::Dynamic, _: f64, _: types::dynamic::Dynamic) -> EnvelopeBuilder"
+    "signature": "asr(_: vibelang_dsp::helpers::EnvelopeBuilder, _: types::dynamic::Dynamic, _: types::dynamic::Dynamic, _: types::dynamic::Dynamic) -> EnvelopeBuilder"
   },
   {
     "argument_count": 3,
@@ -33756,6 +35030,53 @@
     "receiver": "FadeBuilder",
     "return_type": "FadeBuilder",
     "signature": "on_effect(_: FadeBuilder, _: EffectRef) -> FadeBuilder"
+  },
+  {
+    "argument_count": 4,
+    "availability": {
+      "evidence": [],
+      "on_unavailable": "structured_error",
+      "status": "available",
+      "when": null
+    },
+    "description": "Production vibe-api 2 registration; explicit terminals validate candidate intent, not live completion.",
+    "example": "",
+    "language_version": 2,
+    "lifecycle": {
+      "classification": "installed-v2-and-authoring-fragment",
+      "phase": "construct",
+      "terminal": "non_materializing_or_field_edit"
+    },
+    "name": "env_adsr",
+    "parameters": [
+      {
+        "accepted_types": [
+          "f64"
+        ],
+        "name": null
+      },
+      {
+        "accepted_types": [
+          "f64"
+        ],
+        "name": null
+      },
+      {
+        "accepted_types": [
+          "NodeRef"
+        ],
+        "name": null
+      },
+      {
+        "accepted_types": [
+          "f64"
+        ],
+        "name": null
+      }
+    ],
+    "receiver": null,
+    "return_type": "Env",
+    "signature": "env_adsr(_: f64, _: f64, _: vibelang_dsp::rhainodes::NodeRef, _: f64) -> Env"
   },
   {
     "argument_count": 4,

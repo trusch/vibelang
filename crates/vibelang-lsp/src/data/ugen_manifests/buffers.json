@@ -233,7 +233,6 @@
     "outputs": 1,
     "category": "Buffers",
     "functions": [
-      "buf_frames_ir",
       "buf_frames_kr"
     ]
   },
@@ -255,7 +254,6 @@
     "outputs": 1,
     "category": "Buffers",
     "functions": [
-      "buf_dur_ir",
       "buf_dur_kr"
     ]
   },
@@ -277,7 +275,6 @@
     "outputs": 1,
     "category": "Buffers",
     "functions": [
-      "buf_channels_ir",
       "buf_channels_kr"
     ]
   },
@@ -299,7 +296,6 @@
     "outputs": 1,
     "category": "Buffers",
     "functions": [
-      "buf_sample_rate_ir",
       "buf_sample_rate_kr"
     ]
   },
@@ -321,7 +317,6 @@
     "outputs": 1,
     "category": "Buffers",
     "functions": [
-      "buf_rate_scale_ir",
       "buf_rate_scale_kr"
     ]
   },
@@ -343,7 +338,6 @@
     "outputs": 1,
     "category": "Buffers",
     "functions": [
-      "buf_samples_ir",
       "buf_samples_kr"
     ]
   },

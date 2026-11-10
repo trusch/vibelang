@@ -21,9 +21,7 @@
     ],
     "outputs": 1,
     "category": "Random",
-    "functions": [
-      "rand_ir"
-    ]
+    "functions": []
   },
   {
     "name": "IRand",
@@ -47,9 +45,7 @@
     ],
     "outputs": 1,
     "category": "Random",
-    "functions": [
-      "i_rand_ir"
-    ]
+    "functions": []
   },
   {
     "name": "TRand",
@@ -181,9 +177,7 @@
     ],
     "outputs": 1,
     "category": "Random",
-    "functions": [
-      "lin_rand_ir"
-    ]
+    "functions": []
   },
   {
     "name": "CoinGate",
@@ -212,5 +206,46 @@
       "coin_gate_ar",
       "coin_gate_kr"
     ]
+  },
+  {
+    "name": "TWChoose",
+    "description": "Triggered weighted choice from array. Randomly selects from array using probability weights.",
+    "rates": [
+      "builder"
+    ],
+    "inputs": [
+      {
+        "name": "trig",
+        "type": "signal",
+        "default": 0,
+        "description": "Trigger signal"
+      },
+      {
+        "name": "array",
+        "type": "signal",
+        "default": 0,
+        "description": "Array of values to choose from"
+      },
+      {
+        "name": "weights",
+        "type": "signal",
+        "default": 0,
+        "description": "Array of weights for each choice"
+      },
+      {
+        "name": "normalize",
+        "type": "float",
+        "default": 0,
+        "description": "Whether to normalize weights (1=yes, 0=no)"
+      }
+    ],
+    "outputs": 1,
+    "category": "Random",
+    "functions": [
+      "tw_choose_ar",
+      "tw_choose_kr"
+    ],
+    "pseudo": true,
+    "unavailable_reason": "Confirmed sclang-side pseudo-UGen; unavailable until a VibeLang lowering is implemented."
   }
 ]

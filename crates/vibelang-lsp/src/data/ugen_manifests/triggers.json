@@ -456,8 +456,7 @@
     "category": "Triggers",
     "functions": [
       "in_range_ar",
-      "in_range_kr",
-      "in_range_ir"
+      "in_range_kr"
     ]
   },
   {

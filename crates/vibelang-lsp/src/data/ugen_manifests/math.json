@@ -31,8 +31,7 @@
     "category": "Math",
     "functions": [
       "clip_ar",
-      "clip_kr",
-      "clip_ir"
+      "clip_kr"
     ]
   },
   {
@@ -67,8 +66,7 @@
     "category": "Math",
     "functions": [
       "fold_ar",
-      "fold_kr",
-      "fold_ir"
+      "fold_kr"
     ]
   },
   {
@@ -103,8 +101,7 @@
     "category": "Math",
     "functions": [
       "wrap_ar",
-      "wrap_kr",
-      "wrap_ir"
+      "wrap_kr"
     ]
   },
   {
@@ -139,8 +136,7 @@
     "category": "Math",
     "functions": [
       "mul_add_ar",
-      "mul_add_kr",
-      "mul_add_ir"
+      "mul_add_kr"
     ]
   },
   {

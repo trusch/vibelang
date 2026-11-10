@@ -1,0 +1,164 @@
+{
+  "schema": "https://vibelang.org/schemas/public-api-package-index/v1",
+  "schema_version": 1,
+  "contract_digest": "763d71579ff6cba67f2830994520734740dca8c25825cabaebda1f2d115decb0",
+  "files": [
+    {
+      "path": "Cargo.lock",
+      "kind": "lockfile",
+      "bytes": 98974,
+      "sha256": "bc2e4e2f65ef2a928c6550a5f21681c522c4b6965c2974a39cac02236129633e"
+    },
+    {
+      "path": "Cargo.toml",
+      "kind": "cargo_manifest",
+      "bytes": 1072,
+      "sha256": "22bc22f273e9ec62e05d265bde1599b3610ca4bf12bfa27b44a1c2d7a702b823"
+    },
+    {
+      "path": "crates/vibelang-api-manifest/Cargo.toml",
+      "kind": "cargo_manifest",
+      "bytes": 321,
+      "sha256": "a69cb9fff9ce308a9cac5894815216c97653b6826b66f9e8cbb99ada49dec327"
+    },
+    {
+      "path": "crates/vibelang-cli/Cargo.toml",
+      "kind": "cargo_manifest",
+      "bytes": 2415,
+      "sha256": "c0c8892c861218954f946b9c6af912164d42bb57da30100a3875edc020a52f79"
+    },
+    {
+      "path": "crates/vibelang-core/Cargo.toml",
+      "kind": "cargo_manifest",
+      "bytes": 2545,
+      "sha256": "3d71237a13ce9a2d503bbeaede11cdf3ef4309c5326208778ba3b502d7bf474a"
+    },
+    {
+      "path": "crates/vibelang-dsp/Cargo.toml",
+      "kind": "cargo_manifest",
+      "bytes": 856,
+      "sha256": "dcc32d6fef33554950e326770b717df01b63c7e33558b511eba30045de797a2e"
+    },
+    {
+      "path": "crates/vibelang-http/Cargo.toml",
+      "kind": "cargo_manifest",
+      "bytes": 1412,
+      "sha256": "96b5bd8f377f56ec02a4ef630d65fc91a3372780f63b3854880d842af0465520"
+    },
+    {
+      "path": "crates/vibelang-keys/Cargo.toml",
+      "kind": "cargo_manifest",
+      "bytes": 974,
+      "sha256": "b405f54065b86c726618a9ea8e214e722c855a169c47ca946627243b71cb1afb"
+    },
+    {
+      "path": "crates/vibelang-lsp/Cargo.toml",
+      "kind": "cargo_manifest",
+      "bytes": 1492,
+      "sha256": "554f9f65c71faa22af6b7ec88db79fd3b0a9e9e67a6eb916fd7247e6cf563de6"
+    },
+    {
+      "path": "crates/vibelang-rhai/Cargo.toml",
+      "kind": "cargo_manifest",
+      "bytes": 1934,
+      "sha256": "d876fcecb77ad8b1c650375019b557b7d48e1a3e9049c22ad2edfce820b360be"
+    },
+    {
+      "path": "crates/vibelang-sfz/Cargo.toml",
+      "kind": "cargo_manifest",
+      "bytes": 567,
+      "sha256": "40503b2808caca4a24e6c2c1e00eeb8c55473e9d13abc7353b6718e045ca9881"
+    },
+    {
+      "path": "crates/vibelang-std/Cargo.toml",
+      "kind": "cargo_manifest",
+      "bytes": 570,
+      "sha256": "84ffe115ac03fa038af8b3340a06d3ad9dafa11717a35b2e1eff7037f35f7da2"
+    },
+    {
+      "path": "crates/vibelang-wasm/Cargo.toml",
+      "kind": "cargo_manifest",
+      "bytes": 1144,
+      "sha256": "1f6b6f1d900bbad3909c5184dc4e163a489489318a94b0fcddb1e79ac4b9636a"
+    },
+    {
+      "path": "crates/vibelang-wasm/package-lock.json",
+      "kind": "lockfile",
+      "bytes": 748,
+      "sha256": "5f9f11e2a071bd8840744aeb24f8742fd1fdccdf2bd2c8be63d1be8a64162c52"
+    },
+    {
+      "path": "crates/vibelang-wasm/package.json",
+      "kind": "node_manifest",
+      "bytes": 491,
+      "sha256": "aef320e7721181032f8f6c270da51a507a47ab5d25f51ec9038b560fecd4b055"
+    },
+    {
+      "path": "landing-page/package-lock.json",
+      "kind": "lockfile",
+      "bytes": 177729,
+      "sha256": "a56f93efee155f320e1a425fdbe8d20e2898c1083cfe61b66b11a1dd0916fc21"
+    },
+    {
+      "path": "landing-page/package.json",
+      "kind": "node_manifest",
+      "bytes": 1088,
+      "sha256": "b41d304a9daa40cad351fb1299abf7aeebee69814539e1e06360ad25f35114ef"
+    },
+    {
+      "path": "landing-page/src/audio/package.json",
+      "kind": "node_manifest",
+      "bytes": 374,
+      "sha256": "47301842fa8ab0cc33e7725a3675d13f117d01b02c37c84417a4a953e5444c31"
+    },
+    {
+      "path": "vscode-extension/package-lock.json",
+      "kind": "lockfile",
+      "bytes": 5075,
+      "sha256": "cb226486ee74cb8a5c1ee59b85ff711f181d65746330e54ff581c57e14ce9af5"
+    },
+    {
+      "path": "vscode-extension/package.json",
+      "kind": "node_manifest",
+      "bytes": 23214,
+      "sha256": "7be488c8831c74e2b0d71c0973284a8e90110d6e2496d28162effa2684e4ee66"
+    },
+    {
+      "path": "xtask/Cargo.toml",
+      "kind": "cargo_manifest",
+      "bytes": 585,
+      "sha256": "df40cddd34a1b9a7fbac0da70b09940be621412f547042345a3e9bf209678961"
+    }
+  ],
+  "wasm_package_owners": [
+    {
+      "path": "crates/vibelang-wasm/package.json",
+      "name": "vibelang-wasm",
+      "version": "0.5.0",
+      "canonical": true,
+      "compatibility_debt": false
+    },
+    {
+      "path": "landing-page/src/audio/package.json",
+      "name": "vibelang-wasm",
+      "version": "0.1.0",
+      "canonical": false,
+      "compatibility_debt": true
+    }
+  ],
+  "vscode_required_members": [
+    "vscode-extension/package.json",
+    "vscode-extension/out/extension.js",
+    "vscode-extension/src/data/rhai-api.json",
+    "vscode-extension/src/data/stdlib.json",
+    "vscode-extension/ugen_manifests"
+  ],
+  "wasm_required_members": [
+    "crates/vibelang-wasm/package.json",
+    "crates/vibelang-wasm/types/index.d.ts",
+    "crates/vibelang-wasm/pkg/*.js",
+    "crates/vibelang-wasm/pkg/*.wasm"
+  ],
+  "orphan_count": 0,
+  "unclassified_count": 0
+}

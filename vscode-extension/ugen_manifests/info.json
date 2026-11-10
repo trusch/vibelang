@@ -8,9 +8,7 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": [
-      "sample_rate_ir"
-    ]
+    "functions": []
   },
   {
     "name": "SampleDur",
@@ -21,9 +19,7 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": [
-      "sample_dur_ir"
-    ]
+    "functions": []
   },
   {
     "name": "ControlRate",
@@ -34,9 +30,7 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": [
-      "control_rate_ir"
-    ]
+    "functions": []
   },
   {
     "name": "ControlDur",
@@ -47,9 +41,7 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": [
-      "control_dur_ir"
-    ]
+    "functions": []
   },
   {
     "name": "RadiansPerSample",
@@ -60,9 +52,7 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": [
-      "radians_per_sample_ir"
-    ]
+    "functions": []
   },
   {
     "name": "NumOutputBuses",
@@ -73,9 +63,7 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": [
-      "num_output_buses_ir"
-    ]
+    "functions": []
   },
   {
     "name": "NumInputBuses",
@@ -86,9 +74,7 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": [
-      "num_input_buses_ir"
-    ]
+    "functions": []
   },
   {
     "name": "NumAudioBuses",
@@ -99,9 +85,7 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": [
-      "num_audio_buses_ir"
-    ]
+    "functions": []
   },
   {
     "name": "NumControlBuses",
@@ -112,9 +96,7 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": [
-      "num_control_buses_ir"
-    ]
+    "functions": []
   },
   {
     "name": "NumBuffers",
@@ -125,9 +107,7 @@
     "inputs": [],
     "outputs": 1,
     "category": "Info",
-    "functions": [
-      "num_buffers_ir"
-    ]
+    "functions": []
   },
   {
     "name": "NumRunningSynths",
@@ -141,5 +121,38 @@
     "functions": [
       "num_running_synths_kr"
     ]
+  },
+  {
+    "name": "BlockSize",
+    "description": "Server block size. Returns the number of samples calculated per control period (FULLBUFLENGTH).",
+    "rates": [
+      "ir"
+    ],
+    "inputs": [],
+    "outputs": 1,
+    "category": "Info",
+    "functions": []
+  },
+  {
+    "name": "NodeID",
+    "description": "Returns the synth's own node ID. Useful for self-targeted control bus messages.",
+    "rates": [
+      "ir"
+    ],
+    "inputs": [],
+    "outputs": 1,
+    "category": "Info",
+    "functions": []
+  },
+  {
+    "name": "SubsampleOffset",
+    "description": "Sub-sample offset of the synth's start within the current sample. Combined with OffsetOut/DelayC, allows sample-accurate or even sub-sample-accurate scheduling from time-stamped OSC bundles.",
+    "rates": [
+      "ir"
+    ],
+    "inputs": [],
+    "outputs": 1,
+    "category": "Info",
+    "functions": []
   }
 ]

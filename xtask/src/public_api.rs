@@ -281,7 +281,7 @@ const NATIVE_AUTHORITY_SHA256: &str =
 const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
     (
         "xtask/src/public_api.rs",
-        "1b031b5bd2d7255464527f0be7bcd88f981a7c9e2679b5c3ff80f39fa76d8608",
+        "e509668ea918dd06176c7d8ddad120000b1d870d3ce47981f1d2a72b7e0bfb33",
     ),
     (
         "xtask/src/public_artifacts.rs",
@@ -292,7 +292,7 @@ const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
 // Exact HTTP and TypeScript audit repairs; historical and semantic authority stay intact.
 const HTTP_AUDIT_SOURCE_REPAIR: (&str, &str) = (
     "xtask/src/effective_contract.rs",
-    "7fb0b493153c2c17be5605f84dc13a6764464b31564fd11ae978dacaae0dab7b",
+    "f797827c26511c994015117509b5443cfbe165568b148d5941f34c8a7928b168",
 );
 
 const NATIVE_FADE_SOURCE_REPAIR: (&str, &str) = (
@@ -5955,7 +5955,8 @@ mod tests {
         std::thread::Builder::new()
             .stack_size(16 * 1024 * 1024)
             .spawn(|| {
-                let manifest = build_manifest(&root()).unwrap();
+                let root = root();
+                let manifest = build_manifest(&root).unwrap();
                 let generated = manifest
                     .entries
                     .iter()
@@ -6014,10 +6015,19 @@ mod tests {
                     detail.contains("via project call `set_tempo`")
                         && detail.contains("clamp(1.0, 999.0)")
                 }));
-                assert!(tempo_int
-                    .source_anchors
-                    .iter()
-                    .any(|anchor| { anchor.symbol == "set_tempo" && anchor.line == Some(30) }));
+                assert!(tempo_int.source_anchors.iter().any(|anchor| {
+                    anchor.symbol == "set_tempo"
+                        && anchor.path == "crates/vibelang-rhai/src/api/global.rs"
+                        && anchor.line.is_some_and(|line| {
+                            fs::read_to_string(root.join(&anchor.path))
+                                .unwrap()
+                                .lines()
+                                .nth(line as usize - 1)
+                                .is_some_and(|source| {
+                                    source.starts_with("pub fn set_tempo(bpm: f64)")
+                                })
+                        })
+                }));
 
                 let quantization = manifest
                     .entries
@@ -6388,6 +6398,9 @@ mod native_compatibility_tests {
             let target = directory.join(path);
             fs::create_dir_all(target.parent().unwrap()).unwrap();
             fs::copy(root.join(path), target).unwrap();
+        }
+        for path in crate::public_artifacts::editor_projection_paths() {
+            fs::create_dir_all(directory.join(path).parent().unwrap()).unwrap();
         }
         directory
     }
@@ -6816,6 +6829,7 @@ mod native_compatibility_tests {
             changed,
             [
                 "crates/vibelang-core/src/message.rs",
+                "crates/vibelang-core/src/mutation/ledger.rs",
                 "crates/vibelang-core/src/runtime.rs",
                 "crates/vibelang-http/src/edit_tests.rs",
                 "crates/vibelang-http/src/fade_receipt_tests.rs",
@@ -6825,12 +6839,16 @@ mod native_compatibility_tests {
                 "crates/vibelang-http/src/melody_fade_tests.rs",
                 "crates/vibelang-http/src/named_schema_tests.rs",
                 "crates/vibelang-http/src/param_duration_integration_support.rs",
+                "crates/vibelang-http/src/param_duration_integration_tests.rs",
                 "crates/vibelang-http/src/param_duration_tests.rs",
+                "crates/vibelang-http/src/routes/effects.rs",
                 "crates/vibelang-http/src/routes/eval.rs",
                 "crates/vibelang-http/src/routes/fade_identity_integration_tests.rs",
                 "crates/vibelang-http/src/routes/patterns.rs",
                 "crates/vibelang-http/src/routes/transport.rs",
+                "crates/vibelang-http/src/truthfulness_tests.rs",
                 "crates/vibelang-http/src/ui_contract_tests.rs",
+                "crates/vibelang-http/src/ui_extension_tests.rs",
                 "crates/vibelang-lsp/src/data/ugen_manifests/buffers.json",
                 "crates/vibelang-lsp/src/data/ugen_manifests/info.json",
                 "crates/vibelang-lsp/src/data/ugen_manifests/math.json",

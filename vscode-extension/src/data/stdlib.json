@@ -1,5 +1,5 @@
 {
-  "version": "public-api-manifest-v1:0.4.0",
+  "version": "public-api-manifest-v1:0.5.0",
   "synthdefs": [
     {
       "name": "amp_follower",
@@ -10502,6 +10502,46 @@
       }
     },
     {
+      "name": "looper_audio",
+      "type": "instrument",
+      "description": "kind=processor | category=loopers | flavor=looper_audio | inputs=in:1 | outputs=out:1 | params=bufnum,rec,play,overdub,clear,offset,head,feedback,level,threshold,silence_threshold",
+      "category": "processors",
+      "subcategory": "loopers",
+      "importPath": "stdlib/processors/loopers/looper_audio.vibe",
+      "sourcePath": "processors/loopers/looper_audio.vibe",
+      "params": [],
+      "availability": {
+        "status": "importable",
+        "cfg": [],
+        "targets": [],
+        "features": [],
+        "plugins": [],
+        "runtime_conditions": [
+          "defining stdlib module imported"
+        ]
+      }
+    },
+    {
+      "name": "looper_audio_stereo",
+      "type": "instrument",
+      "description": "kind=processor | category=loopers | flavor=looper_audio | inputs=in:1 | outputs=out:1 | params=bufnum,rec,play,overdub,clear,offset,head,feedback,level,threshold,silence_threshold",
+      "category": "processors",
+      "subcategory": "loopers",
+      "importPath": "stdlib/processors/loopers/looper_audio.vibe",
+      "sourcePath": "processors/loopers/looper_audio.vibe",
+      "params": [],
+      "availability": {
+        "status": "importable",
+        "cfg": [],
+        "targets": [],
+        "features": [],
+        "plugins": [],
+        "runtime_conditions": [
+          "defining stdlib module imported"
+        ]
+      }
+    },
+    {
       "name": "lowpass_mono",
       "type": "instrument",
       "description": "kind=processor | category=filters | flavor=lowpass_mono | inputs=in:1 | outputs=out:1 | params=cutoff,resonance,mix,level",
@@ -16062,7 +16102,7 @@
       }
     },
     {
-      "name": "noise_pink",
+      "name": "texture_field",
       "type": "instrument",
       "description": "Genre: Ambient, Field Recording | Character: Field recording style ambient",
       "category": "textures",
@@ -16082,7 +16122,7 @@
       }
     },
     {
-      "name": "noise_white",
+      "name": "texture_granular",
       "type": "instrument",
       "description": "Genre: Ambient, Experimental | Character: Granular-style texture",
       "category": "textures",
@@ -16102,7 +16142,7 @@
       }
     },
     {
-      "name": "pink_noise_gen",
+      "name": "texture_rain",
       "type": "instrument",
       "description": "Genre: Ambient, Nature | Character: Rain-like texture",
       "category": "textures",
@@ -16122,7 +16162,7 @@
       }
     },
     {
-      "name": "saw_test",
+      "name": "texture_space",
       "type": "instrument",
       "description": "Genre: Ambient, Sci-Fi | Character: Spacious, ethereal texture",
       "category": "textures",
@@ -16142,7 +16182,7 @@
       }
     },
     {
-      "name": "silence",
+      "name": "texture_wind",
       "type": "instrument",
       "description": "Genre: Ambient, Field Recording | Character: Wind-like texture",
       "category": "textures",

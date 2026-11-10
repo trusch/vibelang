@@ -21,9 +21,7 @@
     ],
     "outputs": 1,
     "category": "Random",
-    "functions": [
-      "rand_ir"
-    ]
+    "functions": []
   },
   {
     "name": "IRand",
@@ -47,9 +45,7 @@
     ],
     "outputs": 1,
     "category": "Random",
-    "functions": [
-      "i_rand_ir"
-    ]
+    "functions": []
   },
   {
     "name": "TRand",
@@ -181,9 +177,7 @@
     ],
     "outputs": 1,
     "category": "Random",
-    "functions": [
-      "lin_rand_ir"
-    ]
+    "functions": []
   },
   {
     "name": "CoinGate",

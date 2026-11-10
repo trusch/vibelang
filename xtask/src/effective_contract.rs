@@ -5397,11 +5397,34 @@ fn build_coverage(
     digest: &str,
     accounting: &SemanticJoinAccounting,
 ) -> Result<CoverageArtifact, String> {
+    let historical_anchors = discovery
+        .v1
+        .entries
+        .iter()
+        .flat_map(|entry| {
+            entry
+                .source_anchors
+                .iter()
+                .map(|anchor| (&entry.id, &anchor.path))
+                .chain(entry.overloads.iter().flat_map(|overload| {
+                    overload
+                        .source_anchors
+                        .iter()
+                        .map(|anchor| (&overload.id, &anchor.path))
+                }))
+        })
+        .collect::<BTreeSet<_>>();
     let mut source_nodes: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     visit_metadata(manifest, |metadata| {
         for anchor in &metadata.source_anchors {
+            let historical = historical_anchors.contains(&(&metadata.id, &anchor.path));
+            let path = if historical && !root.join(&anchor.path).is_file() {
+                V1_MANIFEST_PATH
+            } else {
+                &anchor.path
+            };
             source_nodes
-                .entry(anchor.path.clone())
+                .entry(path.into())
                 .or_default()
                 .insert(metadata.id.clone());
         }
@@ -7557,6 +7580,48 @@ mod tests {
                         .unwrap();
                 assert_eq!(current.stats["http_routes"], 104);
                 assert_eq!(current.stats["manifest_entries"], 3626);
+                let coverage: CoverageArtifact =
+                    serde_json::from_str(first.get(COVERAGE_PATH).unwrap()).unwrap();
+                let retired = discovery
+                    .v1
+                    .entries
+                    .iter()
+                    .find(|entry| {
+                        entry
+                            .source_anchors
+                            .iter()
+                            .any(|anchor| !root.join(&anchor.path).is_file())
+                    })
+                    .unwrap();
+                assert!(coverage.sources.iter().any(|source| {
+                    source.path == V1_MANIFEST_PATH && source.node_ids.contains(&retired.id)
+                }));
+                assert!(root
+                    .join("crates/vibelang-rhai/src/api/looper.rs")
+                    .is_file());
+                let accounting = validate_fragment_join(&discovery, &current, &discovery.fragments)
+                    .unwrap()
+                    .accounting;
+                let index = current
+                    .entries
+                    .iter()
+                    .position(|entry| entry.metadata.id == retired.id)
+                    .unwrap();
+                for corrupt_identity in [false, true] {
+                    let mut changed = current.clone();
+                    if corrupt_identity {
+                        changed.entries[index].metadata.id =
+                            "entry:unreviewed-retired-source".into();
+                    } else {
+                        changed.entries[index].metadata.source_anchors[0].path =
+                            "crates/invented-missing.rs".into();
+                    }
+                    assert!(
+                        build_coverage(&root, &discovery, &changed, "test", &accounting)
+                            .unwrap_err()
+                            .contains("discovered source path does not exist")
+                    );
+                }
                 for (path, content) in first {
                     assert!(!public_api::HISTORICAL_AUTHORITIES
                         .iter()
