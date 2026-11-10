@@ -2,11 +2,47 @@
 //! from readable publication and the runtime's later processing/backend barrier.
 
 use super::named_schema_tests::{
-    assert_empty_queue, fill_free_slots, fixture, queue_capacity, send, send_with_type, snapshot,
+    assert_empty_queue, fill_free_slots, fixture, pending_receipt, queue_capacity, send,
+    send_with_type, snapshot, TestRuntime,
 };
 use axum::http::StatusCode;
 use futures::FutureExt;
 use serde_json::json;
+use vibelang_core::mutation::{
+    Confirmation, MessageDomain, MutationKind, MutationReceipt, ReceiptState, TerminalOutcome,
+};
+
+async fn assert_runtime_commit(
+    runtime: &TestRuntime,
+    app: &axum::Router,
+    admitted: &MutationReceipt,
+) {
+    let reply = send(
+        app,
+        "GET",
+        &format!("/receipts/{}", admitted.attempt_id),
+        "",
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK);
+    let current: MutationReceipt = serde_json::from_value(reply.body).unwrap();
+    assert_eq!(
+        current,
+        runtime
+            .handle()
+            .mutation_receipt(admitted.attempt_id)
+            .unwrap()
+    );
+    assert_eq!(current.attempt_id, admitted.attempt_id);
+    assert_eq!(current.runtime_epoch, admitted.runtime_epoch);
+    assert_eq!(current.revision, admitted.revision);
+    assert_eq!(current.request, admitted.request);
+    assert!(current.event_sequence > admitted.event_sequence);
+    assert!(
+        matches!(&current.state, ReceiptState::Terminal(TerminalOutcome::Applied(applied))
+        if applied.confirmations.contains(&Confirmation::RuntimeCommit))
+    );
+}
 
 #[tokio::test]
 async fn every_unsupported_non_null_edit_rejects_before_enqueue_and_leaves_state_unchanged() {
@@ -384,7 +420,14 @@ async fn resource_and_domain_errors_remain_distinct_from_unsupported_and_queue_a
         (
             "PATCH",
             "/transport",
-            r#"{"bpm":19}"#,
+            r#"{"bpm":0}"#,
+            StatusCode::BAD_REQUEST,
+            "BPM",
+        ),
+        (
+            "PATCH",
+            "/transport",
+            r#"{"bpm":1000}"#,
             StatusCode::BAD_REQUEST,
             "BPM",
         ),
@@ -410,12 +453,61 @@ async fn resource_and_domain_errors_remain_distinct_from_unsupported_and_queue_a
             "must be a number",
         ),
     ] {
+        let admitted_before = runtime.handle().mutation_status().accepted_through;
         let reply = send(&app, method, path, body).await;
         assert_eq!(reply.status, status, "{}", reply.body);
         assert!(reply.body.to_string().contains(detail), "{}", reply.body);
+        assert!(reply.body.get("receipt").is_none());
+        assert_eq!(
+            runtime.handle().mutation_status().accepted_through,
+            admitted_before
+        );
+        assert_eq!(snapshot(&app).await, before);
+        assert_empty_queue(&mut runtime, capacity).await;
+        assert_eq!(snapshot(&app).await, before);
     }
     assert_eq!(snapshot(&app).await, before);
     assert_empty_queue(&mut runtime, capacity).await;
+    for (body, bpm) in [
+        (r#"{"bpm":19}"#, 19.0),
+        (r#"{"bpm":1}"#, 1.0),
+        (r#"{"bpm":999}"#, 999.0),
+    ] {
+        let before = snapshot(&app).await;
+        let reply = send(&app, "PATCH", "/transport", body).await;
+        let admitted = pending_receipt(&reply, "PATCH", "/transport");
+        assert_eq!(
+            admitted.request.kind,
+            MutationKind::Command {
+                domain: MessageDomain::Transport,
+                operation: "settempo".into(),
+            }
+        );
+        assert_eq!(
+            runtime.handle().mutation_receipt(admitted.attempt_id),
+            Some(admitted.clone())
+        );
+        assert_eq!(
+            runtime.handle().mutation_status().accepted_through,
+            admitted.revision
+        );
+        assert_eq!(
+            reply.body["legacy_result"]["bpm"],
+            before["/transport"]["bpm"]
+        );
+        assert_ne!(reply.body["legacy_result"]["bpm"], json!(bpm));
+        assert_eq!(snapshot(&app).await, before);
+        runtime.tick().await;
+        assert_eq!(runtime.state().read().await.tempo, bpm);
+        assert_eq!(
+            send(&app, "GET", "/transport", "").await.body["bpm"],
+            json!(bpm)
+        );
+        assert_runtime_commit(&runtime, &app, &admitted).await;
+        let applied = snapshot(&app).await;
+        assert_empty_queue(&mut runtime, capacity).await;
+        assert_eq!(snapshot(&app).await, applied);
+    }
     assert_eq!(
         send(&app, "POST", "/samples", r#"{"path":"a.wav","id":"42"}"#)
             .await
@@ -784,8 +876,13 @@ async fn voice_create_nulls_aliases_and_defaults_reach_actual_core_config_after_
         let before = snapshot(&app).await;
         let reply = send(&app, "POST", "/voices", body).await;
         assert_eq!(reply.status, StatusCode::ACCEPTED);
+        let admitted = pending_receipt(&reply, "POST", "/voices");
         assert_eq!(
-            reply.body,
+            runtime.handle().mutation_receipt(admitted.attempt_id),
+            Some(admitted.clone())
+        );
+        assert_eq!(
+            reply.body["legacy_result"],
             json!({"operation":"create_voice","id":"2","name":expected.name,"state":"queued","pending":true})
         );
         assert_eq!(snapshot(&app).await, before);
@@ -800,6 +897,7 @@ async fn voice_create_nulls_aliases_and_defaults_reach_actual_core_config_after_
             runtime.state().read().await.voices[&VoiceId::new(2)].config,
             expected
         );
+        assert_runtime_commit(&runtime, &app, &admitted).await;
         let voice = send(&app, "GET", "/voices/2", "").await;
         assert_eq!(voice.status, StatusCode::OK);
         assert_eq!(voice.body["name"], json!(expected.name));
@@ -903,7 +1001,25 @@ async fn supported_amp_defaults_and_note_velocity_have_distinct_actual_sender_se
         ("/voices/2/note-on", r#"{"note":64}"#, 0.8),
     ] {
         let count = backend.triggers.lock().unwrap().len();
-        assert_eq!(send(&app, "POST", path, body).await.status, StatusCode::OK);
+        let reply = send(&app, "POST", path, body).await;
+        let admitted = pending_receipt(&reply, "POST", path);
+        assert_eq!(
+            runtime.handle().mutation_receipt(admitted.attempt_id),
+            Some(admitted.clone())
+        );
+        assert!(reply.body.get("legacy_result").is_none());
+        assert_eq!(
+            admitted.request.kind,
+            MutationKind::Command {
+                domain: MessageDomain::Voice,
+                operation: if path.ends_with("/trigger") {
+                    "trigger"
+                } else {
+                    "noteon"
+                }
+                .into(),
+            }
+        );
         assert_eq!(
             backend.triggers.lock().unwrap().len(),
             count,
@@ -915,6 +1031,7 @@ async fn supported_amp_defaults_and_note_velocity_have_distinct_actual_sender_se
         assert_eq!(sends.last().unwrap().get("amp"), Some(&expected_amp));
         assert_eq!(sends.last().unwrap().get("cutoff"), Some(&321.0));
         drop(sends);
+        assert_runtime_commit(&runtime, &app, &admitted).await;
         assert_eq!(
             runtime.state().read().await.voices[&VoiceId::new(2)].config,
             config

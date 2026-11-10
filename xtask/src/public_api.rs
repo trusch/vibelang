@@ -281,7 +281,7 @@ const NATIVE_AUTHORITY_SHA256: &str =
 const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
     (
         "xtask/src/public_api.rs",
-        "c6c9854d34d2b62ff21e95ff76a9b309af54046171df9739a55e6f82c89ce9cb",
+        "4a7d7743b7d67c3b356882824cb0d0e380c2799ac78c45cd9658308c141e777b",
     ),
     (
         "xtask/src/public_artifacts.rs",
@@ -405,7 +405,7 @@ const NATIVE_HTTP_RECEIPT_SOURCE_REPAIRS: &[(&str, &str)] = &[
     ),
     (
         "crates/vibelang-http/src/truthfulness_tests.rs",
-        "d1b0842724fda96ea391f6464e68d77f06c79dd2ef58e88eeeaee7959c5bdb10",
+        "9307a7df2c285efdfe5f60c6af16b10354403f0bc4755e0a12f8ff90393fcfad",
     ),
     (
         "crates/vibelang-http/src/ui_contract_tests.rs",
@@ -7202,6 +7202,65 @@ mod native_compatibility_tests {
         prepare_ugen_projections(&directory, false).unwrap();
         let authority = native_authority(&directory).unwrap();
         let historical = reviewed_native_authority(&directory).unwrap();
+        let truthfulness_previous = [
+            (
+                "crates/vibelang-http/src/truthfulness_tests.rs",
+                concat!(
+                    "d1b0842724fda96ea391f6464e68d77f0",
+                    "6c79dd2ef58e88eeeaee7959c5bdb10"
+                ),
+            ),
+            (
+                "xtask/src/public_api.rs",
+                concat!(
+                    "c6c9854d34d2b62ff21e95ff76a9b309a",
+                    "f54046171df9739a55e6f82c89ce9cb"
+                ),
+            ),
+        ];
+        let mut truthfulness_inventory = authority.source_files.clone();
+        for (path, digest) in truthfulness_previous {
+            assert_ne!(authority.source_files[path], digest, "{path}");
+            let mut stale = native_authority(&directory).unwrap();
+            stale.source_files.insert(path.into(), digest.into());
+            assert!(authenticate_source(&directory, &stale)
+                .unwrap_err()
+                .contains(path));
+            truthfulness_inventory.insert(path.into(), digest.into());
+            let file = directory.join(path);
+            let bytes = fs::read(&file).unwrap();
+            let mut changed = bytes.clone();
+            changed.extend_from_slice(b"\n// unreviewed truthfulness source drift\n");
+            fs::write(&file, changed).unwrap();
+            assert!(authenticate_source(&directory, &authority)
+                .unwrap_err()
+                .contains(path));
+            fs::write(file, bytes).unwrap();
+        }
+        authenticate_source(&directory, &authority).unwrap();
+        let mut truthfulness_receipt = current_provenance(
+            &directory,
+            CURRENT_MANIFEST_PATH,
+            b"truthfulness source identity",
+        )
+        .unwrap();
+        validate_current_receipt(
+            &directory,
+            CURRENT_MANIFEST_PATH,
+            b"truthfulness source identity",
+            &serde_json::to_vec(&truthfulness_receipt).unwrap(),
+        )
+        .unwrap();
+        truthfulness_receipt.source_inventory_sha256 =
+            vibelang_api_manifest::canonical::canonical_sha256_hex(&truthfulness_inventory)
+                .unwrap();
+        assert!(validate_current_receipt(
+            &directory,
+            CURRENT_MANIFEST_PATH,
+            b"truthfulness source identity",
+            &serde_json::to_vec(&truthfulness_receipt).unwrap(),
+        )
+        .is_err());
         let named_schema_previous = [
             (
                 "crates/vibelang-http/src/lib.rs",
