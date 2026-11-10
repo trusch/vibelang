@@ -484,8 +484,11 @@ async fn resource_and_domain_errors_remain_distinct_from_unsupported_and_queue_a
             }
         );
         assert_eq!(
-            runtime.handle().mutation_receipt(admitted.attempt_id),
-            Some(admitted.clone())
+            runtime
+                .handle()
+                .mutation_receipt(admitted.attempt_id)
+                .unwrap(),
+            admitted.clone()
         );
         assert_eq!(
             runtime.handle().mutation_status().accepted_through,
@@ -878,8 +881,11 @@ async fn voice_create_nulls_aliases_and_defaults_reach_actual_core_config_after_
         assert_eq!(reply.status, StatusCode::ACCEPTED);
         let admitted = pending_receipt(&reply, "POST", "/voices");
         assert_eq!(
-            runtime.handle().mutation_receipt(admitted.attempt_id),
-            Some(admitted.clone())
+            runtime
+                .handle()
+                .mutation_receipt(admitted.attempt_id)
+                .unwrap(),
+            admitted.clone()
         );
         assert_eq!(
             reply.body["legacy_result"],
@@ -1004,8 +1010,11 @@ async fn supported_amp_defaults_and_note_velocity_have_distinct_actual_sender_se
         let reply = send(&app, "POST", path, body).await;
         let admitted = pending_receipt(&reply, "POST", path);
         assert_eq!(
-            runtime.handle().mutation_receipt(admitted.attempt_id),
-            Some(admitted.clone())
+            runtime
+                .handle()
+                .mutation_receipt(admitted.attempt_id)
+                .unwrap(),
+            admitted.clone()
         );
         assert!(reply.body.get("legacy_result").is_none());
         assert_eq!(
