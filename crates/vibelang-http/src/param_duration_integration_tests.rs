@@ -316,6 +316,7 @@ async fn exported_client_errors_and_immediate_receipts_precede_real_node_updates
             match wire["kind"].as_str().unwrap() {
                 "request" => {
                     count += 1;
+                    eprintln!("duration exchange {count}: {} {}", wire["method"], wire["path"]);
                     let method = wire["method"].as_str().unwrap();
                     let path = wire["path"].as_str().unwrap();
                     let body = wire["body"].as_str().unwrap();
@@ -504,7 +505,7 @@ async fn raw_pattern_duration_policy_preserves_three_step_content_and_real_trigg
     let triggers = runtime.backend().inner.triggers.lock().unwrap();
     assert_eq!(triggers.len(), 1);
     assert_eq!(triggers[0]["detune"], 47.0);
-    assert_eq!(triggers[0]["amp"], 0.25);
+    assert_eq!(triggers[0]["amp"], 0.375 * 0.25);
 }
 
 #[tokio::test]

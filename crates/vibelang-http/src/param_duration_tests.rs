@@ -829,6 +829,7 @@ async fn exported_setters_reject_duration_without_json_null_coercion_and_keep_im
             match wire["kind"].as_str().unwrap() {
                 "request" => {
                     count += 1;
+                    eprintln!("setter exchange {count}: {}", wire["path"]);
                     assert_eq!(wire["method"], "PUT");
                     let body: Value = serde_json::from_str(wire["body"].as_str().unwrap()).unwrap();
                     let path = wire["path"].as_str().unwrap();

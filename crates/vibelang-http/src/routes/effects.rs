@@ -7,11 +7,7 @@ use axum::{
     Json,
 };
 use std::sync::Arc;
-use vibelang_core::{
-    traits::{FadeConfig, FadeTarget},
-    types::Duration,
-    EffectId, EffectMessage, FadeMessage, Message,
-};
+use vibelang_core::{EffectId, EffectMessage};
 
 use crate::{
     models::{Effect, EffectUpdate, ErrorResponse, JsonObject, ParamSet},
@@ -142,24 +138,12 @@ pub async fn set_effect_param(
 
     req.immediate_duration()?;
 
-    let message: Message = if let Some(fade_beats) = req.fade_beats {
-        FadeMessage::Start {
-            config: FadeConfig::new(
-                FadeTarget::Effect(effect_id),
-                &param,
-                req.value,
-                Duration::from_beats(fade_beats),
-            ),
-        }
-        .into()
-    } else {
-        EffectMessage::SetParam {
-            id: effect_id,
-            param,
-            value: req.value,
-        }
-        .into()
-    };
+    let message = EffectMessage::SetParam {
+        id: effect_id,
+        param,
+        value: req.value,
+    }
+    .into();
     if let Err(e) = state.send(message).await {
         return Err((
             StatusCode::INTERNAL_SERVER_ERROR,

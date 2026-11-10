@@ -7,6 +7,10 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use vibelang_core::mutation::{
+    Confirmation, MessageDomain, MutationKind, MutationReceipt, MutationSource, ReceiptState,
+    TerminalOutcome,
+};
 use vibelang_core::types::{BufferId, NodeId, ParamMap};
 use vibelang_core::{AddAction, Backend, BufferInfo, LinkStatus, Runtime};
 
@@ -180,6 +184,39 @@ async fn get_transport_reports_link_status_from_state() {
     assert_eq!(body["transport"]["link"]["peers"], json!(2));
 }
 
+fn accepted(status: &str, body: &Value, operation: &str) -> MutationReceipt {
+    assert_eq!(status, "HTTP/1.1 202 Accepted", "{body}");
+    let receipt: MutationReceipt = serde_json::from_value(body["receipt"].clone()).unwrap();
+    assert!(matches!(receipt.state, ReceiptState::Accepted { .. }));
+    assert_eq!(
+        receipt.request.kind,
+        MutationKind::Command {
+            domain: MessageDomain::Transport,
+            operation: operation.into(),
+        }
+    );
+    assert!(
+        matches!(&receipt.request.source, MutationSource::Http {method,path,request_id}
+        if method == "PATCH" && path == "/transport" && !request_id.is_empty())
+    );
+    assert!(receipt.revision.is_some());
+    assert!(body.get("related_receipts").is_none());
+    receipt
+}
+fn committed(runtime: &Runtime<NoopBackend>, admitted: &MutationReceipt) {
+    let terminal = runtime
+        .handle()
+        .mutation_receipt(admitted.attempt_id)
+        .unwrap();
+    assert_eq!(terminal.runtime_epoch, admitted.runtime_epoch);
+    assert_eq!(terminal.request, admitted.request);
+    assert_eq!(terminal.revision, admitted.revision);
+    assert!(
+        matches!(&terminal.state, ReceiptState::Terminal(TerminalOutcome::Applied(applied))
+        if applied.confirmations == vec![Confirmation::RuntimeCommit])
+    );
+}
+
 #[tokio::test]
 async fn patch_transport_forwards_link_requests_to_the_runtime() {
     let mut runtime = Runtime::new(NoopBackend);
@@ -189,15 +226,20 @@ async fn patch_transport_forwards_link_requests_to_the_runtime() {
     // Quantum-only update keeps Link off and records the quantum. This path
     // is identical with and without the `link` feature, so it verifies that
     // PATCH actually reaches the runtime as a SetLink message.
-    let (status, _) = request(
+    let (status, body) = request(
         port,
         "PATCH",
         "/transport",
         Some(&json!({ "link_quantum": 3 })),
     )
     .await;
-    assert_eq!(status, "HTTP/1.1 200 OK");
+    let receipt = accepted(&status, &body, "setlink");
+    assert_eq!(
+        state.read().await.link.quantum,
+        body["legacy_result"]["link"]["quantum"].as_f64().unwrap()
+    );
     runtime.tick().await;
+    committed(&runtime, &receipt);
     {
         let s = state.read().await;
         assert!(!s.link.enabled);
@@ -205,15 +247,20 @@ async fn patch_transport_forwards_link_requests_to_the_runtime() {
     }
 
     // Explicit disable with a fresh quantum.
-    let (status, _) = request(
+    let (status, body) = request(
         port,
         "PATCH",
         "/transport",
         Some(&json!({ "link": false, "link_quantum": 8 })),
     )
     .await;
-    assert_eq!(status, "HTTP/1.1 200 OK");
+    let receipt = accepted(&status, &body, "setlink");
+    assert_eq!(
+        state.read().await.link.quantum,
+        body["legacy_result"]["link"]["quantum"].as_f64().unwrap()
+    );
     runtime.tick().await;
+    committed(&runtime, &receipt);
     assert_eq!(state.read().await.link.quantum, 8.0);
 
     // Invalid quantum is rejected before anything is sent.
@@ -231,8 +278,14 @@ async fn patch_transport_forwards_link_requests_to_the_runtime() {
 
     // Unrelated PATCH (bpm only) must not touch Link.
     let (status, body) = request(port, "PATCH", "/transport", Some(&json!({ "bpm": 133 }))).await;
-    assert_eq!(status, "HTTP/1.1 200 OK", "{body}");
+    let receipt = accepted(&status, &body, "settempo");
+    assert_eq!(
+        state.read().await.tempo,
+        body["legacy_result"]["bpm"].as_f64().unwrap()
+    );
+    assert_eq!(state.read().await.link.quantum, 8.0);
     runtime.tick().await;
+    committed(&runtime, &receipt);
     let s = state.read().await;
     assert_eq!(s.tempo, 133.0);
     assert!(!s.link.enabled);
@@ -252,15 +305,16 @@ async fn patch_transport_enables_link_when_compiled_in() {
     let state = runtime.state().clone();
     let port = spawn_server(&runtime);
 
-    let (status, _) = request(
+    let (status, body) = request(
         port,
         "PATCH",
         "/transport",
         Some(&json!({ "link": true, "link_quantum": 3 })),
     )
     .await;
-    assert_eq!(status, "HTTP/1.1 200 OK");
+    let receipt = accepted(&status, &body, "setlink");
     runtime.tick().await;
+    committed(&runtime, &receipt);
     let (_, body) = request(port, "GET", "/transport", None).await;
     assert_eq!(body["link"]["enabled"], json!(true));
     assert_eq!(body["link"]["quantum"], json!(3.0));
@@ -277,9 +331,10 @@ async fn get_transport_reports_real_peer_and_its_tempo() {
     let mut runtime = Runtime::new(NoopBackend);
     let port = spawn_server(&runtime);
 
-    let (status, _) = request(port, "PATCH", "/transport", Some(&json!({ "link": true }))).await;
-    assert_eq!(status, "HTTP/1.1 200 OK");
+    let (status, body) = request(port, "PATCH", "/transport", Some(&json!({ "link": true }))).await;
+    let receipt = accepted(&status, &body, "setlink");
     runtime.tick().await;
+    committed(&runtime, &receipt);
 
     let peer = vibelang_core::LinkSync::new(120.0);
     peer.set_enabled(true);

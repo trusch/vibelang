@@ -127,7 +127,8 @@ async function extensionScenario(scenario) {
             const before = await runtime.getVoice('v');
             const accepted = await runtime.updateVoice('v', { gain: null, synth_name: null,
                 polyphony: null, params: { cutoff: 321, amp: 0.5 } });
-            assert.deepEqual(accepted, before, 'PATCH response describes pre-processing state');
+            assert.deepEqual(accepted, before, 'legacy result describes pre-processing state');
+            assert.equal(runtime.lastMutation.receipt.state.state, 'accepted');
             assert.equal((await runtime.getVoice('v')).params.cutoff, 321);
             assert.equal((await runtime.getVoice('v')).gain, 0.5);
             const transport = await runtime.getTransport();

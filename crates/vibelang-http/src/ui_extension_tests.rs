@@ -2,7 +2,7 @@
 
 use super::{
     group_control_tests::{self, Effect, GroupRuntime},
-    named_schema_tests::snapshot,
+    named_schema_tests::{accepted_receipt, closed_receipt, snapshot, Reply},
 };
 use axum::{
     body::{to_bytes, Body},
@@ -16,6 +16,7 @@ use std::{
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tower::ServiceExt;
 use vibelang_core::{
+    mutation::{Confirmation, ReceiptState, TerminalOutcome},
     Beat, GroupId, GroupMessage, SequenceConfig, SequenceId, SequenceMessage, SynthDefMessage,
     VoiceConfig, VoiceId, VoiceMessage,
 };
@@ -196,6 +197,7 @@ async fn scenario(name: &str) {
                     let response = tokio::time::timeout(Duration::from_secs(1), app.clone().oneshot(
                         request.body(Body::from(wire["body"].as_str().unwrap().to_owned())).unwrap()
                     )).await.expect("HTTP completes with zero concurrent runtime ticks").unwrap();
+                    let headers = response.headers().clone();
                     let status = response.status().as_u16();
                     let content_type = response.headers().get("content-type")
                         .map(|v| v.to_str().unwrap()).unwrap_or("").to_owned();
@@ -204,14 +206,27 @@ async fn scenario(name: &str) {
                     assert_eq!(snapshot(&app).await, pre_request, "HTTP receipt does not process core");
                     assert_eq!(backend.effects(), prior_effects);
                     assert_eq!(*backend.inner.triggers.lock().unwrap(), prior_triggers);
-                    if status == 202 {
+                    let admitted = if status == 202 {
+                        let reply = Reply { status: axum::http::StatusCode::from_u16(status).unwrap(), content_type: content_type.clone(), headers: headers.clone(), body: decoded.clone() };
+                        let receipt = accepted_receipt(&reply, method, path);
+                        let mut receipts = vec![receipt];
+                        receipts.extend(serde_json::from_value::<Vec<vibelang_core::mutation::MutationReceipt>>(
+                            decoded.get("related_receipts").cloned().unwrap_or(json!([]))).unwrap());
+                        for receipt in &receipts {
+                            assert_eq!(runtime.as_ref().unwrap().handle().mutation_receipt(receipt.attempt_id).unwrap(), *receipt);
+                            assert_eq!(receipt.request.source, receipts[0].request.source);
+                            assert!(matches!(receipt.state, ReceiptState::Accepted { .. }));
+                        }
+                        receipts
+                    } else { Vec::new() };
+                    if status == 202 && matches!(path, "/voices" | "/samples" | "/sequences") {
                         let operation = match path { "/voices" => "create_voice", "/samples" => "load_sample",
                             "/sequences" => "create_sequence", _ => panic!("unexpected queued endpoint") };
-                        assert_eq!(decoded["operation"], operation);
-                        assert_eq!(decoded["state"], "queued");
-                        assert_eq!(decoded["pending"], true);
+                        assert_eq!(decoded["legacy_result"]["operation"], operation);
+                        assert_eq!(decoded["legacy_result"]["state"], "queued");
+                        assert_eq!(decoded["legacy_result"]["pending"], true);
                         assert!(decoded.get("applied").is_none());
-                        let read_path = format!("{path}/{}", decoded["id"].as_str().unwrap());
+                        let read_path = format!("{path}/{}", decoded["legacy_result"]["id"].as_str().unwrap());
                         publications.insert(read_path, 0);
                         let runtime = runtime.as_mut().unwrap();
                         let pending = if name == "extension-preview-late" { 2 } else { 1 };
@@ -232,20 +247,33 @@ async fn scenario(name: &str) {
                         assert_eq!(*backend.inner.triggers.lock().unwrap(), prior_triggers);
                     }
                     if status == 503 {
-                        assert_eq!(decoded["error"], "queue_closed");
+                        let reply = Reply { status: axum::http::StatusCode::from_u16(status).unwrap(), content_type: content_type.clone(), headers: headers.clone(), body: decoded.clone() };
+                        let receipt = closed_receipt(&reply);
+                        assert!(receipt.revision.is_none());
+                        assert_eq!(decoded["legacy_result"]["error"], "queue_closed");
                         for field in ["id", "state", "pending", "applied"] {
                             assert!(decoded.get(field).is_none());
                         }
                     }
-                    if method != "GET" && matches!(status, 200 | 204) {
+                    if method != "GET" && matches!(status, 200 | 202 | 204)
+                        && !matches!(path, "/voices" | "/samples" | "/sequences") {
                         if path.ends_with("/note-on") && name == "extension-preview-success" {
                             dependent_notes += 1;
                             assert_eq!(publications.values().copied().collect::<Vec<_>>(), vec![2]);
-                            assert_eq!(decoded, Value::Null);
+                            assert!(decoded.get("legacy_result").is_none());
                             assert_eq!(shared.read().await.voices[&VoiceId::new(2)].config.group, GroupId::new(37));
                             backend.inner.fail_sync.store(true, Ordering::SeqCst);
                         }
-                        runtime.as_mut().unwrap().tick().await;
+                        let runtime = runtime.as_mut().unwrap();
+                        runtime.tick().await;
+                        for admitted in admitted {
+                            let terminal = runtime.handle().mutation_receipt(admitted.attempt_id).unwrap();
+                            assert_eq!(terminal.request, admitted.request);
+                            assert_eq!(terminal.revision, admitted.revision);
+                            assert_eq!(terminal.runtime_epoch, admitted.runtime_epoch);
+                            assert!(matches!(&terminal.state, ReceiptState::Terminal(TerminalOutcome::Applied(applied))
+                                if applied.confirmations == vec![Confirmation::RuntimeCommit]));
+                        }
                         if name == "extension-groups" {
                             let state = shared.read().await;
                             let (id, param, value) = if path.ends_with("/mute") { (37, "mute", 1.0) }
@@ -259,7 +287,7 @@ async fn scenario(name: &str) {
                         }
                     }
                     let reply = json!({"kind":"response", "status":status,
-                        "headers":{"content-type":content_type}, "body":String::from_utf8(bytes.to_vec()).unwrap()});
+                        "headers":headers.iter().map(|(name,value)| (name.as_str(),value.to_str().unwrap())).collect::<std::collections::BTreeMap<_,_>>(), "body":String::from_utf8(bytes.to_vec()).unwrap()});
                     input.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
                     input.flush().await.unwrap();
                 }

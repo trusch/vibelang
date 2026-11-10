@@ -575,7 +575,28 @@ async fn late_core_creation_errors_are_preserved_for_the_existing_runtime_barrie
         })
         .await
         .unwrap();
-        assert!(error.to_string().contains(detail), "{error}");
+        if exhausted_buffers {
+            let admitted: MutationReceipt =
+                serde_json::from_value(reply.body["receipt"].clone()).unwrap();
+            let terminal = handle.mutation_receipt(admitted.attempt_id).unwrap();
+            assert_eq!(terminal.request, admitted.request);
+            assert_eq!(terminal.revision, admitted.revision);
+            let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = terminal.state else {
+                panic!("exhaustion must retain the conservative partial-mutation fence");
+            };
+            assert!(partial.fenced);
+            assert!(partial.components.iter().any(|component| component
+                .diagnostic
+                .as_ref()
+                .is_some_and(|diagnostic| diagnostic.message.contains(detail))));
+            assert!(error.to_string().contains("fenced"), "{error}");
+            assert!(matches!(
+                handle.mutation_status().live_state,
+                vibelang_core::mutation::LiveState::Partial { fenced: true, .. }
+            ));
+        } else {
+            assert!(error.to_string().contains(detail), "{error}");
+        }
         assert_eq!(
             send(
                 &app,

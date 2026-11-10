@@ -56,6 +56,19 @@ pub(super) async fn fixture() -> (TestRuntime, Router) {
         .await
         .unwrap();
     runtime.tick().await;
+    // The fixture's effect uses the same synthdef as user notes. Account for
+    // its exact setup write before beginning the no-user-note observation phase.
+    let state = runtime.state().read().await;
+    let effect = &state.effects[&EffectId::new(2)];
+    let mut setup_params = effect.params.clone();
+    setup_params.insert("__fx_bus_in".into(), effect.audio_bus.raw() as f32);
+    setup_params.insert("__fx_bus_out".into(), effect.audio_bus.raw() as f32);
+    assert_eq!(
+        *runtime.backend().triggers.lock().unwrap(),
+        vec![setup_params]
+    );
+    runtime.backend().triggers.lock().unwrap().clear();
+    drop(state);
     let router = app(&runtime, None);
     (runtime, router)
 }
@@ -93,7 +106,7 @@ pub(super) fn pending_receipt(
     receipt
 }
 
-fn accepted_receipt(
+pub(super) fn accepted_receipt(
     reply: &Reply,
     method: &str,
     path: &str,

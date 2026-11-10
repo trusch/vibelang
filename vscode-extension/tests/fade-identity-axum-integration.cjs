@@ -89,7 +89,14 @@ async function main() {
         const row = owner(received, family, param);
         const original = structuredClone(row);
         const queued = await cancelReceived(row);
-        assert.deepEqual(queued, { status: 204, body: '' });
+        assert.equal(queued.status, 202);
+        const carrier = JSON.parse(queued.body);
+        assert.equal(carrier.receipt.state.state, 'accepted');
+        assert.equal(carrier.receipt.request.kind.details.domain, 'fade');
+        assert.equal(carrier.receipt.request.kind.details.operation, 'cancel');
+        assert.ok(carrier.receipt.attempt_id);
+        assert.ok(carrier.receipt.revision);
+        assert.equal(carrier.legacy_result, undefined);
         assert.deepEqual(row, original, 'cancel driver leaves the original returned object intact');
         const pending = await manager.getFades();
         assert.ok(pending.some(other => JSON.stringify(identity(other)) === JSON.stringify(identity(row))),

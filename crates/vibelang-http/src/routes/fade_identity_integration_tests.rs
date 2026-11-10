@@ -20,6 +20,10 @@ use std::{
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tower::ServiceExt;
 use vibelang_core::{
+    mutation::{
+        Confirmation, MessageDomain, MutationKind, MutationReceipt, MutationSource, ReceiptState,
+        TerminalOutcome,
+    },
     traits::{FadeConfig, FadeCurve, FadeTarget, MelodyConfig, NoteEvent, PatternConfig, Step},
     AddAction, Backend, Beat, BufferId, BufferInfo, EffectId, EffectMessage, GroupId, GroupMessage,
     MelodyId, MelodyMessage, NodeId, ParamMap, PatternId, PatternMessage, PatternOwner, Runtime,
@@ -410,12 +414,99 @@ async fn json_request(app: &Router, method: &str, path: &str, body: Value) -> Re
     )
     .await
 }
-async fn queued(app: &Router, method: &str, path: &str, body: Value, status: StatusCode) {
-    let reply = json_request(app, method, path, body).await;
-    assert_eq!(reply.status, status, "{}", reply.body);
+fn accepted(reply: &Reply, method: &str, path: &str, operation: &str) -> MutationReceipt {
+    assert_eq!(reply.status, StatusCode::ACCEPTED, "{}", reply.body);
+    assert_eq!(reply.headers["content-type"], "application/json");
+    let body = reply.json();
+    let receipt: MutationReceipt = serde_json::from_value(body["receipt"].clone()).unwrap();
+    assert_eq!(receipt.schema_version, 1);
+    assert!(receipt.revision.is_some());
+    assert!(matches!(receipt.state, ReceiptState::Accepted { .. }));
     assert_eq!(
-        reply.body, "",
-        "queue acknowledgement has no applied/backend receipt"
+        receipt.request.kind,
+        MutationKind::Command {
+            domain: MessageDomain::Fade,
+            operation: operation.into(),
+        }
+    );
+    assert!(matches!(&receipt.request.source, MutationSource::Http {
+        method: actual_method, path: actual_path, request_id
+    } if actual_method == method && actual_path == path && !request_id.is_empty()));
+    assert_eq!(
+        reply.headers["location"],
+        format!("/receipts/{}", receipt.attempt_id)
+    );
+    assert_eq!(
+        reply.headers["x-vibelang-runtime-epoch"],
+        receipt.runtime_epoch.to_string()
+    );
+    assert_eq!(
+        reply.headers["x-vibelang-revision"],
+        receipt.revision.unwrap().to_string()
+    );
+    assert_eq!(
+        reply.headers["x-vibelang-event-sequence"],
+        receipt.event_sequence.to_string()
+    );
+    assert_eq!(
+        reply.headers["x-vibelang-legacy-success-scope"],
+        "queue_admitted"
+    );
+    assert!(body.get("legacy_result").is_none());
+    assert!(body.get("related_receipts").is_none());
+    receipt
+}
+async fn queued(app: &Router, method: &str, path: &str, body: Value) {
+    let reply = json_request(app, method, path, body).await;
+    let receipt = accepted(
+        &reply,
+        method,
+        path,
+        if method == "DELETE" {
+            "cancel"
+        } else {
+            "start"
+        },
+    );
+    let polled = request(
+        app,
+        "GET",
+        &format!("/receipts/{}", receipt.attempt_id),
+        "",
+        None,
+    )
+    .await;
+    assert_eq!(polled.status, StatusCode::OK);
+    assert_eq!(
+        serde_json::from_value::<MutationReceipt>(polled.json()).unwrap(),
+        receipt
+    );
+}
+async fn committed(runtime: &TestRuntime, app: &Router, admitted: &MutationReceipt) {
+    let current = runtime
+        .handle()
+        .mutation_receipt(admitted.attempt_id)
+        .unwrap();
+    assert_eq!(current.request, admitted.request);
+    assert_eq!(current.runtime_epoch, admitted.runtime_epoch);
+    assert_eq!(current.revision, admitted.revision);
+    assert!(current.event_sequence > admitted.event_sequence);
+    assert!(
+        matches!(&current.state, ReceiptState::Terminal(TerminalOutcome::Applied(applied))
+        if applied.confirmations == vec![Confirmation::RuntimeCommit])
+    );
+    let polled = request(
+        app,
+        "GET",
+        &format!("/receipts/{}", admitted.attempt_id),
+        "",
+        None,
+    )
+    .await;
+    assert_eq!(polled.status, StatusCode::OK);
+    assert_eq!(
+        serde_json::from_value::<MutationReceipt>(polled.json()).unwrap(),
+        current
     );
 }
 async fn owners(runtime: &TestRuntime) -> Vec<Owner> {
@@ -488,9 +579,9 @@ async fn ten_fades(runtime: &mut TestRuntime, app: &Router) {
             match family {
                 "pattern" | "melody" => {
                     let encoded = if family == "pattern" { "glass%20pulses%2Fone" } else { "glass%20chord%2Fone" };
-                    queued(app, "POST", &format!("/fades/{family}/{encoded}"), json!({"param":param,"from":from,"to":to,"duration_beats":8,"curve":"linear"}), StatusCode::NO_CONTENT).await;
+                    queued(app, "POST", &format!("/fades/{family}/{encoded}"), json!({"param":param,"from":from,"to":to,"duration_beats":8,"curve":"linear"})).await;
                 }
-                _ => queued(app, "POST", "/fades", json!({"target_type":family,"target_name":name,"param_name":param,"start_value":from,"target_value":to,"duration_beats":8}), StatusCode::CREATED).await,
+                _ => queued(app, "POST", "/fades", json!({"target_type":family,"target_name":name,"param_name":param,"start_value":from,"target_value":to,"duration_beats":8})).await,
             }
             unchanged(runtime, &before, &transcript, &[]).await;
             for view in VIEWS {
@@ -529,7 +620,7 @@ async fn ten_fades(runtime: &mut TestRuntime, app: &Router) {
 }
 
 async fn cancel_row(app: &Router, row: &Value) {
-    queued(app, "DELETE", "/fades", json!({"target_type":row["target_type"],"target_name":row["target_name"],"param":row["param_name"]}), StatusCode::NO_CONTENT).await;
+    queued(app, "DELETE", "/fades", json!({"target_type":row["target_type"],"target_name":row["target_name"],"param":row["param_name"]})).await;
 }
 
 fn expected_cancel(mut state: State, index: usize, family: &str, param: &str, value: f32) -> State {
@@ -568,7 +659,7 @@ async fn public_start(runtime: &mut TestRuntime, app: &Router, path: &str) {
     runtime.tick().await;
     let reply = pending.await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
-    assert_eq!(reply.json()["status"]["state"], "playing");
+    assert_eq!(reply.json()["legacy_result"]["status"]["state"], "playing");
 }
 
 #[tokio::test]
@@ -757,14 +848,13 @@ async fn generic_and_dedicated_public_names_live_numeric_precedence_and_numeric_
                 let state = full_state(&runtime).await;
                 let transcript = runtime.backend().transcript();
                 if generic {
-                    queued(&app,"POST","/fades",json!({"target_type":family,"target_name":reference,"param_name":"color","start_value":31,"target_value":47,"duration_beats":8}),StatusCode::CREATED).await;
+                    queued(&app,"POST","/fades",json!({"target_type":family,"target_name":reference,"param_name":"color","start_value":31,"target_value":47,"duration_beats":8})).await;
                 } else {
                     queued(
                         &app,
                         "POST",
                         &format!("/fades/{family}/{encoded}"),
                         json!({"param":"color","from":31,"to":47,"duration_beats":8}),
-                        StatusCode::NO_CONTENT,
                     )
                     .await;
                 }
@@ -955,9 +1045,28 @@ async fn closed_actual_runtime_queue_never_acknowledges_create_or_cancel_as_succ
                 json!({"target_type":family,"target_name":"1741","param":"color"})
             };
             let reply = json_request(&app, method, "/fades", body).await;
-            assert_eq!(reply.status, StatusCode::INTERNAL_SERVER_ERROR);
+            let body = reply.json();
+            assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
+            let receipt: MutationReceipt = serde_json::from_value(body["receipt"].clone()).unwrap();
+            assert!(receipt.revision.is_none());
+            assert!(
+                matches!(&receipt.state, ReceiptState::Terminal(TerminalOutcome::Rejected(rejected))
+                if rejected.code == "queue_closed")
+            );
             assert_eq!(
-                reply.json(),
+                receipt.request.kind,
+                MutationKind::Command {
+                    domain: MessageDomain::Fade,
+                    operation: if method == "DELETE" {
+                        "cancel"
+                    } else {
+                        "start"
+                    }
+                    .into(),
+                }
+            );
+            assert_eq!(
+                body["legacy_result"],
                 json!({"error":"internal_error","message":"message channel closed"})
             );
             assert_eq!(format!("{:?}", *shared.read().await), before);
@@ -989,13 +1098,20 @@ async fn full_actual_queue_waits_then_acknowledges_without_preprocessing_mutatio
     unchanged(&runtime, &before, &transcript, &[]).await;
     runtime.tick().await;
     let reply = pending.await;
-    assert_eq!(reply.status, StatusCode::CREATED);
-    assert!(reply.body.is_empty());
+    let admitted = accepted(&reply, "POST", "/fades", "start");
+    assert_eq!(
+        runtime
+            .handle()
+            .mutation_receipt(admitted.attempt_id)
+            .unwrap(),
+        admitted
+    );
     unchanged(&runtime, &before, &transcript, &[]).await;
     for view in VIEWS {
         assert!(rows(&app, view).await.is_empty());
     }
     runtime.tick().await;
+    committed(&runtime, &app, &admitted).await;
     let all = owners(&runtime).await;
     assert_eq!(all.len(), 1);
     assert_eq!(
@@ -1057,7 +1173,8 @@ async fn exported_runtime_manager_receipts_drive_actual_cancel_and_never_fabrica
                     let reply=request(&app,method,path,body,message["media"].as_str()).await;
                     // Every bridged response really comes from the full production router.
                     unchanged(&runtime,&before,&transcript,&all).await;
-                    if method=="DELETE" && reply.status==StatusCode::NO_CONTENT {
+                    if method=="DELETE" && reply.status==StatusCode::ACCEPTED {
+                        let admitted=accepted(&reply,method,path,"cancel");
                         assert!(pending_cancel.is_none());
                         let payload:Value=serde_json::from_str(body).unwrap();
                         assert_eq!(payload["target_name"],"1741");
@@ -1069,15 +1186,16 @@ async fn exported_runtime_manager_receipts_drive_actual_cancel_and_never_fabrica
                         };
                         let index = match checkpoints { 0=>6, 1=>8, 2=>0, _=>panic!("unexpected cancellation stage") };
                         let expected=expected_cancel(runtime.state().read().await.clone(),index,&family,&param,value);
-                        pending_cancel=Some((expected,transcript,family,param));
+                        pending_cancel=Some((expected,transcript,family,param,admitted));
                     }
                     if method=="DELETE" && reply.status==StatusCode::NOT_FOUND { assert_eq!(reply.json()["error"],"not_found"); }
                     json!({"kind":"response","status":reply.status.as_u16(),"body":reply.body,"headers":reply.headers})
                 }
                 "process" => {
                     checkpoints+=1;
-                    let (expected,transcript,family,param)=pending_cancel.take().expect("checkpoint needs actual queued cancel");
+                    let (expected,transcript,family,param,admitted)=pending_cancel.take().expect("checkpoint needs actual queued cancel");
                     runtime.tick().await;
+                    committed(&runtime,&app,&admitted).await;
                     assert_eq!(full_state(&runtime).await,format!("{expected:?}"));
                     assert_eq!(runtime.backend().transcript(),transcript);
                     cancelled.push((family,param));
