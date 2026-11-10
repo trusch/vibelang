@@ -630,7 +630,8 @@ fn summarize(state: &ScriptState, diagnostics: &[String]) -> String {
         state.midi2_per_note_routes.len()
     )
     .unwrap();
-    writeln!(out, "midi2_cc_routes={}", state.midi2_cc_routes.len()).unwrap();
+    // cc32 and map_cc now share this registry; retain the historical snapshot key.
+    writeln!(out, "midi2_cc_routes={}", state.advanced_cc_routes.len()).unwrap();
     writeln!(
         out,
         "diagnostics={}",

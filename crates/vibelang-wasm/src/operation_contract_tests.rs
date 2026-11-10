@@ -13,13 +13,17 @@ use std::{
     process::Stdio,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     task::Poll,
     time::{Duration, Instant},
 };
 use tokio::io::AsyncWriteExt;
 use vibelang_core::{
+    mutation::{
+        Atomicity, MutationKind, MutationReceipt, MutationSource, ReceiptState, RequestMaterial,
+        Submission, SupersessionPolicy, TerminalOutcome,
+    },
     reload::ScriptState,
     types::{BufferId, NodeId, ParamMap},
     AddAction, Backend, BufferInfo, Message, Runtime, RuntimeHandle,
@@ -132,6 +136,7 @@ struct NativeDelivery {
     backend: ContractBackend,
     available: bool,
     enqueued: AtomicUsize,
+    accepted: Mutex<Option<MutationReceipt>>,
 }
 
 impl ScriptDelivery for NativeDelivery {
@@ -151,12 +156,41 @@ impl ScriptDelivery for NativeDelivery {
     }
 
     async fn enqueue(&self, state: ScriptState) -> Result<(), String> {
-        self.handle
-            .send(Message::Reload(Box::new(
-                vibelang_core::message::ReloadMessage::Apply { state },
-            )))
+        let message = Message::Reload(Box::new(vibelang_core::message::ReloadMessage::Apply {
+            state,
+        }));
+        let submission = Submission {
+            kind: MutationKind::Command {
+                domain: message.domain(),
+                operation: message.operation().to_lowercase(),
+            },
+            source: MutationSource::Rhai {
+                engine_id: "native-playground-contract".into(),
+            },
+            caller_namespace: "native-playground-contract".into(),
+            idempotency_key: None,
+            require_idempotency_key: false,
+            retry_epoch: None,
+            expected_revision: None,
+            atomicity: Atomicity::BestEffort,
+            supersession: SupersessionPolicy::Fifo,
+            material: RequestMaterial::from_values(
+                json!({"message_type": message.type_name()}),
+                None,
+            ),
+        };
+        let accepted = self
+            .handle
+            .submit(message, submission)
             .await
             .map_err(|error| error.to_string())?;
+        if !matches!(accepted.state, ReceiptState::Accepted { .. }) {
+            return Err(format!(
+                "native Apply admission rejected: {:?}",
+                accepted.state
+            ));
+        }
+        *self.accepted.lock().unwrap() = Some(accepted);
         self.enqueued.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
@@ -186,6 +220,7 @@ async fn playground_contract(case: &str) {
         backend: backend.clone(),
         available: true,
         enqueued: AtomicUsize::new(0),
+        accepted: Mutex::new(None),
     };
     let mut engine = ScriptEngine::new();
     engine.set_buffer_allocator(state.read().await.buffer_ids.clone());
@@ -194,20 +229,44 @@ async fn playground_contract(case: &str) {
     assert!(initial.success, "{:?}", initial.error);
     assert_eq!(initial.delivery, DeliveryStatus::Queued);
     assert_eq!(initial.application, ApplicationStatus::Pending);
+    let accepted = delivery.accepted.lock().unwrap().clone().unwrap();
+    assert!(matches!(accepted.state, ReceiptState::Accepted { .. }));
     assert_eq!(state.read().await.tempo, 120.0, "queued is not applied");
     if case == "late_barrier" {
         backend.fail_barrier.store(true, Ordering::SeqCst);
         let error = process_barrier(runtime.as_mut().unwrap())
             .await
             .unwrap_err();
-        assert!(error
-            .to_string()
-            .contains("native application barrier rejected"));
+        assert!(
+            matches!(error, vibelang_core::Error::RuntimeFenced(_)),
+            "{error}"
+        );
+        let terminal = delivery
+            .handle
+            .mutation_receipt(accepted.attempt_id)
+            .unwrap();
+        assert_eq!(terminal.revision, accepted.revision);
+        let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = &terminal.state else {
+            panic!("backend failure must terminalize the original reload: {terminal:?}");
+        };
+        assert_eq!(partial.code, "reload_apply_failed");
+        assert!(partial.fenced);
+        assert!(terminal.diagnostics.iter().any(|diagnostic| diagnostic
+            .message
+            .contains("native application barrier rejected")));
         // The earlier result remains an honest delivery receipt, even after application fails.
         assert!(initial.success);
         assert_eq!(initial.application, ApplicationStatus::Pending);
     } else {
         process_barrier(runtime.as_mut().unwrap()).await.unwrap();
+        assert!(matches!(
+            delivery
+                .handle
+                .mutation_receipt(accepted.attempt_id)
+                .unwrap()
+                .state,
+            ReceiptState::Terminal(TerminalOutcome::Applied(_))
+        ));
         assert_eq!(state.read().await.tempo, 137.0);
     }
     let mut executions = vec![json!({"script": initial_script, "result": initial})];

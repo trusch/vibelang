@@ -4612,6 +4612,10 @@ mod tests {
 
     #[test]
     fn lifecycle_unversioned_fades_effects_and_sequences_keep_fresh_builder_values() {
+        context::init_context();
+        context::with_state(|state| {
+            state.time_sig = vibelang_core::types::TimeSignature::new(4, 4);
+        });
         let mut engine = Engine::new();
         register(&mut engine);
         let first = engine.eval::<Fade>(r#"fade().from(0.2)"#).unwrap();
@@ -4632,7 +4636,8 @@ mod tests {
             .eval::<Sequence>(r#"sequence("same").loop_bars(2)"#)
             .unwrap();
         let fresh_seq = engine.eval::<Sequence>(r#"sequence("same")"#).unwrap();
-        assert_eq!(seq.loop_beats, 8.0);
-        assert_eq!(fresh_seq.loop_beats, 16.0);
+        assert_eq!(seq.length.beats(), 8.0);
+        assert_eq!(fresh_seq.length.beats(), 16.0);
+        context::clear_context();
     }
 }

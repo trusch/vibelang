@@ -60,8 +60,8 @@
     {
       "path": "crates/vibelang-rhai/Cargo.toml",
       "kind": "cargo_manifest",
-      "bytes": 1934,
-      "sha256": "d876fcecb77ad8b1c650375019b557b7d48e1a3e9049c22ad2edfce820b360be"
+      "bytes": 1951,
+      "sha256": "a674d84269fd01fd0edafb39cacf3461a2b2356c4b06be28d5bd56abce46664a"
     },
     {
       "path": "crates/vibelang-sfz/Cargo.toml",

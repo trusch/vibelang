@@ -615,7 +615,7 @@ fn detect_object_type(prefix: &str) -> Option<String> {
         return Some("FxBuilderHandle".to_string());
     }
     if prefix.contains("looper(") || prefix.contains("looper (") {
-        return Some("Looper".to_string());
+        return Some("LooperBuilder".to_string());
     }
     if prefix.contains("voice(") || prefix.contains("voice (") {
         return Some("Voice".to_string());

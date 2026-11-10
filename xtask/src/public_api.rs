@@ -281,11 +281,11 @@ const NATIVE_AUTHORITY_SHA256: &str =
 const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
     (
         "xtask/src/public_api.rs",
-        "09124005ad9364e9ed84e145c31a83a5d206834df3e1ea98ac0dfc59bdf90ff3",
+        "6c13b512ba0b478c5f95d8e1a0a5745000151d9a53e8e2521acacd741317cf8e",
     ),
     (
         "xtask/src/public_artifacts.rs",
-        "36911427964496a19607585f8b04d9eb7c4714f7eafcd4a559c9cecf755f8a6d",
+        "51eecaefffeec2dee20a6f99e232bb96f7f80aaffc77a69f713e3f552e271d65",
     ),
 ];
 
@@ -427,12 +427,16 @@ const NATIVE_HTTP_RECEIPT_SOURCE_REPAIRS: &[(&str, &str)] = &[
 
 const RELEASE_FINALIZATION_SOURCE_REPAIRS: &[(&str, &str)] = &[
     (
+        "crates/vibelang-core/src/handlers/patterns.rs",
+        "44d3a338d2c6242152bffc24b192c1a24a6139925743d441c43dc9d74f5977ac",
+    ),
+    (
         "crates/vibelang-core/src/mutation/ledger.rs",
         "923e3b1084ef8c2e35a15a2dafb948d6bf0af82e1d0d5c21ba6f7f44f66ce351",
     ),
     (
         "crates/vibelang-core/src/runtime.rs",
-        "889eed43bc0f94ba09d5d5f499522fbcb6720612afcf9b76e4142b1ca96a526e",
+        "43e59d9d30d8bc71fc85cc8fc14784d0b47f8b6471e24dd62f1dbd61555f76e5",
     ),
     (
         "crates/vibelang-http/src/named_schema_tests.rs",
@@ -456,11 +460,39 @@ const RELEASE_FINALIZATION_SOURCE_REPAIRS: &[(&str, &str)] = &[
     ),
     (
         "crates/vibelang-http/src/truthfulness_tests.rs",
-        "8ac0139e689171465871029b879d77843c8f2af61ce9b98431d190e2b7c70276",
+        "cdaf4255a92faf73c910988f24750db720a3b4e9ecc26045d06feec2c983ee5b",
     ),
     (
         "crates/vibelang-http/src/ui_extension_tests.rs",
         "79b8ac0e45239e840c628ae74105ee36133861da26402a1a6efc6e1646ab9676",
+    ),
+    (
+        "crates/vibelang-http/src/websocket.rs",
+        "8e12cc0a6df8be49ba5cacafc09c76cf7b3055e89f43ea56a16e7f1b03b97a86",
+    ),
+    (
+        "crates/vibelang-lsp/src/analysis/mod.rs",
+        "384b3854276d87bfd8fc5ee3620da25c2155bfb33872402208c9b1729cc438da",
+    ),
+    (
+        "crates/vibelang-lsp/src/data/mod.rs",
+        "7338a839563afafb00716b115da815db031fa5d361a496d5a0180a584030867c",
+    ),
+    (
+        "crates/vibelang-rhai/Cargo.toml",
+        "a674d84269fd01fd0edafb39cacf3461a2b2356c4b06be28d5bd56abce46664a",
+    ),
+    (
+        "crates/vibelang-rhai/src/api/sequence.rs",
+        "aed87faace669957a8a5f0668fbf5d2995b4b838c3034cf31c5b562a316742e8",
+    ),
+    (
+        "crates/vibelang-wasm/src/operation_contract_tests.rs",
+        "ee8305af98a5ac40538f12ca2f433384b0431a6b337aa77404f2b6c06a4fc0e6",
+    ),
+    (
+        "vscode-extension/src/features/completion.ts",
+        "a754bb0ce1ab6b507ba0d3b2209af4a3f02dde07471d89b0d2511adefb0c1549",
     ),
 ];
 
@@ -4803,6 +4835,67 @@ fn lex_rhai(source: &str) -> Result<Vec<RhaiToken>, String> {
     Ok(tokens)
 }
 
+pub(crate) fn stdlib_definition_defaults(
+    root: &Path,
+    declaration: &StdlibDeclaration,
+) -> Result<Vec<(String, f64)>, String> {
+    let source = fs::read_to_string(root.join(&declaration.source_anchor.path))
+        .map_err(|error| error.to_string())?;
+    definition_defaults(
+        &source,
+        declaration.source_anchor.line.unwrap(),
+        &declaration.source_anchor.symbol,
+    )
+}
+
+fn definition_defaults(source: &str, line: u32, name: &str) -> Result<Vec<(String, f64)>, String> {
+    let tokens = lex_rhai(source)?;
+    let start = tokens.windows(3).position(|window| {
+        window[0].line == line
+            && matches!(&window[0].kind, RhaiTokenKind::Ident(kind) if kind == "define_synthdef" || kind == "define_fx")
+            && matches!(window[1].kind, RhaiTokenKind::Symbol('('))
+            && matches!(&window[2].kind, RhaiTokenKind::String(value) if value == name)
+    }).ok_or_else(|| format!("stdlib definition {name} missing at line {line}"))?;
+    let mut params = Vec::new();
+    let mut index = start + 3;
+    while index + 2 < tokens.len() {
+        if matches!(tokens[index].kind, RhaiTokenKind::Symbol('.')) {
+            if matches!(&tokens[index + 1].kind, RhaiTokenKind::Ident(method) if method == "body" || method == "body_map")
+            {
+                return Ok(params);
+            }
+            if matches!(&tokens[index + 1].kind, RhaiTokenKind::Ident(method) if method == "param")
+                && matches!(tokens[index + 2].kind, RhaiTokenKind::Symbol('('))
+            {
+                let Some(RhaiToken {
+                    kind: RhaiTokenKind::String(param),
+                    ..
+                }) = tokens.get(index + 3)
+                else {
+                    return Err(format!("stdlib {name} parameter name must be literal"));
+                };
+                let mut literal = String::new();
+                index += 5;
+                while let Some(token) = tokens.get(index) {
+                    match &token.kind {
+                        RhaiTokenKind::Symbol(')') => break,
+                        RhaiTokenKind::Symbol(character) => literal.push(*character),
+                        RhaiTokenKind::Ident(value) => literal.push_str(value),
+                        _ => return Err(format!("stdlib {name}.{param} default must be numeric")),
+                    }
+                    index += 1;
+                }
+                let value = literal.parse::<f64>().map_err(|_| {
+                    format!("stdlib {name}.{param} has nonliteral default {literal}")
+                })?;
+                params.push((param.clone(), value));
+            }
+        }
+        index += 1;
+    }
+    Err(format!("stdlib definition {name} has no body"))
+}
+
 struct DefinitionOccurrence {
     kind: String,
     name: String,
@@ -5129,6 +5222,28 @@ fn validate_anchor(anchor: &Anchor) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stdlib_editor_defaults_follow_each_definition_before_its_body() {
+        let source = r#"// define_synthdef("fake").param("ignored", 9.0).body(|| {});
+define_synthdef("chain").param("cutoff", 2000.0).param("offset", -0.5).body_map(|p| { p.cutoff });
+define_fx("builder", |builder| { builder.param("level", 0.0).body(|| { 0.0 }); });"#;
+        assert_eq!(
+            definition_defaults(source, 2, "chain").unwrap(),
+            [("cutoff".into(), 2000.0), ("offset".into(), -0.5)]
+        );
+        assert_eq!(
+            definition_defaults(source, 3, "builder").unwrap(),
+            [("level".into(), 0.0)]
+        );
+        assert!(definition_defaults(source, 1, "fake").is_err());
+        assert!(definition_defaults(
+            "define_fx(\"x\").param(\"p\", unknown).body(|| {});",
+            1,
+            "x"
+        )
+        .is_err());
+    }
 
     const QUARANTINED_DEMAND_FUNCTIONS: &[&str] = &[
         "d_noise_ring_demand",
@@ -6828,6 +6943,7 @@ mod native_compatibility_tests {
         assert_eq!(
             changed,
             [
+                "crates/vibelang-core/src/handlers/patterns.rs",
                 "crates/vibelang-core/src/message.rs",
                 "crates/vibelang-core/src/mutation/ledger.rs",
                 "crates/vibelang-core/src/runtime.rs",
@@ -6849,13 +6965,20 @@ mod native_compatibility_tests {
                 "crates/vibelang-http/src/truthfulness_tests.rs",
                 "crates/vibelang-http/src/ui_contract_tests.rs",
                 "crates/vibelang-http/src/ui_extension_tests.rs",
+                "crates/vibelang-http/src/websocket.rs",
+                "crates/vibelang-lsp/src/analysis/mod.rs",
+                "crates/vibelang-lsp/src/data/mod.rs",
                 "crates/vibelang-lsp/src/data/ugen_manifests/buffers.json",
                 "crates/vibelang-lsp/src/data/ugen_manifests/info.json",
                 "crates/vibelang-lsp/src/data/ugen_manifests/math.json",
                 "crates/vibelang-lsp/src/data/ugen_manifests/random.json",
                 "crates/vibelang-lsp/src/data/ugen_manifests/triggers.json",
+                "crates/vibelang-rhai/Cargo.toml",
+                "crates/vibelang-rhai/src/api/sequence.rs",
+                "crates/vibelang-wasm/src/operation_contract_tests.rs",
                 "vscode-extension/scripts/add-snake-case-names.js",
                 "vscode-extension/src/api/runtimeManager.ts",
+                "vscode-extension/src/features/completion.ts",
                 "vscode-extension/ugen_manifests/analysis.json",
                 "vscode-extension/ugen_manifests/bufdelays.json",
                 "vscode-extension/ugen_manifests/buffers.json",
@@ -6882,7 +7005,7 @@ mod native_compatibility_tests {
                 "vscode-extension/ugen_manifests/triggers.json",
                 "xtask/src/effective_contract.rs",
                 "xtask/src/public_api.rs",
-                "xtask/src/public_artifacts.rs"
+                "xtask/src/public_artifacts.rs",
             ]
         );
         assert_eq!(current.source_files.len(), frozen.source_files.len() + 25);

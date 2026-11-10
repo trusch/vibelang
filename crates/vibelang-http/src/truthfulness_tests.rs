@@ -1299,8 +1299,11 @@ async fn actual_preview_scenario(variant: &str, disposition: &str) {
         let voice = &state.voices[&VoiceId::new(2)];
         assert_eq!(voice.config.synthdef, "test");
         assert_eq!(voice.config.group, main_id);
-        assert_eq!(voice.config.midi_channel, 0);
-        assert!(voice.config.midi_output.is_none());
+        #[cfg(feature = "midi")]
+        {
+            assert_eq!(voice.config.midi_channel, 0);
+            assert!(voice.config.midi_output.is_none());
+        }
         assert_eq!(
             voice.config.polyphony,
             if variant.ends_with("-pitch") { 8 } else { 1 }

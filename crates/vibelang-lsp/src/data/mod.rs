@@ -181,6 +181,23 @@ pub fn get_api_docs_for(version: u16) -> &'static HashMap<String, ApiFunctionDoc
                 doc.signature.push_str(" | ");
                 doc.signature.push_str(row.signature.as_str());
             }
+            if row.parameters.len() > doc.parameters.len() {
+                doc.parameters = row
+                    .parameters
+                    .iter()
+                    .enumerate()
+                    .map(|(index, parameter)| {
+                        (
+                            parameter
+                                .name
+                                .clone()
+                                .unwrap_or_else(|| format!("argument{}", index + 1)),
+                            parameter.accepted_types.join(" | "),
+                            String::new(),
+                        )
+                    })
+                    .collect();
+            }
         }
         docs
     })

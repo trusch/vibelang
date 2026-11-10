@@ -17148,7 +17148,7 @@ mod tests {
     use crate::reload::ParamRouteKind;
     use crate::state::GroupState;
     use crate::traits::SampleConfig;
-    use crate::types::{BufferId, BusId, GroupId, NodeId, ParamMap, SampleId, VoiceId};
+    use crate::types::{Beat, BufferId, BusId, GroupId, NodeId, ParamMap, SampleId, VoiceId};
     use std::collections::HashMap;
     use std::path::Path;
     use std::sync::{Arc, Mutex};
@@ -18355,23 +18355,23 @@ mod tests {
 
         let mut runtime = Runtime::new(MockBackend);
         let mut old_state = ScriptState::new();
-        old_state.loopers.push(LooperConfig {
-            device_id: MidiDeviceId::new(1),
-            voice_id: VoiceId::new(1),
-            channel: Some(0),
-            silence_bars: 1.0,
-            quantize_beats: 0.0,
-        });
+        old_state.loopers.push(LooperConfig::midi_auto(
+            MidiDeviceId::new(1),
+            VoiceId::new(1),
+            Some(0),
+            1.0,
+            0.0,
+        ));
         runtime.midi.mark_script_routes_applied(&old_state);
 
         let mut new_state = ScriptState::new();
-        new_state.loopers.push(LooperConfig {
-            device_id: MidiDeviceId::new(1),
-            voice_id: VoiceId::new(1),
-            channel: Some(1),
-            silence_bars: 1.0,
-            quantize_beats: 0.0,
-        });
+        new_state.loopers.push(LooperConfig::midi_auto(
+            MidiDeviceId::new(1),
+            VoiceId::new(1),
+            Some(1),
+            1.0,
+            0.0,
+        ));
 
         assert!(runtime.midi.script_routes_changed(&new_state));
 
@@ -20677,6 +20677,7 @@ mod tests {
         new_state.add_effect(
             effect_id,
             EffectConfig {
+                name: "reverb".to_string(),
                 group: group_id,
                 synthdef: "reverb".to_string(),
                 params: ParamMap::new(),
@@ -20858,6 +20859,7 @@ mod tests {
         new_state.add_effect(
             effect_id,
             EffectConfig {
+                name: "reverb".to_string(),
                 group: fx_evens_id,
                 synthdef: "reverb".to_string(),
                 params: ParamMap::new(),
@@ -21096,6 +21098,7 @@ mod tests {
         initial.add_effect(
             body_a_effect,
             EffectConfig {
+                name: "body_a_fx".to_string(),
                 group: group_id,
                 synthdef: "body_a_fx".to_string(),
                 params: ParamMap::new(),
@@ -21112,6 +21115,7 @@ mod tests {
         initial.add_effect(
             body_b_effect,
             EffectConfig {
+                name: "body_b_fx".to_string(),
                 group: group_id,
                 synthdef: "body_b_fx".to_string(),
                 params: ParamMap::new(),
@@ -21177,6 +21181,7 @@ mod tests {
         reloaded.add_effect(
             body_a_effect,
             EffectConfig {
+                name: "body_a_fx".to_string(),
                 group: group_id,
                 synthdef: "body_a_fx".to_string(),
                 params: ParamMap::new(),
@@ -21193,6 +21198,7 @@ mod tests {
         reloaded.add_effect(
             body_c_effect,
             EffectConfig {
+                name: "body_c_fx".to_string(),
                 group: group_id,
                 synthdef: "body_c_fx".to_string(),
                 params: ParamMap::new(),
@@ -21416,6 +21422,7 @@ mod tests {
         initial.add_effect(
             effect_id,
             EffectConfig {
+                name: "body_fx".to_string(),
                 group: group_id,
                 synthdef: "body_fx".to_string(),
                 params: ParamMap::new(),
@@ -21552,6 +21559,7 @@ mod tests {
         initial.add_effect(
             effect_id,
             EffectConfig {
+                name: "shared_reverb".to_string(),
                 group: group_id,
                 synthdef: "shared_reverb".to_string(),
                 params: ParamMap::new(),
@@ -21603,6 +21611,7 @@ mod tests {
         reloaded.add_effect(
             effect_id,
             EffectConfig {
+                name: "shared_reverb".to_string(),
                 group: group_id,
                 synthdef: "shared_reverb".to_string(),
                 params: ParamMap::new(),
@@ -21706,6 +21715,7 @@ mod tests {
         initial.add_effect(
             effect_id,
             EffectConfig {
+                name: "last_fx".to_string(),
                 group: group_id,
                 synthdef: "last_fx".to_string(),
                 params: ParamMap::new(),

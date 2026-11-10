@@ -1169,9 +1169,11 @@ mod tests {
             );
         }
 
+        #[cfg(feature = "midi")]
         mod midi_gate_cleanup {
             use super::*;
             use crate::midi::{QueuedMidiEvent, ScheduledMidiEvent};
+            use crate::state::NoteOwner;
             use crate::types::MidiDeviceId;
             use std::collections::HashMap;
 

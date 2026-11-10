@@ -117,8 +117,27 @@ fn optional_octaves_and_numeric_quantization_overloads_are_real() {
         assert!(engine.execute(unsupported).is_err(), "{unsupported}");
     }
     let docs = get_api_docs();
-    assert_eq!(docs["scale"].parameters[2].0, "octave");
-    assert_eq!(docs["note"].signature, "(name: string) -> int");
+    assert_eq!(docs["scale"].parameters.len(), 3);
+    assert_eq!(docs["scale"].parameters[2].1, "i64");
+    for (name, arities) in [
+        ("note", vec![1]),
+        ("chord", vec![1, 2]),
+        ("scale", vec![2, 3]),
+    ] {
+        let mut overloads = vibelang_lsp::data::api_overloads(1, name, None);
+        overloads.sort_by_key(|overload| overload.parameters.len());
+        assert_eq!(
+            overloads
+                .iter()
+                .map(|overload| overload.parameters.len())
+                .collect::<Vec<_>>(),
+            arities
+        );
+        assert!(overloads
+            .iter()
+            .all(|overload| docs[name].signature.contains(&overload.signature)));
+        assert_eq!(overloads[0].parameters[0].1, "string");
+    }
 }
 
 #[test]
@@ -208,6 +227,10 @@ fn generated_lowpass_and_looper_catalogue_matches_real_imported_definitions() {
         assert_eq!(inputs[0].name, "in");
         assert_eq!(inputs[0].channels, channels);
         let defaults = vibelang_dsp::api::get_synthdef_param_defaults(name);
+        assert!(
+            !item["params"].as_array().unwrap().is_empty(),
+            "{name} defaults must be present"
+        );
         for parameter in item["params"].as_array().unwrap() {
             let param = parameter["name"].as_str().unwrap();
             assert_eq!(
@@ -225,9 +248,13 @@ fn generated_lowpass_and_looper_catalogue_matches_real_imported_definitions() {
 #[test]
 fn public_context_detection_selects_looper_and_definition_builder_catalogues() {
     for (source, expected, required) in [
-        ("looper(\"keys\").", "Looper", "quantize"),
-        ("define_fx(\"filter\").", "FxBuilder", "body"),
-        ("define_synthdef(\"tone\").", "SynthdefBuilder", "input"),
+        ("looper(\"keys\").", "LooperBuilder", "quantize"),
+        ("define_fx(\"filter\").", "FxBuilderHandle", "body"),
+        (
+            "define_synthdef(\"tone\").",
+            "SynthDefBuilderHandle",
+            "input",
+        ),
     ] {
         let context = vibelang_lsp::analysis::get_completion_context(source, 0, source.len());
         match &context {

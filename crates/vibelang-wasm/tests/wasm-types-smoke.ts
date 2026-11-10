@@ -8,7 +8,6 @@
 
 import init, {
   initSync,
-  init_panic_hook,
   log,
   version,
   VibelangRuntime,
@@ -28,7 +27,6 @@ declare const wasmBytes: BufferSource;
 
 async function smoke(): Promise<void> {
   // free functions
-  init_panic_hook();
   log("hello");
   const v: string = version();
   void v;

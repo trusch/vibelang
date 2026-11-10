@@ -2,11 +2,11 @@
   "schema": "vibelang-current-projection-provenance",
   "schema_version": 1,
   "artifact": "api/public-api-package-index-current-v1.json",
-  "artifact_sha256": "ca9a25156296ed7f5c264d9af9a2c38962e449b0bf293779218f844540d81a7a",
+  "artifact_sha256": "e520112eded7575c5e5a40e8cadc16d724b2e3a686cff180b5ef04d2fc1eedd4",
   "authority_sha256": "9eb12e39730d480055809f163f1f953309fefd08bb6fc4fb7b5a985f1b5f72d5",
   "reviewed_source_checkpoint": "cf9da581cf1741cc686407d268c83561395321ab",
   "reviewed_source_tree": "2f422d3cd4e85588f1200857280a1c8f4b5b682f",
   "review_sha256": "9517374000527af7337d40890d2435e07734bb799e74b565a1c2eb5f1e6575b4",
   "ledger_sha256": "2d2446928e61f9e396010ba31625a0539a64ab627e792498d6f4508ad085a8f0",
-  "source_inventory_sha256": "977ad839407b4eb700ebaf4db7e7b3830ef7372885a48de0d19e27800ae59fb3"
+  "source_inventory_sha256": "7ee8fe969c0837b8018334e2b94776ad97526cd4b7b35bc76916393ce987f5b0"
 }

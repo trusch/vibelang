@@ -152,7 +152,9 @@ fn mean(samples: &[f32], sample_rate: u32, from: f64, to: f64) -> f32 {
 #[test]
 #[ignore = "requires the scsynth executable; run explicitly for real DSP acceptance"]
 fn re_record_does_not_replay_stale_pre_roll_in_real_scsynth() {
-    let _registry = REGISTRY.lock().unwrap();
+    let _registry = REGISTRY
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let stdlib = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vibelang-std/stdlib");
     vibelang_dsp::clear_synthdef_registry();
     vibelang_dsp::set_deploy_callback(|_| Ok(()));
@@ -554,7 +556,9 @@ fn source_node<'a>(
 
 #[test]
 fn shipped_stereo_looper_activity_graph_measures_both_channel_magnitudes() {
-    let _registry = REGISTRY.lock().unwrap();
+    let _registry = REGISTRY
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (graph, _) = compile_shipped_stereo_looper();
     let amplitude = graph
         .nodes
@@ -592,7 +596,9 @@ fn shipped_stereo_looper_activity_graph_measures_both_channel_magnitudes() {
 #[ignore = "requires the scsynth executable; run explicitly for real DSP acceptance"]
 fn antiphase_stereo_onset_and_silence_work_in_the_real_looper_graph() {
     use vibelang_dsp::{Input, Rate, UGenNode};
-    let _registry = REGISTRY.lock().unwrap();
+    let _registry = REGISTRY
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut graph, source) = compile_shipped_stereo_looper();
     // Observe the shipped SendTrig's activity value without rebuilding its detector.
     let activity = graph
@@ -660,7 +666,7 @@ fn antiphase_stereo_onset_and_silence_work_in_the_real_looper_graph() {
                     OscType::Int(SOURCE_NODE),
                     OscType::Int(1),
                     OscType::Int(0),
-                    OscType::String("out0".into()),
+                    OscType::String("out".into()),
                     OscType::Float(16.0),
                 ],
             },
@@ -676,7 +682,7 @@ fn antiphase_stereo_onset_and_silence_work_in_the_real_looper_graph() {
                     OscType::Int(0),
                     OscType::String("__in0".into()),
                     OscType::Float(16.0),
-                    OscType::String("out0".into()),
+                    OscType::String("out".into()),
                     OscType::Float(18.0),
                 ],
             },

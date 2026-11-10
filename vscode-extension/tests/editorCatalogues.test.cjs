@@ -106,7 +106,8 @@ function browserCatalogue(ugenData = {}) {
 async function provider(text = '') {
     DataLoader.clearCache();
     return new VibelangCompletionItemProvider(extension).provideCompletionItems(
-        { lineAt: () => ({ text }) }, { line: 0, character: text.length }, {}, {});
+        { lineAt: () => ({ text }), getText: () => text, offsetAt: position => position.character },
+        { line: 0, character: text.length }, {}, {});
 }
 
 const snippets = {

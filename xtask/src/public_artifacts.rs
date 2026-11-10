@@ -409,13 +409,57 @@ struct EditorStdlibEntry<'a> {
     name: &'a str,
     #[serde(rename = "type")]
     item_type: &'static str,
-    description: String,
+    description: Option<String>,
     category: String,
     subcategory: Option<String>,
     import_path: &'a str,
     source_path: String,
-    params: Vec<serde_json::Value>,
-    availability: &'a Availability,
+    params: Vec<EditorStdlibParameter>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    availability: Option<&'static str>,
+}
+
+#[derive(Serialize)]
+struct EditorStdlibParameter {
+    name: String,
+    default: serde_json::Value,
+}
+
+fn current_editor_rhai(manifest: &PublicApiManifest) -> Result<String, String> {
+    let mut rows: Vec<serde_json::Value> =
+        serde_json::from_str(&render_editor_rhai(manifest)?).map_err(|error| error.to_string())?;
+    for row in &mut rows {
+        let overload = manifest
+            .entries
+            .iter()
+            .filter(|entry| {
+                row["name"] == entry.registered_name
+                    && row["receiver"] == serde_json::json!(entry.receiver)
+            })
+            .flat_map(|entry| &entry.overloads)
+            .find(|overload| row["signature"] == overload.signature)
+            .ok_or_else(|| format!("editor overload missing from manifest: {row}"))?;
+        row["language_version"] = serde_json::json!(1);
+        row["argument_count"] = serde_json::json!(overload.parameters.len());
+        row["parameters"] =
+            serde_json::to_value(&overload.parameters).map_err(|error| error.to_string())?;
+        row["return_type"] = serde_json::json!(overload.return_type);
+        let snippet = match (row["name"].as_str().unwrap(), overload.parameters.len()) {
+            ("set_quantization", 1) => Some("set_quantization(${1:4})"),
+            ("note", 1) if row["receiver"].is_null() => Some("note(\"${1:C4}\")"),
+            ("chord", 2) if row["receiver"].is_null() => Some("chord(\"${1:Cmaj7}\", ${2:4})"),
+            ("scale", 3) if row["receiver"].is_null() => {
+                Some("scale(\"${1:C}\", \"${2:minor}\", ${3:4})")
+            }
+            ("get_param", 1) => Some("get_param(\"${1:cutoff}\")"),
+            ("synth", 1) => Some("synth(\"${1:name}\")"),
+            _ => None,
+        };
+        if let Some(snippet) = snippet {
+            row["insertText"] = serde_json::json!(snippet);
+        }
+    }
+    pretty_json(&rows)
 }
 
 pub(crate) fn versioned_editor_rhai(
@@ -469,7 +513,7 @@ pub(crate) fn versioned_editor_rhai(
             }));
         }
     }
-    let legacy = render_editor_rhai(v1)?;
+    let legacy = current_editor_rhai(v1)?;
     let installed = pretty_json(&rows)?;
     Ok(format!(
         "{},\n{}",
@@ -517,16 +561,33 @@ fn render_editor_stdlib(root: &Path, manifest: &PublicApiManifest) -> Result<Str
                     .strip_prefix("stdlib/")
                     .unwrap_or(&declaration.import_path)
                     .into(),
-                params: Vec::new(),
-                availability: &entry.availability,
+                params: crate::public_api::stdlib_definition_defaults(root, declaration)?
+                    .into_iter()
+                    .map(|(name, value)| EditorStdlibParameter {
+                        name,
+                        default: if value.fract() == 0.0 {
+                            serde_json::json!(value as i64)
+                        } else {
+                            serde_json::json!(value)
+                        },
+                    })
+                    .collect(),
+                availability: declaration
+                    .import_path
+                    .starts_with("stdlib/processors/loopers/")
+                    .then_some("native"),
             });
         }
     }
+    rows.sort_by(|left, right| {
+        (&left.category, &left.subcategory, left.name).cmp(&(
+            &right.category,
+            &right.subcategory,
+            right.name,
+        ))
+    });
     let output = EditorStdlib {
-        version: format!(
-            "public-api-manifest-v{}:{}",
-            manifest.schema_version, manifest.api_version
-        ),
+        version: "source-v1".into(),
         synthdefs: rows,
         categories: categories.into_iter().collect(),
     };
@@ -549,23 +610,13 @@ fn stdlib_categories(import_path: &str) -> (String, Option<String>) {
     (category, subcategory)
 }
 
-fn source_description(root: &Path, declaration: &StdlibDeclaration) -> String {
+fn source_description(root: &Path, declaration: &StdlibDeclaration) -> Option<String> {
     fs::read_to_string(root.join(&declaration.source_anchor.path))
         .ok()
         .and_then(|source| {
-            source.lines().find_map(|line| {
-                line.trim()
-                    .strip_prefix("//")
-                    .map(str::trim)
-                    .filter(|line| !line.is_empty())
-                    .map(str::to_string)
-            })
-        })
-        .unwrap_or_else(|| {
-            format!(
-                "{} standard-library definition",
-                declaration.definition_kind
-            )
+            source
+                .lines()
+                .find_map(|line| line.strip_prefix("//").map(str::trim).map(str::to_string))
         })
 }
 

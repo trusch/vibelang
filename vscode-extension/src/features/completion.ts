@@ -64,22 +64,25 @@ export class VibelangCompletionItemProvider implements vscode.CompletionItemProv
         // 2. Rhai API Completions
         const emitted = new Set<string>();
         for (const func of rhaiApi) {
-            if ((func.language_version !== 2 && func.signature.startsWith('.') !== methodContext) || func.receiver || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(func.name)) {
+            if (Boolean(func.receiver) !== methodContext || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(func.name)) {
                 continue;
             }
-            if (func.language_version === 2 && emitted.has(func.name)) { continue; }
+            if (emitted.has(func.name)) { continue; }
             emitted.add(func.name);
-            const overloads = func.language_version === 2
-                ? rhaiApi.filter(row => !row.receiver && row.name === func.name).sort((a, b) => (a.argument_count ?? 0) - (b.argument_count ?? 0))
-                : [func];
-            const primary = overloads[0];
+            const overloads = rhaiApi.filter(row => Boolean(row.receiver) === methodContext && row.name === func.name)
+                .sort((a, b) => (a.argument_count ?? 0) - (b.argument_count ?? 0));
+            const primary = overloads.find(row => row.insertText) ?? overloads[0];
             const item = new vscode.CompletionItem(func.name, vscode.CompletionItemKind.Function);
             item.detail = "Vibelang API";
             item.documentation = new vscode.MarkdownString(`**${overloads.map(row => row.signature).join('\n')}**\n\n${func.description}\n\n*Example:*\n\`\`\`vibe\n${func.example}\n\`\`\``);
             // Simple snippet generation based on signature
-            const snippet = func.language_version === 2
-                ? `${func.name}(${primary.parameters?.map((parameter, index) => `\${${index + 1}:${parameter.name ?? `argument${index + 1}`}}`).join(', ') ?? ''})`
-                : func.insertText || this.generateSnippetFromSignature(func.signature);
+            const snippet = primary.insertText || (primary.parameters
+                ? `${func.name}(${primary.parameters.map((parameter, index) => {
+                    const placeholder = `\${${index + 1}:${parameter.name ?? `argument${index + 1}`}}`;
+                    return parameter.accepted_types.length === 1 && parameter.accepted_types[0] === 'string'
+                        ? `"${placeholder}"` : placeholder;
+                }).join(', ')})`
+                : this.generateSnippetFromSignature(primary.signature));
             if (snippet) {
                 item.insertText = new vscode.SnippetString(snippet);
             }

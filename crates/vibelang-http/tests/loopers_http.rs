@@ -1,3 +1,5 @@
+#![cfg(feature = "midi")]
+
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::path::Path;
