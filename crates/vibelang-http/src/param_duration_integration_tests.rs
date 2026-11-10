@@ -1,6 +1,9 @@
 //! Independent public duration contracts; the frozen verifier alone executes these cases.
 
-use super::{named_schema_tests::send, param_duration_integration_support::*};
+use super::{
+    named_schema_tests::{decode, pending_receipt, send, Reply},
+    param_duration_integration_support::*,
+};
 use axum::Router;
 use futures::FutureExt;
 use serde_json::{json, Value};
@@ -12,8 +15,101 @@ use std::{
 };
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use vibelang_core::{
-    traits::FadeConfig, Beat, EffectId, GroupId, PatternId, PatternMessage, VoiceId,
+    mutation::{
+        Confirmation, FailurePhase, LiveState, MessageDomain, MutationKind, MutationReceipt,
+        MutationSource, ReceiptState, RollbackState, TerminalOutcome,
+    },
+    traits::{FadeConfig, FadeCurve, FadeTarget},
+    Beat, EffectId, GroupId, PatternId, PatternMessage, VoiceId,
 };
+
+async fn admitted(
+    runtime: &TestRuntime,
+    response: axum::response::Response,
+    method: &str,
+    path: &str,
+    domain: MessageDomain,
+    operation: &str,
+) -> MutationReceipt {
+    let reply = decode(response).await;
+    let receipt = pending_receipt(&reply, method, path);
+    assert_eq!(
+        receipt.request.kind,
+        MutationKind::Command {
+            domain,
+            operation: operation.into(),
+        }
+    );
+    assert!(reply.body.get("legacy_result").is_none());
+    assert_eq!(
+        runtime
+            .handle()
+            .mutation_receipt(receipt.attempt_id)
+            .unwrap(),
+        receipt
+    );
+    receipt
+}
+
+async fn current_receipt(
+    runtime: &TestRuntime,
+    app: &Router,
+    accepted: &MutationReceipt,
+) -> MutationReceipt {
+    let current = runtime
+        .handle()
+        .mutation_receipt(accepted.attempt_id)
+        .unwrap();
+    assert_eq!(current.schema_version, accepted.schema_version);
+    assert_eq!(current.attempt_id, accepted.attempt_id);
+    assert_eq!(current.runtime_epoch, accepted.runtime_epoch);
+    assert_eq!(current.revision, accepted.revision);
+    assert_eq!(current.request, accepted.request);
+    assert_eq!(
+        current.previous_confirmed_revision,
+        accepted.previous_confirmed_revision
+    );
+    assert!(current.event_sequence > accepted.event_sequence);
+    assert!(current.state.is_terminal());
+    let polled = send(
+        app,
+        "GET",
+        &format!("/receipts/{}", accepted.attempt_id),
+        "",
+    )
+    .await;
+    assert_eq!(polled.status.as_u16(), 200);
+    assert_eq!(polled.content_type, "application/json");
+    assert_eq!(
+        serde_json::from_value::<MutationReceipt>(polled.body).unwrap(),
+        current
+    );
+    current
+}
+
+fn applied(receipt: &MutationReceipt, confirmation: Confirmation) {
+    let ReceiptState::Terminal(TerminalOutcome::Applied(result)) = &receipt.state else {
+        panic!("{receipt:?}");
+    };
+    assert_eq!(result.confirmations, vec![confirmation]);
+}
+
+async fn committed(runtime: &TestRuntime, app: &Router, accepted: &MutationReceipt) {
+    applied(
+        &current_receipt(runtime, app, accepted).await,
+        Confirmation::RuntimeCommit,
+    );
+}
+
+fn pattern_receipts(reply: &Reply) -> Vec<MutationReceipt> {
+    let mut receipts = vec![serde_json::from_value(reply.body["receipt"].clone()).unwrap()];
+    let related: Vec<MutationReceipt> =
+        serde_json::from_value(reply.body["related_receipts"].clone()).unwrap();
+    assert_eq!(related.len(), 1);
+    receipts.extend(related);
+    receipts.sort_by_key(|receipt| receipt.revision);
+    receipts
+}
 
 async fn fade_owners(runtime: &TestRuntime) -> Vec<(FadeConfig, Instant, f32)> {
     runtime
@@ -54,7 +150,7 @@ async fn apply_pattern(
     capacity: usize,
     path: &str,
     body: &str,
-) -> (u16, String, String) {
+) -> Reply {
     let before = snapshot(app).await;
     let calls = runtime.backend().calls();
     let response = request(app, "PUT", path, body);
@@ -65,18 +161,102 @@ async fn apply_pattern(
     );
     assert_eq!(snapshot(app).await, before);
     assert_eq!(runtime.backend().calls(), calls);
+    let mut accepted: Vec<_> = runtime
+        .handle()
+        .mutation_status()
+        .pending
+        .iter()
+        .map(|pending| {
+            runtime
+                .handle()
+                .mutation_receipt(pending.attempt_id)
+                .unwrap()
+        })
+        .filter(|receipt| {
+            matches!(&receipt.request.source,
+            MutationSource::Http { method, path: actual, .. } if method == "PUT" && actual == path)
+        })
+        .collect();
+    accepted.sort_by_key(|receipt| receipt.revision);
+    assert_eq!(accepted.len(), 2);
+    assert_ne!(accepted[0].attempt_id, accepted[1].attempt_id);
+    assert_eq!(
+        accepted[0].revision.unwrap().checked_next().unwrap(),
+        accepted[1].revision.unwrap()
+    );
+    assert_eq!(
+        accepted[0].request.kind,
+        MutationKind::Command {
+            domain: MessageDomain::Pattern,
+            operation: "applyandnotify".into(),
+        }
+    );
+    assert_eq!(
+        accepted[1].request.kind,
+        MutationKind::Command {
+            domain: MessageDomain::Sync,
+            operation: "syncandnotify".into(),
+        }
+    );
+    let request_id = |receipt: &MutationReceipt| match &receipt.request.source {
+        MutationSource::Http { request_id, .. } => request_id.clone(),
+        _ => panic!("HTTP identity required"),
+    };
+    assert_eq!(request_id(&accepted[0]), request_id(&accepted[1]));
+    assert!(!request_id(&accepted[0]).is_empty());
+    assert!(accepted
+        .iter()
+        .all(|receipt| matches!(receipt.state, ReceiptState::Accepted { .. })));
     assert_eq!(
         fill(runtime),
         capacity - 2,
         "ApplyAndNotify plus SyncAndNotify, no fade command"
     );
     runtime.tick().await;
-    bytes(
+    let reply = decode(
         tokio::time::timeout(Duration::from_secs(1), response)
             .await
             .unwrap(),
     )
-    .await
+    .await;
+    assert_eq!(reply.content_type, "application/json");
+    let receipts = pattern_receipts(&reply);
+    for (receipt, accepted) in receipts.iter().zip(&accepted) {
+        assert_eq!(*receipt, current_receipt(runtime, app, accepted).await);
+    }
+    let primary: MutationReceipt = serde_json::from_value(reply.body["receipt"].clone()).unwrap();
+    assert_eq!(
+        reply.headers["location"],
+        format!("/receipts/{}", primary.attempt_id)
+    );
+    assert_eq!(
+        reply.headers["x-vibelang-runtime-epoch"],
+        primary.runtime_epoch.to_string()
+    );
+    assert_eq!(
+        reply.headers["x-vibelang-revision"],
+        primary.revision.unwrap().to_string()
+    );
+    assert_eq!(
+        reply.headers["x-vibelang-event-sequence"],
+        primary.event_sequence.to_string()
+    );
+    assert!(reply
+        .headers
+        .get("x-vibelang-legacy-success-scope")
+        .is_none());
+    if reply.status.is_success() {
+        assert!(reply.body.get("legacy_result").is_none());
+        applied(&receipts[0], Confirmation::RuntimeCommit);
+        applied(
+            &receipts[1],
+            Confirmation::BackendBarrier {
+                backend: "runtime".into(),
+                token: receipts[1].attempt_id.to_string(),
+            },
+        );
+    }
+    reply
 }
 
 #[tokio::test]
@@ -112,7 +292,7 @@ async fn exported_client_errors_and_immediate_receipts_precede_real_node_updates
     let mut count = 0;
     let mut applied = Vec::new();
     let mut transcript = Vec::new();
-    let mut pending: Option<Vec<Call>> = None;
+    let mut pending: Option<(Vec<Call>, MutationReceipt)> = None;
     let mut checkpoints = 0;
     let accepted = [
         (GROUP, -0.75),
@@ -141,7 +321,15 @@ async fn exported_client_errors_and_immediate_receipts_precede_real_node_updates
                     let body = wire["body"].as_str().unwrap();
                     let before = snapshot(&app).await;
                     let calls = runtime.backend().calls();
-                    let (status, content_type, actual_body) = bytes(request(&app, method, path, body).await).await;
+                    let response = request(&app, method, path, body).await;
+                    let headers = response.headers().clone();
+                    let (status, content_type, actual_body) = bytes(response).await;
+                    let reply = Reply {
+                        status: axum::http::StatusCode::from_u16(status).unwrap(),
+                        content_type: content_type.clone(),
+                        headers,
+                        body: json_body(&actual_body),
+                    };
                     assert_eq!(snapshot(&app).await, before);
                     assert_eq!(runtime.backend().calls(), calls);
                     if method == "PUT" {
@@ -163,19 +351,23 @@ async fn exported_client_errors_and_immediate_receipts_precede_real_node_updates
                             }
                             _ => {
                                 assert!(pending.is_none());
-                                assert_eq!(status, 200);
-                                assert_eq!(actual_body, "", "queue receipt has no fabricated resource/applied JSON");
-                                assert_eq!(content_type, "");
+                                let receipt = pending_receipt(&reply, method, path);
+                                assert!(reply.body.get("legacy_result").is_none(), "queue receipt has no fabricated resource/applied JSON");
+                                assert_eq!(runtime.handle().mutation_receipt(receipt.attempt_id).unwrap(), receipt);
+                                assert_eq!(receipt.request.kind, MutationKind::Command {
+                                    domain: if path == GROUP { MessageDomain::Group } else if path == VOICE { MessageDomain::Voice } else { MessageDomain::Effect },
+                                    operation: "setparam".into(),
+                                });
                                 let (expected_path, value) = accepted[accepted_index];
                                 accepted_index += 1;
                                 assert_eq!(path, expected_path);
                                 assert_eq!(payload["value"], json!(value));
                                 assert_eq!(fill(&runtime), capacity - 1);
-                                pending = Some(if path == GROUP {
+                                pending = Some((if path == GROUP {
                                     vec![Call::Param(link, "pan".into(), value)]
                                 } else if path == VOICE {
                                     nodes.iter().map(|node| Call::Param(*node, "resonance".into(), value)).collect()
-                                } else { vec![Call::Param(effect, "mix".into(), value)] });
+                                } else { vec![Call::Param(effect, "mix".into(), value)] }, receipt));
                             }
                         }
                     } else {
@@ -192,8 +384,9 @@ async fn exported_client_errors_and_immediate_receipts_precede_real_node_updates
                     assert!(runtime.backend().calls().is_empty());
                     match wire["phase"].as_str().unwrap() {
                         "apply" => {
-                            let expected = pending.take().expect("real queued setter");
+                            let (expected, receipt) = pending.take().expect("real queued setter");
                             runtime.tick().await;
+                            committed(&runtime, &app, &receipt).await;
                             assert_eq!(runtime.backend().calls(), expected);
                             applied.extend(expected);
                             runtime.backend().clear();
@@ -274,12 +467,9 @@ async fn raw_pattern_duration_policy_preserves_three_step_content_and_real_trigg
         (r#"{"fade_beats":0.0,"value":19}"#, 19.0),
         (r#"{"value":47,"fade_beats":-0.0}"#, 47.0),
     ] {
-        let (status, content_type, body) =
-            apply_pattern(&mut runtime, &app, capacity, PATTERN, body).await;
-        assert_eq!(
-            (status, content_type.as_str(), body.as_str()),
-            (200, "", "")
-        );
+        let reply = apply_pattern(&mut runtime, &app, capacity, PATTERN, body).await;
+        assert_eq!(reply.status.as_u16(), 200);
+        assert!(reply.body.get("legacy_result").is_none());
         assert_eq!(runtime.backend().calls(), vec![Call::Sync]);
         let state = runtime.state().read().await;
         let pattern = &state.patterns[&PatternId::new(911)];
@@ -459,7 +649,8 @@ async fn duration_keeps_domain_missing_ambiguous_numeric_and_mixed_field_receipt
         ("/groups/87654/params/pan", 682, 0.3125),
     ] {
         let before = snapshot(&app).await;
-        let (status, _, text) = bytes(
+        let receipt = admitted(
+            &runtime,
             request(
                 &app,
                 "PUT",
@@ -467,13 +658,17 @@ async fn duration_keeps_domain_missing_ambiguous_numeric_and_mixed_field_receipt
                 &json!({"value":value,"fade_beats":0}).to_string(),
             )
             .await,
+            "PUT",
+            path,
+            MessageDomain::Group,
+            "setparam",
         )
         .await;
-        assert_eq!((status, text.as_str()), (200, ""));
         assert_eq!(snapshot(&app).await, before);
         assert!(runtime.backend().calls().is_empty());
         assert_eq!(fill(&runtime), capacity - 1);
         runtime.tick().await;
+        committed(&runtime, &app, &receipt).await;
         let state = runtime.state().read().await;
         let group = &state.groups[&GroupId::new(id)];
         assert_eq!(group.params["pan"], value);
@@ -528,16 +723,21 @@ async fn full_and_closed_real_queues_keep_duration_validation_and_immediate_deli
     assert_eq!(snapshot(&app).await, before);
     assert!(runtime.backend().calls().is_empty());
     runtime.tick().await;
-    let (status, _, text) = bytes(
+    let receipt = admitted(
+        &runtime,
         tokio::time::timeout(Duration::from_secs(1), response)
             .await
             .unwrap(),
+        "PUT",
+        EFFECT,
+        MessageDomain::Effect,
+        "setparam",
     )
     .await;
-    assert_eq!((status, text.as_str()), (200, ""));
     assert_eq!(snapshot(&app).await, before);
     assert_eq!(fill(&runtime), capacity - 1);
     runtime.tick().await;
+    committed(&runtime, &app, &receipt).await;
     let effect = runtime.state().read().await.effects[&EffectId::new(821)].node_id;
     assert_eq!(
         runtime.backend().calls(),
@@ -546,6 +746,7 @@ async fn full_and_closed_real_queues_keep_duration_validation_and_immediate_deli
     runtime.backend().clear();
     let before = snapshot(&app).await;
     let backend = runtime.backend().clone();
+    let handle = runtime.handle();
     drop(runtime);
     for path in SETTERS {
         error_body(
@@ -566,18 +767,38 @@ async fn full_and_closed_real_queues_keep_duration_validation_and_immediate_deli
             NEGATIVE,
         )
         .await;
-        let (status, content_type, text) =
-            bytes(request(&app, "PUT", path, r#"{"value":0.3125,"fade_beats":null}"#).await).await;
-        assert_eq!(content_type, "application/json");
-        assert_eq!(status, if path == PATTERN { 503 } else { 500 });
+        let before_status = handle.mutation_status();
+        let reply =
+            decode(request(&app, "PUT", path, r#"{"value":0.3125,"fade_beats":null}"#).await).await;
+        assert_eq!(reply.content_type, "application/json");
+        let receipt = super::named_schema_tests::closed_receipt(&reply);
         assert_eq!(
-            json_body(&text),
+            handle.mutation_receipt(receipt.attempt_id).unwrap(),
+            receipt
+        );
+        assert!(
+            matches!(&receipt.request.source, MutationSource::Http { method, path: actual, request_id }
+            if method == "PUT" && actual == path && !request_id.is_empty())
+        );
+        assert_eq!(
+            reply.body["legacy_result"],
             if path == PATTERN {
                 json!({"error":"runtime_error","message":"message channel closed"})
             } else {
                 json!({"error":"internal_error","message":if path == VOICE {"Failed to set voice param: message channel closed"} else {"Failed to set param: message channel closed"}})
             }
         );
+        let after_status = handle.mutation_status();
+        assert_eq!(
+            after_status.accepted_through,
+            before_status.accepted_through
+        );
+        assert_eq!(
+            after_status.last_confirmed_revision,
+            before_status.last_confirmed_revision
+        );
+        assert_eq!(after_status.live_state, before_status.live_state);
+        assert_eq!(after_status.pending, before_status.pending);
         assert_eq!(snapshot(&app).await, before);
         assert!(backend.calls().is_empty());
     }
@@ -597,7 +818,7 @@ async fn immediate_pattern_reports_actual_processing_and_backend_failures_after_
     )
     .await;
     untouched(&mut runtime, &app, capacity, &before).await;
-    let (status, content_type, text) = apply_pattern(
+    let reply = apply_pattern(
         &mut runtime,
         &app,
         capacity,
@@ -605,10 +826,27 @@ async fn immediate_pattern_reports_actual_processing_and_backend_failures_after_
         r#"{"value":53,"fade_beats":0}"#,
     )
     .await;
-    assert_eq!(status, 400);
-    assert_eq!(content_type, "application/json");
-    assert_eq!(json_body(&text)["error"], "runtime_error");
-    assert!(json_body(&text)["message"]
+    assert_eq!(reply.status.as_u16(), 400);
+    let receipts = pattern_receipts(&reply);
+    for (receipt, code) in receipts
+        .iter()
+        .zip(["invalid_parameter", "processing_failed"])
+    {
+        let ReceiptState::Terminal(TerminalOutcome::Rejected(rejected)) = &receipt.state else {
+            panic!("{receipt:?}");
+        };
+        assert_eq!(rejected.code, code);
+        assert_eq!(rejected.rollback, RollbackState::NotNeeded);
+        assert!(rejected
+            .message
+            .contains("cannot set event parameters on empty content"));
+    }
+    assert!(!matches!(
+        runtime.handle().mutation_status().live_state,
+        LiveState::Partial { .. }
+    ));
+    assert_eq!(reply.body["legacy_result"]["error"], "runtime_error");
+    assert!(reply.body["legacy_result"]["message"]
         .as_str()
         .unwrap()
         .contains("cannot set event parameters on empty content"));
@@ -620,7 +858,8 @@ async fn immediate_pattern_reports_actual_processing_and_backend_failures_after_
         .inner
         .fail_sync
         .store(true, Ordering::SeqCst);
-    let (status, content_type, text) = apply_pattern(
+    let confirmed = runtime.handle().mutation_status().last_confirmed_revision;
+    let reply = apply_pattern(
         &mut runtime,
         &app,
         capacity,
@@ -628,10 +867,28 @@ async fn immediate_pattern_reports_actual_processing_and_backend_failures_after_
         r#"{"value":53,"fade_beats":null}"#,
     )
     .await;
-    assert_eq!(status, 500);
-    assert_eq!(content_type, "application/json");
-    assert_eq!(json_body(&text)["error"], "runtime_error");
-    assert!(json_body(&text)["message"]
+    assert_eq!(reply.status.as_u16(), 409);
+    let receipts = pattern_receipts(&reply);
+    applied(&receipts[0], Confirmation::RuntimeCommit);
+    let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = &receipts[1].state else {
+        panic!("{:?}", receipts[1]);
+    };
+    assert_eq!(partial.phase, FailurePhase::BackendBarrier);
+    assert_eq!(partial.code, "backend_sync_failed");
+    assert_eq!(partial.rollback, RollbackState::Uncertain);
+    assert!(partial.fenced);
+    assert_eq!(partial.last_confirmed_revision, confirmed);
+    assert!(receipts[0].revision > confirmed);
+    assert!(matches!(
+        runtime.handle().mutation_status().live_state,
+        LiveState::Partial { fenced: true, .. }
+    ));
+    assert_eq!(
+        reply.body["receipt"],
+        serde_json::to_value(&receipts[1]).unwrap()
+    );
+    assert_eq!(reply.body["legacy_result"]["error"], "runtime_error");
+    assert!(reply.body["legacy_result"]["message"]
         .as_str()
         .unwrap()
         .contains("injected backend barrier failure"));
@@ -660,6 +917,7 @@ async fn dedicated_voice_effect_and_pattern_fades_keep_quarter_time_and_completi
         )
     };
     let before = snapshot(&app).await;
+    let mut accepted = Vec::new();
     for (path, body) in [
         (
             "/fades/voice/air%20lead",
@@ -674,13 +932,54 @@ async fn dedicated_voice_effect_and_pattern_fades_keep_quarter_time_and_completi
             r#"{"param":"detune","from":29,"to":61,"duration_beats":8,"curve":"linear"}"#,
         ),
     ] {
-        let (status, _, text) = bytes(request(&app, "POST", path, body).await).await;
-        assert_eq!((status, text.as_str()), (204, ""));
+        accepted.push(
+            admitted(
+                &runtime,
+                request(&app, "POST", path, body).await,
+                "POST",
+                path,
+                MessageDomain::Fade,
+                "start",
+            )
+            .await,
+        );
         assert_eq!(snapshot(&app).await, before);
         assert!(runtime.backend().calls().is_empty());
     }
     assert_eq!(fill(&runtime), capacity - 3);
     runtime.tick().await;
+    for receipt in &accepted {
+        committed(&runtime, &app, receipt).await;
+    }
+    let owners = fade_owners(&runtime).await;
+    assert_eq!(owners.len(), 3);
+    for ((config, start_time, start_value), (target, param, from, to)) in owners.iter().zip([
+        (
+            FadeTarget::Voice(VoiceId::new(721)),
+            "resonance",
+            0.15625,
+            0.90625,
+        ),
+        (FadeTarget::Effect(EffectId::new(821)), "mix", 0.875, 0.125),
+        (
+            FadeTarget::Pattern(PatternId::new(911)),
+            "detune",
+            29.0,
+            61.0,
+        ),
+    ]) {
+        let mut expected = FadeConfig::new(
+            target,
+            param,
+            to,
+            vibelang_core::types::Duration::from_beats(8.0),
+        );
+        expected.from = Some(from);
+        expected.curve = FadeCurve::Linear;
+        assert_eq!(*config, expected);
+        assert_eq!(*start_value, from);
+        assert_eq!(*start_time, owners[0].1);
+    }
     for (advance, voice_value, effect_value, pattern_value, active) in [
         (0, 0.15625, 0.875, 29.0, 3),
         (1250, 0.34375, 0.6875, 37.0, 3),

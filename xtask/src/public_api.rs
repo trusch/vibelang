@@ -281,7 +281,7 @@ const NATIVE_AUTHORITY_SHA256: &str =
 const EDITOR_AUDIT_SOURCE_REPAIR: &[(&str, &str)] = &[
     (
         "xtask/src/public_api.rs",
-        "03ab4909f842650b901de0ad999f94d96daeeac6ea1199df283268410a8f8164",
+        "50cca2a7e2530617b57fde813e635ba46cb4232d08c8c5f9aad237f603cc57f5",
     ),
     (
         "xtask/src/public_artifacts.rs",
@@ -418,6 +418,10 @@ const NATIVE_HTTP_RECEIPT_SOURCE_REPAIRS: &[(&str, &str)] = &[
     (
         "crates/vibelang-http/src/routes/transport.rs",
         "ba18a28933385fdb271c06d063261246b6db309b17d50e75948c7429f9fd448e",
+    ),
+    (
+        "crates/vibelang-http/src/param_duration_integration_tests.rs",
+        "3f77e736a4cd70e59f65aede229001d9fbb6d5e2dd18a0af2e8da2ea5314dc4c",
     ),
 ];
 
@@ -7232,6 +7236,22 @@ mod native_compatibility_tests {
                     concat!(
                         "4a7d7743b7d67c3b356882824cb0d0e3",
                         "80c2799ac78c45cd9658308c141e777b"
+                    ),
+                ),
+            ],
+            [
+                (
+                    "crates/vibelang-http/src/param_duration_integration_tests.rs",
+                    concat!(
+                        "49ef9f6f8493d243ef7b795e7d8d82e6",
+                        "e8fa8c955454cc834930acf011223967"
+                    ),
+                ),
+                (
+                    "xtask/src/public_api.rs",
+                    concat!(
+                        "03ab4909f842650b901de0ad999f94d96d",
+                        "aeeac6ea1199df283268410a8f8164"
                     ),
                 ),
             ],
