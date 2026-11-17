@@ -1678,8 +1678,13 @@ impl<B: Backend> Runtime<B> {
     }
 
     fn barrier_result(sync: Result<()>, mut failures: Vec<Error>) -> Result<()> {
+        // A sync failure handed over from the previous deferred barrier may
+        // repeat this barrier's own one; report each observed failure once.
         if let Err(error) = sync {
-            failures.push(error);
+            let text = error.to_string();
+            if !failures.iter().any(|failure| failure.to_string() == text) {
+                failures.push(error);
+            }
         }
         if failures.is_empty() {
             Ok(())
