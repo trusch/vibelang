@@ -1628,6 +1628,18 @@ impl<B: Backend> Runtime<B> {
         self.begin_contextual_components(context, planned, !plan.is_empty())
     }
 
+    /// True when the next deferred contextual message is another barrier.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn next_deferred_is_barrier(&self) -> bool {
+        self.deferred_mutations
+            .iter()
+            .find_map(|entry| match entry {
+                DeferredMutation::Execute(envelope) => Some(&envelope.message),
+                DeferredMutation::Complete(_) => None,
+            })
+            .is_some_and(|message| matches!(message, Message::Sync(_)))
+    }
+
     fn barrier_result(sync: Result<()>, mut failures: Vec<Error>) -> Result<()> {
         if let Err(error) = sync {
             failures.push(error);
@@ -1822,7 +1834,10 @@ impl<B: Backend> Runtime<B> {
                     if let Err(error) = self.enter_reload_commit(&context) {
                         self.pending_errors.push(error);
                     }
+                    let cancellation =
+                        CancelledAttemptGuard::new(self.mutation_ledger.clone(), context.clone());
                     let execution = self.apply_reload_execution(state, assets).await;
+                    cancellation.disarm();
                     if let Err(error) = self.finish_reload_work(&context, &execution) {
                         self.pending_errors.push(error);
                     }
@@ -1855,8 +1870,16 @@ impl<B: Backend> Runtime<B> {
         self.tick_group_retirements().await;
         self.tick_buffer_retirements().await;
         self.collect_input_retirement_errors().await;
-        let pending_errors = std::mem::take(&mut self.pending_errors);
+        let pending_errors = flatten_operation_failures(std::mem::take(&mut self.pending_errors));
         let processing_may_have_effect = std::mem::take(&mut self.pending_errors_may_have_effect);
+        // Barriers deferred behind the same staging batch all waited for the
+        // same failures: hand the next queued barrier a copy so every caller
+        // receives them once instead of only the first one.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.next_deferred_is_barrier() {
+            self.pending_errors = pending_errors.clone();
+            self.pending_errors_may_have_effect = processing_may_have_effect;
+        }
         let SyncMessage::SyncAndNotify { notify } = message;
         if let Err(error) = self.begin_contextual_work(&context, COMPONENT, ACTION) {
             // The barrier cannot run, but its caller and the failures it
@@ -2361,9 +2384,14 @@ impl<B: Backend> Runtime<B> {
             if plan.is_empty() {
                 // Nothing expensive to load — apply directly (the path every
                 // sample-free reload takes, preserving single-tick applies).
+                // A cancelled tick must not leave the reload attempt
+                // non-terminal and block every later revision.
+                let cancellation =
+                    CancelledAttemptGuard::new(self.mutation_ledger.clone(), next.context.clone());
                 let execution = self
                     .apply_reload_execution(next.state, reload::StagedReloadAssets::default())
                     .await;
+                cancellation.disarm();
                 if let Err(error) = self.finish_reload_work(&next.context, &execution) {
                     tracing::error!("Reload receipt transition failed: {}", error);
                     self.pending_errors.push(error);
@@ -6403,6 +6431,31 @@ fn error_code(error: &Error) -> &'static str {
         #[cfg(feature = "midi")]
         Error::MidiError(_) => "midi_error",
     }
+}
+
+/// Expands nested `OperationsFailed` aggregates into one flat failure list,
+/// dropping exact duplicates, so a barrier reports each failure once.
+fn flatten_operation_failures(failures: Vec<Error>) -> Vec<Error> {
+    fn push(out: &mut Vec<Error>, error: Error) {
+        match error {
+            Error::OperationsFailed { failures } => {
+                for failure in failures {
+                    push(out, failure);
+                }
+            }
+            error => {
+                let text = error.to_string();
+                if !out.iter().any(|existing| existing.to_string() == text) {
+                    out.push(error);
+                }
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(failures.len());
+    for failure in failures {
+        push(&mut out, failure);
+    }
+    out
 }
 
 fn error_is_pre_effect(error: &Error) -> bool {
