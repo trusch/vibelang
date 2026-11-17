@@ -517,6 +517,68 @@ impl MutationLedger {
         inner.transition_with_diagnostics(attempt_id, state, diagnostics, now)
     }
 
+    /// Terminalize an attempt whose owner could not publish its own terminal
+    /// receipt, so it cannot stay pending and block every later revision.
+    ///
+    /// An attempt that never began planning is rejected. A planned attempt
+    /// becomes a Partial with every planned component uncertain. An already
+    /// terminal attempt is returned unchanged.
+    pub(crate) fn abandon(
+        &self,
+        attempt_id: AttemptId,
+        code: &str,
+        message: &str,
+        now: SystemTime,
+    ) -> Result<MutationReceipt, LedgerError> {
+        let mut inner = self.inner.lock();
+        inner.prune(now)?;
+        let record = inner
+            .receipts
+            .get(&attempt_id)
+            .ok_or(LedgerError::ReceiptNotFound)?;
+        if record.receipt.state.is_terminal() {
+            return Ok(record.receipt.clone());
+        }
+        let previous = record.receipt.previous_confirmed_revision;
+        let diagnostic = |component_path: Option<String>| Diagnostic {
+            severity: DiagnosticSeverity::Error,
+            code: code.into(),
+            message: message.into(),
+            component_path,
+            source_span: None,
+        };
+        let state = if record.planned.is_empty() {
+            ReceiptState::Terminal(TerminalOutcome::Rejected(Rejected {
+                phase: FailurePhase::Reconcile,
+                code: code.into(),
+                message: message.into(),
+                rollback: RollbackState::NotNeeded,
+                preserved_revision: previous,
+            }))
+        } else {
+            ReceiptState::Terminal(TerminalOutcome::Partial(Partial {
+                phase: FailurePhase::Reconcile,
+                code: code.into(),
+                components: record
+                    .planned
+                    .iter()
+                    .map(|planned| ComponentOutcome {
+                        path: planned.path.clone(),
+                        action: planned.action.clone(),
+                        state: ComponentState::Uncertain,
+                        effective_at: None,
+                        confirmation: None,
+                        diagnostic: Some(diagnostic(Some(planned.path.clone()))),
+                    })
+                    .collect(),
+                rollback: RollbackState::Uncertain,
+                fenced: false,
+                last_confirmed_revision: previous,
+            }))
+        };
+        inner.transition_with_diagnostics(attempt_id, state, vec![diagnostic(None)], now)
+    }
+
     pub fn cancel(&self, attempt_id: AttemptId, now: SystemTime) -> CancelResult {
         let mut inner = self.inner.lock();
         if inner.prune(now).is_err() {

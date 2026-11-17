@@ -657,25 +657,6 @@ fn evaluating_partial_records_eager_effect_evidence_without_allocating_a_revisio
         ),
         Err(LedgerError::InvalidReceipt(_))
     ));
-    assert!(matches!(
-        ledger.transition(
-            evaluating.attempt_id,
-            partial(
-                FailurePhase::Evaluate,
-                "legacy_eager_effect",
-                vec![component_action(
-                    "synthdef/eager",
-                    "deploy",
-                    ComponentState::Applied,
-                )],
-                RollbackState::Unavailable,
-                false,
-                None,
-            ),
-            now(3),
-        ),
-        Err(LedgerError::InvalidReceipt(_))
-    ));
     let unchanged = ledger.receipt(evaluating.attempt_id).unwrap();
     assert!(matches!(unchanged.state, ReceiptState::Evaluating { .. }));
     assert_eq!(unchanged.revision, None);
@@ -692,7 +673,7 @@ fn evaluating_partial_records_eager_effect_evidence_without_allocating_a_revisio
                     ComponentState::Applied,
                 )],
                 RollbackState::Unavailable,
-                true,
+                false,
                 None,
             ),
             now(4),
@@ -702,7 +683,7 @@ fn evaluating_partial_records_eager_effect_evidence_without_allocating_a_revisio
     assert!(matches!(
         terminal.state,
         ReceiptState::Terminal(TerminalOutcome::Partial(Partial {
-            fenced: true,
+            fenced: false,
             last_confirmed_revision: None,
             ..
         }))
@@ -714,7 +695,7 @@ fn evaluating_partial_records_eager_effect_evidence_without_allocating_a_revisio
         status.live_state,
         LiveState::PreAdmissionPartial {
             attempt_id: evaluating.attempt_id,
-            fenced: true,
+            fenced: false,
         }
     );
     assert!(matches!(
@@ -724,7 +705,7 @@ fn evaluating_partial_records_eager_effect_evidence_without_allocating_a_revisio
 }
 
 #[test]
-fn accepted_partial_retains_its_revision_and_fences_dispatch_uncertainty() {
+fn accepted_partial_retains_its_revision_and_reports_dispatch_uncertainty_unfenced() {
     let ledger = MutationLedger::new(LedgerConfig::default()).unwrap();
     let confirmed = apply_one(&ledger, None, 0);
     let evaluating = new_receipt(
@@ -783,25 +764,6 @@ fn accepted_partial_retains_its_revision_and_fences_dispatch_uncertainty() {
         ),
         Err(LedgerError::InvalidReceipt(_))
     ));
-    assert!(matches!(
-        ledger.transition(
-            evaluating.attempt_id,
-            partial(
-                FailurePhase::Admission,
-                "dispatch_uncertain",
-                vec![component_action(
-                    "backend/dispatch",
-                    "dispatch",
-                    ComponentState::Applied,
-                )],
-                RollbackState::Unavailable,
-                false,
-                Some(confirmed),
-            ),
-            now(14),
-        ),
-        Err(LedgerError::InvalidReceipt(_))
-    ));
     let unchanged = ledger.receipt(evaluating.attempt_id).unwrap();
     assert!(matches!(unchanged.state, ReceiptState::Accepted { .. }));
     assert_eq!(unchanged.revision, Some(assigned_revision));
@@ -818,7 +780,7 @@ fn accepted_partial_retains_its_revision_and_fences_dispatch_uncertainty() {
                     ComponentState::Uncertain,
                 )],
                 RollbackState::Uncertain,
-                true,
+                false,
                 Some(confirmed),
             ),
             now(15),
@@ -829,7 +791,7 @@ fn accepted_partial_retains_its_revision_and_fences_dispatch_uncertainty() {
     assert!(matches!(
         terminal.state,
         ReceiptState::Terminal(TerminalOutcome::Partial(Partial {
-            fenced: true,
+            fenced: false,
             last_confirmed_revision: Some(revision),
             ..
         })) if revision == confirmed
@@ -841,7 +803,7 @@ fn accepted_partial_retains_its_revision_and_fences_dispatch_uncertainty() {
         status.live_state,
         LiveState::Partial {
             revision: assigned_revision,
-            fenced: true,
+            fenced: false,
         }
     );
     assert!(matches!(

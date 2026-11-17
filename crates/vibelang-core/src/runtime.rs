@@ -996,11 +996,12 @@ impl<B: Backend> Runtime<B> {
             message => {
                 let component_path = message.component_path();
                 let action = message.operation().to_lowercase();
-                self.begin_contextual_work(&context, &component_path, &action)
-                    .map_err(|error| {
-                        message.notify_processing(&Err(error.clone()));
-                        error
-                    })?;
+                if let Err(error) = self.begin_contextual_work(&context, &component_path, &action)
+                {
+                    message.notify_processing(&Err(error.clone()));
+                    self.pending_errors.push(error.clone());
+                    return Err(error);
+                }
                 let result = self.dispatch_message(message).await;
                 if let Err(error) = &result {
                     self.pending_errors_may_have_effect |= !error_is_pre_effect(error);
@@ -1542,7 +1543,7 @@ impl<B: Backend> Runtime<B> {
             self.mutation_ledger
                 .begin_planning(context.attempt_id(), planned, now)
         }
-        .map_err(mutation_ledger_error)?;
+        .map_err(|error| abandon_unpublished_attempt(&self.mutation_ledger, context, error))?;
         publish_mutation_transition(&self.mutation_ledger, context, &planning, now);
         let committing = self
             .mutation_ledger
@@ -1553,7 +1554,7 @@ impl<B: Backend> Runtime<B> {
                 },
                 SystemTime::now(),
             )
-            .map_err(mutation_ledger_error)?;
+            .map_err(|error| abandon_unpublished_attempt(&self.mutation_ledger, context, error))?;
         publish_mutation_transition(
             &self.mutation_ledger,
             context,
@@ -1726,7 +1727,7 @@ impl<B: Backend> Runtime<B> {
         let planning = self
             .mutation_ledger
             .begin_planning(context.attempt_id(), planned, now)
-            .map_err(mutation_ledger_error)?;
+            .map_err(|error| abandon_unpublished_attempt(&self.mutation_ledger, context, error))?;
         publish_mutation_transition(&self.mutation_ledger, context, &planning, now);
         let state = if staging {
             ReceiptState::Staging {
@@ -1741,7 +1742,7 @@ impl<B: Backend> Runtime<B> {
         let transitioned = self
             .mutation_ledger
             .transition(context.attempt_id(), state, SystemTime::now())
-            .map_err(mutation_ledger_error)?;
+            .map_err(|error| abandon_unpublished_attempt(&self.mutation_ledger, context, error))?;
         publish_mutation_transition(
             &self.mutation_ledger,
             context,
@@ -1761,7 +1762,7 @@ impl<B: Backend> Runtime<B> {
                 },
                 SystemTime::now(),
             )
-            .map_err(mutation_ledger_error)?;
+            .map_err(|error| abandon_unpublished_attempt(&self.mutation_ledger, context, error))?;
         publish_mutation_transition(
             &self.mutation_ledger,
             context,
@@ -1811,14 +1812,21 @@ impl<B: Backend> Runtime<B> {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     self.reload_staging_in_flight = false;
-                    self.enter_reload_commit(&context)?;
+                    // A refused receipt transition is reported at the next
+                    // barrier; it never keeps the staged reload from applying
+                    // or the reload queue from advancing.
+                    if let Err(error) = self.enter_reload_commit(&context) {
+                        self.pending_errors.push(error);
+                    }
                     let execution = self.apply_reload_execution(state, assets).await;
-                    self.finish_reload_work(&context, &execution)?;
-                    self.advance_reload_queue().await;
+                    if let Err(error) = self.finish_reload_work(&context, &execution) {
+                        self.pending_errors.push(error);
+                    }
                     if let Err(error) = &execution.result {
                         self.pending_errors_may_have_effect = true;
                         self.pending_errors.push(error.clone());
                     }
+                    self.advance_reload_queue().await;
                     execution.result
                 }
                 #[cfg(target_arch = "wasm32")]
@@ -1845,8 +1853,15 @@ impl<B: Backend> Runtime<B> {
         self.collect_input_retirement_errors().await;
         let pending_errors = std::mem::take(&mut self.pending_errors);
         let processing_may_have_effect = std::mem::take(&mut self.pending_errors_may_have_effect);
-        self.begin_contextual_work(&context, COMPONENT, ACTION)?;
         let SyncMessage::SyncAndNotify { notify } = message;
+        if let Err(error) = self.begin_contextual_work(&context, COMPONENT, ACTION) {
+            // The barrier cannot run, but its caller and the failures it
+            // would have reported must not be lost.
+            self.pending_errors = pending_errors;
+            self.pending_errors_may_have_effect = processing_may_have_effect;
+            let _ = notify.send(Err(error.clone()));
+            return Err(error);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let attempt_id = context.attempt_id();
@@ -2332,25 +2347,11 @@ impl<B: Backend> Runtime<B> {
             };
             let plan = self.reload_staging_plan(&next.state).await;
             if let Err(error) = self.begin_reload_work(&next.context, &plan) {
+                // The attempt is already terminal (see
+                // `abandon_unpublished_attempt`); the skipped reload is
+                // reported at the next barrier.
                 tracing::error!("Reload planning receipt transition failed: {}", error);
-                if let Err(terminal_error) = finish_contextual_receipt(
-                    &self.mutation_ledger,
-                    &next.context,
-                    "reload/planning",
-                    "plan",
-                    Some(WorkFailure {
-                        code: "reload_planning_failed",
-                        message: error.to_string(),
-                        definitely_no_effect: true,
-                        phase: FailurePhase::Reconcile,
-                    }),
-                    Confirmation::RuntimeCommit,
-                ) {
-                    tracing::error!(
-                        "Reload planning failure could not be terminalized: {}",
-                        terminal_error
-                    );
-                }
+                self.pending_errors.push(error);
                 continue;
             }
             if plan.is_empty() {
@@ -2361,6 +2362,7 @@ impl<B: Backend> Runtime<B> {
                     .await;
                 if let Err(error) = self.finish_reload_work(&next.context, &execution) {
                     tracing::error!("Reload receipt transition failed: {}", error);
+                    self.pending_errors.push(error);
                 }
                 if let Err(e) = execution.result {
                     tracing::warn!("Reload apply failed: {}", e);
@@ -6111,9 +6113,40 @@ fn finish_contextual_receipt(
     let now = SystemTime::now();
     let receipt = ledger
         .transition(context.attempt_id(), state, now)
-        .map_err(mutation_ledger_error)?;
+        .map_err(|error| abandon_unpublished_attempt(ledger, context, error))?;
     publish_mutation_transition(ledger, context, &receipt, now);
     Ok(receipt)
+}
+
+/// A terminal receipt the ledger refused must not leave its attempt pending:
+/// a pending revision blocks every later one. Terminalize it as uncertain and
+/// hand the original refusal back to the caller.
+fn abandon_unpublished_attempt(
+    ledger: &MutationLedger,
+    context: &MutationContext,
+    error: crate::mutation::LedgerError,
+) -> Error {
+    let error = mutation_ledger_error(error);
+    tracing::error!(
+        "Mutation {} could not publish its receipt: {}",
+        context.attempt_id(),
+        error
+    );
+    let now = SystemTime::now();
+    match ledger.abandon(
+        context.attempt_id(),
+        "receipt_publication_failed",
+        &error.to_string(),
+        now,
+    ) {
+        Ok(receipt) => publish_mutation_transition(ledger, context, &receipt, now),
+        Err(abandon_error) => tracing::error!(
+            "Mutation {} could not be terminalized: {}",
+            context.attempt_id(),
+            abandon_error
+        ),
+    }
+    error
 }
 
 fn finish_reload_receipt(
@@ -6166,8 +6199,19 @@ fn finish_reload_receipt(
             diagnostic,
         });
     }
+    // A reload that succeeded as a whole completed every phase: one with
+    // nothing to do (an unchanged script returns before the phase table is
+    // walked) is applied as a no-op, never left `NotStarted` inside an
+    // Applied receipt, which the ledger refuses.
+    let succeeded = execution.result.is_ok()
+        && diagnostics.is_empty()
+        && execution
+            .phases
+            .iter()
+            .all(|phase| phase.failures.is_empty());
     for phase in &execution.phases {
         let failure = phase.failures.first();
+        let started = phase.started || succeeded;
         let diagnostic = failure.map(|failure| Diagnostic {
             severity: DiagnosticSeverity::Error,
             code: failure.code.into(),
@@ -6185,16 +6229,15 @@ fn finish_reload_receipt(
         components.push(ComponentOutcome {
             path: phase.path.into(),
             action: phase.action.into(),
-            state: if !phase.started {
+            state: if !started {
                 ComponentState::NotStarted
             } else if failure.is_some() {
                 ComponentState::Uncertain
             } else {
                 ComponentState::Applied
             },
-            effective_at: (phase.started && failure.is_none()).then(|| effective_at.clone()),
-            confirmation: (phase.started && failure.is_none())
-                .then_some(Confirmation::RuntimeCommit),
+            effective_at: (started && failure.is_none()).then(|| effective_at.clone()),
+            confirmation: (started && failure.is_none()).then_some(Confirmation::RuntimeCommit),
             diagnostic,
         });
     }
@@ -6223,7 +6266,7 @@ fn finish_reload_receipt(
     };
     let receipt = ledger
         .transition_with_diagnostics(context.attempt_id(), state, diagnostics, now)
-        .map_err(mutation_ledger_error)?;
+        .map_err(|error| abandon_unpublished_attempt(ledger, context, error))?;
     publish_mutation_transition(ledger, context, &receipt, now);
     Ok(receipt)
 }
