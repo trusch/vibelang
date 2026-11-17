@@ -333,6 +333,85 @@ async fn malformed_euclidean_evaluations_preserve_the_last_good_runtime_and_play
 }
 
 #[tokio::test]
+async fn failed_reload_keeps_the_pattern_playing_and_a_corrected_reload_applies() {
+    let _serial = SERIAL.lock().await;
+    let (mut runtime, backend, mut engine) = setup().await;
+    let good = engine
+        .execute(
+            r#"
+        set_tempo(120); set_quantization(0);
+        let drum = voice("drum").synth("authoring_integration_tone").gain(0.5);
+        pattern("steady").on(drum).euclid(2, 4).len(8.0).set_param("cutoff", 640.0).start();
+    "#,
+        )
+        .unwrap();
+    let p = pattern_id(&good, "steady");
+    apply(&mut runtime, good).await.unwrap();
+    play_at(&mut runtime, 0.0).await;
+    backend.clear();
+    play_at(&mut runtime, 8.0).await;
+    let played = triggers(&backend, "authoring_integration_tone");
+    assert_eq!(played.len(), 1, "good pattern emits before the failed reload");
+    assert_eq!(played[0].1["cutoff"], 640.0);
+    let prior = runtime.state().read().await.patterns[&p].content.clone();
+
+    // A runtime (not parse) error part-way through the script, after it has
+    // already touched the pattern's builder.
+    backend.clear();
+    let error = engine
+        .execute(
+            r#"
+        set_tempo(120); set_quantization(0);
+        let drum = voice("drum").synth("authoring_integration_alternate").gain(0.01);
+        pattern("steady").on(drum).euclid(2, 4).len(8.0).set_param("cutoff", 999.0).start();
+        let broken = [1, 2, 3];
+        broken[10] + 1;
+    "#,
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(!error.is_empty(), "failed reload returns its error");
+    assert!(
+        backend.calls().is_empty(),
+        "failed reload emits no runtime mutation"
+    );
+    assert!(matches!(runtime.state().read().await.patterns.get(&p), Some(pattern)
+        if pattern.playing && pattern.content.as_ref() == prior.as_ref()));
+    receipt(&mut runtime).await.unwrap();
+    for bar in 2..=3 {
+        backend.clear();
+        play_at(&mut runtime, bar as f64 * 8.0).await;
+        let played = triggers(&backend, "authoring_integration_tone");
+        assert_eq!(played.len(), 1, "scheduler still emits the old pattern");
+        assert!((played[0].1["amp"] - 0.35).abs() < 0.00001);
+        assert_eq!(played[0].1["cutoff"], 640.0);
+        assert!(triggers(&backend, "authoring_integration_alternate").is_empty());
+    }
+
+    let corrected = engine
+        .execute(
+            r#"
+        set_tempo(120); set_quantization(0);
+        let drum = voice("drum").synth("authoring_integration_tone").gain(0.5);
+        pattern("steady").on(drum).euclid(2, 4).len(8.0).set_param("cutoff", 900.0).start();
+    "#,
+        )
+        .unwrap();
+    apply(&mut runtime, corrected).await.unwrap();
+    assert_ne!(
+        runtime.state().read().await.patterns[&p].content.as_ref(),
+        prior.as_ref(),
+        "corrected reload replaced the pattern content"
+    );
+    backend.clear();
+    play_at(&mut runtime, 32.0).await;
+    let played = triggers(&backend, "authoring_integration_tone");
+    assert_eq!(played.len(), 1, "corrected pattern emits");
+    assert_eq!(played[0].1["cutoff"], 900.0, "corrected param applies");
+    assert!(triggers(&backend, "authoring_integration_alternate").is_empty());
+}
+
+#[tokio::test]
 async fn caught_invalid_pattern_edits_keep_good_lookup_and_do_not_suppress_other_writes() {
     let _serial = SERIAL.lock().await;
     let (mut runtime, backend, mut engine) = setup().await;
