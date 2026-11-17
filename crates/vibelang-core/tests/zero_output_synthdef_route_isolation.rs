@@ -541,8 +541,11 @@ async fn route_finalize_error_aborts_reload_without_clean_completion_log() {
     assert!(
         lines
             .iter()
-            .any(|line| line.contains("routes.finalize failed") && line.contains("aborting")),
-        "route-finalize validation failure should be logged as abort: {lines:?}"
+            .any(|line| line.contains("Reload apply failed")
+                && line.contains("during validation")
+                && line.contains("live graph may have changed: false")
+                && line.contains("kr-rate")),
+        "route rate validation failure should be logged as a pre-effect abort: {lines:?}"
     );
     assert!(
         !lines.iter().any(|line| line.contains("Reload: complete")),

@@ -17396,13 +17396,20 @@ mod tests {
             runtime.state.read().await.current_routes.is_empty(),
             "failed route reload must not advance current_routes"
         );
-        let lines = captured.lines();
+        // Route rate is validated before any live mutation, so the reload
+        // aborts in the validation phase with the live graph untouched.
         assert!(
-            lines
-                .iter()
-                .any(|line| line.contains("routes.finalize failed") && line.contains("aborting")),
-            "expected abort log, got {lines:?}"
+            matches!(
+                &err,
+                Error::ReloadFailed {
+                    phase: "validation",
+                    live_graph_may_have_changed: false,
+                    ..
+                }
+            ),
+            "expected a pre-effect validation abort, got {err:?}"
         );
+        let lines = captured.lines();
         assert!(
             !lines.iter().any(|line| line.contains("Reload: complete")),
             "failed route reload must not log clean completion: {lines:?}"
@@ -23888,10 +23895,17 @@ mod tests {
             .await
             .unwrap();
         failed_runtime.tick().await;
-        assert!(matches!(
-            failed_waiter.await.unwrap(),
-            Err(Error::Backend(_))
-        ));
+        // A barrier reports every failure it collected as one aggregate; a
+        // sync-only failure is the single backend error inside it.
+        let failed = failed_waiter.await.unwrap();
+        assert!(
+            matches!(
+                &failed,
+                Err(Error::OperationsFailed { failures })
+                    if matches!(failures.as_slice(), [Error::Backend(_)])
+            ),
+            "failed barrier must report the backend error: {failed:?}"
+        );
         assert!(matches!(
             failed_handle.mutation_status().live_state,
             LiveState::Partial { fenced: false, .. }

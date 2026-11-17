@@ -61,6 +61,7 @@ struct BackendState {
     sync_calls: AtomicU32,
     fail_sync_call: AtomicU32,
     free_node_calls: AtomicU32,
+    freed_nodes: Mutex<Vec<NodeId>>,
     map_calls: AtomicU32,
     freed_buffers: Mutex<Vec<BufferId>>,
     loaded_buffer_ids: Mutex<Vec<BufferId>>,
@@ -152,8 +153,9 @@ impl Backend for GatedBackend {
         self.check(FAIL_GROUP, "create_group")
     }
 
-    async fn free_node(&self, _node: NodeId) -> Result<(), Self::Error> {
+    async fn free_node(&self, node: NodeId) -> Result<(), Self::Error> {
         self.state.free_node_calls.fetch_add(1, Ordering::SeqCst);
+        self.state.freed_nodes.lock().unwrap().push(node);
         self.check(FAIL_FREE_NODE, "free_node")
     }
 
@@ -631,6 +633,7 @@ async fn replacement_group_create_failure_preserves_old_group() {
     reload(&mut runtime, script_with_samples(&[]))
         .await
         .unwrap();
+    let old_node = runtime.state().read().await.groups[&GROUP].node_id;
     backend.fail(FAIL_GROUP);
     let mut next = ScriptState::new().with_tempo(160.0);
     next.add_group(GroupId(2), GroupConfig::default());
@@ -639,9 +642,16 @@ async fn replacement_group_create_failure_preserves_old_group() {
     assert!(error.to_string().contains("injected create_group failure"));
     let state = runtime.state().read().await;
     assert!(state.groups.contains_key(&GROUP));
+    assert_eq!(state.groups[&GROUP].node_id, old_node);
     assert_eq!(state.script_tempo, Some(120.0));
     assert_eq!(state.tempo, 120.0);
-    assert_eq!(backend.state.free_node_calls.load(Ordering::SeqCst), 0);
+    // Recovery may reclaim the uncertain node of the failed replacement
+    // create; the live old group is never freed.
+    assert!(
+        !backend.state.freed_nodes.lock().unwrap().contains(&old_node),
+        "old group must survive a failed replacement create: {:?}",
+        backend.state.freed_nodes.lock().unwrap()
+    );
 }
 
 async fn voice_script(runtime: &Runtime<GatedBackend>) -> ScriptState {

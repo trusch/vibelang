@@ -1235,6 +1235,8 @@ mod tests {
             .split('"')
             .enumerate()
             .filter_map(|(index, name)| (index % 2 == 1).then_some(name))
+            // Skip `#[cfg(feature = "midi")]` / `target_arch = "wasm32"` literals.
+            .filter(|name| name.contains("::"))
             .collect();
         let classified: std::collections::BTreeSet<_> = NATIVE_DEFAULT_MESSAGE_CLASSIFICATION
             .iter()
