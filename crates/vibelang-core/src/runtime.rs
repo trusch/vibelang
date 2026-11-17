@@ -996,13 +996,13 @@ impl<B: Backend> Runtime<B> {
             message => {
                 let component_path = message.component_path();
                 let action = message.operation().to_lowercase();
-                if let Err(error) = self.begin_contextual_work(&context, &component_path, &action)
-                {
+                if let Err(error) = self.begin_contextual_work(&context, &component_path, &action) {
                     message.notify_processing(&Err(error.clone()));
                     self.pending_errors.push(error.clone());
                     return Err(error);
                 }
-                let cancellation = CancelledAttemptGuard::new(self.mutation_ledger.clone(), context.clone());
+                let cancellation =
+                    CancelledAttemptGuard::new(self.mutation_ledger.clone(), context.clone());
                 let result = self.dispatch_message(message).await;
                 cancellation.disarm();
                 if let Err(error) = &result {
@@ -1067,7 +1067,8 @@ impl<B: Backend> Runtime<B> {
                 message.notify_processing(&Err(error.clone()));
                 error
             })?;
-        let cancellation = CancelledAttemptGuard::new(self.mutation_ledger.clone(), context.clone());
+        let cancellation =
+            CancelledAttemptGuard::new(self.mutation_ledger.clone(), context.clone());
         let result = self.dispatch_message(message).await;
         cancellation.disarm();
         if let Err(error) = &result {
@@ -1150,6 +1151,31 @@ impl<B: Backend> Runtime<B> {
         result
     }
 
+    /// After a transport start or seek, re-anchor playing patterns/melodies
+    /// whose watermark does not continue at the new position, so the first
+    /// tick schedules from the start beat itself rather than from the
+    /// slightly later beat the clock reaches before that tick. Watermarks
+    /// already inside `[beat, beat + lookahead]` are kept (no double fire).
+    async fn rebase_schedule_watermarks(&self) {
+        let mut state = self.state.write().await;
+        let beat = state.current_beat;
+        let lookahead_ms =
+            crate::handlers::PATTERN_LOOKAHEAD_MS.max(crate::handlers::MELODY_LOOKAHEAD_MS);
+        let horizon =
+            beat + crate::types::Beat::from_f64(lookahead_ms as f64 * state.tempo / 60000.0);
+        let rebase = |su: &mut Option<crate::types::Beat>| {
+            if !matches!(*su, Some(w) if w >= beat && w <= horizon) {
+                *su = Some(beat);
+            }
+        };
+        for pattern in state.patterns.values_mut().filter(|p| p.playing) {
+            rebase(&mut pattern.scheduled_until);
+        }
+        for melody in state.melodies.values_mut().filter(|m| m.playing) {
+            rebase(&mut melody.scheduled_until);
+        }
+    }
+
     /// Dispatch a non-reload, non-sync operation to its existing v1 handler.
     async fn dispatch_operation(&mut self, msg: Message) -> Result<()> {
         tracing::trace!("Handling message: {}", msg.type_name());
@@ -1166,10 +1192,13 @@ impl<B: Backend> Runtime<B> {
                 }
                 TransportMessage::Seek { beat } => {
                     self.transport_snapshot.signal_seek();
-                    self.transport.seek(beat).await
+                    self.transport.seek(beat).await?;
+                    self.rebase_schedule_watermarks().await;
+                    Ok(())
                 }
                 TransportMessage::Start => {
                     self.transport.start().await?;
+                    self.rebase_schedule_watermarks().await;
                     #[cfg(feature = "midi")]
                     self.midi.resume_loopers_on_transport_start().await;
                     Ok(())
@@ -22500,10 +22529,7 @@ mod tests {
         }
         runtime.tick().await;
         for received in waiters {
-            assert!(matches!(
-                received.now_or_never().unwrap().unwrap(),
-                Ok(())
-            ));
+            assert!(matches!(received.now_or_never().unwrap().unwrap(), Ok(())));
         }
         let state = runtime.state.read().await;
         assert_eq!(state.patterns.len(), 1);
@@ -23157,7 +23183,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn handler_failures_reject_pre_effect_or_report_partial_without_blocking_later_mutations() {
+    async fn handler_failures_reject_pre_effect_or_report_partial_without_blocking_later_mutations()
+    {
         let mut pre_effect_runtime = Runtime::new(MockBackend);
         disable_test_midi_threads(&mut pre_effect_runtime);
         let pre_effect_handle = pre_effect_runtime.handle();

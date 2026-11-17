@@ -35,8 +35,12 @@ pub(crate) fn resolve_window(
     lookahead_beats: Beat,
 ) -> (Beat, Beat) {
     let w_to = current_beat + lookahead_beats;
+    // A watermark at most one lookahead behind "now" is a bounded catch-up
+    // (a transport start/seek rebased to its start beat, or a tick that ran
+    // slightly late): continue from it so a step exactly at the start beat
+    // is not lost to the time elapsed before the first tick.
     let w_from = match scheduled_until {
-        Some(su) if su >= current_beat && su <= w_to => su,
+        Some(su) if su + lookahead_beats >= current_beat && su <= w_to => su,
         _ => current_beat,
     };
     (w_from, w_to)
@@ -880,6 +884,18 @@ mod tests {
             Beat::from_f64(0.1),
         );
         assert_eq!(from, Beat::from_f64(9.3));
+    }
+
+    #[test]
+    fn resolve_window_recent_watermark_catches_up_within_one_lookahead() {
+        // Transport restarted at 8.0; the first tick reads a slightly later beat.
+        let (from, to) = resolve_window(
+            Some(Beat::from_f64(8.0)),
+            Beat::from_f64(8.01),
+            Beat::from_f64(0.1),
+        );
+        assert_eq!(from, Beat::from_f64(8.0));
+        assert_eq!(to, Beat::from_f64(8.01) + Beat::from_f64(0.1));
     }
 
     #[test]
