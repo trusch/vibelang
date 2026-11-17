@@ -2932,11 +2932,12 @@ impl<B: Backend> Runtime<B> {
         script: &reload::ScriptState,
         staged: &mut reload::StagedReloadAssets,
     ) -> Result<()> {
-        if !staged.failures.is_empty() {
-            return Err(Error::OperationsFailed {
-                failures: std::mem::take(&mut staged.failures),
-            });
-        }
+        // A failed off-task staging load still gets one inline retry, but the
+        // reload stays rejected as a whole: the last good state keeps playing
+        // and every waiting caller receives the original staging error. A
+        // retried asset that succeeds is left in `staged` and freed by
+        // `discard_staged_leftovers`, because the apply never consumes it.
+        let original = std::mem::take(&mut staged.failures);
         let plan = self.reload_staging_plan(script).await;
         for (id, config) in plan.samples {
             if staged
@@ -2978,7 +2979,14 @@ impl<B: Backend> Runtime<B> {
                 Err(error) => staged.failures.push(error),
             }
         }
-        Self::barrier_result(Ok(()), std::mem::take(&mut staged.failures))
+        let retried = std::mem::take(&mut staged.failures);
+        if !original.is_empty() {
+            for error in &retried {
+                tracing::warn!("Reload: inline retry of a failed staged asset also failed: {error}");
+            }
+            return Err(Error::OperationsFailed { failures: original });
+        }
+        Self::barrier_result(Ok(()), retried)
     }
 
     /// Frees buffers held by staged assets that were not consumed by the
