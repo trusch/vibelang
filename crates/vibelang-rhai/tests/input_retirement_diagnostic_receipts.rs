@@ -387,7 +387,20 @@ async fn cancelled_shared_retry(fixture: &mut Fixture, call: &Call) {
     // pending proof complete while the first owner recovers, then suspend the
     // second owner's next actual Free before State can acknowledge its cleanup.
     fixture.backend.unsuspend(call);
-    let retry_call = Call::Free(fixture.routers[1].node);
+    let proof_variant = matches!(call, Call::Proof(_));
+    // Free variant: the cancelled call was Free(r1) itself, so its submission
+    // never completed and the retry must issue Free(r1) again.
+    // Proof variant: Free(r1) was already submitted before Proof(r1) was
+    // cancelled. The retry's shared sync proves that submitted free, so the
+    // router has ended and a second Free(r1) would be stale; production skips
+    // it. The next actual suspension of this retry is r2's Proof (its Free is
+    // submitted first). Cancel there, before the final await can transfer the
+    // retained history, so the deferred receipt below still owns it.
+    let retry_call = if proof_variant {
+        Call::Proof(fixture.routers[2].node)
+    } else {
+        Call::Free(fixture.routers[1].node)
+    };
     let retry_hook = fixture.backend.suspend(retry_call.clone());
     let routes = RoutesHandler::new(
         Arc::new(fixture.backend.clone()),
@@ -397,17 +410,35 @@ async fn cancelled_shared_retry(fixture: &mut Fixture, call: &Call) {
     let state = fixture.runtime.state().read().await;
     assert_eq!(
         state.input_route_synths.len(),
-        2,
+        if proof_variant { 1 } else { 2 },
         "successful removal cannot erase historical diagnostic"
     );
     assert_eq!(fixture.backend.proofs(fixture.routers[0].node), 1);
-    assert_eq!(fixture.backend.attempts(&retry_call), 2);
-    assert_eq!(
-        fixture
-            .backend
-            .attempts(&Call::Free(fixture.routers[2].node)),
-        0
-    );
+    if proof_variant {
+        assert_eq!(
+            fixture
+                .backend
+                .attempts(&Call::Free(fixture.routers[1].node)),
+            1,
+            "the proven submitted free is not repeated"
+        );
+        assert_eq!(fixture.backend.proofs(fixture.routers[1].node), 1);
+        assert_eq!(
+            fixture
+                .backend
+                .attempts(&Call::Free(fixture.routers[2].node)),
+            1
+        );
+        assert_eq!(fixture.backend.attempts(&retry_call), 1);
+    } else {
+        assert_eq!(fixture.backend.attempts(&retry_call), 2);
+        assert_eq!(
+            fixture
+                .backend
+                .attempts(&Call::Free(fixture.routers[2].node)),
+            0
+        );
+    }
     drop(state);
     let held = fixture.runtime.state().write().await;
     // Poll deterministically to Pending on the held State lock, then cancel.
@@ -487,12 +518,25 @@ async fn shared_deferred(proof: bool, name: &str) {
         2,
         "confirmed prefix never repeated"
     );
+    // The proof variant cancels the shared retry at Proof(r2), so r2 is the
+    // cancelled in-flight owner (r1's role in the free variant) and recovery
+    // issues its Free once more. Its proof still lands exactly once
+    // (assert_recovered), and r1's proven free is never repeated.
     assert_eq!(
         fixture
             .backend
             .attempts(&Call::Free(fixture.routers[2].node)),
-        1
+        if proof { 2 } else { 1 }
     );
+    if proof {
+        assert_eq!(
+            fixture
+                .backend
+                .attempts(&Call::Free(fixture.routers[1].node)),
+            1,
+            "no stale second free of the proven r1"
+        );
+    }
 }
 
 #[tokio::test]
