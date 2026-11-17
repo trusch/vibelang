@@ -153,6 +153,12 @@ pub struct Runtime<B: Backend> {
     /// after it remain deferred until the barrier terminalizes or times out.
     async_mutation_in_flight: Arc<parking_lot::Mutex<Option<crate::mutation::AttemptId>>>,
 
+    /// Backend sync failure of an off-task barrier that had another barrier
+    /// deferred directly behind it. Deferred barriers run one at a time, so
+    /// the next one takes it and reports the same observed failures.
+    #[cfg(not(target_arch = "wasm32"))]
+    barrier_sync_handoff: Arc<parking_lot::Mutex<Option<Error>>>,
+
     /// Transport state snapshot for lock-free sharing with background threads.
     /// Used by MIDI clock thread and modulator polling thread.
     transport_snapshot: Arc<TransportSnapshot>,
@@ -516,6 +522,8 @@ impl<B: Backend> Runtime<B> {
             #[cfg(not(target_arch = "wasm32"))]
             source_reload,
             async_mutation_in_flight,
+            #[cfg(not(target_arch = "wasm32"))]
+            barrier_sync_handoff: Arc::new(parking_lot::Mutex::new(None)),
             transport_snapshot,
             #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
             link: None,
@@ -1899,13 +1907,21 @@ impl<B: Backend> Runtime<B> {
         self.tick_group_retirements().await;
         self.tick_buffer_retirements().await;
         self.collect_input_retirement_errors().await;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(error) = self.barrier_sync_handoff.lock().take() {
+            self.pending_errors.push(error);
+            self.pending_errors_may_have_effect = true;
+        }
         let pending_errors = flatten_operation_failures(std::mem::take(&mut self.pending_errors));
         let processing_may_have_effect = std::mem::take(&mut self.pending_errors_may_have_effect);
         // Barriers deferred behind the same staging batch all waited for the
         // same failures: hand the next queued barrier a copy so every caller
-        // receives them once instead of only the first one.
+        // receives them once instead of only the first one. Its own backend
+        // sync failure is handed over when the off-task sync finishes.
         #[cfg(not(target_arch = "wasm32"))]
-        if self.next_deferred_is_barrier() {
+        let hand_off_sync = self.next_deferred_is_barrier();
+        #[cfg(not(target_arch = "wasm32"))]
+        if hand_off_sync {
             self.pending_errors = pending_errors.clone();
             self.pending_errors_may_have_effect = processing_may_have_effect;
         }
@@ -1925,9 +1941,14 @@ impl<B: Backend> Runtime<B> {
             let backend = self.backend.clone();
             let ledger = self.mutation_ledger.clone();
             let async_mutation_in_flight = self.async_mutation_in_flight.clone();
+            let sync_handoff = hand_off_sync.then(|| self.barrier_sync_handoff.clone());
             tokio::spawn(async move {
+                let sync = backend.sync().await.map_err(Error::backend);
+                if let (Some(handoff), Err(error)) = (&sync_handoff, &sync) {
+                    *handoff.lock() = Some(error.clone());
+                }
                 let (result, failure) = Self::barrier_outcome(
-                    backend.sync().await.map_err(Error::backend),
+                    sync,
                     pending_errors,
                     processing_may_have_effect,
                 );
