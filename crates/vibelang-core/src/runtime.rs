@@ -1002,7 +1002,9 @@ impl<B: Backend> Runtime<B> {
                     self.pending_errors.push(error.clone());
                     return Err(error);
                 }
+                let cancellation = CancelledAttemptGuard::new(self.mutation_ledger.clone(), context.clone());
                 let result = self.dispatch_message(message).await;
+                cancellation.disarm();
                 if let Err(error) = &result {
                     self.pending_errors_may_have_effect |= !error_is_pre_effect(error);
                     self.pending_errors.push(error.clone());
@@ -1065,7 +1067,9 @@ impl<B: Backend> Runtime<B> {
                 message.notify_processing(&Err(error.clone()));
                 error
             })?;
+        let cancellation = CancelledAttemptGuard::new(self.mutation_ledger.clone(), context.clone());
         let result = self.dispatch_message(message).await;
+        cancellation.disarm();
         if let Err(error) = &result {
             self.pending_errors_may_have_effect |= !error_is_pre_effect(error);
             self.pending_errors.push(error.clone());
@@ -6116,6 +6120,59 @@ fn finish_contextual_receipt(
         .map_err(|error| abandon_unpublished_attempt(ledger, context, error))?;
     publish_mutation_transition(ledger, context, &receipt, now);
     Ok(receipt)
+}
+
+/// Terminalizes a begun attempt whose runtime future is dropped (cancelled)
+/// before it reaches its terminal receipt. A dropped attempt would otherwise
+/// stay non-terminal and block every later revision. The outcome is Partial
+/// with uncertain components (or Rejected when nothing was planned): the
+/// cancelled work may have reached the backend, so success is not claimed.
+struct CancelledAttemptGuard {
+    ledger: MutationLedger,
+    context: MutationContext,
+    armed: bool,
+}
+
+impl CancelledAttemptGuard {
+    fn new(ledger: MutationLedger, context: MutationContext) -> Self {
+        Self {
+            ledger,
+            context,
+            armed: true,
+        }
+    }
+
+    fn disarm(mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for CancelledAttemptGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let now = SystemTime::now();
+        match self.ledger.abandon(
+            self.context.attempt_id(),
+            "mutation_cancelled",
+            "mutation was cancelled before it completed; its effect is uncertain",
+            now,
+        ) {
+            Ok(receipt) => {
+                tracing::warn!(
+                    "Mutation {} was cancelled before completion",
+                    self.context.attempt_id()
+                );
+                publish_mutation_transition(&self.ledger, &self.context, &receipt, now);
+            }
+            Err(error) => tracing::error!(
+                "Cancelled mutation {} could not be terminalized: {}",
+                self.context.attempt_id(),
+                error
+            ),
+        }
+    }
 }
 
 /// A terminal receipt the ledger refused must not leave its attempt pending:
