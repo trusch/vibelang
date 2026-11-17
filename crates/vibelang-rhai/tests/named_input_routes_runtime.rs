@@ -2007,7 +2007,7 @@ async fn script_named_input_route_create_failure_retries_on_no_change_reload() {
         panic!("uncertain input-link creation must produce Partial");
     };
     assert_eq!(partial.phase, FailurePhase::Reconcile);
-    assert_eq!(partial.code, "reload_input_routes_failed");
+    assert_eq!(partial.code, "reload_finalize_input_routes_failed");
     assert_eq!(partial.rollback, RollbackState::Uncertain);
     assert!(!partial.fenced);
     let input_routes = partial
@@ -2023,7 +2023,7 @@ async fn script_named_input_route_create_failure_retries_on_no_change_reload() {
             .as_ref()
             .expect("uncertain input-route phase must carry a diagnostic")
             .code,
-        "reload_input_routes_failed"
+        "reload_finalize_input_routes_failed"
     );
 
     let source = VoiceId::new(fnv1a_id("named_input_retry_src_voice"));

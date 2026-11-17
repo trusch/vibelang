@@ -265,7 +265,11 @@ impl GroupHandle {
     ///
     /// This is the builder equivalent of `define_group("name", || { ... })`.
     /// The closure executes in the group's context, allowing nested definitions.
-    fn body(ctx: NativeCallContext, handle: Self, closure: FnPtr) -> Self {
+    fn body(
+        ctx: NativeCallContext,
+        handle: Self,
+        closure: FnPtr,
+    ) -> Result<Self, Box<EvalAltResult>> {
         let group_id = context::get_or_create_group_id(&handle.path);
 
         context::with_state(|state| {
@@ -286,13 +290,22 @@ impl GroupHandle {
         let result = context::with_group_path(&handle.path, || {
             closure.call_within_context::<rhai::Dynamic>(&ctx, ())
         });
+        // End the contribution before propagating so the body-contribution
+        // stack unwinds even when the closure failed.
         context::end_body_contribution(contribution_id);
 
-        if let Err(e) = result {
-            log::error!("Error in group('{}').body(): {}", handle.name, e);
+        // Propagate instead of logging (a5dd4b41): swallowing ships a
+        // half-built group and lets the script "succeed". Hot reload still
+        // keeps the last good state on this error.
+        if let Err(err) = result {
+            let pos = err.position();
+            return Err(Box::new(EvalAltResult::ErrorRuntime(
+                format!("group body('{}'): {}", handle.name, err).into(),
+                pos,
+            )));
         }
 
-        handle
+        Ok(handle)
     }
 
     /// Register an authoring alias for a canonical group handle.
