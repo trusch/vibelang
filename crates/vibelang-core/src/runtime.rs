@@ -2937,7 +2937,18 @@ impl<B: Backend> Runtime<B> {
         // and every waiting caller receives the original staging error. A
         // retried asset that succeeds is left in `staged` and freed by
         // `discard_staged_leftovers`, because the apply never consumes it.
+        //
+        // Only definite load failures (the backend rejected the load and the
+        // buffer was confirmed freed) are retried. When an original outcome
+        // is uncertain (its cleanup failed, or it was submitted/timed out
+        // without a definite backend error) the first load may still be in
+        // flight: a retry could double-load and would block behind a
+        // suspended backend call. That load keeps its existing
+        // ownership/cleanup path and the reload is rejected without a retry.
         let original = std::mem::take(&mut staged.failures);
+        if !original.iter().all(Self::is_definite_staged_load_failure) {
+            return Err(Error::OperationsFailed { failures: original });
+        }
         let plan = self.reload_staging_plan(script).await;
         for (id, config) in plan.samples {
             if staged
@@ -2987,6 +2998,19 @@ impl<B: Backend> Runtime<B> {
             return Err(Error::OperationsFailed { failures: original });
         }
         Self::barrier_result(Ok(()), retried)
+    }
+
+    /// A staged load failure the backend reported definitively, with the
+    /// failed buffer's cleanup confirmed (`stage_load` wraps a failed
+    /// cleanup into `OperationsFailed` next to a non-load error).
+    fn is_definite_staged_load_failure(error: &Error) -> bool {
+        match error {
+            Error::SampleLoadFailed { .. } | Error::SfzLoadFailed { .. } => true,
+            Error::OperationsFailed { failures } => {
+                !failures.is_empty() && failures.iter().all(Self::is_definite_staged_load_failure)
+            }
+            _ => false,
+        }
     }
 
     /// Frees buffers held by staged assets that were not consumed by the
