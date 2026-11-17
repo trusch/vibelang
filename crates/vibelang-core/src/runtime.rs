@@ -2372,7 +2372,15 @@ impl<B: Backend> Runtime<B> {
             let Some(next) = self.pending_reloads.pop_front() else {
                 break;
             };
-            let plan = self.reload_staging_plan(&next.state).await;
+            // Preflight before staging: a reload the apply would reject at
+            // validation must not load (or allocate) any asset first. It
+            // takes the direct path, whose apply rejects it with the same
+            // validation receipt.
+            let plan = if self.validate_reload(&next.state).await.is_ok() {
+                self.reload_staging_plan(&next.state).await
+            } else {
+                ReloadStagingPlan::default()
+            };
             if let Err(error) = self.begin_reload_work(&next.context, &plan) {
                 // The attempt is already terminal (see
                 // `abandon_unpublished_attempt`); the skipped reload is
@@ -2484,7 +2492,7 @@ impl<B: Backend> Runtime<B> {
                     match handler.stage_load(id, config).await {
                         Ok(info) => (
                             id,
-                            Some(info),
+                            Ok(info),
                             reload::StagedAssetOutcome {
                                 path,
                                 action: "load".into(),
@@ -2495,7 +2503,7 @@ impl<B: Backend> Runtime<B> {
                             tracing::error!("Reload: staging sample {:?} failed: {}", id, e);
                             (
                                 id,
-                                None,
+                                Err(e.clone()),
                                 reload::StagedAssetOutcome {
                                     path,
                                     action: "load".into(),
@@ -2510,8 +2518,14 @@ impl<B: Backend> Runtime<B> {
                 }
             });
             for (id, info, outcome) in futures::future::join_all(loads).await {
-                if let Some(info) = info {
-                    assets.samples.insert(id, info);
+                // The original load error must reach the apply, which
+                // rejects the batch with it; otherwise the apply would
+                // silently retry the load and lose the failure.
+                match info {
+                    Ok(info) => {
+                        assets.samples.insert(id, info);
+                    }
+                    Err(error) => assets.failures.push(error),
                 }
                 assets.outcomes.push(outcome);
             }
@@ -2531,6 +2545,7 @@ impl<B: Backend> Runtime<B> {
                     }
                     Err(e) => {
                         tracing::error!("Reload: staging SFZ instrument {:?} failed: {}", id, e);
+                        assets.failures.push(e.clone());
                         assets.outcomes.push(reload::StagedAssetOutcome {
                             path: format!("reload/staging/sfz/{}", id.raw()),
                             action: "load".into(),
