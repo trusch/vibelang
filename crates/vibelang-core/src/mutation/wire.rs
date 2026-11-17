@@ -639,6 +639,9 @@ pub struct Partial {
     pub code: String,
     pub components: Vec<ComponentOutcome>,
     pub rollback: RollbackState,
+    /// Retained wire field. A partial outcome never blocks later mutations;
+    /// the runtime reports `false`. Only source-generation receipts set it,
+    /// to mark that generation authority is uncertain.
     pub fenced: bool,
     pub last_confirmed_revision: Option<RevisionId>,
 }
@@ -1030,9 +1033,6 @@ pub(super) fn validate_pre_planning_partial(
 ) -> Result<(), String> {
     validate_partial(partial, previous_confirmed_revision)?;
     validate_component_evidence(&partial.components)?;
-    if !partial.fenced {
-        return Err("pre-planning partial outcome must fence the runtime".into());
-    }
     Ok(())
 }
 
@@ -1053,21 +1053,6 @@ fn validate_partial(
         )
     }) {
         return Err("partial outcome requires at least one applied or uncertain component".into());
-    }
-    if partial
-        .components
-        .iter()
-        .any(|component| component.state == ComponentState::Uncertain)
-        && !partial.fenced
-    {
-        return Err("uncertain partial outcome must fence the runtime".into());
-    }
-    if matches!(
-        partial.rollback,
-        RollbackState::Failed | RollbackState::Uncertain
-    ) && !partial.fenced
-    {
-        return Err("failed or uncertain rollback must fence the runtime".into());
     }
     Ok(())
 }

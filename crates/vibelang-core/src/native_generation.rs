@@ -5198,8 +5198,8 @@ impl NativeGenerationCoordinator {
             return self.finish_pre_activation_failure(
                 &plan,
                 FailurePhase::Admission,
-                "runtime_fenced",
-                "generation admission is fenced after an uncertain restoration",
+                "generation_authority_uncertain",
+                "source generation admission is closed after an uncertain restoration",
                 active_revision,
                 0,
                 cleanup,

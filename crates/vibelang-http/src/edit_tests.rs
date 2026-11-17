@@ -1071,7 +1071,7 @@ async fn production_router_correlates_one_edit_and_one_barrier_for_all_backend_v
                     receipts[1].attempt_id.to_string()
                 );
                 assert!(
-                    matches!(&receipts[1].state, ReceiptState::Terminal(TerminalOutcome::Partial(partial)) if partial.fenced)
+                    matches!(&receipts[1].state, ReceiptState::Terminal(TerminalOutcome::Partial(partial)) if !partial.fenced)
                 );
                 assert!(body["legacy_result"]["message"]
                     .as_str()
@@ -1079,11 +1079,13 @@ async fn production_router_correlates_one_edit_and_one_barrier_for_all_backend_v
                     .contains("injected backend barrier failure"));
                 assert!(matches!(
                     handle.mutation_status().live_state,
-                    LiveState::Partial { fenced: true, .. }
+                    LiveState::Partial { fenced: false, .. }
                 ));
+                // The partial does not block the next edit: once the backend
+                // recovers, the same route is admitted and applies.
                 let accepted = handle.mutation_status().accepted_through;
-                let confirmed = handle.mutation_status().last_confirmed_revision;
-                let (status, fenced) = call(
+                backend.fail_sync.store(false, Ordering::SeqCst);
+                let (status, recovered) = call(
                     &mut runtime,
                     &app,
                     "PATCH",
@@ -1091,20 +1093,16 @@ async fn production_router_correlates_one_edit_and_one_barrier_for_all_backend_v
                     json!({"loop_beats": 16}),
                 )
                 .await;
-                assert_eq!(status, StatusCode::CONFLICT, "{fenced}");
-                for receipt in std::iter::once(&fenced["receipt"])
-                    .chain(fenced["related_receipts"].as_array().unwrap())
+                assert_eq!(status, StatusCode::OK, "{recovered}");
+                for receipt in std::iter::once(&recovered["receipt"])
+                    .chain(recovered["related_receipts"].as_array().unwrap())
                 {
-                    assert_eq!(receipt["state"]["details"]["outcome"], "rejected");
-                    assert_eq!(
-                        receipt["state"]["details"]["details"]["code"],
-                        "runtime_fenced"
-                    );
-                    assert!(receipt["revision"].is_null());
+                    assert_eq!(receipt["state"]["details"]["outcome"], "applied");
+                    assert!(!receipt["revision"].is_null());
                 }
-                assert_eq!(handle.mutation_status().accepted_through, accepted);
-                assert_eq!(handle.mutation_status().last_confirmed_revision, confirmed);
-                assert_eq!(backend.sync_calls.load(Ordering::SeqCst), syncs + 1);
+                assert!(handle.mutation_status().accepted_through > accepted);
+                assert_eq!(handle.mutation_status().live_state, LiveState::Clean);
+                assert_eq!(backend.sync_calls.load(Ordering::SeqCst), syncs + 2);
             } else if invalid {
                 assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
                 assert!(matches!(
@@ -1636,7 +1634,7 @@ async fn production_router_closure_keeps_exact_errors_uncertainty_and_watermarks
                 assert_eq!(partial.phase, FailurePhase::BackendBarrier);
                 assert_eq!(partial.code, "acknowledgement_lost");
                 assert_eq!(partial.rollback, RollbackState::Uncertain);
-                assert!(partial.fenced);
+                assert!(!partial.fenced);
                 assert_eq!(
                     partial.last_confirmed_revision,
                     before.last_confirmed_revision
@@ -1659,7 +1657,7 @@ async fn production_router_closure_keeps_exact_errors_uncertainty_and_watermarks
                     Some("sync/backend_barrier")
                 );
                 assert!(
-                    matches!(after.live_state, LiveState::Partial { revision, fenced: true } if Some(revision) == primary.revision)
+                    matches!(after.live_state, LiveState::Partial { revision, fenced: false } if Some(revision) == primary.revision)
                 );
             } else {
                 assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE, "{body}");

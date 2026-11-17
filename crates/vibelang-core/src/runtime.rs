@@ -136,7 +136,6 @@ pub struct Runtime<B: Backend> {
     mutation_ledger: MutationLedger,
 
     /// Explicit v1 best-effort continuation acknowledgement state.
-    mutation_policy: Arc<parking_lot::Mutex<MutationPolicy>>,
 
     /// Runtime-local physical generation authority used by native v2 plans.
     /// V1 handlers remain intentionally unmigrated until their family tickets.
@@ -251,11 +250,6 @@ pub struct Runtime<B: Backend> {
     /// messages at the start of each tick.
     #[cfg(feature = "midi")]
     midi_runtime_rx: Receiver<Message>,
-}
-
-#[derive(Debug, Default)]
-struct MutationPolicy {
-    acknowledged_fence: Option<crate::mutation::AttemptId>,
 }
 
 #[derive(Clone, Debug)]
@@ -457,7 +451,6 @@ impl<B: Backend> Runtime<B> {
         let transport_snapshot = Arc::new(TransportSnapshot::new());
         let mutation_ledger = MutationLedger::new(LedgerConfig::default())
             .expect("default mutation ledger configuration must initialize");
-        let mutation_policy = Arc::new(parking_lot::Mutex::new(MutationPolicy::default()));
         let resource_manager = ResourceManager::new();
         #[cfg(not(target_arch = "wasm32"))]
         let native_generation_coordinator = Arc::new(tokio::sync::Mutex::new(
@@ -517,7 +510,6 @@ impl<B: Backend> Runtime<B> {
             tx,
             rx,
             mutation_ledger,
-            mutation_policy,
             resource_manager,
             #[cfg(not(target_arch = "wasm32"))]
             native_generation_coordinator,
@@ -581,7 +573,6 @@ impl<B: Backend> Runtime<B> {
             ledger: self.mutation_ledger.clone(),
             #[cfg(not(target_arch = "wasm32"))]
             source_reload: self.source_reload.clone(),
-            policy: self.mutation_policy.clone(),
             async_mutation_in_flight: self.async_mutation_in_flight.clone(),
         }
     }
@@ -962,61 +953,40 @@ impl<B: Backend> Runtime<B> {
             return self.handle_during_async_boundary(envelope).await;
         }
         let ContextualMessage { context, message } = envelope;
-        let receipt = self
-            .mutation_ledger
-            .receipt(context.attempt_id())
-            .map_err(|error| {
+        let receipt = match self.mutation_ledger.receipt(context.attempt_id()) {
+            Ok(receipt) => receipt,
+            Err(error) => {
                 let error = mutation_ledger_error(error);
-                message.notify_processing(&Err(error.clone()));
-                error
-            })?;
+                answer_unprocessed(message, &error);
+                return Err(error);
+            }
+        };
         if matches!(receipt.state, ReceiptState::Evaluating { .. }) {
             let error = Error::MutationLedger(
                 "runtime received a mutation before queue admission completed".into(),
             );
-            message.notify_processing(&Err(error.clone()));
+            answer_unprocessed(message, &error);
             return Err(error);
         }
         let context = if let Some(revision) = receipt.revision {
-            context.with_revision(revision).map_err(|error| {
-                let error = Error::MutationLedger(error);
-                message.notify_processing(&Err(error.clone()));
-                error
-            })?
+            match context.with_revision(revision) {
+                Ok(context) => context,
+                Err(error) => {
+                    let error = Error::MutationLedger(error);
+                    answer_unprocessed(message, &error);
+                    return Err(error);
+                }
+            }
         } else {
             context
         };
         if receipt.state.is_terminal() {
-            message.notify_processing(&Err(Error::MutationLedger(
-                "operation was not processed because its attempt is already terminal".into(),
-            )));
-            return Ok(());
-        }
-        if mutation_is_fenced(&self.mutation_ledger, &self.mutation_policy) {
-            if matches!(
-                &message,
-                Message::Reload(reload)
-                    if matches!(reload.as_ref(), ReloadMessage::ApplyStaged { .. })
-            ) {
-                let Message::Reload(reload) = message else {
-                    unreachable!("the staged reload match above was exact");
-                };
-                let ReloadMessage::ApplyStaged { assets, .. } = *reload else {
-                    unreachable!("the staged reload match above was exact");
-                };
-                return self.finish_fenced_staged_reload(context, assets).await;
-            }
-            message.notify_processing(&Err(Error::RuntimeFenced("runtime_fenced".into())));
-            reject_contextual_admission(
-                &self.mutation_ledger,
-                &context,
-                "runtime_fenced",
-                "a partial or unknown mutation must be acknowledged before continuing",
-                SystemTime::now(),
-            )?;
-            if let Message::Sync(SyncMessage::SyncAndNotify { notify }) = message {
-                let _ = notify.send(Err(Error::RuntimeFenced("runtime_fenced".into())));
-            }
+            answer_unprocessed(
+                message,
+                &Error::MutationLedger(
+                    "operation was not processed because its attempt is already terminal".into(),
+                ),
+            );
             return Ok(());
         }
 
@@ -1087,18 +1057,6 @@ impl<B: Backend> Runtime<B> {
             )));
             return Ok(());
         }
-        if mutation_is_fenced(&self.mutation_ledger, &self.mutation_policy) {
-            message.notify_processing(&Err(Error::RuntimeFenced("runtime_fenced".into())));
-            reject_contextual_admission(
-                &self.mutation_ledger,
-                &context,
-                "runtime_fenced",
-                "a partial or unknown mutation must be acknowledged before continuing",
-                SystemTime::now(),
-            )?;
-            return Ok(());
-        }
-
         let component_path = message.component_path();
         let action = message.operation().to_lowercase();
         self.begin_concurrent_contextual_work(&context, &component_path, &action)
@@ -1157,17 +1115,13 @@ impl<B: Backend> Runtime<B> {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn finish_deferred_completion(&self, completion: DeferredCompletion) -> Result<()> {
-        if mutation_is_fenced(&self.mutation_ledger, &self.mutation_policy) {
-            finish_deferred_effect_after_fence(&self.mutation_ledger, &completion)?;
-        } else {
-            self.finish_contextual_work(
-                &completion.context,
-                &completion.component_path,
-                &completion.action,
-                None,
-                Confirmation::RuntimeCommit,
-            )?;
-        }
+        self.finish_contextual_work(
+            &completion.context,
+            &completion.component_path,
+            &completion.action,
+            None,
+            Confirmation::RuntimeCommit,
+        )?;
         Ok(())
     }
 
@@ -1854,9 +1808,6 @@ impl<B: Backend> Runtime<B> {
                 }
             }
             ReloadMessage::ApplyStaged { state, assets } => {
-                if mutation_is_fenced(&self.mutation_ledger, &self.mutation_policy) {
-                    return self.finish_fenced_staged_reload(context, assets).await;
-                }
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     self.reload_staging_in_flight = false;
@@ -1878,47 +1829,6 @@ impl<B: Backend> Runtime<B> {
                 }
             }
         }
-    }
-
-    async fn finish_fenced_staged_reload(
-        &mut self,
-        context: MutationContext,
-        mut assets: reload::StagedReloadAssets,
-    ) -> Result<()> {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.reload_staging_in_flight = false;
-        }
-        let staging = std::mem::take(&mut assets.outcomes);
-        let cleanup = self.discard_staged_leftovers(assets).await;
-        let mut phases = RELOAD_PHASE_COMPONENTS
-            .iter()
-            .map(|(path, action)| ReloadPhaseOutcome::pending(path, action))
-            .collect::<Vec<_>>();
-        let cleanup_phase = phases
-            .last_mut()
-            .expect("reload phase table always contains staged asset cleanup");
-        cleanup_phase.started = true;
-        cleanup_phase.failures = cleanup
-            .err()
-            .map(|error| ReloadPhaseFailure::new("reload_staged_cleanup_failed", error))
-            .into_iter()
-            .collect();
-        let execution = ReloadExecution {
-            result: Err(Error::RuntimeFenced(
-                "staged reload reached apply after the runtime became fenced".into(),
-            )),
-            failures: vec![ReloadPhaseFailure::new(
-                "reload_apply_fenced",
-                "staged assets were loaded but apply was skipped because the runtime is fenced",
-            )],
-            staging,
-            phases,
-        };
-        self.finish_reload_work(&context, &execution)?;
-        #[cfg(not(target_arch = "wasm32"))]
-        self.advance_reload_queue().await;
-        execution.result
     }
 
     async fn handle_sync_message(
@@ -6194,7 +6104,7 @@ fn finish_contextual_receipt(
                 }),
             }],
             rollback: RollbackState::Uncertain,
-            fenced: true,
+            fenced: false,
             last_confirmed_revision: previous,
         })),
     };
@@ -6300,7 +6210,7 @@ fn finish_reload_receipt(
             code,
             components,
             rollback: RollbackState::Uncertain,
-            fenced: true,
+            fenced: false,
             last_confirmed_revision: current.previous_confirmed_revision,
         }))
     } else {
@@ -6345,52 +6255,6 @@ fn finish_lost_staged_reload(
     cleanup_phase.started = true;
     cleanup_phase.failures = cleanup;
     finish_reload_receipt(ledger, context, &execution)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn finish_deferred_effect_after_fence(
-    ledger: &MutationLedger,
-    completion: &DeferredCompletion,
-) -> Result<MutationReceipt> {
-    let now = SystemTime::now();
-    let effective_at = EffectiveAt {
-        observed_at: Timestamp::from_system_time(now),
-        musical_beat: None,
-        backend_time_seconds: None,
-    };
-    let current = ledger
-        .receipt(completion.context.attempt_id())
-        .map_err(mutation_ledger_error)?;
-    let receipt = ledger
-        .transition(
-            completion.context.attempt_id(),
-            ReceiptState::Terminal(TerminalOutcome::Partial(Partial {
-                phase: FailurePhase::Reconcile,
-                code: "effect_completed_after_runtime_fence".into(),
-                components: vec![ComponentOutcome {
-                    path: completion.component_path.clone(),
-                    action: completion.action.clone(),
-                    state: ComponentState::Applied,
-                    effective_at: Some(effective_at),
-                    confirmation: Some(Confirmation::RuntimeCommit),
-                    diagnostic: Some(Diagnostic {
-                        severity: DiagnosticSeverity::Error,
-                        code: "effect_completed_after_runtime_fence".into(),
-                        message: "the v1 effect completed while a lower revision became partial"
-                            .into(),
-                        component_path: Some(completion.component_path.clone()),
-                        source_span: None,
-                    }),
-                }],
-                rollback: RollbackState::Uncertain,
-                fenced: true,
-                last_confirmed_revision: current.previous_confirmed_revision,
-            })),
-            now,
-        )
-        .map_err(mutation_ledger_error)?;
-    publish_mutation_transition(ledger, &completion.context, &receipt, now);
-    Ok(receipt)
 }
 
 fn error_code(error: &Error) -> &'static str {
@@ -6587,7 +6451,6 @@ pub struct RuntimeHandle {
     ledger: MutationLedger,
     #[cfg(not(target_arch = "wasm32"))]
     source_reload: Arc<parking_lot::Mutex<source_reload::SourceReloadStore>>,
-    policy: Arc<parking_lot::Mutex<MutationPolicy>>,
     async_mutation_in_flight: Arc<parking_lot::Mutex<Option<crate::mutation::AttemptId>>>,
 }
 
@@ -6696,26 +6559,16 @@ impl RuntimeHandle {
             event_sink,
         );
         publish_mutation_transition(&self.ledger, &context, &receipt, now);
-        let mut attempt = MutationAttempt {
+        Ok(MutationAttempt {
             context,
             receipt,
             active: matches!(submitted, SubmissionResult::New(_)),
             pre_admission_effects: Vec::new(),
-        };
-        if attempt.active && self.is_fenced() {
-            attempt.receipt = self.reject_before_admission(
-                &attempt.context,
-                "runtime_fenced",
-                "a partial or unknown mutation must be acknowledged before continuing",
-                now,
-            )?;
-            attempt.active = false;
-        }
-        Ok(attempt)
+        })
     }
 
     /// Finish a carrier attempt before queue admission. An effect-free failure
-    /// is rejected; any recorded eager or bridge effect is a fenced Partial.
+    /// is rejected; any recorded eager or bridge effect is a Partial.
     pub fn finish_attempt_failure(
         &self,
         attempt: MutationAttempt,
@@ -6757,7 +6610,7 @@ impl RuntimeHandle {
                 code: code.clone(),
                 components: std::mem::take(&mut attempt.pre_admission_effects),
                 rollback: RollbackState::Unavailable,
-                fenced: true,
+                fenced: false,
                 last_confirmed_revision: previous,
             }))
         };
@@ -6808,14 +6661,6 @@ impl RuntimeHandle {
                 .receipt(attempt.context.attempt_id())
                 .map_err(mutation_ledger_error);
         }
-        if self.is_fenced() {
-            return self.finish_attempt_failure(
-                attempt,
-                FailurePhase::Admission,
-                "runtime_fenced",
-                "a partial or unknown mutation must be acknowledged before continuing",
-            );
-        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let tx = self.tx.clone();
@@ -6831,14 +6676,6 @@ impl RuntimeHandle {
                     return Err(Error::ChannelClosed);
                 }
             };
-            if self.is_fenced() {
-                return self.finish_attempt_failure(
-                    attempt,
-                    FailurePhase::Admission,
-                    "runtime_fenced",
-                    "a partial or unknown mutation must be acknowledged before continuing",
-                );
-            }
             let accepted = self.accept_after_queue_admission(&attempt.context)?;
             if matches!(accepted.state, ReceiptState::Accepted { .. }) {
                 permit.send(ContextualMessage::new(attempt.context, msg));
@@ -6915,14 +6752,6 @@ impl RuntimeHandle {
             SubmissionResult::Rejected(_) | SubmissionResult::Replayed(_) => return Ok(receipt),
             SubmissionResult::New(_) => {}
         }
-        if self.is_fenced() {
-            return self.reject_before_admission(
-                &context,
-                "runtime_fenced",
-                "a partial or unknown mutation must be acknowledged before continuing",
-                now,
-            );
-        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let tx = self.tx.clone();
@@ -6943,14 +6772,6 @@ impl RuntimeHandle {
                     );
                 }
             };
-            if self.is_fenced() {
-                return self.reject_before_admission(
-                    &context,
-                    "runtime_fenced",
-                    "a partial or unknown mutation must be acknowledged before continuing",
-                    SystemTime::now(),
-                );
-            }
             let accepted = self.accept_after_queue_admission(&context)?;
             if matches!(accepted.state, ReceiptState::Accepted { .. }) {
                 permit.send(ContextualMessage::new(context, msg));
@@ -7008,15 +6829,6 @@ impl RuntimeHandle {
         if !matches!(submitted, SubmissionResult::New(_)) {
             return Ok(());
         }
-        if self.is_fenced() {
-            self.reject_before_admission(
-                &context,
-                "runtime_fenced",
-                "a partial or unknown mutation must be acknowledged before continuing",
-                now,
-            )?;
-            return Err(Error::RuntimeFenced(receipt.attempt_id.to_string()));
-        }
         let tx = self.tx.clone();
         let permit = match futures::executor::block_on(tx.reserve()) {
             Ok(permit) => permit,
@@ -7030,15 +6842,6 @@ impl RuntimeHandle {
                 return Err(Error::ChannelClosed);
             }
         };
-        if self.is_fenced() {
-            self.reject_before_admission(
-                &context,
-                "runtime_fenced",
-                "a partial or unknown mutation must be acknowledged before continuing",
-                SystemTime::now(),
-            )?;
-            return Err(Error::RuntimeFenced(receipt.attempt_id.to_string()));
-        }
         let accepted = self.accept_after_queue_admission(&context)?;
         if matches!(accepted.state, ReceiptState::Accepted { .. }) {
             permit.send(ContextualMessage::new(context, msg));
@@ -7105,18 +6908,7 @@ impl RuntimeHandle {
         self.ensure_legacy_admitted(&receipt)?;
         match timeout(deadline, rx).await {
             Ok(Ok(Ok(()))) => Ok(()),
-            Ok(Ok(Err(message))) => {
-                let latest = self.mutation_receipt(receipt.attempt_id)?;
-                if matches!(
-                    &latest.state,
-                    ReceiptState::Terminal(TerminalOutcome::Rejected(rejected))
-                        if rejected.code == "runtime_fenced"
-                ) {
-                    Err(Error::RuntimeFenced(receipt.attempt_id.to_string()))
-                } else {
-                    Err(message)
-                }
-            }
+            Ok(Ok(Err(error))) => Err(error),
             Ok(Err(_)) => {
                 self.finish_incomplete_sync(
                     receipt.attempt_id,
@@ -7150,7 +6942,7 @@ impl RuntimeHandle {
             .map_err(mutation_ledger_error)
     }
 
-    /// Read the current mutation/fence status.
+    /// Read the current mutation status.
     #[must_use]
     pub fn mutation_status(&self) -> crate::mutation::RuntimeMutationStatus {
         self.ledger.status(SystemTime::now())
@@ -7180,30 +6972,10 @@ impl RuntimeHandle {
         self.ledger.events_after(epoch, after, SystemTime::now())
     }
 
-    /// Explicitly acknowledge the current fenced partial and permit continued
-    /// v1 best-effort mutation. A later partial establishes a new fence.
-    pub fn continue_best_effort(&self, partial_attempt: crate::mutation::AttemptId) -> Result<()> {
-        let receipt = self
-            .ledger
-            .receipt(partial_attempt)
-            .map_err(mutation_ledger_error)?;
-        let is_fenced_partial = matches!(
-            &receipt.state,
-            ReceiptState::Terminal(TerminalOutcome::Partial(Partial { fenced: true, .. }))
-        );
-        let status_matches = match self.ledger.status(SystemTime::now()).live_state {
-            LiveState::Partial { revision, fenced } => fenced && receipt.revision == Some(revision),
-            LiveState::PreAdmissionPartial { attempt_id, fenced } => {
-                fenced && attempt_id == partial_attempt
-            }
-            LiveState::Clean | LiveState::Unknown { .. } => false,
-        };
-        if !is_fenced_partial || !status_matches {
-            return Err(Error::InvalidConfig(
-                "continue_best_effort requires the current fenced partial receipt".into(),
-            ));
-        }
-        self.policy.lock().acknowledged_fence = Some(partial_attempt);
+    /// Retained for source compatibility. A partial or failed mutation no
+    /// longer blocks later mutations, so there is nothing to acknowledge and
+    /// this always succeeds without changing runtime state.
+    pub fn continue_best_effort(&self, _partial_attempt: crate::mutation::AttemptId) -> Result<()> {
         Ok(())
     }
 
@@ -7245,11 +7017,6 @@ impl RuntimeHandle {
     fn ensure_legacy_admitted(&self, receipt: &MutationReceipt) -> Result<()> {
         match &receipt.state {
             ReceiptState::Accepted { .. } => Ok(()),
-            ReceiptState::Terminal(TerminalOutcome::Rejected(rejected))
-                if rejected.code == "runtime_fenced" =>
-            {
-                Err(Error::RuntimeFenced(receipt.attempt_id.to_string()))
-            }
             ReceiptState::Terminal(TerminalOutcome::Rejected(rejected)) => {
                 Err(Error::MutationLedger(format!(
                     "mutation rejected during admission: {}",
@@ -7352,9 +7119,14 @@ impl RuntimeHandle {
         self.reject_before_admission(context, failure.code(), failure.message(), now)?;
         Err(failure.error())
     }
+}
 
-    fn is_fenced(&self) -> bool {
-        mutation_is_fenced(&self.ledger, &self.policy)
+/// Answer every caller-held reply channel of a message that will not be
+/// dispatched, so no caller observes a silently dropped acknowledgement.
+fn answer_unprocessed(message: Message, error: &Error) {
+    message.notify_processing(&Err(error.clone()));
+    if let Message::Sync(SyncMessage::SyncAndNotify { notify }) = message {
+        let _ = notify.send(Err(error.clone()));
     }
 }
 
@@ -7384,39 +7156,6 @@ fn reject_contextual_admission(
         .map_err(mutation_ledger_error)?;
     publish_mutation_transition(ledger, context, &receipt, now);
     Ok(receipt)
-}
-
-fn mutation_is_fenced(
-    ledger: &MutationLedger,
-    policy: &parking_lot::Mutex<MutationPolicy>,
-) -> bool {
-    let live_state = ledger.live_state();
-    let fenced = match live_state {
-        LiveState::Partial { fenced, .. }
-        | LiveState::PreAdmissionPartial { fenced, .. }
-        | LiveState::Unknown { fenced, .. } => fenced,
-        LiveState::Clean => false,
-    };
-    if !fenced {
-        return false;
-    }
-    let acknowledged = policy.lock().acknowledged_fence;
-    acknowledged.is_none_or(|attempt_id| {
-        let Ok(receipt) = ledger.receipt(attempt_id) else {
-            return true;
-        };
-        match live_state {
-            LiveState::Partial { revision, fenced } => {
-                !fenced || receipt.revision != Some(revision)
-            }
-            LiveState::PreAdmissionPartial {
-                attempt_id: current,
-                fenced,
-            } => !fenced || current != attempt_id,
-            LiveState::Unknown { .. } => true,
-            LiveState::Clean => false,
-        }
-    })
 }
 
 fn clear_async_mutation(
@@ -22549,7 +22288,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn native_edit_ack_queued_fence_reports_error_without_running_handlers() {
+    async fn native_edit_ack_after_failed_mutation_still_runs_handlers() {
         use futures::FutureExt;
         let mut runtime = Runtime::new(RecordingBackend::new());
         disable_test_midi_threads(&mut runtime);
@@ -22588,12 +22327,12 @@ mod tests {
         for received in waiters {
             assert!(matches!(
                 received.now_or_never().unwrap().unwrap(),
-                Err(Error::RuntimeFenced(_))
+                Ok(())
             ));
         }
         let state = runtime.state.read().await;
-        assert!(state.patterns.is_empty());
-        assert!(state.melodies.is_empty());
+        assert_eq!(state.patterns.len(), 1);
+        assert_eq!(state.melodies.len(), 1);
     }
 
     #[tokio::test]
@@ -22646,7 +22385,7 @@ mod tests {
         );
         assert!(matches!(
             handle.mutation_status().live_state,
-            LiveState::Partial { fenced: true, .. }
+            LiveState::Partial { fenced: false, .. }
         ));
     }
 
@@ -23039,7 +22778,7 @@ mod tests {
     }
 
     #[test]
-    fn preallocated_eager_effect_failure_is_fenced_partial_without_revision() {
+    fn preallocated_eager_effect_failure_is_partial_without_revision() {
         let runtime = Runtime::new(MockBackend);
         let handle = runtime.handle();
         let message = Message::Transport(TransportMessage::Start);
@@ -23074,7 +22813,7 @@ mod tests {
         let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = receipt.state else {
             panic!("failure after an eager effect must be partial");
         };
-        assert!(partial.fenced);
+        assert!(!partial.fenced);
         assert_eq!(partial.phase, FailurePhase::Evaluate);
         assert_eq!(partial.code, "script_evaluation_failed");
         assert_eq!(partial.components.len(), 1);
@@ -23115,7 +22854,7 @@ mod tests {
         let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = receipt.state else {
             panic!("queue failure after bridge delivery must remain partial");
         };
-        assert!(partial.fenced);
+        assert!(!partial.fenced);
         assert_eq!(partial.code, "queue_closed");
         assert_eq!(partial.components[0].state, ComponentState::Applied);
     }
@@ -23243,7 +22982,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn handler_failures_reject_pre_effect_or_fence_uncertain_backend_effects() {
+    async fn handler_failures_reject_pre_effect_or_report_partial_without_blocking_later_mutations() {
         let mut pre_effect_runtime = Runtime::new(MockBackend);
         disable_test_midi_threads(&mut pre_effect_runtime);
         let pre_effect_handle = pre_effect_runtime.handle();
@@ -23293,29 +23032,31 @@ mod tests {
         else {
             panic!("backend create failure must be partial");
         };
-        assert!(partial_outcome.fenced);
+        assert!(!partial_outcome.fenced);
         assert_eq!(partial_outcome.code, "backend_rejected");
 
-        let blocked = Message::Transport(TransportMessage::Start);
-        let blocked = handle
-            .submit(blocked.clone(), handle.legacy_submission(&blocked).unwrap())
+        // The partial is reported to its own caller only; every later
+        // admission path stays open without any acknowledgement.
+        let later = Message::Transport(TransportMessage::Start);
+        let later = handle
+            .submit(later.clone(), handle.legacy_submission(&later).unwrap())
             .await
             .unwrap();
-        let ReceiptState::Terminal(TerminalOutcome::Rejected(rejected)) = blocked.state else {
-            panic!("mutation while fenced must be rejected");
-        };
-        assert_eq!(rejected.code, "runtime_fenced");
-        let legacy_blocked = Message::Transport(TransportMessage::Stop);
+        assert!(matches!(later.state, ReceiptState::Accepted { .. }));
+        handle
+            .try_send(Message::Transport(TransportMessage::Stop))
+            .unwrap();
+        handle
+            .send(Message::Transport(TransportMessage::Start))
+            .await
+            .unwrap();
+        runtime.tick().await;
         assert!(matches!(
-            handle.try_send(legacy_blocked),
-            Err(Error::RuntimeFenced(_))
-        ));
-        let legacy_blocked = Message::Transport(TransportMessage::Start);
-        assert!(matches!(
-            handle.send(legacy_blocked).await,
-            Err(Error::RuntimeFenced(_))
+            handle.mutation_receipt(later.attempt_id).unwrap().state,
+            ReceiptState::Terminal(TerminalOutcome::Applied(_))
         ));
 
+        // Still callable for source compatibility; a no-op.
         handle.continue_best_effort(partial.attempt_id).unwrap();
         runtime
             .backend
@@ -23335,7 +23076,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lower_boundary_applied_then_higher_partial_preserves_newer_fence() {
+    async fn lower_boundary_applied_then_higher_partial_preserves_newer_partial_status() {
         let mut runtime = Runtime::new(RecordingBackend::new());
         disable_test_midi_threads(&mut runtime);
         runtime
@@ -23376,7 +23117,7 @@ mod tests {
         let higher = handle.mutation_receipt(higher.attempt_id).unwrap();
         assert!(matches!(
             higher.state,
-            ReceiptState::Terminal(TerminalOutcome::Partial(Partial { fenced: true, .. }))
+            ReceiptState::Terminal(TerminalOutcome::Partial(Partial { fenced: false, .. }))
         ));
         let status = handle.mutation_status();
         assert_eq!(status.last_confirmed_revision, lower.revision);
@@ -23384,13 +23125,13 @@ mod tests {
             status.live_state,
             LiveState::Partial {
                 revision: higher.revision.unwrap(),
-                fenced: true,
+                fenced: false,
             }
         );
     }
 
     #[tokio::test]
-    async fn higher_partial_then_lower_boundary_applied_requires_exact_acknowledgement() {
+    async fn higher_partial_then_lower_boundary_applied_keeps_later_mutations_admitted() {
         let mut runtime = Runtime::new(RecordingBackend::new());
         disable_test_midi_threads(&mut runtime);
         runtime
@@ -23448,7 +23189,7 @@ mod tests {
         ));
         assert!(matches!(
             transitions[4].state,
-            ReceiptState::Terminal(TerminalOutcome::Partial(Partial { fenced: true, .. }))
+            ReceiptState::Terminal(TerminalOutcome::Partial(Partial { fenced: false, .. }))
         ));
 
         runtime.backend.sync_release.notify_one();
@@ -23464,22 +23205,17 @@ mod tests {
             status.live_state,
             LiveState::Partial {
                 revision: higher.revision.unwrap(),
-                fenced: true,
+                fenced: false,
             }
         );
 
-        let blocked = Message::Transport(TransportMessage::Start);
-        let blocked = handle
-            .submit(blocked.clone(), handle.legacy_submission(&blocked).unwrap())
+        let later = Message::Transport(TransportMessage::Start);
+        let later = handle
+            .submit(later.clone(), handle.legacy_submission(&later).unwrap())
             .await
             .unwrap();
-        assert!(matches!(
-            blocked.state,
-            ReceiptState::Terminal(TerminalOutcome::Rejected(Rejected { ref code, .. }))
-                if code == "runtime_fenced"
-        ));
+        assert!(matches!(later.state, ReceiptState::Accepted { .. }));
 
-        handle.continue_best_effort(higher.attempt_id).unwrap();
         runtime
             .backend
             .fail_create_group
@@ -23611,7 +23347,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_reload_phase_failure_has_direct_fenced_partial_receipt_coverage() {
+    async fn every_reload_phase_failure_has_direct_partial_receipt_coverage() {
         for (failed_index, &(failed_path, failed_action)) in
             RELOAD_PHASE_COMPONENTS.iter().enumerate()
         {
@@ -23671,7 +23407,7 @@ mod tests {
             let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = &receipt.state else {
                 panic!("{failed_path} failure must produce a partial receipt");
             };
-            assert!(partial.fenced, "{failed_path} failure must fence");
+            assert!(!partial.fenced, "{failed_path} failure must not fence");
             assert_eq!(partial.code, "injected_reload_phase_failure");
             assert_eq!(partial.components.len(), RELOAD_PHASE_COMPONENTS.len());
             let failed = &partial.components[failed_index];
@@ -23686,7 +23422,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reload_failure_reports_exact_phase_components_and_fences() {
+    async fn reload_failure_reports_exact_phase_components_without_fencing() {
         let mut runtime = Runtime::new(RecordingBackend::new());
         disable_test_midi_threads(&mut runtime);
         runtime
@@ -23706,7 +23442,7 @@ mod tests {
         let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = receipt.state else {
             panic!("reload backend failure must be partial");
         };
-        assert!(partial.fenced);
+        assert!(!partial.fenced);
         assert_eq!(partial.components.len(), RELOAD_PHASE_COMPONENTS.len());
         for (component, (path, action)) in partial.components.iter().zip(RELOAD_PHASE_COMPONENTS) {
             assert_eq!(component.path, path);
@@ -23899,7 +23635,7 @@ mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     #[tokio::test]
-    async fn staged_apply_after_newer_fence_is_truthful_partial() {
+    async fn staged_apply_after_newer_partial_still_applies() {
         let mut runtime = Runtime::new(RecordingBackend::new());
         disable_test_midi_threads(&mut runtime);
         runtime
@@ -23920,7 +23656,7 @@ mod tests {
             .store(true, std::sync::atomic::Ordering::SeqCst);
         let create = Message::Group(GroupMessage::Create {
             id: GroupId::new(1),
-            name: "newer-fence".into(),
+            name: "newer-partial".into(),
             parent: None,
         });
         let higher = handle
@@ -23930,46 +23666,29 @@ mod tests {
         runtime.tick().await;
         assert!(matches!(
             handle.mutation_receipt(higher.attempt_id).unwrap().state,
-            ReceiptState::Terminal(TerminalOutcome::Partial(Partial { fenced: true, .. }))
+            ReceiptState::Terminal(TerminalOutcome::Partial(Partial { fenced: false, .. }))
         ));
 
         runtime.backend.load_release.notify_waiters();
         let receipt = tick_until_receipt_terminal(&mut runtime, &handle, lower.attempt_id).await;
-        let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = &receipt.state else {
-            panic!("a fenced staged apply must remain partial, never rejected");
+        let ReceiptState::Terminal(TerminalOutcome::Applied(applied)) = &receipt.state else {
+            panic!("a staged apply must not be blocked by a newer partial: {receipt:?}");
         };
-        assert_eq!(partial.code, "reload_apply_fenced");
-        assert_eq!(receipt.diagnostics[0].code, "reload_apply_fenced");
-        let staging = partial
+        assert!(applied
             .components
             .iter()
-            .find(|component| component.path == "reload/staging/sample/11")
-            .unwrap();
-        assert_eq!(staging.state, ComponentState::Applied);
-        for component in partial
+            .all(|component| component.state == ComponentState::Applied));
+        assert!(applied
             .components
             .iter()
-            .filter(|component| component.path != "reload/staged_assets")
-            .filter(|component| !component.path.starts_with("reload/staging/"))
-        {
-            assert_eq!(component.state, ComponentState::NotStarted);
-        }
-        let cleanup = partial
-            .components
-            .iter()
-            .find(|component| component.path == "reload/staged_assets")
-            .unwrap();
-        assert_eq!(cleanup.state, ComponentState::Applied);
-        assert!(runtime.state.read().await.samples.is_empty());
-        assert_eq!(
-            *runtime.backend.free_buffer_log.lock().unwrap(),
-            *runtime.backend.load_buffer_log.lock().unwrap()
-        );
+            .any(|component| component.path == "reload/staging/sample/11"));
+        assert_eq!(runtime.state.read().await.samples.len(), 1);
+        assert!(runtime.backend.free_buffer_log.lock().unwrap().is_empty());
         assert_eq!(
             handle.mutation_status().live_state,
             LiveState::Partial {
                 revision: higher.revision.unwrap(),
-                fenced: true,
+                fenced: false,
             }
         );
     }
@@ -24075,7 +23794,7 @@ mod tests {
         ));
         assert!(matches!(
             failed_handle.mutation_status().live_state,
-            LiveState::Partial { fenced: true, .. }
+            LiveState::Partial { fenced: false, .. }
         ));
         failed_runtime.tick().await;
         let after_failed_sync = failed_handle
@@ -24083,11 +23802,7 @@ mod tests {
             .unwrap();
         assert!(matches!(
             after_failed_sync.state,
-            ReceiptState::Terminal(TerminalOutcome::Partial(Partial {
-                ref code,
-                fenced: true,
-                ..
-            })) if code == "effect_completed_after_runtime_fence"
+            ReceiptState::Terminal(TerminalOutcome::Applied(_))
         ));
 
         let mut timeout_runtime = Runtime::new(RecordingBackend::new());
@@ -24115,7 +23830,7 @@ mod tests {
         ));
         assert!(matches!(
             timeout_handle.mutation_status().live_state,
-            LiveState::Partial { fenced: true, .. }
+            LiveState::Partial { fenced: false, .. }
         ));
 
         let mut ack_runtime = Runtime::new(RecordingBackend::new());

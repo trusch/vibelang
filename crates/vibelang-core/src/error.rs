@@ -197,7 +197,8 @@ pub enum Error {
     #[error("mutation ledger error: {0}")]
     MutationLedger(String),
 
-    /// Mutation ingress is fenced after an uncertain or partial effect.
+    /// Retained for source compatibility; the runtime no longer fences
+    /// mutation ingress and never produces this error.
     #[error("runtime fenced by partial mutation {0}")]
     RuntimeFenced(String),
 

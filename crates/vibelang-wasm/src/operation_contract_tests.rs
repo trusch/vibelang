@@ -250,7 +250,7 @@ async fn playground_contract(case: &str) {
             panic!("backend failure must terminalize the original reload: {terminal:?}");
         };
         assert_eq!(partial.code, "reload_apply_failed");
-        assert!(partial.fenced);
+        assert!(!partial.fenced);
         assert!(terminal.diagnostics.iter().any(|diagnostic| diagnostic
             .message
             .contains("native application barrier rejected")));

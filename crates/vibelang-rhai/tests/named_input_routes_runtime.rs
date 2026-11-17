@@ -2009,7 +2009,7 @@ async fn script_named_input_route_create_failure_retries_on_no_change_reload() {
     assert_eq!(partial.phase, FailurePhase::Reconcile);
     assert_eq!(partial.code, "reload_input_routes_failed");
     assert_eq!(partial.rollback, RollbackState::Uncertain);
-    assert!(partial.fenced);
+    assert!(!partial.fenced);
     let input_routes = partial
         .components
         .iter()
@@ -2043,9 +2043,7 @@ async fn script_named_input_route_create_failure_retries_on_no_change_reload() {
         );
     }
 
-    handle
-        .continue_best_effort(partial_receipt.attempt_id)
-        .expect("the exact fenced Partial must be acknowledged");
+    // No acknowledgement: the unchanged reload is admitted and retries.
     apply_script(&mut runtime, script).await;
 
     {

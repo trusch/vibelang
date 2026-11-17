@@ -531,7 +531,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn http_eval_eager_failure_is_fenced_partial() {
+    async fn http_eval_eager_failure_is_partial() {
         let runtime = Runtime::new(CarrierBackend);
         let (sender, receiver) = mpsc::channel();
         let state = app_state(&runtime, sender);
@@ -580,7 +580,7 @@ mod tests {
         let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = receipt.state else {
             panic!("failure after eager HTTP evaluation must be partial");
         };
-        assert!(partial.fenced);
+        assert!(!partial.fenced);
         assert_eq!(partial.phase, FailurePhase::Evaluate);
         assert_eq!(partial.code, "script_evaluation_failed");
         assert_eq!(partial.components[0].state, ComponentState::Uncertain);

@@ -878,12 +878,12 @@ async fn immediate_pattern_reports_actual_processing_and_backend_failures_after_
     assert_eq!(partial.phase, FailurePhase::BackendBarrier);
     assert_eq!(partial.code, "backend_sync_failed");
     assert_eq!(partial.rollback, RollbackState::Uncertain);
-    assert!(partial.fenced);
+    assert!(!partial.fenced);
     assert_eq!(partial.last_confirmed_revision, confirmed);
     assert!(receipts[0].revision > confirmed);
     assert!(matches!(
         runtime.handle().mutation_status().live_state,
-        LiveState::Partial { fenced: true, .. }
+        LiveState::Partial { fenced: false, .. }
     ));
     assert_eq!(
         reply.body["receipt"],

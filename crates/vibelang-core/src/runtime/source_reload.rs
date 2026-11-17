@@ -129,7 +129,7 @@ impl RuntimeHandle {
 
     pub fn source_reload_snapshot(&self) -> SourceReloadSnapshot {
         let store = self.source_reload.lock();
-        let fenced = store.is_uncertain() || self.is_fenced();
+        let fenced = store.is_uncertain();
         let schedule = store
             .schedule_status
             .as_ref()
@@ -283,7 +283,7 @@ impl RuntimeHandle {
             Some("source reload has no proven atomic activation evidence; use explicit best effort or a qualified atomic backend".into())
         } else if !matches!(before.request.kind, MutationKind::Candidate { .. }) {
             Some("Candidate payload requires a candidate receipt".into())
-        } else if store.is_uncertain() || self.is_fenced() {
+        } else if store.is_uncertain() {
             Some("source generation authority is fenced; reconcile backend state and start a new runtime session".into())
         } else {
             identity_error

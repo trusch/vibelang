@@ -582,17 +582,17 @@ async fn late_core_creation_errors_are_preserved_for_the_existing_runtime_barrie
             assert_eq!(terminal.request, admitted.request);
             assert_eq!(terminal.revision, admitted.revision);
             let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = terminal.state else {
-                panic!("exhaustion must retain the conservative partial-mutation fence");
+                panic!("exhaustion must stay a truthful partial receipt");
             };
-            assert!(partial.fenced);
+            assert!(!partial.fenced);
             assert!(partial.components.iter().any(|component| component
                 .diagnostic
                 .as_ref()
                 .is_some_and(|diagnostic| diagnostic.message.contains(detail))));
-            assert!(error.to_string().contains("fenced"), "{error}");
+            assert!(error.to_string().contains(detail), "{error}");
             assert!(matches!(
                 handle.mutation_status().live_state,
-                vibelang_core::mutation::LiveState::Partial { fenced: true, .. }
+                vibelang_core::mutation::LiveState::Partial { fenced: false, .. }
             ));
         } else {
             assert!(error.to_string().contains(detail), "{error}");

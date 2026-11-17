@@ -368,8 +368,8 @@ impl HostMutation {
         None
     }
 
-    /// Acknowledge the current fenced Partial so a host may deliberately
-    /// continue v1 best-effort mutation.
+    /// Retained for source compatibility; a Partial no longer blocks later
+    /// mutations, so this succeeds without changing runtime state.
     pub fn continue_best_effort(&self, handle: &RuntimeHandle) -> Result<()> {
         let latest = self.latest_receipt()?;
         handle
@@ -2025,7 +2025,7 @@ keyboard_route(mpk).channel(2).to(lead);
     }
 
     #[tokio::test]
-    async fn host_runtime_failure_after_eager_effect_is_fenced_partial() {
+    async fn host_runtime_failure_after_eager_effect_is_partial() {
         let runtime = Runtime::new(CarrierBackend);
         let handle = runtime.handle();
         let effect_ran = Arc::new(AtomicBool::new(false));
@@ -2047,7 +2047,7 @@ keyboard_route(mpk).channel(2).to(lead);
         else {
             panic!("runtime failure after eager work must be partial");
         };
-        assert!(partial.fenced);
+        assert!(!partial.fenced);
         assert_eq!(partial.phase, FailurePhase::Evaluate);
         assert_eq!(partial.code, "script_evaluation_failed");
         assert_eq!(partial.components[0].path, "rhai/evaluation");

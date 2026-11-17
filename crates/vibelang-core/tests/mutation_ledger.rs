@@ -543,12 +543,14 @@ fn transition_graph_and_terminal_component_invariants_are_closed() {
     });
     assert!(validate_terminal(&valid_partial, previous, &planned_components).is_ok());
 
+    // A partial outcome no longer has to fence the runtime: the same
+    // uncertain evidence is a valid terminal with `fenced: false`.
     let mut not_fenced = valid_partial.clone();
     let TerminalOutcome::Partial(partial) = &mut not_fenced else {
         unreachable!();
     };
     partial.fenced = false;
-    assert!(validate_terminal(&not_fenced, previous, &planned_components).is_err());
+    assert!(validate_terminal(&not_fenced, previous, &planned_components).is_ok());
 
     let all_failed = TerminalOutcome::Partial(Partial {
         phase: FailurePhase::Staging,

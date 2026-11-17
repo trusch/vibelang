@@ -211,12 +211,10 @@ fn receipt_projection(receipt: &MutationReceipt) -> Vec<String> {
                     component.path, component.action, component.state
                 ));
             }
-            if partial.fenced {
-                lines.push(format!(
-                    "  migration: further mutations are fenced; inspect this receipt, then explicitly acknowledge continue_best_effort({}) before retrying",
-                    receipt.attempt_id
-                ));
-            }
+            lines.push(
+                "  recovery: the runtime keeps running; fix the cause and reload to reconcile"
+                    .into(),
+            );
             lines
         }
     };
@@ -242,12 +240,6 @@ fn require_applied(receipt: MutationReceipt) -> Result<MutationReceipt> {
     match &receipt.state {
         ReceiptState::Terminal(TerminalOutcome::Applied(_)) => Ok(receipt),
         ReceiptState::Terminal(TerminalOutcome::Rejected(rejected)) => {
-            if rejected.code == "runtime_fenced" {
-                anyhow::bail!(
-                    "attempt {} was rejected by the runtime fence; acknowledge the current fenced Partial with continue_best_effort before retrying",
-                    receipt.attempt_id
-                );
-            }
             anyhow::bail!(
                 "attempt {} was rejected [{}]: {}; correct the cause before retrying as a new attempt",
                 receipt.attempt_id,
@@ -261,15 +253,9 @@ fn require_applied(receipt: MutationReceipt) -> Result<MutationReceipt> {
             superseded.reason
         ),
         ReceiptState::Terminal(TerminalOutcome::Partial(partial)) => anyhow::bail!(
-            "attempt {} is Partial [{}] (fenced={}); it is not success and must not be retried before component review{}",
+            "attempt {} is Partial [{}]; it is not success. The runtime keeps running; fix the cause and reload to reconcile",
             receipt.attempt_id,
-            partial.code,
-            partial.fenced,
-            if partial.fenced {
-                " and explicit continue_best_effort acknowledgement"
-            } else {
-                ""
-            }
+            partial.code
         ),
         state => anyhow::bail!(
             "attempt {} is still pending at {state:?}; queue admission is not application",
@@ -2351,7 +2337,7 @@ mod receipt_tests {
     }
 
     #[test]
-    fn cli_and_http_eager_failures_are_fenced_on_their_canonical_attempts() {
+    fn cli_and_http_eager_failures_are_partial_on_their_canonical_attempts() {
         for (mode, expected_path) in [
             (CliMode::Watch, "cli/watch/evaluation"),
             (CliMode::EvalServer, "http/eval/evaluation"),
@@ -2376,7 +2362,7 @@ mod receipt_tests {
             else {
                 panic!("eager evaluation failure must be partial");
             };
-            assert!(partial.fenced);
+            assert!(!partial.fenced);
             assert_eq!(partial.phase, FailurePhase::Evaluate);
             assert_eq!(partial.code, "script_evaluation_failed");
             assert_eq!(partial.components[0].path, expected_path);
@@ -2441,7 +2427,7 @@ mod receipt_tests {
     }
 
     #[test]
-    fn late_partial_overrides_accepted_and_fences_retry() {
+    fn late_partial_overrides_accepted_and_reports_recovery() {
         let mut partial = receipt(ReceiptState::Terminal(TerminalOutcome::Partial(Partial {
             phase: FailurePhase::BackendBarrier,
             code: "backend_sync_failed".into(),
@@ -2454,7 +2440,7 @@ mod receipt_tests {
                 diagnostic: None,
             }],
             rollback: RollbackState::Uncertain,
-            fenced: true,
+            fenced: false,
             last_confirmed_revision: Some(RevisionId::new(6).unwrap()),
         })));
         partial.diagnostics.push(Diagnostic {
@@ -2468,12 +2454,14 @@ mod receipt_tests {
 
         assert!(projection.starts_with("PARTIAL"));
         assert!(projection.contains("component=reload/routes"));
-        assert!(projection.contains("fenced=true"));
-        assert!(projection.contains("continue_best_effort"));
+        assert!(projection.contains("fenced=false"));
+        assert!(projection.contains("the runtime keeps running"));
+        assert!(!projection.contains("continue_best_effort"));
         assert!(!projection.contains("APPLIED"));
         let error = require_applied(partial).unwrap_err().to_string();
         assert!(error.contains("is Partial"));
-        assert!(error.contains("explicit continue_best_effort acknowledgement"));
+        assert!(error.contains("reload to reconcile"));
+        assert!(!error.contains("continue_best_effort"));
     }
 
     #[test]
@@ -2498,20 +2486,21 @@ mod receipt_tests {
     }
 
     #[test]
-    fn runtime_fence_requires_explicit_acknowledgement() {
+    fn admission_rejection_never_asks_for_fence_acknowledgement() {
         let rejected = receipt(ReceiptState::Terminal(TerminalOutcome::Rejected(
             Rejected {
                 phase: FailurePhase::Admission,
-                code: "runtime_fenced".into(),
-                message: "a partial must be acknowledged".into(),
+                code: "queue_full".into(),
+                message: "the runtime mutation queue is full".into(),
                 rollback: RollbackState::NotNeeded,
                 preserved_revision: Some(RevisionId::new(6).unwrap()),
             },
         )));
         let error = require_applied(rejected).unwrap_err().to_string();
 
-        assert!(error.contains("runtime fence"));
-        assert!(error.contains("continue_best_effort"));
+        assert!(error.contains("[queue_full]"));
+        assert!(!error.contains("fence"));
+        assert!(!error.contains("continue_best_effort"));
         assert!(error.contains("before retrying"));
     }
 
