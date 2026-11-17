@@ -24078,9 +24078,41 @@ mod tests {
         let ack_attempt = wait_for_one_pending(&ack_handle).await;
         let _ = ack_handle.ledger.cancel(ack_attempt, SystemTime::now());
         ack_runtime.tick().await;
-        assert!(matches!(
-            ack_waiter.await.unwrap(),
-            Err(Error::AcknowledgementLost)
-        ));
+        // A barrier whose attempt was cancelled before it ran cannot begin.
+        // Since 7cb9cb59 the runtime answers its caller with that refusal
+        // instead of dropping the reply, so this is no longer an ack loss and
+        // never a fake success.
+        let cancelled = ack_waiter.await.unwrap();
+        assert!(
+            matches!(&cancelled, Err(Error::MutationLedger(_))),
+            "a refused barrier must report the refusal: {cancelled:?}"
+        );
+        assert!(ack_handle
+            .mutation_receipt(ack_attempt)
+            .unwrap()
+            .state
+            .is_terminal());
+
+        // Genuine acknowledgement loss: the runtime goes away with the
+        // barrier queued, so its reply channel closes unanswered.
+        let mut lost_runtime = Runtime::new(RecordingBackend::new());
+        disable_test_midi_threads(&mut lost_runtime);
+        let lost_handle = lost_runtime.handle();
+        let lost_waiter = {
+            let handle = lost_handle.clone();
+            tokio::spawn(async move { handle.sync_and_wait_timeout(Duration::from_secs(1)).await })
+        };
+        let lost_attempt = wait_for_one_pending(&lost_handle).await;
+        drop(lost_runtime);
+        let lost = lost_waiter.await.unwrap();
+        assert!(
+            matches!(&lost, Err(Error::AcknowledgementLost)),
+            "a closed reply channel is an acknowledgement loss: {lost:?}"
+        );
+        assert!(lost_handle
+            .mutation_receipt(lost_attempt)
+            .unwrap()
+            .state
+            .is_terminal());
     }
 }

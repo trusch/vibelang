@@ -368,6 +368,16 @@ async fn dispatch(
     result.await.unwrap()
 }
 
+async fn sync(runtime: &mut Runtime<MockBackend>) -> vibelang_core::Result<()> {
+    let (notify, result) = tokio::sync::oneshot::channel();
+    runtime
+        .send(SyncMessage::SyncAndNotify { notify }.into())
+        .await
+        .unwrap();
+    runtime.tick().await;
+    result.await.unwrap()
+}
+
 async fn input_runtime(
     name: &str,
     inputs: Vec<InputPort>,
@@ -1053,7 +1063,9 @@ async fn public_input_schema_pins_bus_for_allocation_with_future_onset() {
         .await
         .unwrap();
     let voices = VoicesHandler::new(runtime.backend().clone(), runtime.state().clone());
-    let onset = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    // Short real-time onset: the delete below lands well before it, and the
+    // test then waits past it to observe the deferred retirement complete.
+    let onset = std::time::Instant::now() + std::time::Duration::from_secs(2);
     voices
         .trigger_at(VOICE_A, &ParamMap::new(), Some(onset))
         .await
@@ -1075,11 +1087,33 @@ async fn public_input_schema_pins_bus_for_allocation_with_future_onset() {
     dispatch(&mut runtime, VoiceMessage::Delete { id: VOICE_A }.into())
         .await
         .unwrap();
+    assert!(
+        std::time::Instant::now() < onset,
+        "the delete must be observed before the queued onset"
+    );
+    {
+        // Freeing before the time-tagged s_new would orphan the node on
+        // scsynth (85460a99), so retirement and the bus wait for the onset.
+        let mut state = runtime.state().write().await;
+        let early: Vec<_> = (0..4).map(|_| state.alloc_audio_bus(2).unwrap()).collect();
+        assert_eq!(
+            early.iter().filter(|other| **other == bus).count(),
+            0,
+            "a future-onset reader keeps its bus until its onset"
+        );
+    }
+    tokio::time::sleep(
+        onset.saturating_duration_since(std::time::Instant::now())
+            + std::time::Duration::from_millis(100),
+    )
+    .await;
+    runtime.tick().await;
+    sync(&mut runtime).await.unwrap();
     let mut state = runtime.state().write().await;
     let returned: Vec<_> = (0..4).map(|_| state.alloc_audio_bus(2).unwrap()).collect();
     assert_eq!(
         returned.iter().filter(|other| **other == bus).count(),
         1,
-        "release follows owner retirement"
+        "release follows owner retirement after the onset"
     );
 }
