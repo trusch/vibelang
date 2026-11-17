@@ -70,6 +70,11 @@ fn child_group_placement(state: &State, parent: Option<GroupId>) -> Result<(Node
     })
 }
 
+/// Longest a single deferred group free may hold the runtime tick while the
+/// backend confirms it. On expiry the record stays owned and is retried.
+#[cfg(not(target_arch = "wasm32"))]
+const TICK_RECLAIM_TIMEOUT: Duration = Duration::from_millis(100);
+
 impl<B: Backend> GroupsHandler<B> {
     /// Create a new groups handler.
     pub fn new(backend: Arc<B>, state: Arc<RwLock<State>>) -> Self {
@@ -118,7 +123,23 @@ impl<B: Backend> GroupsHandler<B> {
             .map(|entry| entry.group.node_id)
             .collect();
         for node in due {
-            if let Err(error) = self.reclaim(&mut state, node).await {
+            // This runs on the runtime tick. A backend barrier that stalls
+            // must not stop the scheduler: give up after a bound and keep the
+            // record owned for the next tick, like any other failed free.
+            #[cfg(not(target_arch = "wasm32"))]
+            let outcome =
+                match tokio::time::timeout(TICK_RECLAIM_TIMEOUT, self.reclaim(&mut state, node))
+                    .await
+                {
+                    Ok(outcome) => outcome,
+                    Err(_) => Err(Error::backend_msg(format!(
+                        "backend did not confirm the free within {} ms",
+                        TICK_RECLAIM_TIMEOUT.as_millis()
+                    ))),
+                };
+            #[cfg(target_arch = "wasm32")]
+            let outcome = self.reclaim(&mut state, node).await;
+            if let Err(error) = outcome {
                 let group = state
                     .retiring_groups
                     .iter()
