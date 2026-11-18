@@ -138,6 +138,7 @@ hash-skipped on redeploy.
 | `output_kr(name: String)`; channels overload | Chain or error | Control output, same width limits |
 | `output_tr(name: String)`; channels overload | Chain or error | Trigger output, same width limits |
 | `outputs(entries: Array)` | Chain or error | Only `outputs([])` is accepted, declaring a side-effect-only synthdef |
+| `offset_out()` | Chain | Audio (`ar`) outputs use `OffsetOut` for sample-accurate starts from time-tagged bundles; `kr`/`tr` outputs keep `Out.kr` |
 
 Empty or duplicate port names error. The first explicit output declaration
 replaces the implicit stereo `out`. Named input routing supports only mono or

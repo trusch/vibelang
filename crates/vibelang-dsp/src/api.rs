@@ -670,6 +670,14 @@ impl SynthDefBuilderHandle {
         Ok(self)
     }
 
+    /// Write every audio-rate output with `OffsetOut.ar` instead of `Out.ar`
+    /// for sample-accurate starts from timestamped bundles. Control-rate and
+    /// trigger-rate outputs keep `Out.kr`.
+    pub fn offset_out(mut self) -> Self {
+        self.synthdef.offset_out();
+        self
+    }
+
     fn build(self, closure: rhai::FnPtr) -> crate::errors::Result<GraphIR> {
         self.synthdef.build_body_closure_with_options(closure, true)
     }
@@ -990,6 +998,7 @@ pub fn register_synthdef_api(engine: &mut Engine) {
         .register_fn("output_tr", SynthDefBuilderHandle::output_tr)
         .register_fn("output_tr", SynthDefBuilderHandle::output_tr_with_channels)
         .register_fn("outputs", SynthDefBuilderHandle::outputs)
+        .register_fn("offset_out", SynthDefBuilderHandle::offset_out)
         .register_fn("body", SynthDefBuilderHandle::body)
         .register_fn("body_map", SynthDefBuilderHandle::body_map);
 
@@ -1260,6 +1269,73 @@ mod tests {
         let ir = registered_ir("rhai_zero_output");
         assert!(ir.params.is_empty(), "no out params: {:?}", ir.params);
         assert!(ir.nodes.iter().all(|n| n.name != "Out"));
+    }
+
+    #[test]
+    fn rhai_synthdef_offset_out_chain_emits_offset_out() {
+        let _guard = reset_registries();
+        let _ = test_engine()
+            .eval::<Dynamic>(
+                r#"
+                define_synthdef("rhai_offset_out")
+                    .param("bpm", 130.0)
+                    .param("ppqn", 24.0)
+                    .offset_out()
+                    .body(|bpm, ppqn| { let s = sin_osc_ar(bpm * ppqn, 0.0); [s * 0.5] });
+                define_synthdef("rhai_default_out")
+                    .param("bpm", 130.0)
+                    .param("ppqn", 24.0)
+                    .body(|bpm, ppqn| { let s = sin_osc_ar(bpm * ppqn, 0.0); [s * 0.5] });
+                "#,
+            )
+            .expect("define synthdefs");
+
+        let offset_ir = registered_ir("rhai_offset_out");
+        let default_ir = registered_ir("rhai_default_out");
+        let offs: Vec<_> = offset_ir
+            .nodes
+            .iter()
+            .filter(|n| n.name == "OffsetOut")
+            .collect();
+        assert_eq!(offs.len(), 1);
+        assert_eq!(offs[0].rate, Rate::Audio);
+        assert!(offset_ir.nodes.iter().all(|n| n.name != "Out"));
+
+        let outs: Vec<_> = default_ir
+            .nodes
+            .iter()
+            .filter(|n| n.name == "Out")
+            .collect();
+        assert_eq!(outs.len(), 1);
+        assert!(default_ir.nodes.iter().all(|n| n.name != "OffsetOut"));
+        assert_eq!(
+            format!("{:?}", offs[0].inputs),
+            format!("{:?}", outs[0].inputs),
+            "same bus/channel inputs"
+        );
+    }
+
+    #[test]
+    fn rhai_synthdef_offset_out_chains_after_output_ports() {
+        let _guard = reset_registries();
+        let _ = test_engine()
+            .eval::<Dynamic>(
+                r#"
+                define_synthdef("rhai_offset_ports")
+                    .output("audio", 1)
+                    .output_kr("cv")
+                    .offset_out()
+                    .body(|| [sin_osc_ar(440.0, 0.0), sin_osc_kr(1.0, 0.0)]);
+                "#,
+            )
+            .expect("define synthdef");
+        let ir = registered_ir("rhai_offset_ports");
+        let offs: Vec<_> = ir.nodes.iter().filter(|n| n.name == "OffsetOut").collect();
+        let outs: Vec<_> = ir.nodes.iter().filter(|n| n.name == "Out").collect();
+        assert_eq!(offs.len(), 1);
+        assert_eq!(offs[0].rate, Rate::Audio);
+        assert_eq!(outs.len(), 1);
+        assert_eq!(outs[0].rate, Rate::Control);
     }
 
     #[test]

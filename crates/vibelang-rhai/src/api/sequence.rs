@@ -1562,6 +1562,11 @@ impl SynthDefBuilder {
         self.configure(|builder| builder.outputs(outputs).map_err(dsp_definition_error))
     }
 
+    /// Write audio-rate outputs with `OffsetOut` (see the legacy handle).
+    pub fn offset_out(self) -> Result<Self, FoundationError> {
+        self.configure(|builder| Ok(builder.offset_out()))
+    }
+
     pub fn body(mut self, body: rhai::FnPtr) -> Result<Self, FoundationError> {
         let builder = self.builder.take().ok_or_else(|| {
             CandidateError::InvalidDspDefinition(
@@ -2783,6 +2788,11 @@ pub(crate) fn install_v2(engine: &mut Engine) {
                     .map_err(|error| sequence_v2_error(error, Position::NONE))
             },
         )
+        .register_fn("offset_out", |builder: SynthDefBuilder| {
+            builder
+                .offset_out()
+                .map_err(|error| sequence_v2_error(error, Position::NONE))
+        })
         .register_fn("body", |builder: SynthDefBuilder, body: rhai::FnPtr| {
             builder
                 .body(body)
@@ -4225,6 +4235,35 @@ mod tests {
             fade.owner(),
             DeclarationOwner::Parent(parent) if parent.key().as_str() == "arrangement"
         ));
+    }
+
+    #[test]
+    fn v2_synthdef_offset_out_switches_ar_output_ugen() {
+        foundation::abort_evaluation();
+        foundation::begin_evaluation(v2_identity()).unwrap();
+        let mut engine = Engine::new();
+        install_v2(&mut engine);
+        let names = |script: &str| -> Vec<String> {
+            let synth = engine.eval::<SynthDefBuilder>(script).unwrap();
+            let definition = synth.definition.as_ref().unwrap();
+            definition
+                .graph()
+                .nodes
+                .iter()
+                .map(|node| node.name.clone())
+                .collect()
+        };
+        let offset = names(
+            r#"define_synthdef("offset_tone").param("freq", 440.0).offset_out().body(|freq| dc_ar(0.0))"#,
+        );
+        let plain = names(
+            r#"define_synthdef("plain_tone").param("freq", 440.0).body(|freq| dc_ar(0.0))"#,
+        );
+        foundation::abort_evaluation();
+        assert_eq!(offset.iter().filter(|n| *n == "OffsetOut").count(), 1);
+        assert!(offset.iter().all(|n| n != "Out"));
+        assert_eq!(plain.iter().filter(|n| *n == "Out").count(), 1);
+        assert!(plain.iter().all(|n| n != "OffsetOut"));
     }
 
     #[test]

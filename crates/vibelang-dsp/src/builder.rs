@@ -123,6 +123,9 @@ pub struct SynthDef {
     // `outputs` is the implicit legacy default or an explicit declaration.
     outputs_explicit: bool,
     ugen_profile: UgenAdapterProfile,
+    // When true, audio-rate outputs are written with `OffsetOut` instead of
+    // `Out`. Control/trigger-rate outputs always use `Out.kr`.
+    offset_out: bool,
 }
 
 impl SynthDef {
@@ -140,6 +143,32 @@ impl SynthDef {
             }],
             outputs_explicit: false,
             ugen_profile: UgenAdapterProfile::V1Compatibility,
+            offset_out: false,
+        }
+    }
+
+    /// Write every audio-rate output with `OffsetOut.ar` instead of `Out.ar`.
+    ///
+    /// `OffsetOut` delays the synth's first output by the sub-block offset of
+    /// the timestamped OSC bundle that created the node, so a synth started
+    /// from a scheduled bundle begins sample-accurately inside the control
+    /// block. Control-rate and trigger-rate outputs keep `Out.kr` because
+    /// `OffsetOut` has no control-rate form.
+    pub fn offset_out(&mut self) -> &mut Self {
+        self.offset_out = true;
+        self
+    }
+
+    /// Whether audio-rate outputs use `OffsetOut`.
+    pub fn uses_offset_out(&self) -> bool {
+        self.offset_out
+    }
+
+    fn audio_out_ugen(&self) -> &'static str {
+        if self.offset_out {
+            "OffsetOut"
+        } else {
+            "Out"
         }
     }
 
@@ -938,6 +967,7 @@ impl SynthDef {
         let mut builder = clear_active_builder().ok_or(SynthDefError::NoActiveBuilder)?;
 
         // Conditionally add Out node(s).
+        let audio_out_ugen = self.audio_out_ugen();
         if add_out_node {
             if !self.outputs_explicit {
                 // Legacy single-port path: one Out.ar(out, ...). Byte-for-byte unchanged.
@@ -993,7 +1023,13 @@ impl SynthDef {
                                     output_index: 1,
                                 },
                             ];
-                            builder.add_node("Out".to_string(), Rate::Audio, out_inputs, 0, 0);
+                            builder.add_node(
+                                audio_out_ugen.to_string(),
+                                Rate::Audio,
+                                out_inputs,
+                                0,
+                                0,
+                            );
                         } else {
                             // Already stereo (or more) from a multi-output UGen - output directly
                             let mut out_inputs = vec![Input::Node {
@@ -1006,7 +1042,13 @@ impl SynthDef {
                                     output_index: i,
                                 });
                             }
-                            builder.add_node("Out".to_string(), Rate::Audio, out_inputs, 0, 0);
+                            builder.add_node(
+                                audio_out_ugen.to_string(),
+                                Rate::Audio,
+                                out_inputs,
+                                0,
+                                0,
+                            );
                         }
                     }
                     BodyResult::MultiChannel(channels) => {
@@ -1022,7 +1064,7 @@ impl SynthDef {
                             out_inputs.push(channel_node.to_input());
                         }
 
-                        builder.add_node("Out".to_string(), Rate::Audio, out_inputs, 0, 0);
+                        builder.add_node(audio_out_ugen.to_string(), Rate::Audio, out_inputs, 0, 0);
                     }
                 }
             } else {
@@ -1087,7 +1129,11 @@ impl SynthDef {
                         // the descriptor is what drives downstream routing.
                         PortRate::Kr | PortRate::Tr => Rate::Control,
                     };
-                    builder.add_node("Out".to_string(), out_rate, out_inputs, 0, 0);
+                    let ugen = match out_rate {
+                        Rate::Audio => audio_out_ugen,
+                        _ => "Out",
+                    };
+                    builder.add_node(ugen.to_string(), out_rate, out_inputs, 0, 0);
                 }
             }
         }
@@ -1363,6 +1409,115 @@ mod body_map_tests {
             count, 1,
             "legacy synthdef must contain exactly one Out UGen"
         );
+    }
+
+    // ---------- OffsetOut opt-in ----------
+
+    fn build_with(sd: SynthDef, body: &str) -> GraphIR {
+        let closure: FnPtr = parser_engine().eval(body).expect("parse body");
+        sd.build_body_closure_with_options(closure, true)
+            .expect("build")
+    }
+
+    fn assert_same_graph_except_out_name(default_ir: &GraphIR, offset_ir: &GraphIR) {
+        assert_eq!(default_ir.params.len(), offset_ir.params.len());
+        assert_eq!(default_ir.constants, offset_ir.constants);
+        assert_eq!(default_ir.nodes.len(), offset_ir.nodes.len());
+        for (d, o) in default_ir.nodes.iter().zip(offset_ir.nodes.iter()) {
+            if d.name == "Out" && d.rate == Rate::Audio {
+                assert_eq!(o.name, "OffsetOut");
+            } else {
+                assert_eq!(d.name, o.name);
+            }
+            assert_eq!(d.rate, o.rate);
+            assert_eq!(
+                format!("{:?}", d.inputs),
+                format!("{:?}", o.inputs),
+                "inputs differ for {}",
+                d.name
+            );
+            assert_eq!(d.num_outputs, o.num_outputs);
+        }
+    }
+
+    #[test]
+    fn default_synthdef_uses_out_not_offset_out() {
+        let ir = build_legacy_stereo_synthdef("default_out").expect("build");
+        assert_eq!(ir.nodes.iter().filter(|n| n.name == "Out").count(), 1);
+        assert!(ir.nodes.iter().all(|n| n.name != "OffsetOut"));
+        assert!(!SynthDef::new("x".to_string()).uses_offset_out());
+        let bytes = encode_synthdef(&ir).expect("encode");
+        assert!(!bytes.windows(9).any(|w| w == b"OffsetOut"));
+    }
+
+    #[test]
+    fn offset_out_legacy_stereo_swaps_ugen_keeps_inputs() {
+        let body = "|| { let s = sin_osc_ar(440.0, 0.0); [s * 0.5, s] }";
+        let default_ir = build_with(SynthDef::new("so".to_string()), body);
+        let mut sd = SynthDef::new("so".to_string());
+        sd.offset_out();
+        let offset_ir = build_with(sd, body);
+
+        assert!(offset_ir.nodes.iter().all(|n| n.name != "Out"));
+        let offs: Vec<_> = offset_ir
+            .nodes
+            .iter()
+            .filter(|n| n.name == "OffsetOut")
+            .collect();
+        assert_eq!(offs.len(), 1);
+        assert_eq!(offs[0].rate, Rate::Audio);
+        assert_eq!(offs[0].inputs.len(), 3, "bus + L + R");
+        assert_same_graph_except_out_name(&default_ir, &offset_ir);
+
+        let bytes = encode_synthdef(&offset_ir).expect("encode");
+        assert!(bytes.windows(10).any(|w| w == b"\x09OffsetOut"));
+    }
+
+    #[test]
+    fn offset_out_legacy_mono_pan2_path() {
+        let body = "|| sin_osc_ar(440.0, 0.0)";
+        let default_ir = build_with(SynthDef::new("som".to_string()), body);
+        let mut sd = SynthDef::new("som".to_string());
+        sd.offset_out();
+        let offset_ir = build_with(sd, body);
+        assert!(offset_ir.nodes.iter().any(|n| n.name == "Pan2"));
+        assert_eq!(
+            offset_ir
+                .nodes
+                .iter()
+                .filter(|n| n.name == "OffsetOut")
+                .count(),
+            1
+        );
+        assert_same_graph_except_out_name(&default_ir, &offset_ir);
+    }
+
+    #[test]
+    fn offset_out_named_ports_ar_only_kr_keeps_out() {
+        let body = "|| { let s = sin_osc_ar(440.0, 0.0); let l = sin_osc_kr(1.0, 0.0); [s, l] }";
+        let mk = |offset: bool| {
+            let mut sd = SynthDef::new("sop".to_string());
+            sd.output("audio".to_string(), 1).expect("ar");
+            sd.output_kr("cv".to_string(), 1).expect("kr");
+            if offset {
+                sd.offset_out();
+            }
+            sd
+        };
+        let default_ir = build_with(mk(false), body);
+        let offset_ir = build_with(mk(true), body);
+
+        let offs: Vec<_> = offset_ir
+            .nodes
+            .iter()
+            .filter(|n| n.name == "OffsetOut")
+            .collect();
+        assert_eq!(offs.len(), 1);
+        assert_eq!(offs[0].rate, Rate::Audio);
+        let outs: Vec<_> = offset_ir.nodes.iter().filter(|n| n.name == "Out").collect();
+        assert_eq!(outs.len(), 1, "kr port keeps Out");
+        assert_eq!(outs[0].rate, Rate::Control);
+        assert_same_graph_except_out_name(&default_ir, &offset_ir);
     }
 
     #[test]

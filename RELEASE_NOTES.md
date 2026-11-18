@@ -23,6 +23,8 @@ Not covered by this release:
   or adds to its authored value (BEND). This replaces `modulator(...)`.
 - **Selected inputs and additive sends.** A named audio input selects one
   source port. Repeated `.to(group)` sends add destinations.
+- **Sample-accurate synth starts.** `.offset_out()` on a synthdef writes its
+  audio outputs with `OffsetOut`; control and trigger outputs keep `Out.kr`.
 - **Unified MIDI/audio loopers.** One `looper(name)` records MIDI or audio,
   hands-free or from a footswitch or pads.
 - **Ableton Link.** Tempo, bar phase and start/stop follow any Link peer on the

@@ -23,6 +23,8 @@ updated: 2026-03-11T08:36:07.077596029+01:00
 - `.input("name")` → self — declare a mono audio-rate named input
 - `.input("name", channels)` → self — declare a mono/stereo audio-rate
   named input (`channels` is `1` or `2`)
+- `.offset_out()` → self — write audio-rate outputs with `OffsetOut`
+  instead of `Out` (see [Sample-accurate starts](#sample-accurate-starts-offset_out))
 - `.body(|params...| { ... })` → registers the synthdef
 - `.body_map(|p| { ... })` → registers the synthdef with map-style
   parameter and input access
@@ -64,6 +66,37 @@ Rules:
 
 Patch inputs from voices with the target-first Voice API documented in
 [`voice-api`](../voice-api/README.md).
+
+## Sample-accurate starts (`offset_out`)
+
+`.offset_out()` makes every audio-rate output of the synthdef use
+`OffsetOut.ar` instead of `Out.ar`. scsynth starts a node created from a
+time-tagged OSC bundle at the next 64-sample control-block boundary;
+`OffsetOut` delays the node's first output by the sub-block offset of the
+bundle time, so the sound begins on the exact sample. Pattern steps that
+reach scsynth ahead of their deadline arrive in time-tagged bundles, so
+pattern-triggered `offset_out` synthdefs start sample-accurately.
+
+```rhai
+define_synthdef("clock_bar")
+    .param("bpm", 130.0)
+    .param("ppqn", 24.0)
+    .offset_out()
+    .body(|bpm, ppqn| { let s = impulse_ar(bpm / 60.0 * ppqn, 0.0); [s * 0.5] });
+```
+
+Rules:
+
+- The call goes anywhere before `.body(...)` / `.body_map(...)` and works
+  with both the implicit `out` port and named `.output(...)` ports.
+- Control-rate and trigger-rate ports (`.output_kr`, `.output_tr`) keep
+  `Out.kr`; `OffsetOut` has no control-rate form.
+- Without the call, codegen emits `Out` exactly as before.
+- Messages sent without a time tag (immediate triggers, or steps whose
+  deadline has already passed at send time) carry no sub-block offset, so
+  `OffsetOut` behaves like `Out` for them.
+- `OffsetOut` only shifts the start of the output; nodes that read the
+  synth's bus within the same block see the delayed signal.
 
 ## Structure
 
