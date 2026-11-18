@@ -728110,12 +728110,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "GroupHandle::alias",
-              "line": 299
+              "line": 312
             },
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_fn",
-              "line": 519
+              "line": 532
             }
           ]
         }
@@ -728137,12 +728137,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "GroupHandle::alias",
-          "line": 299
+          "line": 312
         },
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_fn",
-          "line": 519
+          "line": 532
         }
       ],
       "test_anchors": [
@@ -735130,8 +735130,8 @@
       "receiver": "GroupHandle",
       "overloads": [
         {
-          "id": "v1:overload:3ecb4ebe0a74105a",
-          "signature": "body(_: GroupHandle, _: Fn) -> GroupHandle",
+          "id": "v1:overload:ab578dddec64a6e2",
+          "signature": "body(_: GroupHandle, _: Fn) -> core::result::Result<vibelang_rhai::api::group::GroupHandle,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
           "aliases": [],
           "parameters": [
             {
@@ -735144,7 +735144,7 @@
               "default": null
             }
           ],
-          "return_type": "GroupHandle",
+          "return_type": "core::result::Result<vibelang_rhai::api::group::GroupHandle,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
           "returns_receiver": true,
           "boundary": {
             "classification": "rust-callable-ast",
@@ -735179,9 +735179,10 @@
               ]
             },
             "structured_errors": {
-              "status": "none",
+              "status": "present",
               "details": [
-                "no structured error operation found in the registered Rust callable AST"
+                "registered callable constructs a Rust `Err`",
+                "registered callable return type carries a structured Rust/Rhai error"
               ]
             },
             "panic_exposure": {
@@ -735208,7 +735209,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_fn",
-              "line": 518
+              "line": 531
             }
           ]
         }
@@ -735235,7 +735236,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_fn",
-          "line": 518
+          "line": 531
         }
       ],
       "test_anchors": [
@@ -740294,7 +740295,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_fn",
-              "line": 525
+              "line": 538
             }
           ]
         }
@@ -740321,7 +740322,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_fn",
-          "line": 525
+          "line": 538
         }
       ],
       "test_anchors": [
@@ -742592,27 +742593,27 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "alias_error",
-              "line": 359
+              "line": 372
             },
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "define_group",
-              "line": 367
+              "line": 380
             },
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "format_group_alias_error",
-              "line": 314
+              "line": 327
             },
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "group_body_error",
-              "line": 463
+              "line": 476
             },
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_fn",
-              "line": 495
+              "line": 508
             }
           ]
         }
@@ -742634,27 +742635,27 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "alias_error",
-          "line": 359
+          "line": 372
         },
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "define_group",
-          "line": 367
+          "line": 380
         },
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "format_group_alias_error",
-          "line": 314
+          "line": 327
         },
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "group_body_error",
-          "line": 463
+          "line": 476
         },
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_fn",
-          "line": 495
+          "line": 508
         }
       ],
       "test_anchors": [
@@ -743128,7 +743129,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_fn",
-              "line": 515
+              "line": 528
             }
           ]
         }
@@ -743155,7 +743156,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_fn",
-          "line": 515
+          "line": 528
         }
       ],
       "test_anchors": [
@@ -746257,7 +746258,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_fn",
-              "line": 502
+              "line": 515
             }
           ]
         }
@@ -746284,7 +746285,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_fn",
-          "line": 502
+          "line": 515
         }
       ],
       "test_anchors": [
@@ -747896,22 +747897,22 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "alias_error",
-              "line": 359
+              "line": 372
             },
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "format_group_alias_error",
-              "line": 314
+              "line": 327
             },
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "group",
-              "line": 483
+              "line": 496
             },
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_fn",
-              "line": 496
+              "line": 509
             }
           ]
         }
@@ -747933,22 +747934,22 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "alias_error",
-          "line": 359
+          "line": 372
         },
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "format_group_alias_error",
-          "line": 314
+          "line": 327
         },
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "group",
-          "line": 483
+          "line": 496
         },
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_fn",
-          "line": 496
+          "line": 509
         }
       ],
       "test_anchors": [
@@ -750405,7 +750406,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_fn",
-              "line": 508
+              "line": 521
             }
           ]
         }
@@ -750432,7 +750433,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_fn",
-          "line": 508
+          "line": 521
         }
       ],
       "test_anchors": [
@@ -751010,7 +751011,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_fn",
-              "line": 510
+              "line": 523
             }
           ]
         }
@@ -751037,7 +751038,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_fn",
-          "line": 510
+          "line": 523
         }
       ],
       "test_anchors": [
@@ -756848,7 +756849,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_fn",
-              "line": 505
+              "line": 518
             }
           ]
         }
@@ -756875,7 +756876,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_fn",
-          "line": 505
+          "line": 518
         }
       ],
       "test_anchors": [
@@ -757453,7 +757454,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_fn",
-              "line": 499
+              "line": 512
             }
           ]
         }
@@ -757480,7 +757481,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_fn",
-          "line": 499
+          "line": 512
         }
       ],
       "test_anchors": [
@@ -762989,7 +762990,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_fn",
-              "line": 520
+              "line": 533
             }
           ]
         },
@@ -763073,7 +763074,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_fn",
-              "line": 521
+              "line": 534
             }
           ]
         }
@@ -763105,12 +763106,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_fn",
-          "line": 520
+          "line": 533
         },
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_fn",
-          "line": 521
+          "line": 534
         }
       ],
       "test_anchors": [
@@ -764837,7 +764838,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_fn",
-              "line": 501
+              "line": 514
             }
           ]
         }
@@ -764864,7 +764865,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_fn",
-          "line": 501
+          "line": 514
         }
       ],
       "test_anchors": [
@@ -769926,7 +769927,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_fn",
-              "line": 524
+              "line": 537
             }
           ]
         }
@@ -769953,7 +769954,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_fn",
-          "line": 524
+          "line": 537
         }
       ],
       "test_anchors": [
@@ -774276,7 +774277,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_fn",
-              "line": 514
+              "line": 527
             }
           ]
         }
@@ -774303,7 +774304,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_fn",
-          "line": 514
+          "line": 527
         }
       ],
       "test_anchors": [
@@ -776434,7 +776435,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_fn",
-              "line": 507
+              "line": 520
             }
           ]
         }
@@ -776461,7 +776462,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_fn",
-          "line": 507
+          "line": 520
         }
       ],
       "test_anchors": [
@@ -786749,7 +786750,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_fn",
-              "line": 506
+              "line": 519
             }
           ]
         }
@@ -786776,7 +786777,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_fn",
-          "line": 506
+          "line": 519
         }
       ],
       "test_anchors": [
@@ -800046,7 +800047,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_get",
-              "line": 509
+              "line": 522
             }
           ]
         }
@@ -800073,7 +800074,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_get",
-          "line": 509
+          "line": 522
         }
       ],
       "test_anchors": [
@@ -800530,7 +800531,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_get",
-              "line": 500
+              "line": 513
             }
           ]
         }
@@ -800557,7 +800558,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_get",
-          "line": 500
+          "line": 513
         }
       ],
       "test_anchors": [
@@ -802992,7 +802993,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::build_type",
-              "line": 492
+              "line": 505
             }
           ]
         }
@@ -803019,7 +803020,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::build_type",
-          "line": 492
+          "line": 505
         }
       ],
       "test_anchors": [
@@ -805460,7 +805461,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::register_get",
-              "line": 511
+              "line": 524
             }
           ]
         }
@@ -805487,7 +805488,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::register_get",
-          "line": 511
+          "line": 524
         }
       ],
       "test_anchors": [
@@ -820872,7 +820873,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::build_type",
-              "line": 492
+              "line": 505
             }
           ]
         }
@@ -820899,7 +820900,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::build_type",
-          "line": 492
+          "line": 505
         }
       ],
       "test_anchors": [
@@ -823564,7 +823565,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/group.rs",
               "symbol": "register::build_type",
-              "line": 492
+              "line": 505
             }
           ]
         }
@@ -823591,7 +823592,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::build_type",
-          "line": 492
+          "line": 505
         }
       ],
       "test_anchors": [
@@ -829276,7 +829277,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/group.rs",
           "symbol": "register::build_type",
-          "line": 492
+          "line": 505
         }
       ],
       "test_anchors": [

@@ -36,6 +36,10 @@ Options:
           HTTP API bind address (default: 127.0.0.1; use 0.0.0.0 to expose on all interfaces) [default: 127.0.0.1]
       --api-allow-extensions
           Allow code sent to the HTTP /eval endpoint to use fs/exec/net extensions (by default /eval runs sandboxed even when the local script has them)
+      --link
+          Join an Ableton Link session at startup (tempo, phase and start/stop follow Bitwig/Live/any Link peer on the LAN)
+      --link-quantum <BEATS>
+          Ableton Link quantum in beats (bar length used for phase alignment)
   -I, --include <INCLUDE_PATHS>
           Include paths for imports
       --scsynth-addr <SCSYNTH_ADDR>

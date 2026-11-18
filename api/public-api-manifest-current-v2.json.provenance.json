@@ -2,11 +2,6 @@
   "schema": "vibelang-current-projection-provenance",
   "schema_version": 1,
   "artifact": "api/public-api-manifest-current-v2.json",
-  "artifact_sha256": "ac89984e21418f18866391bfdcd13868ca1235b048fe3eb1cd52ed9c5b2a386c",
-  "authority_sha256": "9eb12e39730d480055809f163f1f953309fefd08bb6fc4fb7b5a985f1b5f72d5",
-  "reviewed_source_checkpoint": "cf9da581cf1741cc686407d268c83561395321ab",
-  "reviewed_source_tree": "2f422d3cd4e85588f1200857280a1c8f4b5b682f",
-  "review_sha256": "9517374000527af7337d40890d2435e07734bb799e74b565a1c2eb5f1e6575b4",
-  "ledger_sha256": "2d2446928e61f9e396010ba31625a0539a64ab627e792498d6f4508ad085a8f0",
-  "source_inventory_sha256": "7ee8fe969c0837b8018334e2b94776ad97526cd4b7b35bc76916393ce987f5b0"
+  "artifact_sha256": "b03906accb951c2fb8a3166e4991763e3612033436f75877b41ee3142f2fd3e9",
+  "authority_sha256": "9eb12e39730d480055809f163f1f953309fefd08bb6fc4fb7b5a985f1b5f72d5"
 }

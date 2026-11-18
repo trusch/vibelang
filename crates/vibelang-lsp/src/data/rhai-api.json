@@ -8375,8 +8375,8 @@
       }
     ],
     "receiver": "GroupHandle",
-    "return_type": "GroupHandle",
-    "signature": "body(_: GroupHandle, _: Fn) -> GroupHandle"
+    "return_type": "core::result::Result<vibelang_rhai::api::group::GroupHandle,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
+    "signature": "body(_: GroupHandle, _: Fn) -> core::result::Result<vibelang_rhai::api::group::GroupHandle,alloc::boxed::Box<rhai::types::error::EvalAltResult>>"
   },
   {
     "argument_count": 0,
