@@ -8878,6 +8878,84 @@ mod native_tests {
         assert!(looper_pattern.playing);
     }
 
+    #[tokio::test(flavor = "current_thread")]
+    async fn apply_reload_melody_content_swap_logs_diff_swap_and_runtime_diagnostics() {
+        use crate::reload::ScriptState;
+        use crate::state::MelodyState;
+        use crate::traits::{MelodyConfig, NoteEvent};
+        use crate::types::MelodyId;
+
+        let (captured, _guard) = install_tracing_capture();
+        let idle_id = MelodyId::new(301);
+        let playing_id = MelodyId::new(302);
+        let mut runtime = Runtime::new(MockBackend);
+
+        let melody = |name: &str, note: u8| {
+            MelodyConfig::without_voice(name, crate::types::Beat::from_f64(4.0))
+                .with_note(NoteEvent::quarter(0.0, note, 0.8))
+        };
+        {
+            let mut state = runtime.state.write().await;
+            state
+                .melodies
+                .insert(idle_id, MelodyState::new(idle_id, melody("idle_mel", 60)));
+            let mut playing = MelodyState::new(playing_id, melody("playing_mel", 60));
+            playing.playing = true;
+            state.melodies.insert(playing_id, playing);
+        }
+
+        let mut new_state = ScriptState::new();
+        new_state.add_melody(idle_id, melody("idle_mel", 64));
+        new_state.add_melody(playing_id, melody("playing_mel", 64));
+        new_state.playing_melodies.insert(playing_id);
+
+        runtime.apply_reload(new_state).await.unwrap();
+
+        let lines = captured.lines();
+        let has = |pred: &dyn Fn(&str) -> bool| lines.iter().any(|l| pred(l));
+        // calculate_diff: per-new-melody line with note count and length.
+        for (id, name) in [(idle_id, "idle_mel"), (playing_id, "playing_mel")] {
+            let prefix = format!("  new melody {:?} '{}'", id, name);
+            assert!(
+                has(&|l| l.starts_with(&prefix) && l.ends_with("notes=1, length=4")),
+                "missing calculate_diff line for {name}: {lines:?}"
+            );
+        }
+        // Content swap: idle melody applied now, playing melody queued.
+        assert!(
+            has(&|l| l.starts_with(&format!(
+                "Melody {:?}: content swap applied immediately (not playing)",
+                idle_id
+            ))),
+            "missing applied-immediately swap line: {lines:?}"
+        );
+        assert!(
+            has(&|l| l.starts_with(&format!("Melody {:?}: content swap queued", playing_id))),
+            "missing queued swap line: {lines:?}"
+        );
+        // Runtime melody stop-check line for both melodies.
+        assert!(
+            has(&|l| l
+                == format!(
+                    "  Runtime melody {:?}: playing=false, in_new_playing=false, unchanged=false",
+                    idle_id
+                )),
+            "missing runtime melody line for idle melody: {lines:?}"
+        );
+        assert!(
+            has(&|l| l
+                == format!(
+                    "  Runtime melody {:?}: playing=true, in_new_playing=true, unchanged=false",
+                    playing_id
+                )),
+            "missing runtime melody line for playing melody: {lines:?}"
+        );
+
+        let state = runtime.state.read().await;
+        assert!(state.melodies[&playing_id].playing);
+        assert!(!state.melodies[&idle_id].playing);
+    }
+
     #[tokio::test]
     #[cfg(feature = "midi")]
     async fn looper_only_reload_reaches_midi_route_reconciliation_phase() {
