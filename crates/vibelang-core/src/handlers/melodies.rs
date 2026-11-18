@@ -355,53 +355,31 @@ impl<B: Backend> MelodiesHandler<B> {
                 }
             }
 
-            // Trigger note through voice handler with timestamp (for MIDI lookahead)
-            // Uses note_on_at if available (MIDI feature), otherwise falls back to immediate
+            // Trigger note through voice handler with the scheduler timestamp
+            // (MIDI lookahead / backend time-tag) in every feature profile.
             // When per-note params are present, use the _with_params variant to merge them
             // into the synth creation params (only affects this specific note instance).
-            #[cfg(feature = "midi")]
-            {
-                if trigger.params.is_empty() {
-                    let _ = self
-                        .voices
-                        .note_on_at(
-                            trigger.voice_id,
-                            trigger.note,
-                            trigger.velocity,
-                            Some(trigger.on_timestamp),
-                        )
-                        .await;
-                } else {
-                    let _ = self
-                        .voices
-                        .note_on_at_with_params(
-                            trigger.voice_id,
-                            trigger.note,
-                            trigger.velocity,
-                            Some(trigger.on_timestamp),
-                            &trigger.params,
-                        )
-                        .await;
-                }
-            }
-            #[cfg(not(feature = "midi"))]
-            {
-                if trigger.params.is_empty() {
-                    let _ = self
-                        .voices
-                        .note_on(trigger.voice_id, trigger.note, trigger.velocity)
-                        .await;
-                } else {
-                    let _ = self
-                        .voices
-                        .note_on_with_params(
-                            trigger.voice_id,
-                            trigger.note,
-                            trigger.velocity,
-                            &trigger.params,
-                        )
-                        .await;
-                }
+            if trigger.params.is_empty() {
+                let _ = self
+                    .voices
+                    .note_on_at(
+                        trigger.voice_id,
+                        trigger.note,
+                        trigger.velocity,
+                        Some(trigger.on_timestamp),
+                    )
+                    .await;
+            } else {
+                let _ = self
+                    .voices
+                    .note_on_at_with_params(
+                        trigger.voice_id,
+                        trigger.note,
+                        trigger.velocity,
+                        Some(trigger.on_timestamp),
+                        &trigger.params,
+                    )
+                    .await;
             }
 
             // Schedule the note-off with timestamp
@@ -491,17 +469,10 @@ impl<B: Backend> MelodiesHandler<B> {
                 note,
                 timestamp
             );
-            #[cfg(feature = "midi")]
-            {
-                let _ = self
-                    .voices
-                    .note_off_at(voice_id, note, Some(timestamp))
-                    .await;
-            }
-            #[cfg(not(feature = "midi"))]
-            {
-                let _ = self.voices.note_off(voice_id, note).await;
-            }
+            let _ = self
+                .voices
+                .note_off_at(voice_id, note, Some(timestamp))
+                .await;
         }
     }
 

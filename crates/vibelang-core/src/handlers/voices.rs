@@ -1234,6 +1234,46 @@ impl<B: Backend> VoicesHandler<B> {
         }
     }
 
+    /// Lookahead-aware note-on for builds without MIDI output: the
+    /// timestamp is forwarded to the backend so the trigger is
+    /// sample-accurately time-tagged, exactly like the MIDI-build audio path.
+    #[cfg(not(feature = "midi"))]
+    pub async fn note_on_at(
+        &self,
+        id: VoiceId,
+        note: u8,
+        velocity: f32,
+        timestamp: Option<Instant>,
+    ) -> Result<()> {
+        self.note_on_audio_at(id, note, velocity, &ParamMap::new(), timestamp)
+            .await
+    }
+
+    /// Lookahead-aware note-on with per-note params for builds without MIDI.
+    #[cfg(not(feature = "midi"))]
+    pub async fn note_on_at_with_params(
+        &self,
+        id: VoiceId,
+        note: u8,
+        velocity: f32,
+        timestamp: Option<Instant>,
+        extra_params: &ParamMap,
+    ) -> Result<()> {
+        self.note_on_audio_at(id, note, velocity, extra_params, timestamp)
+            .await
+    }
+
+    /// Lookahead-aware note-off (`gate = 0` time-tag) for builds without MIDI.
+    #[cfg(not(feature = "midi"))]
+    pub async fn note_off_at(
+        &self,
+        id: VoiceId,
+        note: u8,
+        timestamp: Option<Instant>,
+    ) -> Result<()> {
+        self.note_off_audio_at(id, note, timestamp).await
+    }
+
     /// Send a note-on with per-note voice parameters (immediate).
     ///
     /// Like `note_on`, but also merges `extra_params` into the synth creation
