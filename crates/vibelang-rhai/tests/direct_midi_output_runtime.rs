@@ -1237,7 +1237,43 @@ async fn wait_for_output(observed: &Arc<Mutex<OutputObservation>>, name: &str, b
         }
     })
     .await
-    .expect("the real scheduler must deliver the expected write to the recorded actual port");
+    .unwrap_or_else(|_| {
+        panic!(
+            "the real scheduler must deliver {bytes:02X?} to the recorded actual port {name}; observed writes: {:02X?}",
+            observed.lock().unwrap().writes
+        )
+    });
+}
+
+/// Drive the runtime tick by tick until `bytes` reach `name`. Melody
+/// note-offs are dispatched only by the tick whose clock reaches their
+/// deadline (`process_note_offs_timed`), so the test must keep ticking the
+/// runtime the way the production run loop does instead of waiting on a
+/// single earlier tick.
+async fn tick_until_output(
+    runtime: &mut Runtime<NoAudio>,
+    observed: &Arc<Mutex<OutputObservation>>,
+    name: &str,
+    bytes: &[u8],
+) {
+    let delivered = |observed: &Arc<Mutex<OutputObservation>>| {
+        observed
+            .lock()
+            .unwrap()
+            .writes
+            .iter()
+            .any(|(target, write)| target == name && write == &Write::Midi1(bytes.to_vec()))
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while !delivered(observed) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "ticked runtime must deliver {bytes:02X?} to {name}; observed writes: {:02X?}",
+            observed.lock().unwrap().writes
+        );
+        runtime.tick().await;
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    }
 }
 
 async fn midi_barrier(runtime: &mut Runtime<NoAudio>) -> vibelang_core::Result<()> {
@@ -1814,6 +1850,12 @@ async fn private_named_connection_cannot_be_selected_or_replaced_as_explicit_num
     let (mut runtime, _, observed) = named_runtime(&["Synth", "Other"]);
     let state = author_scheduled(&["Synth"], &["Synth", "Other"], "\"Synth\"", 60, 1, None);
     apply(&mut runtime, state).await.unwrap();
+    // The accepted apply's tick dispatches the started pattern's beat-0 step
+    // (the stopped transport sits at beat 0, inside the first window) to the
+    // private connection. That is the only write the port may ever see.
+    wait_for_output(&observed, "Synth", &[0x90, 60, 88]).await;
+    let accepted_writes = vec![("Synth".to_string(), Write::Midi1(vec![0x90, 60, 88]))];
+    assert_eq!(observed.lock().unwrap().writes, accepted_writes);
     let connection = runtime
         .state()
         .read()
@@ -1848,7 +1890,9 @@ async fn private_named_connection_cannot_be_selected_or_replaced_as_explicit_num
     assert!(
         matches!(direct_error(&error), Error::MidiOutputFailed { reason, .. } if reason.contains("collides"))
     );
-    assert!(observed.lock().unwrap().writes.is_empty());
+    // Neither the rejected replacement nor the rejected numeric program
+    // change wrote anything after the accepted apply.
+    assert_eq!(observed.lock().unwrap().writes, accepted_writes);
 }
 
 #[tokio::test]
@@ -1979,7 +2023,7 @@ async fn device_default_note_does_not_replace_explicit_melody_or_live_voice_note
     apply(&mut runtime, state).await.unwrap();
     drive_scheduled_pattern(&mut runtime, 0.0).await;
     wait_for_output(&observed, "Synth", &[0x91, 60, 127]).await;
-    wait_for_output(&observed, "Synth", &[0x81, 60, 0]).await;
+    tick_until_output(&mut runtime, &observed, "Synth", &[0x81, 60, 0]).await;
     runtime
         .send(
             vibelang_core::VoiceMessage::NoteOn {
