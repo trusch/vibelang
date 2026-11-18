@@ -814,6 +814,10 @@ fn native_fixture_expected(name: &str, historical: &str) -> String {
                 "sequences=arrangement:3clips,orphan_sequence:0clips",
             );
         }
+        // Since 7547e3f7 an unknown midi_device resolves silently to the
+        // u32::MAX sentinel (no "device not found" warn); it fails loudly
+        // only at open/clock registration.
+        "07_midi" => current = replace_line(current, "diagnostics=", "diagnostics=none"),
         "05_resources_recording" => {
             assert!(current.contains("buffers=scratch:2325:4096x2"));
             current = current.replace("buffers=scratch:2325:4096x2", "buffers=scratch:0:4096x2");
@@ -1132,11 +1136,10 @@ fn v1_effect_order_and_midi_sentinel_mutants_are_rejected() {
 
     let (state, diagnostics, expected) = execute_golden("07_midi");
     assert!(
-        diagnostics
-            .iter()
-            .any(|line| line.contains("device not found, MIDI operations will be no-ops")),
-        "expected MIDI diagnostic, got {diagnostics:?}"
+        diagnostics.is_empty(),
+        "unknown MIDI device resolves silently to the sentinel, got {diagnostics:?}"
     );
+    assert!(state.midi_inputs.contains(&MidiDeviceId::new(u32::MAX)));
     assert_eq!(summarize(&state, &diagnostics), expected);
     let mut sentinel = state.clone();
     sentinel.advanced_keyboard_routes[0].device_id = MidiDeviceId::new(0);
