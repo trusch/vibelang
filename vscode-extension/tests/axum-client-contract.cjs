@@ -542,8 +542,20 @@ async function main() {
                 return true;
             });
             assert.equal((await runtime.getPattern('p')).loop_beats, 4);
-            await assert.rejects(runtime.updateMelody('m', { events: [] }), /HTTP 409:.*runtime_fenced/);
-            assert.equal((await runtime.getMelody('m')).events.length, 1);
+            // A partial no longer fences the runtime: the next edit is admitted
+            // and applied, and the still-failing barrier surfaces its own error.
+            await assert.rejects(runtime.updateMelody('m', { events: [] }), error => {
+                assert.match(error.message, /HTTP 409:/);
+                assert.match(error.message, /injected backend barrier failure/);
+                assert.equal(error.mutation.receipt.state.details.outcome, 'partial');
+                assert.equal(error.mutation.receipt.state.details.details.code, 'backend_sync_failed');
+                assert.equal(error.mutation.receipt.state.details.details.fenced, false);
+                assert.equal(error.mutation.related_receipts.length, 1);
+                assert.equal(error.mutation.related_receipts[0].state.details.outcome, 'applied');
+                assert.equal(error.location, '/receipts/' + error.mutation.receipt.attempt_id);
+                return true;
+            });
+            assert.equal((await runtime.getMelody('m')).events.length, 0);
             assert.equal((await runtime.getPatterns()).length, 1);
             break;
         }
@@ -562,7 +574,18 @@ async function main() {
             assert.equal(runtime.lastMutation.receipt.state.details.outcome, 'partial');
             assert.equal(runtime.lastMutation.related_receipts.length, 1);
             assert.equal(runtime.lastMutation.related_receipts[0].state.details.outcome, 'applied');
-            await assert.rejects(runtime.updatePattern('p', { loop_beats: 16 }), /HTTP 409:.*runtime_fenced/);
+            await assert.rejects(runtime.updatePattern('p', { loop_beats: 16 }), error => {
+                assert.match(error.message, /HTTP 409:/);
+                assert.match(error.message, /injected backend barrier failure/);
+                assert.equal(error.mutation.receipt.state.details.outcome, 'partial');
+                assert.equal(error.mutation.receipt.state.details.details.code, 'backend_sync_failed');
+                assert.equal(error.mutation.receipt.state.details.details.fenced, false);
+                assert.equal(error.mutation.related_receipts.length, 1);
+                assert.equal(error.mutation.related_receipts[0].state.details.outcome, 'applied');
+                assert.equal(error.location, '/receipts/' + error.mutation.receipt.attempt_id);
+                return true;
+            });
+            assert.equal((await runtime.getPattern('p')).loop_beats, 16);
             assert.equal((await runtime.getPatterns()).length, 1);
             assert.equal((await runtime.getMelodies()).length, 1);
             break;
