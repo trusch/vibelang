@@ -1148,14 +1148,36 @@ mod tests {
         );
     }
 
+    /// Every group operation referencing an unknown id (`GroupId(999)`)
+    /// returns Err. Each row runs on a fresh handler.
     #[tokio::test]
-    async fn test_create_group_with_nonexistent_parent_fails() {
-        let (handler, _, _state) = create_handler();
-
-        let result = handler
-            .create(GroupId::new(1), "Child", Some(GroupId::new(999)))
-            .await;
-        assert!(result.is_err(), "Should fail with non-existent parent");
+    async fn test_nonexistent_group_operations_fail() {
+        let ops = [
+            "create_with_nonexistent_parent",
+            "delete",
+            "set_param",
+            "mute",
+            "solo",
+        ];
+        for op in ops {
+            let (handler, _, _state) = create_handler();
+            let id = GroupId::new(999);
+            let failed = match op {
+                "create_with_nonexistent_parent" => handler
+                    .create(GroupId::new(1), "Child", Some(id))
+                    .await
+                    .is_err(),
+                "delete" => handler.delete(id).await.is_err(),
+                "set_param" => handler.set_param(id, "gain", 0.5).await.is_err(),
+                "mute" => handler.mute(id, true).await.is_err(),
+                "solo" => handler.solo(id, true).await.is_err(),
+                other => unreachable!("unknown row {other}"),
+            };
+            assert!(
+                failed,
+                "row {op}: {op} referencing non-existent group should fail"
+            );
+        }
     }
 
     #[tokio::test]
@@ -1196,14 +1218,6 @@ mod tests {
         assert!(!state_read.groups.contains_key(&group_id));
     }
 
-    #[tokio::test]
-    async fn test_delete_nonexistent_group_fails() {
-        let (handler, _, _state) = create_handler();
-
-        let result = handler.delete(GroupId::new(999)).await;
-        assert!(result.is_err(), "Deleting non-existent group should fail");
-    }
-
     // =========================================================================
     // Group Set Param Tests
     // =========================================================================
@@ -1222,17 +1236,6 @@ mod tests {
         let state_read = state.read().await;
         let group = state_read.groups.get(&group_id).unwrap();
         assert_eq!(*group.params.get("gain").unwrap(), 0.8);
-    }
-
-    #[tokio::test]
-    async fn test_set_param_nonexistent_group_fails() {
-        let (handler, _, _state) = create_handler();
-
-        let result = handler.set_param(GroupId::new(999), "gain", 0.5).await;
-        assert!(
-            result.is_err(),
-            "Setting param on non-existent group should fail"
-        );
     }
 
     // =========================================================================
@@ -1368,14 +1371,6 @@ mod tests {
         assert_eq!(*group.params.get("amp").unwrap(), 0.7);
     }
 
-    #[tokio::test]
-    async fn test_mute_nonexistent_group_fails() {
-        let (handler, _, _state) = create_handler();
-
-        let result = handler.mute(GroupId::new(999), true).await;
-        assert!(result.is_err());
-    }
-
     // =========================================================================
     // Group Solo Tests
     // =========================================================================
@@ -1417,14 +1412,6 @@ mod tests {
         let state_read = state.read().await;
         let group = state_read.groups.get(&group_id).unwrap();
         assert!(!group.soloed);
-    }
-
-    #[tokio::test]
-    async fn test_solo_nonexistent_group_fails() {
-        let (handler, _, _state) = create_handler();
-
-        let result = handler.solo(GroupId::new(999), true).await;
-        assert!(result.is_err());
     }
 
     #[tokio::test]
@@ -1561,60 +1548,40 @@ mod tests {
         assert_eq!(backend.synths_created(), 2, "Link synth for each group");
     }
 
+    /// `finalize` picks the link synth from `(output_bus, output_channels)`.
+    /// `None` leaves the field at the group default (legacy stereo). Each row
+    /// asserts the exact `synth_names()` vector on a fresh handler.
     #[tokio::test]
-    async fn test_finalize_default_spawns_stereo_link_synth() {
-        // Default group (output_channels = None, output_bus = None) keeps the
-        // legacy stereo behaviour: spawn `system_link_audio`.
-        let (handler, backend, _state) = create_handler();
-        handler
-            .create(GroupId::new(1), "stereo", None)
-            .await
-            .unwrap();
-        handler.finalize().await.unwrap();
-        assert_eq!(backend.synth_names(), vec!["system_link_audio".to_string()]);
-    }
-
-    #[tokio::test]
-    async fn test_finalize_mono_group_spawns_mono_link_synth() {
-        // Mono-routed group (output_channels = Some(1), output_bus = Some(2))
-        // dispatches to the mixdown variant.
-        let (handler, backend, state) = create_handler();
-        let group_id = GroupId::new(1);
-        handler.create(group_id, "mono", None).await.unwrap();
-
-        // Mirror what the Rhai layer (Task C) will do once it sets both
-        // fields together: mono output to hardware bus 2.
-        {
-            let mut state = state.write().await;
-            let group = state.groups.get_mut(&group_id).unwrap();
-            group.output_bus = Some(2);
-            group.output_channels = Some(1);
+    async fn test_finalize_link_synth_selection() {
+        let rows = [
+            // Default group keeps the legacy stereo `system_link_audio`.
+            ("default_stereo", None, None, "system_link_audio"),
+            // Mono output to hardware bus 2 dispatches to the mixdown variant.
+            ("mono_hw_bus", Some(2), Some(1), "system_link_audio_mono"),
+            // Stereo output to hardware bus 2 keeps `system_link_audio`.
+            ("stereo_hw_bus", Some(2), Some(2), "system_link_audio"),
+        ];
+        for (row, bus, channels, expected) in rows {
+            let (handler, backend, state) = create_handler();
+            let group_id = GroupId::new(1);
+            handler.create(group_id, row, None).await.unwrap();
+            {
+                let mut state = state.write().await;
+                let group = state.groups.get_mut(&group_id).unwrap();
+                if let Some(b) = bus {
+                    group.output_bus = Some(b);
+                }
+                if let Some(c) = channels {
+                    group.output_channels = Some(c);
+                }
+            }
+            handler.finalize().await.unwrap();
+            assert_eq!(
+                backend.synth_names(),
+                vec![expected.to_string()],
+                "row {row}: output_bus={bus:?} output_channels={channels:?}"
+            );
         }
-
-        handler.finalize().await.unwrap();
-        assert_eq!(
-            backend.synth_names(),
-            vec!["system_link_audio_mono".to_string()],
-            "output_channels=Some(1) must spawn the mono mixdown variant"
-        );
-    }
-
-    #[tokio::test]
-    async fn test_finalize_stereo_group_with_output_bus_spawns_stereo() {
-        // Stereo-routed group (output_channels = Some(2), output_bus = Some(2))
-        // keeps the existing `system_link_audio` synthdef.
-        let (handler, backend, state) = create_handler();
-        let group_id = GroupId::new(1);
-        handler.create(group_id, "stereo_hw", None).await.unwrap();
-        {
-            let mut state = state.write().await;
-            let group = state.groups.get_mut(&group_id).unwrap();
-            group.output_bus = Some(2);
-            group.output_channels = Some(2);
-        }
-
-        handler.finalize().await.unwrap();
-        assert_eq!(backend.synth_names(), vec!["system_link_audio".to_string()]);
     }
 
     #[tokio::test]

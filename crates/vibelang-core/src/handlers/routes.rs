@@ -2358,96 +2358,100 @@ mod tests {
         }
     }
 
+    /// Port-matrix table for `default_routes_for_voice`: only the first two
+    /// ar ports default-route into the voice group; remaining ar ports and
+    /// all kr ports get no implicit route. Each row asserts the exact route
+    /// list (names, order and destinations).
     #[test]
-    fn default_routes_one_mono_port_routes_into_voice_group() {
-        // 1 mono port → pan-mono into group L/R. The pan-mono behaviour is
-        // realised by `port_to_group_link_1` (mono→stereo dup); the helper
-        // just emits the destination.
-        let group = GroupId::new(7);
-        let routes = default_routes_for_voice(group, &[port("out", 1)]);
-        assert_eq!(routes.len(), 1);
-        assert_eq!(routes[0].0, "out");
-        assert_eq!(routes[0].1, vec![RouteDest::Group(group)]);
-    }
-
-    #[test]
-    fn default_routes_one_stereo_port_routes_straight_into_group() {
-        // 1 stereo port → straight L/R into group (today's legacy behaviour).
-        let group = GroupId::new(11);
-        let routes = default_routes_for_voice(group, &[port("out", 2)]);
-        assert_eq!(routes.len(), 1);
-        assert_eq!(routes[0].0, "out");
-        assert_eq!(routes[0].1, vec![RouteDest::Group(group)]);
-    }
-
-    #[test]
-    fn default_routes_two_mono_ports_both_route_into_group() {
-        // 2 mono ports → port[0]=L, port[1]=R into the group bus, summed at
-        // the destination (dual-mono summed). Helper emits one route per port.
-        let group = GroupId::new(3);
-        let routes = default_routes_for_voice(group, &[port("L", 1), port("R", 1)]);
-        assert_eq!(routes.len(), 2);
-        assert_eq!(routes[0].0, "L");
-        assert_eq!(routes[0].1, vec![RouteDest::Group(group)]);
-        assert_eq!(routes[1].0, "R");
-        assert_eq!(routes[1].1, vec![RouteDest::Group(group)]);
-    }
-
-    #[test]
-    fn default_routes_four_ports_only_first_two_default_routed() {
-        // N>2 ports (e.g. spectraphon side: sine, sub, odd, even): only the
-        // first two get defaults; the rest stay un-routed (silent).
-        let group = GroupId::new(2);
-        let ports = [
-            port("sine", 1),
-            port("sub", 1),
-            port("odd", 2),
-            port("even", 2),
+    fn default_routes_port_matrix() {
+        struct Row {
+            name: &'static str,
+            group: u32,
+            ports: Vec<OutputPort>,
+            routed: &'static [&'static str],
+        }
+        let rows = [
+            // 1 mono port → pan-mono into group L/R. The pan-mono behaviour is
+            // realised by `port_to_group_link_1`; the helper only emits the
+            // destination.
+            Row {
+                name: "one_mono_port",
+                group: 7,
+                ports: vec![port("out", 1)],
+                routed: &["out"],
+            },
+            // 1 stereo port → straight L/R into group.
+            Row {
+                name: "one_stereo_port",
+                group: 11,
+                ports: vec![port("out", 2)],
+                routed: &["out"],
+            },
+            // 2 mono ports → port[0]=L, port[1]=R, one route per port.
+            Row {
+                name: "two_mono_ports",
+                group: 3,
+                ports: vec![port("L", 1), port("R", 1)],
+                routed: &["L", "R"],
+            },
+            // N>2 ports (spectraphon side): only the first two get defaults.
+            Row {
+                name: "four_ports_only_first_two",
+                group: 2,
+                ports: vec![
+                    port("sine", 1),
+                    port("sub", 1),
+                    port("odd", 2),
+                    port("even", 2),
+                ],
+                routed: &["sine", "sub"],
+            },
+            Row {
+                name: "zero_ports",
+                group: 1,
+                ports: vec![],
+                routed: &[],
+            },
+            Row {
+                name: "kr_only_port",
+                group: 1,
+                ports: vec![kr_port("env")],
+                routed: &[],
+            },
+            Row {
+                name: "mixed_rate_only_audio_ports",
+                group: 1,
+                ports: vec![
+                    kr_port("env"),
+                    port("dry", 2),
+                    kr_port("eoc"),
+                    port("wet", 2),
+                ],
+                routed: &["dry", "wet"],
+            },
         ];
-        let routes = default_routes_for_voice(group, &ports);
-        assert_eq!(routes.len(), 2);
-        assert_eq!(routes[0].0, "sine");
-        assert_eq!(routes[1].0, "sub");
-        // No entries for "odd" or "even".
-        assert!(routes.iter().all(|(n, _)| n != "odd" && n != "even"));
-    }
-
-    #[test]
-    fn default_routes_zero_ports_returns_empty() {
-        let group = GroupId::new(1);
-        let routes = default_routes_for_voice(group, &[]);
-        assert!(routes.is_empty());
-    }
-
-    #[test]
-    fn default_routes_kr_only_port_returns_empty() {
-        let group = GroupId::new(1);
-        let routes = default_routes_for_voice(group, &[kr_port("env")]);
-        assert!(
-            routes.is_empty(),
-            "kr ports must not receive implicit audio group routes"
-        );
-    }
-
-    #[test]
-    fn default_routes_mixed_rate_defaults_only_audio_ports() {
-        let group = GroupId::new(1);
-        let routes = default_routes_for_voice(
-            group,
-            &[
-                kr_port("env"),
-                port("dry", 2),
-                kr_port("eoc"),
-                port("wet", 2),
-            ],
-        );
-        assert_eq!(
-            routes,
-            vec![
-                ("dry".to_string(), vec![RouteDest::Group(group)]),
-                ("wet".to_string(), vec![RouteDest::Group(group)]),
-            ]
-        );
+        for row in rows {
+            let group = GroupId::new(row.group);
+            let routes = default_routes_for_voice(group, &row.ports);
+            let expected: Vec<(String, Vec<RouteDest>)> = row
+                .routed
+                .iter()
+                .map(|n| (n.to_string(), vec![RouteDest::Group(group)]))
+                .collect();
+            assert_eq!(routes, expected, "row {}: default routes", row.name);
+            // Un-routed ar ports and every kr port must have no entry.
+            for p in &row.ports {
+                if !row.routed.contains(&p.name.as_str()) {
+                    assert!(
+                        routes.iter().all(|(n, _)| n != &p.name),
+                        "row {}: port {} ({:?}) must not receive an implicit audio group route",
+                        row.name,
+                        p.name,
+                        p.rate
+                    );
+                }
+            }
+        }
     }
 
     #[test]

@@ -4076,169 +4076,99 @@ mod tests {
         s.synthdef_outputs.insert(name.to_string(), ports);
     }
 
+    /// Handler-level port matrix: `create` registers the synthdef's ports
+    /// and installs default routes for the first two ar ports only. Each row
+    /// uses a fresh handler/state and asserts the exact default-route map.
     #[tokio::test]
-    async fn create_voice_one_mono_port_installs_pan_default_into_group() {
-        // 1 mono port → default-routed into the voice's group. The
-        // `port_to_group_link_1` mixer (mono dup) realises the pan-mono.
-        let (handler, _, state) = create_handler_with_group();
-        setup_state_with_group(&state).await;
-        register_synthdef_with_ports(
-            &state,
-            "mono_synth",
-            vec![vibelang_dsp::OutputPort {
-                name: "out".to_string(),
-                channels: 1,
+    async fn create_voice_default_route_port_matrix() {
+        fn ar(name: &str, channels: u8) -> vibelang_dsp::OutputPort {
+            vibelang_dsp::OutputPort {
+                name: name.to_string(),
+                channels,
                 rate: vibelang_dsp::PortRate::Ar,
-            }],
-        )
-        .await;
+            }
+        }
+        struct Row {
+            name: &'static str,
+            synthdef: &'static str,
+            voice: u32,
+            ports: Vec<vibelang_dsp::OutputPort>,
+            routed: &'static [&'static str],
+        }
+        let rows = [
+            // 1 mono port → `port_to_group_link_1` (mono dup) realises pan-mono.
+            Row {
+                name: "one_mono_port",
+                synthdef: "mono_synth",
+                voice: 1,
+                ports: vec![ar("out", 1)],
+                routed: &["out"],
+            },
+            // 1 stereo port → straight L/R into group.
+            Row {
+                name: "one_stereo_port",
+                synthdef: "stereo_synth",
+                voice: 2,
+                ports: vec![ar("out", 2)],
+                routed: &["out"],
+            },
+            // 2 mono ports → port[0]=L, port[1]=R (dual-mono summed).
+            Row {
+                name: "two_mono_ports",
+                synthdef: "two_mono",
+                voice: 3,
+                ports: vec![ar("L", 1), ar("R", 1)],
+                routed: &["L", "R"],
+            },
+            // N>2 ports (spectraphon side) → only the first two get defaults;
+            // the remaining ports stay un-routed (no entry = silent).
+            Row {
+                name: "four_ports_only_first_two",
+                synthdef: "spectra_side",
+                voice: 4,
+                ports: vec![ar("sine", 1), ar("sub", 1), ar("odd", 2), ar("even", 2)],
+                routed: &["sine", "sub"],
+            },
+        ];
+        for row in rows {
+            let (handler, _, state) = create_handler_with_group();
+            setup_state_with_group(&state).await;
+            register_synthdef_with_ports(&state, row.synthdef, row.ports.clone()).await;
 
-        let voice_id = VoiceId::new(1);
-        let group = GroupId::new(1);
-        handler
-            .create(voice_id, VoiceConfig::new("v", "mono_synth", group))
-            .await
-            .unwrap();
+            let voice_id = VoiceId::new(row.voice);
+            let group = GroupId::new(1);
+            handler
+                .create(voice_id, VoiceConfig::new("v", row.synthdef, group))
+                .await
+                .unwrap_or_else(|e| panic!("row {}: create failed: {e:?}", row.name));
 
-        let s = state.read().await;
-        assert_eq!(s.default_routes.len(), 1);
-        assert_eq!(
-            s.default_routes[&(voice_id, "out".to_string())],
-            vec![crate::handlers::RouteDest::Group(group)],
-        );
-    }
-
-    #[tokio::test]
-    async fn create_voice_one_stereo_port_installs_straight_default_into_group() {
-        // 1 stereo port → straight L/R into group (today's behaviour).
-        let (handler, _, state) = create_handler_with_group();
-        setup_state_with_group(&state).await;
-        register_synthdef_with_ports(
-            &state,
-            "stereo_synth",
-            vec![vibelang_dsp::OutputPort {
-                name: "out".to_string(),
-                channels: 2,
-                rate: vibelang_dsp::PortRate::Ar,
-            }],
-        )
-        .await;
-
-        let voice_id = VoiceId::new(2);
-        let group = GroupId::new(1);
-        handler
-            .create(voice_id, VoiceConfig::new("v", "stereo_synth", group))
-            .await
-            .unwrap();
-
-        let s = state.read().await;
-        assert_eq!(s.default_routes.len(), 1);
-        assert_eq!(
-            s.default_routes[&(voice_id, "out".to_string())],
-            vec![crate::handlers::RouteDest::Group(group)],
-        );
-    }
-
-    #[tokio::test]
-    async fn create_voice_two_mono_ports_installs_default_for_both() {
-        // 2 mono ports → port[0]=L, port[1]=R (dual-mono summed) — both routes
-        // installed into the group.
-        let (handler, _, state) = create_handler_with_group();
-        setup_state_with_group(&state).await;
-        register_synthdef_with_ports(
-            &state,
-            "two_mono",
-            vec![
-                vibelang_dsp::OutputPort {
-                    name: "L".to_string(),
-                    channels: 1,
-                    rate: vibelang_dsp::PortRate::Ar,
-                },
-                vibelang_dsp::OutputPort {
-                    name: "R".to_string(),
-                    channels: 1,
-                    rate: vibelang_dsp::PortRate::Ar,
-                },
-            ],
-        )
-        .await;
-
-        let voice_id = VoiceId::new(3);
-        let group = GroupId::new(1);
-        handler
-            .create(voice_id, VoiceConfig::new("v", "two_mono", group))
-            .await
-            .unwrap();
-
-        let s = state.read().await;
-        assert_eq!(s.default_routes.len(), 2);
-        assert_eq!(
-            s.default_routes[&(voice_id, "L".to_string())],
-            vec![crate::handlers::RouteDest::Group(group)],
-        );
-        assert_eq!(
-            s.default_routes[&(voice_id, "R".to_string())],
-            vec![crate::handlers::RouteDest::Group(group)],
-        );
-    }
-
-    #[tokio::test]
-    async fn create_voice_four_ports_only_first_two_default_routed() {
-        // N>2 ports (e.g. spectraphon side) → only the first two get defaults;
-        // the remaining ports stay un-routed (no entry = silent).
-        let (handler, _, state) = create_handler_with_group();
-        setup_state_with_group(&state).await;
-        register_synthdef_with_ports(
-            &state,
-            "spectra_side",
-            vec![
-                vibelang_dsp::OutputPort {
-                    name: "sine".to_string(),
-                    channels: 1,
-                    rate: vibelang_dsp::PortRate::Ar,
-                },
-                vibelang_dsp::OutputPort {
-                    name: "sub".to_string(),
-                    channels: 1,
-                    rate: vibelang_dsp::PortRate::Ar,
-                },
-                vibelang_dsp::OutputPort {
-                    name: "odd".to_string(),
-                    channels: 2,
-                    rate: vibelang_dsp::PortRate::Ar,
-                },
-                vibelang_dsp::OutputPort {
-                    name: "even".to_string(),
-                    channels: 2,
-                    rate: vibelang_dsp::PortRate::Ar,
-                },
-            ],
-        )
-        .await;
-
-        let voice_id = VoiceId::new(4);
-        let group = GroupId::new(1);
-        handler
-            .create(voice_id, VoiceConfig::new("v", "spectra_side", group))
-            .await
-            .unwrap();
-
-        let s = state.read().await;
-        assert_eq!(s.default_routes.len(), 2, "only first two ports defaulted");
-        assert!(s
-            .default_routes
-            .contains_key(&(voice_id, "sine".to_string())));
-        assert!(s
-            .default_routes
-            .contains_key(&(voice_id, "sub".to_string())));
-        assert!(
-            !s.default_routes
-                .contains_key(&(voice_id, "odd".to_string())),
-            "ports beyond the first two stay un-routed (silent)"
-        );
-        assert!(!s
-            .default_routes
-            .contains_key(&(voice_id, "even".to_string())));
+            let s = state.read().await;
+            assert_eq!(
+                s.default_routes.len(),
+                row.routed.len(),
+                "row {}: number of defaulted ports",
+                row.name
+            );
+            for p in &row.ports {
+                let key = (voice_id, p.name.clone());
+                if row.routed.contains(&p.name.as_str()) {
+                    assert_eq!(
+                        s.default_routes.get(&key),
+                        Some(&vec![crate::handlers::RouteDest::Group(group)]),
+                        "row {}: port {} default-routes into the voice group",
+                        row.name,
+                        p.name
+                    );
+                } else {
+                    assert!(
+                        !s.default_routes.contains_key(&key),
+                        "row {}: port {} beyond the first two stays un-routed (silent)",
+                        row.name,
+                        p.name
+                    );
+                }
+            }
+        }
     }
 
     #[tokio::test]
@@ -4336,13 +4266,40 @@ mod tests {
         assert!(!state_read.voices.contains_key(&voice_id));
     }
 
+    /// Every voice operation on an unknown id (`VoiceId(999)`) returns Err.
+    /// Each row runs on a fresh handler with the default group set up.
     #[tokio::test]
-    async fn test_delete_nonexistent_voice_fails() {
-        let (handler, _, state) = create_handler_with_group();
-        setup_state_with_group(&state).await;
-
-        let result = handler.delete(VoiceId::new(999)).await;
-        assert!(result.is_err(), "Deleting non-existent voice should fail");
+    async fn test_nonexistent_voice_operations_fail() {
+        let ops = [
+            "delete",
+            "trigger",
+            "stop",
+            "note_on",
+            "note_off",
+            "mute",
+            "set_param",
+            "note_on_with_params",
+        ];
+        for op in ops {
+            let (handler, _, state) = create_handler_with_group();
+            setup_state_with_group(&state).await;
+            let id = VoiceId::new(999);
+            let failed = match op {
+                "delete" => handler.delete(id).await.is_err(),
+                "trigger" => handler.trigger(id, &ParamMap::new()).await.is_err(),
+                "stop" => handler.stop(id).await.is_err(),
+                "note_on" => handler.note_on(id, 60, 0.8).await.is_err(),
+                "note_off" => handler.note_off(id, 60).await.is_err(),
+                "mute" => handler.mute(id, true).await.is_err(),
+                "set_param" => handler.set_param(id, "freq", 440.0).await.is_err(),
+                "note_on_with_params" => handler
+                    .note_on_with_params(id, 60, 0.8, &ParamMap::new())
+                    .await
+                    .is_err(),
+                other => unreachable!("unknown row {other}"),
+            };
+            assert!(failed, "row {op}: {op} on non-existent voice should fail");
+        }
     }
 
     #[tokio::test]
@@ -4556,15 +4513,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_trigger_nonexistent_voice_fails() {
-        let (handler, _, state) = create_handler_with_group();
-        setup_state_with_group(&state).await;
-
-        let result = handler.trigger(VoiceId::new(999), &ParamMap::new()).await;
-        assert!(result.is_err(), "Triggering non-existent voice should fail");
-    }
-
-    #[tokio::test]
     async fn test_trigger_with_params() {
         let (handler, backend, state) = create_handler_with_group();
         setup_state_with_group(&state).await;
@@ -4655,15 +4603,6 @@ mod tests {
             2,
             "Held note nodes should be freed on stop"
         );
-    }
-
-    #[tokio::test]
-    async fn test_stop_nonexistent_voice_fails() {
-        let (handler, _, state) = create_handler_with_group();
-        setup_state_with_group(&state).await;
-
-        let result = handler.stop(VoiceId::new(999)).await;
-        assert!(result.is_err(), "Stopping non-existent voice should fail");
     }
 
     // =========================================================================
@@ -5522,30 +5461,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn test_note_on_nonexistent_voice_fails() {
-        let (handler, _, state) = create_handler_with_group();
-        setup_state_with_group(&state).await;
-
-        let result = handler.note_on(VoiceId::new(999), 60, 0.8).await;
-        assert!(
-            result.is_err(),
-            "Note on for non-existent voice should fail"
-        );
-    }
-
-    #[tokio::test]
-    async fn test_note_off_nonexistent_voice_fails() {
-        let (handler, _, state) = create_handler_with_group();
-        setup_state_with_group(&state).await;
-
-        let result = handler.note_off(VoiceId::new(999), 60).await;
-        assert!(
-            result.is_err(),
-            "Note off for non-existent voice should fail"
-        );
-    }
-
     // =========================================================================
     // Mute Tests
     // =========================================================================
@@ -5582,15 +5497,6 @@ mod tests {
         let state_read = state.read().await;
         let voice = state_read.voices.get(&voice_id).unwrap();
         assert!(!voice.config.muted, "Voice should be unmuted");
-    }
-
-    #[tokio::test]
-    async fn test_mute_nonexistent_voice_fails() {
-        let (handler, _, state) = create_handler_with_group();
-        setup_state_with_group(&state).await;
-
-        let result = handler.mute(VoiceId::new(999), true).await;
-        assert!(result.is_err(), "Muting non-existent voice should fail");
     }
 
     // =========================================================================
@@ -5635,18 +5541,6 @@ mod tests {
             backend.params_set(),
             2,
             "Param should be set on all active synths"
-        );
-    }
-
-    #[tokio::test]
-    async fn test_set_param_nonexistent_voice_fails() {
-        let (handler, _, state) = create_handler_with_group();
-        setup_state_with_group(&state).await;
-
-        let result = handler.set_param(VoiceId::new(999), "freq", 440.0).await;
-        assert!(
-            result.is_err(),
-            "Setting param on non-existent voice should fail"
         );
     }
 
@@ -5747,27 +5641,21 @@ mod tests {
     // =========================================================================
 
     #[test]
-    fn test_midi_to_freq_a4() {
-        let freq = midi_to_freq(69); // A4
-        assert!((freq - 440.0).abs() < 0.01, "A4 should be 440 Hz");
-    }
-
-    #[test]
-    fn test_midi_to_freq_c4() {
-        let freq = midi_to_freq(60); // C4
-        assert!((freq - 261.63).abs() < 0.1, "C4 should be ~261.63 Hz");
-    }
-
-    #[test]
-    fn test_midi_to_freq_a5() {
-        let freq = midi_to_freq(81); // A5
-        assert!((freq - 880.0).abs() < 0.01, "A5 should be 880 Hz");
-    }
-
-    #[test]
-    fn test_midi_to_freq_a3() {
-        let freq = midi_to_freq(57); // A3
-        assert!((freq - 220.0).abs() < 0.01, "A3 should be 220 Hz");
+    fn test_midi_to_freq_table() {
+        // (row, midi note, expected Hz, tolerance)
+        let rows = [
+            ("A4", 69u8, 440.0f32, 0.01f32),
+            ("C4", 60, 261.63, 0.1),
+            ("A5", 81, 880.0, 0.01),
+            ("A3", 57, 220.0, 0.01),
+        ];
+        for (row, note, expected, tol) in rows {
+            let freq = midi_to_freq(note);
+            assert!(
+                (freq - expected).abs() < tol,
+                "row {row}: midi {note} -> {freq} Hz, expected {expected} +/- {tol}"
+            );
+        }
     }
 
     // =========================================================================
@@ -5811,20 +5699,6 @@ mod tests {
             "note_on_with_params with empty params should work like note_on"
         );
         assert_eq!(backend.synths_created(), 1);
-    }
-
-    #[tokio::test]
-    async fn test_note_on_with_params_nonexistent_voice_fails() {
-        let (handler, _, state) = create_handler_with_group();
-        setup_state_with_group(&state).await;
-
-        let result = handler
-            .note_on_with_params(VoiceId::new(999), 60, 0.8, &ParamMap::new())
-            .await;
-        assert!(
-            result.is_err(),
-            "note_on_with_params for non-existent voice should fail"
-        );
     }
 
     #[tokio::test]
