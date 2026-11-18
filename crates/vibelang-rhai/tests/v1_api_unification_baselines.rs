@@ -785,8 +785,15 @@ fn native_fixture_expected(name: &str, historical: &str) -> String {
             + "\n"
     };
     let mut current = historical.to_string();
+    // Historical v1 recorded tempo=0 for scripts that never call set_tempo;
+    // since 5639a51f the implicit script tempo is the documented 120 BPM.
+    if current.lines().any(|line| line == "tempo=0") {
+        current = replace_line(current, "tempo=", "tempo=120");
+    }
     match name {
-        "01_groups_voices" => current = replace_line(current, "diagnostics=", "diagnostics="),
+        // The output(-1) line is stripped (now a script error), so the
+        // historical success-shaped ERROR diagnostic is gone: none remain.
+        "01_groups_voices" => current = replace_line(current, "diagnostics=", "diagnostics=none"),
         "02_patterns_melodies" => {
             assert!(current.contains("steps=[0.0000{amp=0.7}]"));
             current = current.replace(
