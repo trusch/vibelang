@@ -623,7 +623,7 @@ impl<B: Backend> VoicesHandler<B> {
 
     #[cfg(feature = "midi")]
     fn mark_generation_recovered(&self, generation: u64, recovery_at: Option<Instant>) {
-        let now = Instant::now();
+        let now = crate::compat::scheduling_now();
         let mut registry = self
             .tracked_notes
             .lock()
@@ -754,7 +754,7 @@ impl<B: Backend> VoicesHandler<B> {
                 .ok_or_else(|| fail("named output is unavailable".into()))?;
             let scheduled = match at {
                 Some(timestamp) => event.at(timestamp),
-                None => event.immediate(),
+                None => event.at(crate::compat::scheduling_now()),
             };
             return sender
                 .try_send(scheduled)
@@ -765,7 +765,7 @@ impl<B: Backend> VoicesHandler<B> {
             Some(sender) => {
                 let scheduled = match at {
                     Some(timestamp) => event.clone().at(timestamp),
-                    None => event.clone().immediate(),
+                    None => event.clone().at(crate::compat::scheduling_now()),
                 };
                 if sender.try_send(scheduled).is_ok() {
                     tracing::debug!(
@@ -1827,7 +1827,7 @@ impl<B: Backend> VoicesHandler<B> {
                 polyphony,
                 onset_at,
             } => {
-                let now = Instant::now();
+                let now = crate::compat::scheduling_now();
                 let recovery_at = requested_at.or_else(|| onset_at.filter(|onset| *onset > now));
                 let deferred_recovery_at = requested_at
                     .is_none()

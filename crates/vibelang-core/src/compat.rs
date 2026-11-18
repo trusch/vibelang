@@ -80,6 +80,23 @@ pub use std::time::{Duration, Instant};
 #[cfg(target_arch = "wasm32")]
 pub use web_time::{Duration, Instant};
 
+/// Current instant for scheduling decisions whose deadlines are later awaited
+/// on tokio timers (MIDI onsets, gate releases, queued-onset recovery).
+///
+/// Native builds read tokio's clock, which is the monotonic system clock
+/// unless a test runtime paused it; reading the same clock the timers run on
+/// keeps "has this onset passed?" consistent with the timer that fires at
+/// that onset. Outside a runtime tokio falls back to the system clock.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn scheduling_now() -> Instant {
+    tokio::time::Instant::now().into_std()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn scheduling_now() -> Instant {
+    Instant::now()
+}
+
 // ============================================================================
 // Channel abstractions
 // ============================================================================

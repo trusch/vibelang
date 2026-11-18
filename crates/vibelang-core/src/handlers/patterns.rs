@@ -332,7 +332,7 @@ impl<B: Backend> PatternsHandler<B> {
     /// the current beat are scheduled with precise wall-clock timestamps.
     /// This enables sub-millisecond timing accuracy for MIDI patterns.
     pub async fn tick(&self, current_beat: Beat) {
-        let now = Instant::now();
+        let now = crate::compat::scheduling_now();
 
         // Collect triggers while holding lock
         let triggers = {
@@ -1402,7 +1402,7 @@ mod tests {
                 );
             }
 
-            #[tokio::test]
+            #[tokio::test(start_paused = true)]
             async fn same_pitch_replacement_held_past_old_gate_releases_once_to_zero() {
                 let (state, voices, handler, voice_id, pattern_id, rx) = setup().await;
 
@@ -1422,7 +1422,10 @@ mod tests {
                 assert_ne!(old_generation, fresh_generation);
 
                 // Keep the replacement held until after the queued old onset
-                // and its gate deadline have both passed.
+                // and its gate deadline have both passed. The clock is
+                // paused: this await advances virtual time by 80 ms, firing
+                // the onset-recovery and gate timers in deadline order on the
+                // way, without waiting real time.
                 tokio::time::sleep(Duration::from_millis(80)).await;
                 {
                     let state = state.read().await;
