@@ -1285,6 +1285,43 @@ async fn tick_until_output_after(
     }
 }
 
+/// Current contract: the accepted apply's tick dispatches the beat-0 window
+/// on the stopped transport, time-tagged against that stopped transport, so
+/// its on/off gap depends on setup time and is not a scheduler deadline.
+/// With the apply pair already drained, seek half a beat before the 4-beat
+/// loop wraps, start, and return the on/off gap of the pair the running
+/// transport schedules for beat 4, after asserting that the note writes
+/// after Start are exactly `[on, off]` on `name` (CC resends are ignored).
+async fn running_transport_gate(
+    runtime: &mut Runtime<NoAudio>,
+    observed: &Arc<Mutex<OutputObservation>>,
+    name: &str,
+    on: &[u8],
+    off: &[u8],
+) -> std::time::Duration {
+    let from = observed.lock().unwrap().writes.len();
+    drive_scheduled_pattern(runtime, 3.5).await;
+    tick_until_output_after(runtime, observed, from, name, off).await;
+    let observed = observed.lock().unwrap();
+    let notes: Vec<usize> = (from..observed.writes.len())
+        .filter(|&index| {
+            !matches!(&observed.writes[index].1, Write::Midi1(bytes) if bytes[0] & 0xF0 == 0xB0)
+        })
+        .collect();
+    assert_eq!(
+        notes
+            .iter()
+            .map(|&index| observed.writes[index].clone())
+            .collect::<Vec<_>>(),
+        vec![
+            (name.to_string(), Write::Midi1(on.to_vec())),
+            (name.to_string(), Write::Midi1(off.to_vec())),
+        ],
+        "the running transport must write exactly one note-on followed by its gated note-off"
+    );
+    observed.write_times[notes[1]].duration_since(observed.write_times[notes[0]])
+}
+
 async fn midi_barrier(runtime: &mut Runtime<NoAudio>) -> vibelang_core::Result<()> {
     let handle = runtime.handle();
     let (result, ()) = tokio::join!(handle.sync_and_wait(), runtime.tick());
@@ -1321,21 +1358,33 @@ async fn scheduled_named_voice_pattern_opens_output_namespace_and_never_cached_i
     drive_scheduled_pattern(&mut runtime, 0.0).await;
     wait_for_output(&observed, "Synth", &[0x92, 60, 88]).await;
     wait_for_output(&observed, "Synth", &[0x82, 60, 0]).await;
+    {
+        let observed = observed.lock().unwrap();
+        assert_eq!(observed.opens, vec![(MidiDeviceId::new(1), "Synth".into())]);
+        assert!(observed.writes.iter().all(|(name, _)| name == "Synth"));
+        assert_eq!(
+            observed.writes,
+            vec![
+                ("Synth".into(), Write::Midi1(vec![0x92, 60, 88])),
+                ("Synth".into(), Write::Midi1(vec![0x82, 60, 0]))
+            ]
+        );
+    }
+    let gate = running_transport_gate(
+        &mut runtime,
+        &observed,
+        "Synth",
+        &[0x92, 60, 88],
+        &[0x82, 60, 0],
+    )
+    .await;
+    assert!(
+        gate >= std::time::Duration::from_millis(75),
+        "gate releases must preserve the scheduler deadline (0.2 beats at 120bpm)"
+    );
     let observed = observed.lock().unwrap();
     assert_eq!(observed.opens, vec![(MidiDeviceId::new(1), "Synth".into())]);
     assert!(observed.writes.iter().all(|(name, _)| name == "Synth"));
-    assert_eq!(
-        observed.writes,
-        vec![
-            ("Synth".into(), Write::Midi1(vec![0x92, 60, 88])),
-            ("Synth".into(), Write::Midi1(vec![0x82, 60, 0]))
-        ]
-    );
-    assert!(
-        observed.write_times[1].duration_since(observed.write_times[0])
-            >= std::time::Duration::from_millis(75),
-        "gate releases must preserve the scheduler deadline (0.2 beats at 120bpm)"
-    );
 }
 
 #[tokio::test]
@@ -1978,8 +2027,14 @@ async fn device_default_note_names_and_numbers_preserve_channel_velocity_gate_an
         wait_for_output(&observed, "Synth", &[0x8F, note, 0]).await;
         let started_at = observed.lock().unwrap().writes.len();
         drive_scheduled_pattern(&mut runtime, 3.5).await;
-        tick_until_output_after(&mut runtime, &observed, started_at, "Synth", &[0x8F, note, 0])
-            .await;
+        tick_until_output_after(
+            &mut runtime,
+            &observed,
+            started_at,
+            "Synth",
+            &[0x8F, note, 0],
+        )
+        .await;
         let observed = observed.lock().unwrap();
         let after_start: Vec<(usize, &Write)> = observed.writes[started_at..]
             .iter()
@@ -1991,7 +2046,10 @@ async fn device_default_note_names_and_numbers_preserve_channel_velocity_gate_an
             .filter(|(_, write)| !matches!(write, Write::Midi1(bytes) if bytes[0] == 0xBF))
             .collect();
         assert_eq!(
-            notes.iter().map(|(_, write)| (*write).clone()).collect::<Vec<_>>(),
+            notes
+                .iter()
+                .map(|(_, write)| (*write).clone())
+                .collect::<Vec<_>>(),
             vec![
                 Write::Midi1(vec![0x9F, note, 63]),
                 Write::Midi1(vec![0x8F, note, 0]),
@@ -2424,19 +2482,33 @@ async fn scheduled_public_step_tokens_multiply_voice_gain_before_midi_conversion
         drive_scheduled_pattern(&mut runtime, 0.0).await;
         wait_for_output(&observed, "Synth", &[0x91, 67, velocity]).await;
         wait_for_output(&observed, "Synth", &[0x81, 67, 0]).await;
-        let observed = observed.lock().unwrap();
-        assert_eq!(observed.opens, vec![(MidiDeviceId::new(0), "Synth".into())]);
-        assert_eq!(
-            observed.writes,
-            vec![
-                ("Synth".into(), Write::Midi1(vec![0x91, 67, velocity])),
-                ("Synth".into(), Write::Midi1(vec![0x81, 67, 0])),
-            ],
-            "step {token}, voice setter {gain}"
-        );
+        {
+            let observed = observed.lock().unwrap();
+            assert_eq!(observed.opens, vec![(MidiDeviceId::new(0), "Synth".into())]);
+            assert_eq!(
+                observed.writes,
+                vec![
+                    ("Synth".into(), Write::Midi1(vec![0x91, 67, velocity])),
+                    ("Synth".into(), Write::Midi1(vec![0x81, 67, 0])),
+                ],
+                "step {token}, voice setter {gain}"
+            );
+        }
+        let gate = running_transport_gate(
+            &mut runtime,
+            &observed,
+            "Synth",
+            &[0x91, 67, velocity],
+            &[0x81, 67, 0],
+        )
+        .await;
         assert!(
-            observed.write_times[1].duration_since(observed.write_times[0])
-                >= std::time::Duration::from_millis(80)
+            gate >= std::time::Duration::from_millis(80),
+            "step {token}, voice setter {gain}: the note-off must keep its 0.2-beat deadline"
+        );
+        assert_eq!(
+            observed.lock().unwrap().opens,
+            vec![(MidiDeviceId::new(0), "Synth".into())]
         );
     }
 }
