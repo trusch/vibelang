@@ -237,8 +237,30 @@ async fn playground_contract(case: &str) {
         let error = process_barrier(runtime.as_mut().unwrap())
             .await
             .unwrap_err();
+        // The runtime no longer fences (RuntimeFenced is never produced); the
+        // barrier reports the real failures: the reload's backend-sync phase
+        // failure plus the rejected backend barrier itself.
+        let vibelang_core::Error::OperationsFailed { failures } = &error else {
+            panic!("barrier must report the observed operation failures: {error}");
+        };
+        assert_eq!(failures.len(), 2, "{error}");
         assert!(
-            matches!(error, vibelang_core::Error::RuntimeFenced(_)),
+            failures.iter().any(|failure| matches!(
+                failure,
+                vibelang_core::Error::ReloadFailed {
+                    phase: "backend sync",
+                    live_graph_may_have_changed: true,
+                    ..
+                }
+            )),
+            "{error}"
+        );
+        assert!(
+            failures.iter().any(|failure| matches!(
+                failure,
+                vibelang_core::Error::Backend(message)
+                    if message.contains("native application barrier rejected")
+            )),
             "{error}"
         );
         let terminal = delivery
