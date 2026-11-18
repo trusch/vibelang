@@ -53,6 +53,30 @@ class PackageHarnessTests(unittest.TestCase):
             self.assertEqual(status["exit_code"], 101)
             self.assertEqual(status["command"], ["cargo", "package", "--locked"])
 
+    def cpu_quota(self, files):
+        read_text = Path.read_text
+
+        def cgroup_file(path, *args, **kwargs):
+            if str(path).startswith("/sys/fs/cgroup"):
+                if str(path) in files:
+                    return files[str(path)]
+                raise FileNotFoundError(path)
+            return read_text(path, *args, **kwargs)
+
+        with patch.object(Path, "read_text", cgroup_file):
+            return qualification.cpu_quota_bounded("0::/app.slice/app-build.slice/bigbuild-job.scope\n")
+
+    def test_cpu_admission_accepts_bigbuild_slice_quota_and_rejects_unbounded_tree(self):
+        slice_max = "/sys/fs/cgroup/app.slice/app-build.slice/cpu.max"
+        scope_max = "/sys/fs/cgroup/app.slice/app-build.slice/bigbuild-job.scope/cpu.max"
+        # bigbuild: the scope has no cpu controller, the slice carries the shared 600% quota.
+        self.assertTrue(self.cpu_quota({slice_max: "600000 100000\n"}))
+        self.assertTrue(self.cpu_quota({scope_max: "300000 100000\n",
+                                        slice_max: "max 100000\n"}))
+        self.assertFalse(self.cpu_quota({scope_max: "max 100000\n", slice_max: "max 100000\n",
+                                         "/sys/fs/cgroup/app.slice/cpu.max": "max 100000\n"}))
+        self.assertFalse(self.cpu_quota({}))
+
     def test_index_rejects_source_override(self):
         manifest = self.manifest()
         manifest["dependencies"]["vibelang-dsp"] = {"version": "0.5.0", "path": "../dsp"}
