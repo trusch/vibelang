@@ -167,7 +167,12 @@ impl RuntimeTrace {
             directory.is_absolute(),
             "verifier trace directory must be absolute"
         );
-        let metadata = std::fs::symlink_metadata(&directory).unwrap();
+        let metadata = std::fs::symlink_metadata(&directory).unwrap_or_else(|error| {
+            panic!(
+                "precondition: the verifier must create VIBELANG_MORPHAGENE_TRACE_DIR {} before the run: {error}",
+                directory.display()
+            )
+        });
         assert!(
             metadata.is_dir() && !metadata.file_type().is_symlink(),
             "verifier owns a real trace directory"
