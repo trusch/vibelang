@@ -19,10 +19,12 @@ use retirement_extension_backend::{ExtensionBackend, Operation};
 use runtime_backend::Call;
 use tokio::sync::{oneshot, Notify};
 use vibelang_core::compat::Instant;
-use vibelang_core::handlers::{RoutesHandler, SamplesHandler, SfzHandler, VoicesHandler};
+use vibelang_core::handlers::{
+    GroupsHandler, RoutesHandler, SamplesHandler, SfzHandler, VoicesHandler,
+};
 use vibelang_core::message::SfzMessage;
 use vibelang_core::reload::ScriptState;
-use vibelang_core::traits::{BufferAllocator, Samples, Voices};
+use vibelang_core::traits::{BufferAllocator, Groups, Samples, Voices};
 use vibelang_core::types::SfzId;
 use vibelang_core::{
     BufferId, BufferRetirementOwner, BufferRetirementPhase, BusId, Error, NodeId, ParamMap,
@@ -204,7 +206,7 @@ async fn schema_setup(label: &str) -> SchemaSetup {
             r#"
         allocate_buffer("schema_history", 16, 1);
         let oscillator = voice("oscillator").synth("{source_definition}").run();
-        let mixer = voice("mixer").synth("{definition}").polyphony(8).run();
+        let mixer = voice("mixer").synth("{definition}").poly(8).run();
         mixer.input("sidechain").from(oscillator, "signal");
         mixer.input("body").from(oscillator, "signal");
         mixer.input("return").from(oscillator, "signal");
@@ -362,7 +364,7 @@ async fn schema_case(deferred: bool) {
                 r#"
             allocate_buffer("schema_history", 16, 1);
             voice("oscillator").synth("{}").run();
-            voice("mixer").synth("{}").polyphony(8).run();
+            voice("mixer").synth("{}").poly(8).run();
             sample("verdict_marker", "extension-schema-marker.wav");
         "#,
                 s.source_definition, s.definition
@@ -793,6 +795,25 @@ async fn healthy_buffers(samples: bool) {
     assert!(s.ledger.alloc().is_none());
     let (voice, config) = new_script.voices.iter().next().unwrap();
     let voice = *voice;
+    // Mirror reload phase_create_groups: the voice's authoring group (the
+    // empty root for a top-level voice) exists before the voice is created.
+    if !s
+        .runtime
+        .state()
+        .read()
+        .await
+        .groups
+        .contains_key(&config.group)
+    {
+        let group = new_script
+            .groups
+            .get(&config.group)
+            .expect("script state materializes the voice's authoring group");
+        GroupsHandler::new(s.runtime.backend().clone(), s.runtime.state().clone())
+            .create(config.group, &group.name, group.parent)
+            .await
+            .unwrap();
+    }
     let voices = VoicesHandler::new(s.runtime.backend().clone(), s.runtime.state().clone());
     voices.create(voice, config.clone()).await.unwrap();
     let onset = Instant::now() + Duration::from_secs(4);
