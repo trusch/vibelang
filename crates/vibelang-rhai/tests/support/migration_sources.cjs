@@ -5,8 +5,23 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 
+// @babel/parser is pinned by landing-page/package-lock.json (vite toolchain);
+// resolve it from that install only, never from whatever happens to be on the
+// caller's module path, and fail with the setup step when it is absent.
+function babelParser(root) {
+  const base = path.join(root, 'landing-page');
+  let resolved;
+  try {
+    resolved = require.resolve('@babel/parser', { paths: [base] });
+  } catch (error) {
+    throw new Error(`precondition: @babel/parser must be installed under ${base}/node_modules ` +
+      '(run `npm ci` in landing-page, or symlink an existing landing-page/node_modules into this checkout)');
+  }
+  return require(resolved);
+}
+
 function web(root) {
-  const parser = require('@babel/parser');
+  const parser = babelParser(root);
   const result = [];
   for (const [file, variable, field] of [
     ['CodeDemo.jsx', 'demos', 'code'], ['Playground.jsx', 'TEMPLATES', 'script']
@@ -157,7 +172,13 @@ function inventory(root) {
   }
   assert.ok(read('emacs/vibelang-lsp.el').includes("'(\"vibe\" \"lsp\")"));
   const api = JSON.parse(read('vscode-extension/src/data/rhai-api.json'));
-  for (const signature of ['set_quantization(beats: float | int)', 'note(name: string) -> int', 'chord(name: string, octave?: int) -> Array', 'scale(root: string, scale_type: string, octave?: int) -> Array']) {
+  // Generated from the registered engine by xtask public_artifacts (cd2dba7b):
+  // one entry per Rhai overload, positional `_` names, Rust-derived types.
+  for (const signature of [
+    'set_quantization(_: f64)', 'set_quantization(_: i64)', 'note(_: string) -> i64',
+    'chord(_: string) -> array<Dynamic>', 'chord(_: string, _: i64) -> array<Dynamic>',
+    'scale(_: string, _: string) -> array<Dynamic>', 'scale(_: string, _: string, _: i64) -> array<Dynamic>',
+  ]) {
     assert.ok(api.some(x => x.signature === signature), signature);
   }
   const catalogue = JSON.parse(read('vscode-extension/src/data/stdlib.json'));

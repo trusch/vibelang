@@ -41,7 +41,7 @@ pub fn extracted(mode: &str) -> Vec<(String, String)> {
         .arg(mode)
         .arg(root())
         .output()
-        .expect("Node and existing @babel/parser required; set NODE_PATH as in handoff");
+        .expect("precondition: `node` on PATH (the extractor also needs landing-page/node_modules from `npm ci`)");
     assert!(
         output.status.success(),
         "source extractor {mode}: {}",
