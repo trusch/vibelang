@@ -2509,56 +2509,241 @@ mod tests {
 
     // ==================== Per-Note Parameter Tests ====================
 
-    #[test]
-    fn test_parse_note_params_empty() {
-        let mut chars = "".chars().peekable();
-        let params = parse_note_params(&mut chars);
-        assert!(params.velocity.is_none());
-        assert!(params.gate.is_none());
-        assert!(params.params.is_empty());
+    /// Expectation for an optional parsed field (velocity / gate).
+    #[derive(Clone, Copy)]
+    enum Field {
+        /// Not asserted by this case.
+        Unchecked,
+        /// Must be `None`.
+        Absent,
+        /// Must be `Some(_)`.
+        Present,
+        /// Must be `Some(v)` with `|v - x| < 0.001`.
+        Approx(f64),
+        /// Must be `Some(v)` with `v <= x`.
+        AtMost(f64),
+    }
+
+    struct NoteParamsCase {
+        name: &'static str,
+        input: &'static str,
+        velocity: Field,
+        gate: Field,
+        /// Exact number of extra params, if asserted.
+        params_len: Option<usize>,
+        /// Extra params that must be present with `|v - x| < 0.001`.
+        params: &'static [(&'static str, f32)],
+        /// Expected next char of the iterator after parsing, if asserted.
+        next_char: Option<Option<char>>,
+    }
+
+    const NOTE_PARAMS_BASE: NoteParamsCase = NoteParamsCase {
+        name: "",
+        input: "",
+        velocity: Field::Unchecked,
+        gate: Field::Unchecked,
+        params_len: None,
+        params: &[],
+        next_char: None,
+    };
+
+    fn check_field(case: &str, field: &str, actual: Option<f64>, expected: Field) {
+        match expected {
+            Field::Unchecked => {}
+            Field::Absent => assert!(
+                actual.is_none(),
+                "[{case}] {field} should be None, got {actual:?}"
+            ),
+            Field::Present => assert!(actual.is_some(), "[{case}] {field} should be Some"),
+            Field::Approx(x) => {
+                let v = actual.unwrap_or_else(|| panic!("[{case}] {field} should be Some({x})"));
+                assert!(
+                    (v - x).abs() < 0.001,
+                    "[{case}] {field} = {v}, expected {x}"
+                );
+            }
+            Field::AtMost(x) => {
+                let v = actual.unwrap_or_else(|| panic!("[{case}] {field} should be Some(<= {x})"));
+                assert!(
+                    v <= x,
+                    "[{case}] {field} = {v}, should be clamped to <= {x}"
+                );
+            }
+        }
     }
 
     #[test]
-    fn test_parse_note_params_velocity_midi() {
-        let mut chars = "[velocity=100]".chars().peekable();
-        let params = parse_note_params(&mut chars);
-        assert!(params.velocity.is_some());
-        // 100/127 ≈ 0.787
-        let vel = params.velocity.unwrap();
-        assert!((vel - 100.0 / 127.0).abs() < 0.001);
-    }
+    fn test_parse_note_params_table() {
+        use Field::*;
+        let cases = [
+            NoteParamsCase {
+                name: "empty",
+                input: "",
+                velocity: Absent,
+                gate: Absent,
+                params_len: Some(0),
+                ..NOTE_PARAMS_BASE
+            },
+            // 100/127 ≈ 0.787
+            NoteParamsCase {
+                name: "velocity_midi",
+                input: "[velocity=100]",
+                velocity: Approx(100.0 / 127.0),
+                ..NOTE_PARAMS_BASE
+            },
+            NoteParamsCase {
+                name: "velocity_normalized",
+                input: "[vel=0.5]",
+                velocity: Approx(0.5),
+                ..NOTE_PARAMS_BASE
+            },
+            NoteParamsCase {
+                name: "multiple",
+                input: "[vel=100,cutoff=2000,pan=-0.5]",
+                velocity: Present,
+                params: &[("cutoff", 2000.0), ("pan", -0.5)],
+                ..NOTE_PARAMS_BASE
+            },
+            NoteParamsCase {
+                name: "gate",
+                input: "[gate=0.8]",
+                gate: Approx(0.8),
+                ..NOTE_PARAMS_BASE
+            },
+            NoteParamsCase {
+                name: "with_spaces",
+                input: "[vel=80, cutoff=1500]",
+                velocity: Present,
+                params: &[("cutoff", 1500.0)],
+                ..NOTE_PARAMS_BASE
+            },
+            NoteParamsCase {
+                name: "empty_brackets",
+                input: "[]",
+                velocity: Absent,
+                gate: Absent,
+                params_len: Some(0),
+                ..NOTE_PARAMS_BASE
+            },
+            // Unterminated bracket should not crash; it still parses what it can.
+            NoteParamsCase {
+                name: "unterminated_bracket",
+                input: "[vel=80",
+                velocity: Present,
+                ..NOTE_PARAMS_BASE
+            },
+            // No bracket means no params and the iterator is not consumed.
+            NoteParamsCase {
+                name: "no_bracket",
+                input: " C4",
+                velocity: Absent,
+                params_len: Some(0),
+                next_char: Some(Some(' ')),
+                ..NOTE_PARAMS_BASE
+            },
+            // Malformed: key without =value is ignored gracefully.
+            NoteParamsCase {
+                name: "malformed_no_equals",
+                input: "[cutoff]",
+                params_len: Some(0),
+                ..NOTE_PARAMS_BASE
+            },
+            // Velocity above 127 is clamped to 1.0.
+            NoteParamsCase {
+                name: "velocity_clamped_above",
+                input: "[vel=200]",
+                velocity: AtMost(1.0),
+                ..NOTE_PARAMS_BASE
+            },
+            NoteParamsCase {
+                name: "velocity_zero",
+                input: "[vel=0]",
+                velocity: Approx(0.0),
+                ..NOTE_PARAMS_BASE
+            },
+            NoteParamsCase {
+                name: "negative_value",
+                input: "[pan=-1.0]",
+                params: &[("pan", -1.0)],
+                ..NOTE_PARAMS_BASE
+            },
+            // Velocity key is case-insensitive.
+            NoteParamsCase {
+                name: "case_insensitive_keys",
+                input: "[Velocity=100]",
+                velocity: Present,
+                ..NOTE_PARAMS_BASE
+            },
+            NoteParamsCase {
+                name: "vel_alias",
+                input: "[vel=0.7]",
+                velocity: Approx(0.7),
+                ..NOTE_PARAMS_BASE
+            },
+            // Gate of 0 is clamped to 0 (not negative).
+            NoteParamsCase {
+                name: "gate_zero",
+                input: "[gate=0]",
+                gate: Approx(0.0),
+                ..NOTE_PARAMS_BASE
+            },
+            NoteParamsCase {
+                name: "integer_param",
+                input: "[cutoff=800]",
+                params: &[("cutoff", 800.0)],
+                ..NOTE_PARAMS_BASE
+            },
+            NoteParamsCase {
+                name: "many_params",
+                input: "[vel=80,cutoff=2000,resonance=0.9,pan=-0.3,attack=0.01,release=0.5]",
+                velocity: Present,
+                params_len: Some(5), // cutoff, resonance, pan, attack, release
+                params: &[
+                    ("cutoff", 2000.0),
+                    ("resonance", 0.9),
+                    ("pan", -0.3),
+                    ("attack", 0.01),
+                    ("release", 0.5),
+                ],
+                ..NOTE_PARAMS_BASE
+            },
+            NoteParamsCase {
+                name: "spaces_around_values",
+                input: "[vel=80, cutoff=2000, pan=-0.5]",
+                velocity: Present,
+                params_len: Some(2),
+                ..NOTE_PARAMS_BASE
+            },
+        ];
 
-    #[test]
-    fn test_parse_note_params_velocity_normalized() {
-        let mut chars = "[vel=0.5]".chars().peekable();
-        let params = parse_note_params(&mut chars);
-        assert!(params.velocity.is_some());
-        assert!((params.velocity.unwrap() - 0.5).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_parse_note_params_multiple() {
-        let mut chars = "[vel=100,cutoff=2000,pan=-0.5]".chars().peekable();
-        let params = parse_note_params(&mut chars);
-        assert!(params.velocity.is_some());
-        assert!((params.params["cutoff"] - 2000.0).abs() < 0.001);
-        assert!((params.params["pan"] - (-0.5)).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_parse_note_params_gate() {
-        let mut chars = "[gate=0.8]".chars().peekable();
-        let params = parse_note_params(&mut chars);
-        assert!(params.gate.is_some());
-        assert!((params.gate.unwrap() - 0.8).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_parse_note_params_with_spaces() {
-        let mut chars = "[vel=80, cutoff=1500]".chars().peekable();
-        let params = parse_note_params(&mut chars);
-        assert!(params.velocity.is_some());
-        assert!((params.params["cutoff"] - 1500.0).abs() < 0.001);
+        for case in &cases {
+            let name = case.name;
+            let mut chars = case.input.chars().peekable();
+            let parsed = parse_note_params(&mut chars);
+            check_field(name, "velocity", parsed.velocity, case.velocity);
+            check_field(name, "gate", parsed.gate, case.gate);
+            if let Some(len) = case.params_len {
+                assert_eq!(
+                    parsed.params.len(),
+                    len,
+                    "[{name}] params = {:?}",
+                    parsed.params
+                );
+            }
+            for &(key, expected) in case.params {
+                let v = *parsed
+                    .params
+                    .get(key)
+                    .unwrap_or_else(|| panic!("[{name}] missing param {key}: {:?}", parsed.params));
+                assert!(
+                    (v - expected).abs() < 0.001,
+                    "[{name}] {key} = {v}, expected {expected}"
+                );
+            }
+            if let Some(next) = case.next_char {
+                assert_eq!(chars.next(), next, "[{name}] iterator position after parse");
+            }
+        }
     }
 
     #[test]
@@ -2721,128 +2906,6 @@ mod tests {
     }
 
     // ==================== Parser Edge Cases ====================
-
-    #[test]
-    fn test_parse_note_params_empty_brackets() {
-        let mut chars = "[]".chars().peekable();
-        let params = parse_note_params(&mut chars);
-        assert!(params.velocity.is_none());
-        assert!(params.gate.is_none());
-        assert!(params.params.is_empty());
-    }
-
-    #[test]
-    fn test_parse_note_params_unterminated_bracket() {
-        // Unterminated bracket should not crash, just stop parsing
-        let mut chars = "[vel=80".chars().peekable();
-        let params = parse_note_params(&mut chars);
-        // Should still parse what it can
-        assert!(params.velocity.is_some());
-    }
-
-    #[test]
-    fn test_parse_note_params_no_bracket() {
-        // No bracket means no params
-        let mut chars = " C4".chars().peekable();
-        let params = parse_note_params(&mut chars);
-        assert!(params.velocity.is_none());
-        assert!(params.params.is_empty());
-        // The iterator should not consume any chars
-        assert_eq!(chars.next(), Some(' '));
-    }
-
-    #[test]
-    fn test_parse_note_params_malformed_no_equals() {
-        // Malformed: key without =value
-        let mut chars = "[cutoff]".chars().peekable();
-        let params = parse_note_params(&mut chars);
-        // Should gracefully handle malformed params
-        assert!(params.params.is_empty());
-    }
-
-    #[test]
-    fn test_parse_note_params_velocity_clamped_above() {
-        // Velocity above 127 should be clamped to 1.0
-        let mut chars = "[vel=200]".chars().peekable();
-        let params = parse_note_params(&mut chars);
-        assert!(params.velocity.is_some());
-        assert!(
-            params.velocity.unwrap() <= 1.0,
-            "Velocity should be clamped to 1.0"
-        );
-    }
-
-    #[test]
-    fn test_parse_note_params_velocity_zero() {
-        let mut chars = "[vel=0]".chars().peekable();
-        let params = parse_note_params(&mut chars);
-        assert!(params.velocity.is_some());
-        assert!((params.velocity.unwrap() - 0.0).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_parse_note_params_negative_value() {
-        let mut chars = "[pan=-1.0]".chars().peekable();
-        let params = parse_note_params(&mut chars);
-        assert!((params.params["pan"] - (-1.0)).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_parse_note_params_case_insensitive_keys() {
-        let mut chars = "[Velocity=100]".chars().peekable();
-        let params = parse_note_params(&mut chars);
-        assert!(
-            params.velocity.is_some(),
-            "Velocity key should be case-insensitive"
-        );
-    }
-
-    #[test]
-    fn test_parse_note_params_vel_alias() {
-        let mut chars = "[vel=0.7]".chars().peekable();
-        let params = parse_note_params(&mut chars);
-        assert!(params.velocity.is_some());
-        assert!((params.velocity.unwrap() - 0.7).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_parse_note_params_gate_zero() {
-        // Gate of 0 should be clamped to 0 (not negative)
-        let mut chars = "[gate=0]".chars().peekable();
-        let params = parse_note_params(&mut chars);
-        assert!(params.gate.is_some());
-        assert!((params.gate.unwrap() - 0.0).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_parse_note_params_integer_param() {
-        let mut chars = "[cutoff=800]".chars().peekable();
-        let params = parse_note_params(&mut chars);
-        assert!((params.params["cutoff"] - 800.0).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_parse_note_params_many_params() {
-        let mut chars = "[vel=80,cutoff=2000,resonance=0.9,pan=-0.3,attack=0.01,release=0.5]"
-            .chars()
-            .peekable();
-        let params = parse_note_params(&mut chars);
-        assert!(params.velocity.is_some());
-        assert_eq!(params.params.len(), 5); // cutoff, resonance, pan, attack, release
-        assert!((params.params["cutoff"] - 2000.0).abs() < 0.001);
-        assert!((params.params["resonance"] - 0.9).abs() < 0.001);
-        assert!((params.params["pan"] - (-0.3)).abs() < 0.001);
-        assert!((params.params["attack"] - 0.01).abs() < 0.001);
-        assert!((params.params["release"] - 0.5).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_parse_note_params_spaces_around_values() {
-        let mut chars = "[vel=80, cutoff=2000, pan=-0.5]".chars().peekable();
-        let params = parse_note_params(&mut chars);
-        assert!(params.velocity.is_some());
-        assert_eq!(params.params.len(), 2);
-    }
 
     #[test]
     fn test_tokenize_note_without_params_has_no_params() {

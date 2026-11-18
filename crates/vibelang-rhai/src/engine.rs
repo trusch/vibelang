@@ -3463,109 +3463,45 @@ keyboard_route(mpk).channel(2).to(lead);
 
     // ==================== Phase 1 Tests: Voice Mute/Solo ====================
 
+    /// Voice mute/solo builder matrix: `(row, chain, muted, soloed)`.
+    /// `None` means the flag is not asserted by that row.
     #[test]
-    fn test_voice_mute() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
+    fn test_voice_mute_solo_table() {
+        let cases: &[(&str, &str, Option<bool>, Option<bool>)] = &[
+            ("mute", ".mute()", Some(true), Some(false)),
+            ("unmute", ".mute().unmute()", Some(false), None),
+            ("solo", ".solo()", Some(false), Some(true)),
+            ("unsolo", ".solo().unsolo()", None, Some(false)),
+            // Mute, then solo, then unmute - should be soloed but not muted
+            (
+                "mute_solo_chain",
+                ".mute().solo().unmute()",
+                Some(false),
+                Some(true),
+            ),
+        ];
+        for &(row, chain, muted, soloed) in cases {
+            let mut engine = ScriptEngine::new();
+            let script = format!(
                 r#"
             set_tempo(120);
-            define_group("Test", || {
-                let v = voice("test_voice").synth("test_synth").mute();
-            });
-        "#,
-            )
-            .unwrap();
-
-        let voice_id = state.voices.keys().next().unwrap();
-        let voice_config = state.voices.get(voice_id).unwrap();
-        assert!(voice_config.muted, "Voice should be muted");
-        assert!(!voice_config.soloed, "Voice should not be soloed");
-    }
-
-    #[test]
-    fn test_voice_unmute() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
-                r#"
-            set_tempo(120);
-            define_group("Test", || {
-                let v = voice("test_voice").synth("test_synth").mute().unmute();
-            });
-        "#,
-            )
-            .unwrap();
-
-        let voice_id = state.voices.keys().next().unwrap();
-        let voice_config = state.voices.get(voice_id).unwrap();
-        assert!(
-            !voice_config.muted,
-            "Voice should not be muted after unmute"
-        );
-    }
-
-    #[test]
-    fn test_voice_solo() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
-                r#"
-            set_tempo(120);
-            define_group("Test", || {
-                let v = voice("test_voice").synth("test_synth").solo();
-            });
-        "#,
-            )
-            .unwrap();
-
-        let voice_id = state.voices.keys().next().unwrap();
-        let voice_config = state.voices.get(voice_id).unwrap();
-        assert!(voice_config.soloed, "Voice should be soloed");
-        assert!(!voice_config.muted, "Voice should not be muted");
-    }
-
-    #[test]
-    fn test_voice_unsolo() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
-                r#"
-            set_tempo(120);
-            define_group("Test", || {
-                let v = voice("test_voice").synth("test_synth").solo().unsolo();
-            });
-        "#,
-            )
-            .unwrap();
-
-        let voice_id = state.voices.keys().next().unwrap();
-        let voice_config = state.voices.get(voice_id).unwrap();
-        assert!(
-            !voice_config.soloed,
-            "Voice should not be soloed after unsolo"
-        );
-    }
-
-    #[test]
-    fn test_voice_mute_solo_chain() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
-                r#"
-            set_tempo(120);
-            define_group("Test", || {
-                // Mute, then solo, then unmute - should be soloed but not muted
-                let v = voice("test_voice").synth("test_synth").mute().solo().unmute();
-            });
-        "#,
-            )
-            .unwrap();
-
-        let voice_id = state.voices.keys().next().unwrap();
-        let voice_config = state.voices.get(voice_id).unwrap();
-        assert!(!voice_config.muted, "Voice should not be muted");
-        assert!(voice_config.soloed, "Voice should be soloed");
+            define_group("Test", || {{
+                let v = voice("test_voice").synth("test_synth"){chain};
+            }});
+        "#
+            );
+            let state = engine
+                .execute(&script)
+                .unwrap_or_else(|e| panic!("[{row}] script failed: {e}"));
+            let voice_id = state.voices.keys().next().unwrap();
+            let voice_config = state.voices.get(voice_id).unwrap();
+            if let Some(m) = muted {
+                assert_eq!(voice_config.muted, m, "[{row}] voice muted");
+            }
+            if let Some(s) = soloed {
+                assert_eq!(voice_config.soloed, s, "[{row}] voice soloed");
+            }
+        }
     }
 
     #[test]
@@ -3607,106 +3543,49 @@ keyboard_route(mpk).channel(2).to(lead);
 
     // ==================== Phase 1 Tests: Group Mute/Solo ====================
 
+    /// Group mute/solo matrix: `(row, group name, chain, muted, soloed)`.
+    /// `None` means the flag is not asserted by that row.
     #[test]
-    fn test_group_mute() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
+    fn test_group_mute_solo_table() {
+        let cases: &[(&str, &str, &str, Option<bool>, Option<bool>)] = &[
+            ("mute", "MutedGroup", ".mute()", Some(true), Some(false)),
+            ("unmute", "TestGroup", ".mute().unmute()", Some(false), None),
+            ("solo", "SoloGroup", ".solo(true)", Some(false), Some(true)),
+            (
+                "solo_false",
+                "TestGroup",
+                ".solo(true).solo(false)",
+                None,
+                Some(false),
+            ),
+        ];
+        for &(row, name, chain, muted, soloed) in cases {
+            let mut engine = ScriptEngine::new();
+            let script = format!(
                 r#"
             set_tempo(120);
-            define_group("MutedGroup", || {
+            define_group("{name}", || {{
                 let v = voice("test_voice").synth("test_synth");
-            });
-            group("MutedGroup").mute();
-        "#,
-            )
-            .unwrap();
-
-        // Find the group (not the main group)
-        let group = state
-            .groups
-            .values()
-            .find(|g| g.name == "MutedGroup")
-            .expect("Should find MutedGroup");
-
-        assert!(group.muted, "Group should be muted");
-        assert!(!group.soloed, "Group should not be soloed");
-    }
-
-    #[test]
-    fn test_group_unmute() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
-                r#"
-            set_tempo(120);
-            define_group("TestGroup", || {
-                let v = voice("test_voice").synth("test_synth");
-            });
-            group("TestGroup").mute().unmute();
-        "#,
-            )
-            .unwrap();
-
-        let group = state
-            .groups
-            .values()
-            .find(|g| g.name == "TestGroup")
-            .expect("Should find TestGroup");
-
-        assert!(!group.muted, "Group should not be muted after unmute");
-    }
-
-    #[test]
-    fn test_group_solo() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
-                r#"
-            set_tempo(120);
-            define_group("SoloGroup", || {
-                let v = voice("test_voice").synth("test_synth");
-            });
-            group("SoloGroup").solo(true);
-        "#,
-            )
-            .unwrap();
-
-        let group = state
-            .groups
-            .values()
-            .find(|g| g.name == "SoloGroup")
-            .expect("Should find SoloGroup");
-
-        assert!(group.soloed, "Group should be soloed");
-        assert!(!group.muted, "Group should not be muted");
-    }
-
-    #[test]
-    fn test_group_solo_false() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
-                r#"
-            set_tempo(120);
-            define_group("TestGroup", || {
-                let v = voice("test_voice").synth("test_synth");
-            });
-            group("TestGroup").solo(true).solo(false);
-        "#,
-            )
-            .unwrap();
-
-        let group = state
-            .groups
-            .values()
-            .find(|g| g.name == "TestGroup")
-            .expect("Should find TestGroup");
-
-        assert!(
-            !group.soloed,
-            "Group should not be soloed after solo(false)"
-        );
+            }});
+            group("{name}"){chain};
+        "#
+            );
+            let state = engine
+                .execute(&script)
+                .unwrap_or_else(|e| panic!("[{row}] script failed: {e}"));
+            // Find the group (not the main group)
+            let group = state
+                .groups
+                .values()
+                .find(|g| g.name == name)
+                .unwrap_or_else(|| panic!("[{row}] should find {name}"));
+            if let Some(m) = muted {
+                assert_eq!(group.muted, m, "[{row}] group muted");
+            }
+            if let Some(s) = soloed {
+                assert_eq!(group.soloed, s, "[{row}] group soloed");
+            }
+        }
     }
 
     #[test]
@@ -3764,11 +3643,22 @@ keyboard_route(mpk).channel(2).to(lead);
 
     // ==================== Phase 1 Tests: Pattern/Melody/Sequence is_playing ====================
 
+    /// start/stop/launch matrix: `(row, script, playing-set selector, expected len)`.
+    /// The launch rows keep their original `set_quantization(4.0)` preamble.
     #[test]
-    fn test_pattern_start_is_playing() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
+    fn test_playback_start_stop_launch_table() {
+        fn patterns(s: &ScriptState) -> usize {
+            s.playing_patterns.len()
+        }
+        fn melodies(s: &ScriptState) -> usize {
+            s.playing_melodies.len()
+        }
+        fn sequences(s: &ScriptState) -> usize {
+            s.playing_sequences.len()
+        }
+        let cases: &[(&str, &str, fn(&ScriptState) -> usize, usize)] = &[
+            (
+                "pattern_start_is_playing",
                 r#"
             set_tempo(120);
             define_group("Test", || {
@@ -3776,21 +3666,11 @@ keyboard_route(mpk).channel(2).to(lead);
                 let p = pattern("test_pattern").on(v).step("x...").start();
             });
         "#,
-            )
-            .unwrap();
-
-        assert_eq!(
-            state.playing_patterns.len(),
-            1,
-            "Should have 1 playing pattern"
-        );
-    }
-
-    #[test]
-    fn test_pattern_stop_not_playing() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
+                patterns,
+                1,
+            ),
+            (
+                "pattern_stop_not_playing",
                 r#"
             set_tempo(120);
             define_group("Test", || {
@@ -3800,21 +3680,11 @@ keyboard_route(mpk).channel(2).to(lead);
                 p.stop();
             });
         "#,
-            )
-            .unwrap();
-
-        assert_eq!(
-            state.playing_patterns.len(),
-            0,
-            "Should have 0 playing patterns after stop"
-        );
-    }
-
-    #[test]
-    fn test_pattern_launch() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
+                patterns,
+                0,
+            ),
+            (
+                "pattern_launch",
                 r#"
             set_tempo(120);
             set_quantization(4.0); // Quantize to 1 bar
@@ -3823,22 +3693,11 @@ keyboard_route(mpk).channel(2).to(lead);
                 let p = pattern("test_pattern").on(v).step("x...").launch();
             });
         "#,
-            )
-            .unwrap();
-
-        // launch() should start the pattern
-        assert_eq!(
-            state.playing_patterns.len(),
-            1,
-            "Should have 1 playing pattern after launch"
-        );
-    }
-
-    #[test]
-    fn test_melody_start_is_playing() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
+                patterns,
+                1,
+            ),
+            (
+                "melody_start_is_playing",
                 r#"
             set_tempo(120);
             define_group("Test", || {
@@ -3846,21 +3705,11 @@ keyboard_route(mpk).channel(2).to(lead);
                 let m = melody("test_melody").on(v).notes("C4 D4 E4 F4").start();
             });
         "#,
-            )
-            .unwrap();
-
-        assert_eq!(
-            state.playing_melodies.len(),
-            1,
-            "Should have 1 playing melody"
-        );
-    }
-
-    #[test]
-    fn test_melody_stop_not_playing() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
+                melodies,
+                1,
+            ),
+            (
+                "melody_stop_not_playing",
                 r#"
             set_tempo(120);
             define_group("Test", || {
@@ -3870,21 +3719,11 @@ keyboard_route(mpk).channel(2).to(lead);
                 m.stop();
             });
         "#,
-            )
-            .unwrap();
-
-        assert_eq!(
-            state.playing_melodies.len(),
-            0,
-            "Should have 0 playing melodies after stop"
-        );
-    }
-
-    #[test]
-    fn test_melody_launch() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
+                melodies,
+                0,
+            ),
+            (
+                "melody_launch",
                 r#"
             set_tempo(120);
             set_quantization(4.0);
@@ -3893,76 +3732,49 @@ keyboard_route(mpk).channel(2).to(lead);
                 let m = melody("test_melody").on(v).notes("C4 D4 E4 F4").launch();
             });
         "#,
-            )
-            .unwrap();
-
-        assert_eq!(
-            state.playing_melodies.len(),
-            1,
-            "Should have 1 playing melody after launch"
-        );
-    }
-
-    #[test]
-    fn test_sequence_start_is_playing() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
+                melodies,
+                1,
+            ),
+            (
+                "sequence_start_is_playing",
                 r#"
             set_tempo(120);
             let seq = sequence("test_sequence").loop_bars(4).apply();
             seq.start();
         "#,
-            )
-            .unwrap();
-
-        assert_eq!(
-            state.playing_sequences.len(),
-            1,
-            "Should have 1 playing sequence"
-        );
-    }
-
-    #[test]
-    fn test_sequence_stop_not_playing() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
+                sequences,
+                1,
+            ),
+            (
+                "sequence_stop_not_playing",
                 r#"
             set_tempo(120);
             let seq = sequence("test_sequence").loop_bars(4).apply();
             seq.start();
             seq.stop();
         "#,
-            )
-            .unwrap();
-
-        assert_eq!(
-            state.playing_sequences.len(),
-            0,
-            "Should have 0 playing sequences after stop"
-        );
-    }
-
-    #[test]
-    fn test_sequence_launch() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
+                sequences,
+                0,
+            ),
+            (
+                "sequence_launch",
                 r#"
             set_tempo(120);
             set_quantization(4.0);
             let seq = sequence("test_sequence").loop_bars(4).apply();
             seq.launch();
         "#,
-            )
-            .unwrap();
-
-        assert_eq!(
-            state.playing_sequences.len(),
-            1,
-            "Should have 1 playing sequence after launch"
-        );
+                sequences,
+                1,
+            ),
+        ];
+        for &(row, script, playing, expected) in cases {
+            let mut engine = ScriptEngine::new();
+            let state = engine
+                .execute(script)
+                .unwrap_or_else(|e| panic!("[{row}] script failed: {e}"));
+            assert_eq!(playing(&state), expected, "[{row}] playing count");
+        }
     }
 
     #[test]
@@ -4495,24 +4307,6 @@ keyboard_route(mpk).channel(2).to(lead);
     // ==================== Phase 1 Tests: Quantization ====================
 
     #[test]
-    fn test_set_quantization() {
-        let mut engine = ScriptEngine::new();
-        let state = engine
-            .execute(
-                r#"
-            set_tempo(120);
-            set_quantization(4.0); // Quantize to 1 bar (4 beats)
-        "#,
-            )
-            .unwrap();
-
-        assert!(
-            (state.quantization.unwrap() - 4.0).abs() < 0.001,
-            "Quantization should be 4.0"
-        );
-    }
-
-    #[test]
     fn test_quantization_default() {
         let mut engine = ScriptEngine::new();
         let state = engine
@@ -4605,19 +4399,30 @@ keyboard_route(mpk).channel(2).to(lead);
         let mut engine = ScriptEngine::new();
 
         // Test various quantization values
-        let test_cases = vec![
-            (0.25, "16th note"),
-            (0.5, "8th note"),
-            (1.0, "quarter note"),
-            (2.0, "half note"),
-            (4.0, "1 bar"),
-            (8.0, "2 bars"),
-            (16.0, "4 bars"),
+        // `(literal, value, description)`. Rows keep the literal text each
+        // former test sent: `{}`-formatted f64s render whole numbers as
+        // integers ("4"), which hit the `set_quantization_int` overload, so
+        // the float-literal "4.0" row (formerly `test_set_quantization`) is
+        // kept separately for the f64 overload.
+        let test_cases = [
+            ("0.25", 0.25, "16th note"),
+            ("0.5", 0.5, "8th note"),
+            ("1", 1.0, "quarter note"),
+            ("2", 2.0, "half note"),
+            ("4", 4.0, "1 bar"),
+            ("4.0", 4.0, "1 bar (float literal, fresh engine)"),
+            ("8", 8.0, "2 bars"),
+            ("16", 16.0, "4 bars"),
         ];
 
-        for (value, description) in test_cases {
-            let script = format!("set_tempo(120); set_quantization({});", value);
-            let state = engine.execute(&script).unwrap();
+        for (literal, value, description) in test_cases {
+            let script = format!("set_tempo(120); set_quantization({literal});");
+            let state = if literal == "4.0" {
+                // Former test_set_quantization ran on a fresh engine.
+                ScriptEngine::new().execute(&script).unwrap()
+            } else {
+                engine.execute(&script).unwrap()
+            };
             assert!(
                 (state.quantization.unwrap() - value).abs() < 0.001,
                 "Quantization should be {} for {}",
