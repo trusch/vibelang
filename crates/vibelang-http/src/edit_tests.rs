@@ -1161,9 +1161,18 @@ async fn production_router_correlates_one_edit_and_one_barrier_for_all_backend_v
                 ));
             }
             let state = runtime.state().read().await;
+            // A backend failure no longer fences: the follow-up recovery
+            // PATCH (loop_beats 16) is admitted and applies.
+            let pattern_beats = if backend_fails {
+                16.0
+            } else if invalid {
+                4.0
+            } else {
+                8.0
+            };
             assert_eq!(
                 state.patterns[&PatternId::new(7)].content.length,
-                Beat::from_f64(if invalid { 4.0 } else { 8.0 })
+                Beat::from_f64(pattern_beats)
             );
             assert_eq!(
                 state.melodies[&MelodyId::new(8)].content.length,
