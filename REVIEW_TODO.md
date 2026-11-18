@@ -12,9 +12,6 @@ Open items:
 - [ ] **R5-1** Unbounded inline node retirement in effects, voices, routes and
   recordings retirement ticks (groups bounded in 5c2e2574); no failing test
   demonstrates it
-- [ ] **R5-2** `vibe run` stops submitting watched reloads after a partially
-  applied reload (`crates/vibelang-cli/src/main.rs`, watch loop). The runtime
-  itself accepts later reloads; restart `vibe run` to resume watching
 - [ ] **R5-3** No published WASM build of 0.5.0; the browser playground was not
   rebuilt or tested from this version
 - [ ] **R5-4** Example rack levels were not re-measured for 0.5.0 (last sweep

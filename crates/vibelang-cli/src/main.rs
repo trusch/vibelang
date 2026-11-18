@@ -401,11 +401,13 @@ async fn submit_cli_reload_attempt(
             }
             if let Some(receipt) = latest {
                 print_receipt(&receipt);
-                anyhow::bail!(
+                let message = format!(
                     "mutation admission failed for attempt {}: {}",
-                    receipt.attempt_id,
-                    error
+                    receipt.attempt_id, error
                 );
+                // Keep the typed error in the chain: the watch loop decides
+                // from it whether the runtime is gone.
+                return Err(anyhow::Error::from(error).context(message));
             }
             return Err(error.into());
         }
@@ -415,6 +417,87 @@ async fn submit_cli_reload_attempt(
         updates,
         runtime: Some(handle.clone()),
     })
+}
+
+/// Whether a watch-mode failure means the runtime can no longer take
+/// submissions. Only a closed runtime queue qualifies; timeouts, a full queue,
+/// a dropped receipt stream and backend failures leave the runtime reachable.
+fn watch_runtime_gone(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        matches!(
+            cause.downcast_ref::<vibelang_core::Error>(),
+            Some(vibelang_core::Error::ChannelClosed)
+        )
+    })
+}
+
+/// The watch loop keeps watching after every reload outcome (Applied,
+/// Rejected, Superseded, Partial, or an attempt that never reached terminal
+/// truth). It stops only when the runtime is gone.
+fn watch_should_continue(outcome: &Result<MutationReceipt>) -> bool {
+    match outcome {
+        Ok(_) => true,
+        Err(error) => !watch_runtime_gone(error),
+    }
+}
+
+/// One log line for a finished watch reload.
+fn watch_outcome_report(outcome: &Result<MutationReceipt>) -> String {
+    let receipt = match outcome {
+        Ok(receipt) => receipt,
+        Err(error) if watch_runtime_gone(error) => {
+            return format!("Watch stopped: the runtime is gone: {error:#}");
+        }
+        Err(error) => {
+            return format!(
+                "Reload did not reach a terminal result: {error:#}; the runtime keeps running; continuing to watch, save again to retry"
+            );
+        }
+    };
+    match &receipt.state {
+        ReceiptState::Terminal(TerminalOutcome::Applied(_)) => format!(
+            "Reload applied at revision {}",
+            receipt
+                .revision
+                .map_or_else(|| "none".into(), |revision| revision.to_string())
+        ),
+        ReceiptState::Terminal(TerminalOutcome::Partial(partial)) => {
+            let failed: Vec<String> = partial
+                .components
+                .iter()
+                .filter(|component| !matches!(
+                        component.state,
+                        vibelang_core::mutation::ComponentState::Applied
+                    ))
+                .map(|component| {
+                    format!(
+                        "{} ({} {:?})",
+                        component.path, component.action, component.state
+                    )
+                })
+                .collect();
+            format!(
+                "Reload attempt {} is Partial [{}] in phase {:?}; failed components: {}; the runtime keeps running; continuing to watch, fix the cause and save to reconcile",
+                receipt.attempt_id,
+                partial.code,
+                partial.phase,
+                if failed.is_empty() {
+                    "none reported".to_string()
+                } else {
+                    failed.join(", ")
+                }
+            )
+        }
+        ReceiptState::Terminal(TerminalOutcome::Rejected(_))
+        | ReceiptState::Terminal(TerminalOutcome::Superseded(_)) => format!(
+            "Reload attempt {} was not applied; continuing to watch for a corrected change",
+            receipt.attempt_id
+        ),
+        state => format!(
+            "Reload attempt {} returned without a terminal result ({state:?}); continuing to watch",
+            receipt.attempt_id
+        ),
+    }
 }
 
 fn cli_script_failure(error: &RhaiError) -> (FailurePhase, &'static str) {
@@ -1510,7 +1593,14 @@ async fn run_simple_mode(
                         match begin_cli_reload(&handle_clone, &file_clone, CliMode::Watch) {
                             Ok(pending) => pending,
                             Err(error) => {
-                                error!("Failed to allocate watch attempt: {error}");
+                                let outcome = Err(error);
+                                error!(
+                                    "Failed to allocate watch attempt: {}",
+                                    watch_outcome_report(&outcome)
+                                );
+                                if watch_should_continue(&outcome) {
+                                    continue;
+                                }
                                 break;
                             }
                         };
@@ -1566,43 +1656,27 @@ async fn run_simple_mode(
                             ),
                         }
                     };
-                    match tracked {
-                        Ok(tracked) => match tracked.wait_terminal().await {
-                            Ok(receipt) => match &receipt.state {
-                                ReceiptState::Terminal(TerminalOutcome::Applied(_)) => {
-                                    info!(
-                                        "Reload applied at revision {}",
-                                        receipt.revision.map_or_else(
-                                            || "none".into(),
-                                            |revision| revision.to_string()
-                                        )
-                                    );
-                                }
-                                ReceiptState::Terminal(TerminalOutcome::Partial(_)) => {
-                                    error!(
-                                        "Watch submissions stopped after Partial attempt {}; status and receipt reads remain available",
-                                        receipt.attempt_id
-                                    );
-                                    break;
-                                }
-                                ReceiptState::Terminal(TerminalOutcome::Rejected(_))
-                                | ReceiptState::Terminal(TerminalOutcome::Superseded(_)) => {
-                                    error!(
-                                        "Reload attempt {} was not applied; continuing to watch for a corrected change",
-                                        receipt.attempt_id
-                                    );
-                                }
-                                _ => unreachable!("wait_terminal returned a pending receipt"),
-                            },
-                            Err(error) => {
-                                error!("Watch submissions stopped without terminal truth: {error}");
-                                break;
-                            }
-                        },
-                        Err(error) => {
-                            error!("Watch attempt failed without a carrier: {error}");
-                            break;
-                        }
+                    // Errors are recovered and the music keeps playing: every
+                    // outcome is logged, and the watcher only stops when the
+                    // runtime itself is gone (see `watch_should_continue`).
+                    let outcome = match tracked {
+                        Ok(tracked) => tracked.wait_terminal().await,
+                        Err(error) => Err(error),
+                    };
+                    let report = watch_outcome_report(&outcome);
+                    if matches!(
+                        &outcome,
+                        Ok(MutationReceipt {
+                            state: ReceiptState::Terminal(TerminalOutcome::Applied(_)),
+                            ..
+                        })
+                    ) {
+                        info!("{report}");
+                    } else {
+                        error!("{report}");
+                    }
+                    if !watch_should_continue(&outcome) {
+                        break;
                     }
                 }
             }
@@ -2483,6 +2557,133 @@ mod receipt_tests {
         assert!(error.contains("is Partial"));
         assert!(error.contains("reload to reconcile"));
         assert!(!error.contains("continue_best_effort"));
+    }
+
+    fn watch_partial_receipt() -> MutationReceipt {
+        receipt(ReceiptState::Terminal(TerminalOutcome::Partial(Partial {
+            phase: FailurePhase::BackendBarrier,
+            code: "backend_sync_failed".into(),
+            components: vec![
+                ComponentOutcome {
+                    path: "reload/groups".into(),
+                    action: "create".into(),
+                    state: ComponentState::Applied,
+                    effective_at: None,
+                    confirmation: None,
+                    diagnostic: None,
+                },
+                ComponentOutcome {
+                    path: "reload/routes".into(),
+                    action: "reconcile".into(),
+                    state: ComponentState::Failed,
+                    effective_at: None,
+                    confirmation: None,
+                    diagnostic: None,
+                },
+            ],
+            rollback: RollbackState::Uncertain,
+            fenced: false,
+            last_confirmed_revision: Some(RevisionId::new(6).unwrap()),
+        })))
+    }
+
+    #[test]
+    fn watch_keeps_watching_after_partial_and_names_failed_components() {
+        let outcome = Ok(watch_partial_receipt());
+
+        assert!(watch_should_continue(&outcome));
+        let report = watch_outcome_report(&outcome);
+        assert!(report.contains(&outcome.as_ref().unwrap().attempt_id.to_string()));
+        assert!(report.contains("is Partial [backend_sync_failed]"));
+        assert!(report.contains("reload/routes (reconcile Failed)"));
+        assert!(!report.contains("reload/groups"));
+        assert!(report.contains("continuing to watch"));
+        assert!(!report.contains("stopped"));
+        assert!(!report.contains("fenced"));
+        assert!(!report.contains("acknowledge"));
+    }
+
+    #[test]
+    fn watch_keeps_watching_after_every_terminal_receipt() {
+        let rejected = receipt(ReceiptState::Terminal(TerminalOutcome::Rejected(
+            Rejected {
+                phase: FailurePhase::Parse,
+                code: "script_parse_failed".into(),
+                message: "unexpected token".into(),
+                rollback: RollbackState::NotNeeded,
+                preserved_revision: Some(RevisionId::new(6).unwrap()),
+            },
+        )));
+        let outcome = Ok(rejected);
+        assert!(watch_should_continue(&outcome));
+        assert!(watch_outcome_report(&outcome).contains("continuing to watch"));
+
+        let pending = Ok(receipt(ReceiptState::Accepted {
+            queue_position: Some(1),
+        }));
+        assert!(watch_should_continue(&pending));
+    }
+
+    #[test]
+    fn watch_stops_only_when_the_runtime_is_gone() {
+        let recoverable: Vec<anyhow::Error> = vec![
+            anyhow::anyhow!("timed out waiting for terminal receipt: attempt 1 remains pending"),
+            anyhow::anyhow!("receipt stream closed while attempt 1 remained pending"),
+            vibelang_core::Error::ChannelFull.into(),
+            vibelang_core::Error::SyncTimeout.into(),
+            vibelang_core::Error::AcknowledgementLost.into(),
+        ];
+        for error in recoverable {
+            let outcome: Result<MutationReceipt> = Err(error);
+            assert!(watch_should_continue(&outcome), "{outcome:?}");
+            let report = watch_outcome_report(&outcome);
+            assert!(report.contains("continuing to watch"), "{report}");
+        }
+
+        let gone: Vec<anyhow::Error> = vec![
+            vibelang_core::Error::ChannelClosed.into(),
+            anyhow::Error::from(vibelang_core::Error::ChannelClosed)
+                .context("mutation admission failed for attempt 1: message channel closed"),
+        ];
+        for error in gone {
+            let outcome: Result<MutationReceipt> = Err(error);
+            assert!(!watch_should_continue(&outcome), "{outcome:?}");
+            assert!(watch_outcome_report(&outcome).contains("the runtime is gone"));
+        }
+    }
+
+    #[tokio::test]
+    async fn watch_continues_after_a_partial_delivered_by_the_receipt_stream() {
+        let accepted = receipt(ReceiptState::Accepted {
+            queue_position: Some(1),
+        });
+        let mut partial = watch_partial_receipt();
+        partial.event_sequence = EventSequence::new(13).unwrap();
+        let (send, updates) = mpsc::unbounded_channel();
+        send.send(partial).unwrap();
+        drop(send);
+        let outcome = TrackedMutation {
+            initial_receipt: accepted.clone(),
+            updates,
+            runtime: None,
+        }
+        .wait_terminal()
+        .await;
+        assert!(watch_should_continue(&outcome));
+
+        // A receipt stream that closes before terminal truth is not proof the
+        // runtime is gone: keep watching.
+        let (send, updates) = mpsc::unbounded_channel::<MutationReceipt>();
+        drop(send);
+        let outcome = TrackedMutation {
+            initial_receipt: accepted,
+            updates,
+            runtime: None,
+        }
+        .wait_terminal()
+        .await;
+        assert!(outcome.is_err());
+        assert!(watch_should_continue(&outcome));
     }
 
     #[test]

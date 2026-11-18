@@ -306,10 +306,11 @@ A failed reload or edit does not stop the session and does not lock the runtime.
 - **Nothing has to be acknowledged.** `continue_best_effort` remains callable
   for source compatibility and does nothing.
 
-Limitation: in `vibe run`, the file watcher stops submitting reloads after a
-partially applied reload. Audio keeps playing and the HTTP API still accepts
-edits; restart `vibe run` to resume watching. A script error (rejected reload)
-does not stop the watcher: fix the script and save again.
+`vibe run` keeps watching after every reload outcome. A script error (rejected
+reload), a partially applied reload and a reload that never reports a final
+result are logged, and the next save is evaluated and submitted. For a partially
+applied reload the log names the attempt and the failed components. The watcher
+stops only when the runtime itself has shut down.
 
 
 ## Ableton Link
