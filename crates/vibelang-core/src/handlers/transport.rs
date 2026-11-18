@@ -906,16 +906,33 @@ mod tests {
             assert_eq!(state.read().await.tempo, 133.0);
         }
 
+        /// Link applies an app commit synchronously, but its io thread then
+        /// processes every commit in order and writes that commit's
+        /// start/stop state back into the app-visible client state. After a
+        /// back-to-back start + stop the io thread's pass over the start can
+        /// land after the stop and briefly show the session as playing
+        /// again (Controller::handleClientState). Wait for the explicit
+        /// state the handler committed rather than sampling once.
+        async fn wait_for_link_playing(link: &LinkSync, playing: bool) {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while link.capture(Instant::now()).is_playing != playing {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("Link session never reported is_playing == {playing}"));
+        }
+
         #[tokio::test]
         async fn start_sets_link_playing_and_stop_clears_it() {
             let (handler, link, state) = linked_handler().await;
             handler.start().await.unwrap();
-            assert!(link.capture(Instant::now()).is_playing);
+            wait_for_link_playing(&link, true).await;
             assert!(handler.is_playing().await);
             assert!(state.read().await.playing);
 
             handler.stop().await.unwrap();
-            assert!(!link.capture(Instant::now()).is_playing);
+            wait_for_link_playing(&link, false).await;
             assert!(!handler.is_playing().await);
             assert!(!state.read().await.playing);
         }
