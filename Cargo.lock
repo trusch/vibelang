@@ -3326,8 +3326,6 @@ version = "0.5.0"
 dependencies = [
  "dirs",
  "include_dir",
- "vibelang-dsp",
- "vibelang-rhai",
 ]
 
 [[package]]

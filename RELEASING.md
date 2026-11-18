@@ -140,17 +140,23 @@ not behavior qualification.
 | 1 | `vibelang-api-manifest`, `vibelang-dsp`, `vibelang-keys` | No internal normal dependencies |
 | 2 | `vibelang-sfz` | DSP |
 | 3 | `vibelang-core` | schema/catalog, DSP, SFZ |
-| 4 | **stdlib/Rhai coordinated group** | stdlib dev → DSP and Rhai; Rhai normal → schema/catalog/core/DSP; Rhai wasm32 → stdlib |
+| 4a | `vibelang-std` | No internal dependencies (normal, dev or target) |
+| 4b | `vibelang-rhai` | schema/catalog, core, DSP; dev → core, stdlib; wasm32 → stdlib |
 | 5 | `vibelang-http` | core, DSP (may follow stage 3) |
 | 6 | `vibelang-lsp` | core, Rhai, DSP, stdlib |
 | 7 | `vibelang-cli` | core, Rhai, DSP, stdlib, optional LSP/HTTP |
 | Deferred | `vibelang-wasm` | core, Rhai, DSP; source versioned, browser artifact unqualified |
 
-There is **no linear order satisfying all versioned dev and target edges** in
-stage 4. The stdlib tests need Rhai, whose wasm32 edge needs stdlib. Cargo can
-resolve target dependencies even for a native operation, and versioned dev
-requirements remain in published manifests. Keep those tests and edges.
-A native workspace's `[patch.crates-io]` does not prove registry resolution.
+Stage 4 is a linear order: stdlib first, then Rhai. Rhai's dev and wasm32
+edges both point at stdlib, and stdlib has no edge back. The stdlib synthdef
+usage-example verifier, which compiles snippets through `ScriptEngine`, lives in
+`crates/vibelang-rhai/tests/stdlib_usage_examples.rs` for this reason; do not
+add a Rhai (or other internal) dev dependency to `vibelang-std`, since a
+versioned dev edge back to Rhai recreates the cycle. Packaged stdlib tests
+therefore cover only the stdlib-local tests; the usage-example verifier runs
+in the workspace Rhai tests.
+Versioned dev requirements remain in published manifests, and Cargo can resolve
+target dependencies even for a native operation, so keep every edge versioned.
 See Cargo's [dev-cycle rules](https://doc.rust-lang.org/cargo/reference/resolver.html#dev-dependency-cycles)
 and [published dev dependencies](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#development-dependencies).
 
@@ -159,9 +165,8 @@ packaging overlay, then provision their **actual archives and checksums** in the
 controlled qualification registry before pristine tests/install. If the installed
 Cargo cannot bootstrap the unpublished graph, preserve its exact failure and
 stop. Do not remove dev dependencies, relabel an unresolved edge as optional, or
-pretend `0.5.0` is available on crates.io. A production publication plan must
-separately demonstrate how the stage-4 cycle is bootstrapped by its supported
-Cargo/registry protocol; the table alone is not publication approval.
+pretend `0.5.0` is available on crates.io. The table alone is not
+publication approval.
 
 ## Frozen native package qualification
 

@@ -15,7 +15,3 @@ include_dir = "0.7"
 
 # Cross-platform user directories
 dirs = "5.0"
-
-[dev-dependencies]
-vibelang-dsp = { path = "../vibelang-dsp", version = "0.5.0" }
-vibelang-rhai = { path = "../vibelang-rhai", version = "0.5.0" }
