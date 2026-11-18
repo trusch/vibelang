@@ -998,10 +998,8 @@ async fn cancellation_keeps_previously_collected_real_note_deadlines_params_and_
         assert_eq!(collected[1].params["color"], 63.0);
         assert_eq!(collected[1].params["shade"], 0.25);
         assert!((collected[1].params["freq"] - 523.2511).abs() < 0.01);
-        #[cfg(feature = "midi")]
+        // Time-tagged in every feature profile (96893c36).
         assert!(collected[1].at.unwrap() >= before_collection + Duration::from_millis(20));
-        #[cfg(not(feature = "midi"))]
-        assert!(collected[1].at.is_none());
         let receipt = rows(&app, view)
             .await
             .into_iter()

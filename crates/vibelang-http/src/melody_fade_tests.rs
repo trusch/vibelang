@@ -344,10 +344,9 @@ fn assert_note(synth: &Synth, detune: f32, frequency: f32) {
     assert_eq!(synth.params["amp"], 0.4);
     assert_eq!(synth.params["gate"], 1.0);
     assert!((synth.params["freq"] - frequency).abs() < 0.01);
-    #[cfg(feature = "midi")]
+    // Melody note-ons carry the scheduler timestamp in every feature profile
+    // (96893c36); an untimed note-on is a regression with or without `midi`.
     assert!(synth.at.is_some());
-    #[cfg(not(feature = "midi"))]
-    assert!(synth.at.is_none());
 }
 
 #[tokio::test]
@@ -556,7 +555,6 @@ async fn fade_never_rewrites_already_queued_lookahead_note_or_other_melody_or_pa
     let queued = runtime.backend().notes();
     assert_eq!(queued.len(), 1);
     assert_note(&queued[0], 103.0, 523.2511);
-    #[cfg(feature = "midi")]
     assert!(queued[0].at.unwrap() >= scheduled_before + Duration::from_millis(20));
     start_fade(&app, true, Some(29.0), 61.0).await;
     runtime.tick().await;

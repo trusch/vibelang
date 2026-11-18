@@ -589,10 +589,9 @@ fn note(call: &NoteCall, cutoff: f32, frequency: f32, amp: f32, edge: f32) {
     assert_eq!(call.params["gate"], 1.0);
     assert_eq!(call.action, AddAction::Head);
     assert!(call.mappings.is_empty());
-    #[cfg(feature = "midi")]
+    // Melody note-ons carry the scheduler timestamp in every feature profile
+    // (96893c36); an untimed note-on is a regression with or without `midi`.
     assert!(call.at.is_some());
-    #[cfg(not(feature = "midi"))]
-    assert!(call.at.is_none());
 }
 
 async fn persisted(runtime: &Engine, original: &MelodyContent, value: f32) {
@@ -930,13 +929,8 @@ async fn real_fifty_ms_collection_samples_applied_value_and_never_reschedules_qu
     let collected = runtime.backend().notes();
     assert_eq!(collected.len(), 1);
     note(&collected[0], 640.0, 329.6276, 0.6, 0.25);
-    #[cfg(feature = "midi")]
-    {
-        assert!(collected[0].at.unwrap() >= before + WallDuration::from_millis(38));
-        assert!(collected[0].at.unwrap() <= after + WallDuration::from_millis(42));
-    }
-    #[cfg(not(feature = "midi"))]
-    let _ = (before, after);
+    assert!(collected[0].at.unwrap() >= before + WallDuration::from_millis(38));
+    assert!(collected[0].at.unwrap() <= after + WallDuration::from_millis(42));
     let owners_before = owners(&runtime).await;
     let transcript = runtime.backend().transcript();
     fade_request(&app, 2, "cutoff", Some(1008.0), 1136.0, 6.0).await;

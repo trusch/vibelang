@@ -937,6 +937,32 @@ mod tests {
             assert!(!state.read().await.playing);
         }
 
+        /// Tick the handler at the fixed instant `at` until it reports the
+        /// play state the session committed. Link's io thread replays queued
+        /// commits into the app-visible state (see `wait_for_link_playing`),
+        /// so one capture right after a commit can still show the previous
+        /// play state. `at` never changes, so the beat the handler derives
+        /// is the same on whichever tick observes the state. The deadline
+        /// only matters when the state never arrives.
+        async fn tick_until_playing(
+            handler: &TransportHandler<MockBackend>,
+            state: &RwLock<State>,
+            at: Instant,
+            playing: bool,
+        ) {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    handler.tick(at).await;
+                    if state.read().await.playing == playing {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("handler never followed Link to playing == {playing}"));
+        }
+
         #[tokio::test]
         async fn tick_follows_session_tempo_and_play_state() {
             let (handler, link, state) = linked_handler().await;
@@ -946,7 +972,7 @@ mod tests {
             link.set_tempo(90.0, now);
             link.set_playing(true, now);
 
-            handler.tick(now + Duration::from_millis(10)).await;
+            tick_until_playing(&handler, &state, now + Duration::from_millis(10), true).await;
             {
                 let s = state.read().await;
                 assert_eq!(s.tempo, 90.0);
@@ -959,13 +985,13 @@ mod tests {
             assert!(handler.is_playing().await);
 
             // 2 s at 90 BPM = 3 beats since start.
-            handler.tick(now + Duration::from_secs(2)).await;
+            tick_until_playing(&handler, &state, now + Duration::from_secs(2), true).await;
             let beat = state.read().await.current_beat.to_f64();
             assert!((beat - 3.0).abs() < 1e-3, "beat {beat}");
 
             // Peer stops: vibelang freezes at the stop position.
             link.set_playing(false, now + Duration::from_secs(3));
-            handler.tick(now + Duration::from_secs(4)).await;
+            tick_until_playing(&handler, &state, now + Duration::from_secs(4), false).await;
             let s = state.read().await;
             assert!(!s.playing);
             assert!(!handler.is_playing().await);
