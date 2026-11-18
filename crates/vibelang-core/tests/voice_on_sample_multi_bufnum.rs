@@ -388,7 +388,6 @@ async fn missing_sample_rejects_immediate_scheduled_and_parameterized_triggers_w
     for error in errors {
         assert!(matches!(error, vibelang_core::Error::SampleNotFound(id) if id == missing));
     }
-    #[cfg(feature = "midi")]
     assert!(
         matches!(voices.note_on_at_with_params(voice, 60, 1.0, Some(std::time::Instant::now()), &overrides).await,
         Err(vibelang_core::Error::SampleNotFound(id)) if id == missing)

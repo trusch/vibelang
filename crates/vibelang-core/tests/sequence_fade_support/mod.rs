@@ -343,10 +343,9 @@ pub fn assert_note(call: &SynthCall, detune: f32, frequency: f32) {
     assert_eq!(call.params["gate"], 1.0);
     assert!((call.params["freq"] - frequency).abs() < 0.01);
     assert!(call.mappings.is_empty());
-    #[cfg(feature = "midi")]
+    // Melody note-ons carry the scheduler timestamp in every feature profile
+    // (96893c36); an untimed note-on is a regression with or without `midi`.
     assert!(call.at.is_some());
-    #[cfg(not(feature = "midi"))]
-    assert!(call.at.is_none());
 }
 
 pub async fn assert_persisted(runtime: &TestRuntime, original: &MelodyContent, value: f32) {

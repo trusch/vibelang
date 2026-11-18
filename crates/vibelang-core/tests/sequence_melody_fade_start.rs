@@ -268,10 +268,7 @@ async fn sequence_start_keeps_already_scheduled_lookahead_notes_and_one_shot_tim
     let queued = runtime.backend().notes();
     assert_eq!(queued.len(), 2);
     assert_note(&queued[1], 103.0, 523.2511);
-    #[cfg(feature = "midi")]
     assert!(queued[1].at.unwrap() >= dispatched_before + WallDuration::from_millis(20));
-    #[cfg(not(feature = "midi"))]
-    let _ = dispatched_before;
     assert!(runtime.state().read().await.active_fades.is_empty());
 
     runtime.state().write().await.current_beat = Beat::from_f64(2.0);
