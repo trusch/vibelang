@@ -97,6 +97,10 @@ Rules:
   `OffsetOut` behaves like `Out` for them.
 - `OffsetOut` only shifts the start of the output; nodes that read the
   synth's bus within the same block see the delayed signal.
+- Scripts that opt into `// vibe-api: 2` cannot use an `offset_out`
+  synthdef as a Voice: v2 Voice generation only admits `Out` and rejects
+  the candidate as unsupported (REVIEW_TODO R5-5). Ordinary scripts without
+  the directive are not affected.
 
 ## Structure
 

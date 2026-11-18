@@ -16,6 +16,12 @@ Open items:
   rebuilt or tested from this version
 - [ ] **R5-4** Example rack levels were not re-measured for 0.5.0 (last sweep
   2026-05-16, below)
+- [ ] **R5-5** `.offset_out()` synthdefs are rejected as Voices in
+  `// vibe-api: 2` scripts: the Voice validator in
+  `crates/vibelang-core/src/native_generation.rs` (UGen allowlist and `Out`
+  node count) does not know `OffsetOut`. Ordinary scripts are unaffected. No
+  scsynth run has measured the sample accuracy itself, and no test covers
+  `.output_tr` together with `offset_out`
 
 Known limitations:
 
