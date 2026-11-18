@@ -5771,7 +5771,7 @@ mod native_compatibility_tests {
         assert_eq!(frozen.stats["stdlib_files"], 829);
         let expected = reviewed_expected();
         for (name, count) in [
-            ("registration_declarations", 741),
+            ("registration_declarations", 742),
             ("registered_type_declarations", 35),
             ("stdlib_files", 831),
             ("stdlib_definition_names", 889),
@@ -5779,9 +5779,9 @@ mod native_compatibility_tests {
             ("generated_custom_type_accessor_declarations", 302),
             ("effective_generated_property_overloads", 273),
             ("effective_fallible_generated_property_setters", 37),
-            ("effective_rhai_functions", 6926),
-            ("manifest_entries", 3705),
-            ("manifest_overloads", 8523),
+            ("effective_rhai_functions", 6927),
+            ("manifest_entries", 3706),
+            ("manifest_overloads", 8524),
             ("ugen_generated_names", 1174),
             ("ugen_generated_overloads", 5962),
             ("ugen_records", 875),
