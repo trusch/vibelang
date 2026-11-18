@@ -879,9 +879,10 @@ async fn assert_score(
             params(p, &[("gate", 1.0)]);
             let silent_router =
                 state.input_route_synths[&(id, "sos".into(), InputRouteSrc::Silent)];
+            // Melody note-ons are time-tagged in every feature profile (96893c36).
             assert!(calls.iter().any(|c| matches!(c, Call::Synth(name, n, target, action, _, at)
                 if name == "morphagene" && *n == node && *target == silent_router && *action == AddAction::After
-                && at.is_some() == cfg!(feature = "midi"))));
+                && at.is_some())));
             for bend in case.bends.iter().filter(|b| b.target == reader.voice.name) {
                 assert_summer(&calls, &state, authored, bend);
             }
