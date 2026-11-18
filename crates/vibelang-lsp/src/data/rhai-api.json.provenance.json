@@ -2,6 +2,6 @@
   "schema": "vibelang-current-projection-provenance",
   "schema_version": 1,
   "artifact": "crates/vibelang-lsp/src/data/rhai-api.json",
-  "artifact_sha256": "af42e1eabd0c991deea628e5241f87b100a0f4fa6ed94173a836167cd0a34e32",
+  "artifact_sha256": "c216b1463b4ca0375ad118209e0d33899405548e1d1645f604d49e2aa65ef0f2",
   "authority_sha256": "9eb12e39730d480055809f163f1f953309fefd08bb6fc4fb7b5a985f1b5f72d5"
 }

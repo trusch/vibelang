@@ -7559,13 +7559,13 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 986,
+          "line": 994,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 987,
+          "line": 995,
           "derivation": "rust_ast"
         }
       ],
@@ -7615,7 +7615,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 986,
+              "line": 994,
               "derivation": "rust_ast"
             }
           ],
@@ -7709,7 +7709,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 987,
+              "line": 995,
               "derivation": "rust_ast"
             }
           ],
@@ -16759,13 +16759,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2564,
+          "line": 2569,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -16809,13 +16809,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2564,
+              "line": 2569,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -17708,7 +17708,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3163,
+          "line": 3173,
           "derivation": "rust_ast"
         },
         {
@@ -17764,7 +17764,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3163,
+              "line": 3173,
               "derivation": "rust_ast"
             },
             {
@@ -18829,7 +18829,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3142,
+          "line": 3152,
           "derivation": "rust_ast"
         },
         {
@@ -18899,7 +18899,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3142,
+              "line": 3152,
               "derivation": "rust_ast"
             },
             {
@@ -55480,19 +55480,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2485,
+          "line": 2490,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "synthdef_ref_v2",
-          "line": 1758,
+          "line": 1763,
           "derivation": "rust_ast"
         },
         {
@@ -55560,19 +55560,19 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2485,
+              "line": 2490,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "synthdef_ref_v2",
-              "line": 1758,
+              "line": 1763,
               "derivation": "rust_ast"
             },
             {
@@ -60551,13 +60551,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 3108,
+          "line": 3118,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -60601,13 +60601,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 3108,
+              "line": 3118,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -63753,19 +63753,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2739,
-          "derivation": "rust_ast"
-        },
-        {
-          "path": "crates/vibelang-rhai/src/api/sequence.rs",
-          "symbol": "install_v2::register_fn",
           "line": 2744,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
+          "symbol": "install_v2::register_fn",
+          "line": 2749,
+          "derivation": "rust_ast"
+        },
+        {
+          "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -63809,13 +63809,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2739,
+              "line": 2744,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -63903,13 +63903,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2744,
+              "line": 2749,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -66424,145 +66424,145 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3494,
+          "line": 3504,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3502,
+          "line": 3512,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3513,
+          "line": 3523,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3524,
+          "line": 3534,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3532,
+          "line": 3542,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3543,
+          "line": 3553,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3554,
+          "line": 3564,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3562,
+          "line": 3572,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3573,
+          "line": 3583,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3584,
+          "line": 3594,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3592,
+          "line": 3602,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3603,
+          "line": 3613,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3614,
+          "line": 3624,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3622,
+          "line": 3632,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3630,
+          "line": 3640,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3650,
+          "line": 3660,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3658,
+          "line": 3668,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3666,
+          "line": 3676,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3686,
+          "line": 3696,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3697,
+          "line": 3707,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3708,
+          "line": 3718,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3728,
+          "line": 3738,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3739,
+          "line": 3749,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3750,
+          "line": 3760,
           "derivation": "rust_ast"
         },
         {
@@ -66618,7 +66618,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3658,
+              "line": 3668,
               "derivation": "rust_ast"
             },
             {
@@ -66731,7 +66731,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3513,
+              "line": 3523,
               "derivation": "rust_ast"
             },
             {
@@ -66844,7 +66844,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3532,
+              "line": 3542,
               "derivation": "rust_ast"
             },
             {
@@ -66957,7 +66957,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3592,
+              "line": 3602,
               "derivation": "rust_ast"
             },
             {
@@ -67070,7 +67070,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3614,
+              "line": 3624,
               "derivation": "rust_ast"
             },
             {
@@ -67183,7 +67183,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3494,
+              "line": 3504,
               "derivation": "rust_ast"
             },
             {
@@ -67296,7 +67296,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3562,
+              "line": 3572,
               "derivation": "rust_ast"
             },
             {
@@ -67409,7 +67409,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3650,
+              "line": 3660,
               "derivation": "rust_ast"
             },
             {
@@ -67522,7 +67522,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3708,
+              "line": 3718,
               "derivation": "rust_ast"
             },
             {
@@ -67635,7 +67635,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3728,
+              "line": 3738,
               "derivation": "rust_ast"
             },
             {
@@ -67748,7 +67748,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3573,
+              "line": 3583,
               "derivation": "rust_ast"
             },
             {
@@ -67861,7 +67861,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3543,
+              "line": 3553,
               "derivation": "rust_ast"
             },
             {
@@ -67974,7 +67974,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3686,
+              "line": 3696,
               "derivation": "rust_ast"
             },
             {
@@ -68087,7 +68087,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3739,
+              "line": 3749,
               "derivation": "rust_ast"
             },
             {
@@ -68200,7 +68200,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3666,
+              "line": 3676,
               "derivation": "rust_ast"
             },
             {
@@ -68313,7 +68313,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3603,
+              "line": 3613,
               "derivation": "rust_ast"
             },
             {
@@ -68426,7 +68426,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3502,
+              "line": 3512,
               "derivation": "rust_ast"
             },
             {
@@ -68539,7 +68539,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3750,
+              "line": 3760,
               "derivation": "rust_ast"
             },
             {
@@ -68652,7 +68652,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3554,
+              "line": 3564,
               "derivation": "rust_ast"
             },
             {
@@ -68765,7 +68765,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3524,
+              "line": 3534,
               "derivation": "rust_ast"
             },
             {
@@ -68878,7 +68878,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3622,
+              "line": 3632,
               "derivation": "rust_ast"
             },
             {
@@ -68991,7 +68991,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3630,
+              "line": 3640,
               "derivation": "rust_ast"
             },
             {
@@ -69104,7 +69104,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3697,
+              "line": 3707,
               "derivation": "rust_ast"
             },
             {
@@ -69217,7 +69217,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3584,
+              "line": 3594,
               "derivation": "rust_ast"
             },
             {
@@ -99583,7 +99583,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3166,
+          "line": 3176,
           "derivation": "rust_ast"
         },
         {
@@ -99639,7 +99639,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3166,
+              "line": 3176,
               "derivation": "rust_ast"
             },
             {
@@ -109304,13 +109304,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3428,
+          "line": 3438,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3434,
+          "line": 3444,
           "derivation": "rust_ast"
         },
         {
@@ -109366,7 +109366,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3428,
+              "line": 3438,
               "derivation": "rust_ast"
             },
             {
@@ -109466,7 +109466,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3434,
+              "line": 3444,
               "derivation": "rust_ast"
             },
             {
@@ -119731,13 +119731,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2584,
+          "line": 2589,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -119781,13 +119781,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2584,
+              "line": 2589,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -143995,13 +143995,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2682,
+          "line": 2687,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -144045,13 +144045,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2682,
+              "line": 2687,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -149067,13 +149067,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2796,
+          "line": 2806,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -149117,13 +149117,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2796,
+              "line": 2806,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -184362,19 +184362,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2872,
+          "line": 2882,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2877,
+          "line": 2887,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -184418,13 +184418,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2872,
+              "line": 2882,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -184512,13 +184512,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2877,
+              "line": 2887,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -192874,19 +192874,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2863,
+          "line": 2873,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_builder_v2",
-          "line": 2313,
+          "line": 2318,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         },
         {
@@ -192960,19 +192960,19 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2863,
+              "line": 2873,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_builder_v2",
-              "line": 2313,
+              "line": 2318,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             },
             {
@@ -256088,7 +256088,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_type_with_name",
-          "line": 2467,
+          "line": 2472,
           "derivation": "rust_ast"
         }
       ],
@@ -258675,19 +258675,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "effectdef_ref_v2",
-          "line": 1825,
+          "line": 1830,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2489,
+          "line": 2494,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         },
         {
@@ -258755,19 +258755,19 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "effectdef_ref_v2",
-              "line": 1825,
+              "line": 1830,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2489,
+              "line": 2494,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             },
             {
@@ -266364,13 +266364,13 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "FxBuilderHandle::channels",
-          "line": 759,
+          "line": 767,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 1000,
+          "line": 1009,
           "derivation": "rust_ast"
         }
       ],
@@ -266414,13 +266414,13 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "FxBuilderHandle::channels",
-              "line": 759,
+              "line": 767,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 1000,
+              "line": 1009,
               "derivation": "rust_ast"
             }
           ],
@@ -280959,7 +280959,7 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_type",
-          "line": 980,
+          "line": 988,
           "derivation": "rust_ast"
         }
       ],
@@ -300321,13 +300321,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2801,
+          "line": 2811,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -300371,13 +300371,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2801,
+              "line": 2811,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -337631,13 +337631,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2619,
+          "line": 2624,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -337681,13 +337681,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2619,
+              "line": 2624,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -338529,13 +338529,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2855,
+          "line": 2865,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -338579,13 +338579,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2855,
+              "line": 2865,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -344244,13 +344244,13 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "SynthDefBuilderHandle::body",
-          "line": 702,
+          "line": 710,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 993,
+          "line": 1002,
           "derivation": "rust_ast"
         }
       ],
@@ -344294,13 +344294,13 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "SynthDefBuilderHandle::body",
-              "line": 702,
+              "line": 710,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 993,
+              "line": 1002,
               "derivation": "rust_ast"
             }
           ],
@@ -349329,7 +349329,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3137,
+          "line": 3147,
           "derivation": "rust_ast"
         },
         {
@@ -349399,7 +349399,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3137,
+              "line": 3147,
               "derivation": "rust_ast"
             },
             {
@@ -366783,13 +366783,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2778,
+          "line": 2783,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -366833,13 +366833,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2778,
+              "line": 2783,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -398875,13 +398875,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2614,
+          "line": 2619,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -398925,13 +398925,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2614,
+              "line": 2619,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -400495,7 +400495,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_type_with_name",
-          "line": 2861,
+          "line": 2871,
           "derivation": "rust_ast"
         }
       ],
@@ -419660,7 +419660,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_type_with_name",
-          "line": 2862,
+          "line": 2872,
           "derivation": "rust_ast"
         }
       ],
@@ -444873,13 +444873,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2882,
+          "line": 2892,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -444923,13 +444923,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2882,
+              "line": 2892,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -453618,13 +453618,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 3103,
+          "line": 3113,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -453668,13 +453668,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 3103,
+              "line": 3113,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -463002,13 +463002,13 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 990,
+          "line": 998,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 991,
+          "line": 999,
           "derivation": "rust_ast"
         }
       ],
@@ -463058,7 +463058,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 990,
+              "line": 998,
               "derivation": "rust_ast"
             }
           ],
@@ -463152,7 +463152,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 991,
+              "line": 999,
               "derivation": "rust_ast"
             }
           ],
@@ -469707,13 +469707,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2786,
+          "line": 2796,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -469757,13 +469757,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2786,
+              "line": 2796,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -474301,7 +474301,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3134,
+          "line": 3144,
           "derivation": "rust_ast"
         },
         {
@@ -474357,7 +474357,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3134,
+              "line": 3144,
               "derivation": "rust_ast"
             },
             {
@@ -475038,7 +475038,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3258,
+          "line": 3268,
           "derivation": "rust_ast"
         },
         {
@@ -475094,7 +475094,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3258,
+              "line": 3268,
               "derivation": "rust_ast"
             },
             {
@@ -505734,13 +505734,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3366,
+          "line": 3376,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3372,
+          "line": 3382,
           "derivation": "rust_ast"
         },
         {
@@ -505796,7 +505796,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3372,
+              "line": 3382,
               "derivation": "rust_ast"
             },
             {
@@ -505896,7 +505896,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3366,
+              "line": 3376,
               "derivation": "rust_ast"
             },
             {
@@ -516864,7 +516864,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3294,
+          "line": 3304,
           "derivation": "rust_ast"
         },
         {
@@ -516920,7 +516920,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3294,
+              "line": 3304,
               "derivation": "rust_ast"
             },
             {
@@ -524891,13 +524891,13 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "SynthDefBuilderHandle::body_map",
-          "line": 712,
+          "line": 720,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 994,
+          "line": 1003,
           "derivation": "rust_ast"
         }
       ],
@@ -524941,13 +524941,13 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "SynthDefBuilderHandle::body_map",
-              "line": 712,
+              "line": 720,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 994,
+              "line": 1003,
               "derivation": "rust_ast"
             }
           ],
@@ -528184,7 +528184,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3264,
+          "line": 3274,
           "derivation": "rust_ast"
         },
         {
@@ -528240,7 +528240,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3264,
+              "line": 3274,
               "derivation": "rust_ast"
             },
             {
@@ -570869,13 +570869,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2721,
+          "line": 2726,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -570919,13 +570919,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2721,
+              "line": 2726,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -576948,7 +576948,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_type_with_name",
-          "line": 2463,
+          "line": 2468,
           "derivation": "rust_ast"
         }
       ],
@@ -601050,7 +601050,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3442,
+          "line": 3452,
           "derivation": "rust_ast"
         },
         {
@@ -601106,7 +601106,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3442,
+              "line": 3452,
               "derivation": "rust_ast"
             },
             {
@@ -613252,13 +613252,13 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "FxBuilderHandle::body_map",
-          "line": 780,
+          "line": 788,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 1002,
+          "line": 1011,
           "derivation": "rust_ast"
         }
       ],
@@ -613302,13 +613302,13 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "FxBuilderHandle::body_map",
-              "line": 780,
+              "line": 788,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 1002,
+              "line": 1011,
               "derivation": "rust_ast"
             }
           ],
@@ -628179,7 +628179,7 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 982,
+          "line": 990,
           "derivation": "rust_ast"
         }
       ],
@@ -628229,7 +628229,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 982,
+              "line": 990,
               "derivation": "rust_ast"
             }
           ],
@@ -649779,7 +649779,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3212,
+          "line": 3222,
           "derivation": "rust_ast"
         },
         {
@@ -649835,7 +649835,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3212,
+              "line": 3222,
               "derivation": "rust_ast"
             },
             {
@@ -661937,13 +661937,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 3113,
+          "line": 3123,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -661987,13 +661987,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 3113,
+              "line": 3123,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -678635,7 +678635,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_type_with_name",
-          "line": 2460,
+          "line": 2465,
           "derivation": "rust_ast"
         }
       ],
@@ -682850,13 +682850,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2845,
+          "line": 2855,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -682900,13 +682900,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2845,
+              "line": 2855,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -689966,13 +689966,13 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "FxBuilderHandle::glide_ms",
-          "line": 754,
+          "line": 762,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 999,
+          "line": 1008,
           "derivation": "rust_ast"
         }
       ],
@@ -690016,13 +690016,13 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "FxBuilderHandle::glide_ms",
-              "line": 754,
+              "line": 762,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 999,
+              "line": 1008,
               "derivation": "rust_ast"
             }
           ],
@@ -691778,7 +691778,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_type_with_name",
-          "line": 2466,
+          "line": 2471,
           "derivation": "rust_ast"
         }
       ],
@@ -702119,13 +702119,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2695,
+          "line": 2700,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -702169,13 +702169,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2695,
+              "line": 2700,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -702932,19 +702932,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2541,
-          "derivation": "rust_ast"
-        },
-        {
-          "path": "crates/vibelang-rhai/src/api/sequence.rs",
-          "symbol": "install_v2::register_fn",
           "line": 2546,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
+          "symbol": "install_v2::register_fn",
+          "line": 2551,
+          "derivation": "rust_ast"
+        },
+        {
+          "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -702988,13 +702988,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2546,
+              "line": 2551,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -703082,13 +703082,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2541,
+              "line": 2546,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -705256,7 +705256,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_type_with_name",
-          "line": 3172,
+          "line": 3182,
           "derivation": "rust_ast"
         }
       ],
@@ -731647,7 +731647,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3131,
+          "line": 3141,
           "derivation": "rust_ast"
         },
         {
@@ -731703,7 +731703,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3131,
+              "line": 3141,
               "derivation": "rust_ast"
             },
             {
@@ -732613,6 +732613,165 @@
           "cancellation": {
             "applicability": "not_applicable",
             "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+          }
+        }
+      },
+      "operation_ids": [],
+      "consumer_ids": [
+        "v1:consumer:16e2e50f489f310b"
+      ]
+    },
+    {
+      "id": "v1:entry:5536f810ff7bd7a1",
+      "name": "offset_out",
+      "aliases": [],
+      "stability": {
+        "level": "stable",
+        "since": "0.5.0",
+        "deprecated_since": null,
+        "replacement_id": null,
+        "reason": null,
+        "removal_not_before": null
+      },
+      "availability": {
+        "status": "available",
+        "when": null,
+        "on_unavailable": "structured_error",
+        "evidence": []
+      },
+      "ownership": {
+        "contract_owner": "vibelang-api-manifest",
+        "implementation_owner": "vibelang-rhai",
+        "consumer_owner": "xtask"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-rhai/src/api/sequence.rs",
+          "symbol": "install_v2::register_fn",
+          "line": 2791,
+          "derivation": "rust_ast"
+        },
+        {
+          "path": "crates/vibelang-rhai/src/api/sequence.rs",
+          "symbol": "sequence_v2_error",
+          "line": 2333,
+          "derivation": "rust_ast"
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::noun_metadata_discovers_production_v2_and_keeps_v1_separate",
+          "line": null,
+          "derivation": "behavioral_fixture"
+        }
+      ],
+      "surface": "rhai_v2",
+      "kind": "function",
+      "registered_name": "offset_out",
+      "receiver": "SynthDefBuilder",
+      "overloads": [
+        {
+          "id": "v1:overload:b3f206d65aac3019",
+          "name": "offset_out(_: SynthDefBuilder) -> SynthDefBuilder",
+          "aliases": [],
+          "stability": {
+            "level": "stable",
+            "since": "0.5.0",
+            "deprecated_since": null,
+            "replacement_id": null,
+            "reason": null,
+            "removal_not_before": null
+          },
+          "availability": {
+            "status": "available",
+            "when": null,
+            "on_unavailable": "structured_error",
+            "evidence": []
+          },
+          "ownership": {
+            "contract_owner": "vibelang-api-manifest",
+            "implementation_owner": "vibelang-rhai",
+            "consumer_owner": "xtask"
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-rhai/src/api/sequence.rs",
+              "symbol": "install_v2::register_fn",
+              "line": 2791,
+              "derivation": "rust_ast"
+            },
+            {
+              "path": "crates/vibelang-rhai/src/api/sequence.rs",
+              "symbol": "sequence_v2_error",
+              "line": 2333,
+              "derivation": "rust_ast"
+            }
+          ],
+          "test_anchors": [],
+          "signature": "offset_out(_: SynthDefBuilder) -> SynthDefBuilder",
+          "parameters": [],
+          "return_type": "SynthDefBuilder",
+          "returns_receiver": true,
+          "lifecycle": {
+            "applicability": "applicable",
+            "value": {
+              "role": "builder",
+              "phase": "configure",
+              "effects": [
+                "configure"
+              ],
+              "effect_timing": "evaluation_local",
+              "synchronization": "none",
+              "repeat": "replace",
+              "cancellation": {
+                "applicability": "not_applicable",
+                "reason": "retrieval/configuration does not cancel; explicit cancel retains BeforePlanning semantics"
+              }
+            }
+          },
+          "value_contract": {
+            "applicability": "not_applicable",
+            "reason": "overload-wide value semantics land at M05"
+          },
+          "failure": {
+            "stages": [
+              "validate"
+            ],
+            "error_ids": [],
+            "retryable": false,
+            "prior_state": "unchanged",
+            "fallback": "none",
+            "panic_exposure": "none",
+            "delivery": [
+              "return",
+              "diagnostic"
+            ],
+            "cleanup_owner": null
+          },
+          "operation_ids": []
+        }
+      ],
+      "details": {
+        "type": "rhai",
+        "callable_identities": [
+          "| builder : SynthDefBuilder | { builder . offset_out () . map_err (| error | sequence_v2_error (error , Position :: NONE)) }"
+        ]
+      },
+      "lifecycle": {
+        "applicability": "applicable",
+        "value": {
+          "role": "builder",
+          "phase": "configure",
+          "effects": [
+            "configure"
+          ],
+          "effect_timing": "evaluation_local",
+          "synchronization": "none",
+          "repeat": "replace",
+          "cancellation": {
+            "applicability": "not_applicable",
+            "reason": "retrieval/configuration does not cancel; explicit cancel retains BeforePlanning semantics"
           }
         }
       },
@@ -748887,7 +749046,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3204,
+          "line": 3214,
           "derivation": "rust_ast"
         },
         {
@@ -748943,7 +749102,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3204,
+              "line": 3214,
               "derivation": "rust_ast"
             },
             {
@@ -775549,13 +775708,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 3098,
+          "line": 3108,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -775599,13 +775758,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 3098,
+              "line": 3108,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -778137,13 +778296,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2649,
+          "line": 2654,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -778187,13 +778346,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2649,
+              "line": 2654,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -778616,7 +778775,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3196,
+          "line": 3206,
           "derivation": "rust_ast"
         },
         {
@@ -778686,7 +778845,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3196,
+              "line": 3206,
               "derivation": "rust_ast"
             },
             {
@@ -798426,13 +798585,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2713,
+          "line": 2718,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -798476,13 +798635,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2713,
+              "line": 2718,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -806498,7 +806657,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3346,
+          "line": 3356,
           "derivation": "rust_ast"
         },
         {
@@ -806554,7 +806713,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3346,
+              "line": 3356,
               "derivation": "rust_ast"
             },
             {
@@ -820783,7 +820942,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3188,
+          "line": 3198,
           "derivation": "rust_ast"
         },
         {
@@ -820839,7 +820998,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3188,
+              "line": 3198,
               "derivation": "rust_ast"
             },
             {
@@ -838966,13 +839125,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2835,
+          "line": 2845,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -839016,13 +839175,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2835,
+              "line": 2845,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -863135,13 +863294,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2599,
+          "line": 2604,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -863185,13 +863344,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2599,
+              "line": 2604,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -893291,7 +893450,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_type_with_name",
-          "line": 3233,
+          "line": 3243,
           "derivation": "rust_ast"
         }
       ],
@@ -911279,13 +911438,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2644,
+          "line": 2649,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -911329,13 +911488,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2644,
+              "line": 2649,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -923379,7 +923538,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3460,
+          "line": 3470,
           "derivation": "rust_ast"
         },
         {
@@ -923535,7 +923694,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3460,
+              "line": 3470,
               "derivation": "rust_ast"
             },
             {
@@ -941960,13 +942119,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3394,
+          "line": 3404,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3400,
+          "line": 3410,
           "derivation": "rust_ast"
         },
         {
@@ -942022,7 +942181,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3400,
+              "line": 3410,
               "derivation": "rust_ast"
             },
             {
@@ -942122,7 +942281,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3394,
+              "line": 3404,
               "derivation": "rust_ast"
             },
             {
@@ -957054,7 +957213,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3157,
+          "line": 3167,
           "derivation": "rust_ast"
         },
         {
@@ -957110,7 +957269,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3157,
+              "line": 3167,
               "derivation": "rust_ast"
             },
             {
@@ -957607,13 +957766,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3414,
+          "line": 3424,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3420,
+          "line": 3430,
           "derivation": "rust_ast"
         },
         {
@@ -957669,7 +957828,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3414,
+              "line": 3424,
               "derivation": "rust_ast"
             },
             {
@@ -957769,7 +957928,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3420,
+              "line": 3430,
               "derivation": "rust_ast"
             },
             {
@@ -983913,7 +984072,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3284,
+          "line": 3294,
           "derivation": "rust_ast"
         },
         {
@@ -983969,7 +984128,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3284,
+              "line": 3294,
               "derivation": "rust_ast"
             },
             {
@@ -1000657,13 +1000816,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 3083,
+          "line": 3093,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1000707,13 +1000866,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 3083,
+              "line": 3093,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1055726,7 +1055885,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3234,
+          "line": 3244,
           "derivation": "rust_ast"
         },
         {
@@ -1055814,7 +1055973,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3234,
+              "line": 3244,
               "derivation": "rust_ast"
             },
             {
@@ -1069381,7 +1069540,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_type_with_name",
-          "line": 2462,
+          "line": 2467,
           "derivation": "rust_ast"
         }
       ],
@@ -1086243,13 +1086402,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2791,
+          "line": 2801,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1086293,13 +1086452,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2791,
+              "line": 2801,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1127882,13 +1128041,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2809,
+          "line": 2819,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1127932,13 +1128091,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2809,
+              "line": 2819,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1130974,13 +1131133,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2609,
+          "line": 2614,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1131024,13 +1131183,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2609,
+              "line": 2614,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1172677,7 +1172836,7 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_type",
-          "line": 997,
+          "line": 1006,
           "derivation": "rust_ast"
         }
       ],
@@ -1177063,13 +1177222,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2639,
+          "line": 2644,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1177113,13 +1177272,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2639,
+              "line": 2644,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1195544,19 +1195703,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "define_effect_v2",
-          "line": 1766,
+          "line": 1771,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2486,
+          "line": 2491,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         },
         {
@@ -1195618,19 +1195777,19 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "define_effect_v2",
-              "line": 1766,
+              "line": 1771,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2486,
+              "line": 2491,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             },
             {
@@ -1203557,13 +1203716,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2705,
+          "line": 2710,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1203607,13 +1203766,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2705,
+              "line": 2710,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1203743,19 +1203902,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2765,
-          "derivation": "rust_ast"
-        },
-        {
-          "path": "crates/vibelang-rhai/src/api/sequence.rs",
-          "symbol": "install_v2::register_fn",
           "line": 2770,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
+          "symbol": "install_v2::register_fn",
+          "line": 2775,
+          "derivation": "rust_ast"
+        },
+        {
+          "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1203799,13 +1203958,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2770,
+              "line": 2775,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1203906,13 +1204065,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2765,
+              "line": 2770,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1205314,7 +1205473,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3169,
+          "line": 3179,
           "derivation": "rust_ast"
         },
         {
@@ -1205370,7 +1205529,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3169,
+              "line": 3179,
               "derivation": "rust_ast"
             },
             {
@@ -1210659,7 +1210818,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3227,
+          "line": 3237,
           "derivation": "rust_ast"
         },
         {
@@ -1210715,7 +1210874,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3227,
+              "line": 3237,
               "derivation": "rust_ast"
             },
             {
@@ -1224032,151 +1224191,151 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3641,
+          "line": 3651,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3677,
+          "line": 3687,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3719,
+          "line": 3729,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3761,
+          "line": 3771,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2888,
+          "line": 2898,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2896,
+          "line": 2906,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2909,
+          "line": 2919,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2917,
+          "line": 2927,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2930,
+          "line": 2940,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2938,
+          "line": 2948,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2946,
+          "line": 2956,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2954,
+          "line": 2964,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2967,
+          "line": 2977,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2975,
+          "line": 2985,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2988,
+          "line": 2998,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2996,
+          "line": 3006,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 3004,
+          "line": 3014,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 3012,
+          "line": 3022,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 3020,
+          "line": 3030,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 3028,
+          "line": 3038,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 3036,
+          "line": 3046,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 3044,
+          "line": 3054,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 3052,
+          "line": 3062,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 3060,
+          "line": 3070,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         },
         {
@@ -1224232,13 +1224391,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2896,
+              "line": 2906,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1224339,13 +1224498,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2917,
+              "line": 2927,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1224446,7 +1224605,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3761,
+              "line": 3771,
               "derivation": "rust_ast"
             },
             {
@@ -1224559,7 +1224718,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3719,
+              "line": 3729,
               "derivation": "rust_ast"
             },
             {
@@ -1224672,13 +1224831,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2954,
+              "line": 2964,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1224779,13 +1224938,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 3020,
+              "line": 3030,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1224886,13 +1225045,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2967,
+              "line": 2977,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1224993,13 +1225152,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 3036,
+              "line": 3046,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1225100,13 +1225259,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 3060,
+              "line": 3070,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1225207,13 +1225366,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 3004,
+              "line": 3014,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1225314,13 +1225473,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 3028,
+              "line": 3038,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1225421,13 +1225580,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 3012,
+              "line": 3022,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1225528,13 +1225687,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2909,
+              "line": 2919,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1225635,13 +1225794,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 3044,
+              "line": 3054,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1225742,13 +1225901,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 3052,
+              "line": 3062,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1225849,13 +1226008,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2988,
+              "line": 2998,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1225956,13 +1226115,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2930,
+              "line": 2940,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1226063,13 +1226222,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2888,
+              "line": 2898,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1226170,13 +1226329,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2996,
+              "line": 3006,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1226277,13 +1226436,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2975,
+              "line": 2985,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1226384,13 +1226543,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2946,
+              "line": 2956,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1226491,7 +1226650,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3677,
+              "line": 3687,
               "derivation": "rust_ast"
             },
             {
@@ -1226604,7 +1226763,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3641,
+              "line": 3651,
               "derivation": "rust_ast"
             },
             {
@@ -1226717,13 +1226876,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2938,
+              "line": 2948,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1240784,7 +1240943,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3326,
+          "line": 3336,
           "derivation": "rust_ast"
         },
         {
@@ -1240840,7 +1240999,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3326,
+              "line": 3336,
               "derivation": "rust_ast"
             },
             {
@@ -1258409,7 +1258568,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3152,
+          "line": 3162,
           "derivation": "rust_ast"
         },
         {
@@ -1258479,7 +1258638,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3152,
+              "line": 3162,
               "derivation": "rust_ast"
             },
             {
@@ -1258596,13 +1258755,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2659,
+          "line": 2664,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1258646,13 +1258805,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2659,
+              "line": 2664,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1279846,7 +1280005,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3356,
+          "line": 3366,
           "derivation": "rust_ast"
         },
         {
@@ -1279902,7 +1280061,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3356,
+              "line": 3366,
               "derivation": "rust_ast"
             },
             {
@@ -1295321,13 +1295480,13 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 984,
+          "line": 992,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 985,
+          "line": 993,
           "derivation": "rust_ast"
         }
       ],
@@ -1295377,7 +1295536,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 984,
+              "line": 992,
               "derivation": "rust_ast"
             }
           ],
@@ -1295471,7 +1295630,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 985,
+              "line": 993,
               "derivation": "rust_ast"
             }
           ],
@@ -1319593,25 +1319752,25 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "effect_builder_v2",
-          "line": 1732,
+          "line": 1737,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "fx_builder_v2",
-          "line": 1739,
+          "line": 1744,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2477,
+          "line": 2482,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         },
         {
@@ -1319685,25 +1319844,25 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "effect_builder_v2",
-              "line": 1732,
+              "line": 1737,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "fx_builder_v2",
-              "line": 1739,
+              "line": 1744,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2477,
+              "line": 2482,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             },
             {
@@ -1348489,13 +1348648,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 3078,
+          "line": 3088,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1348539,13 +1348698,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 3078,
+              "line": 3088,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1373065,19 +1373224,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2490,
+          "line": 2495,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2499,
+          "line": 2504,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1373121,13 +1373280,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2490,
+              "line": 2495,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1373215,13 +1373374,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2499,
+              "line": 2504,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1375712,7 +1375871,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3261,
+          "line": 3271,
           "derivation": "rust_ast"
         },
         {
@@ -1375768,7 +1375927,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3261,
+              "line": 3271,
               "derivation": "rust_ast"
             },
             {
@@ -1379874,19 +1380033,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2569,
-          "derivation": "rust_ast"
-        },
-        {
-          "path": "crates/vibelang-rhai/src/api/sequence.rs",
-          "symbol": "install_v2::register_fn",
           "line": 2574,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
+          "symbol": "install_v2::register_fn",
+          "line": 2579,
+          "derivation": "rust_ast"
+        },
+        {
+          "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1379930,13 +1380089,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2569,
+              "line": 2574,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1380024,13 +1380183,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2574,
+              "line": 2579,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1382979,19 +1383138,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2869,
+          "line": 2879,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_ref_v2",
-          "line": 2320,
+          "line": 2325,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         },
         {
@@ -1383071,19 +1383230,19 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2869,
+              "line": 2879,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_ref_v2",
-              "line": 2320,
+              "line": 2325,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             },
             {
@@ -1390266,19 +1390425,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2752,
-          "derivation": "rust_ast"
-        },
-        {
-          "path": "crates/vibelang-rhai/src/api/sequence.rs",
-          "symbol": "install_v2::register_fn",
           "line": 2757,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
+          "symbol": "install_v2::register_fn",
+          "line": 2762,
+          "derivation": "rust_ast"
+        },
+        {
+          "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1390322,13 +1390481,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2752,
+              "line": 2757,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1390416,13 +1390575,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2757,
+              "line": 2762,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1395905,7 +1396064,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3488,
+          "line": 3498,
           "derivation": "rust_ast"
         },
         {
@@ -1395961,7 +1396120,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3488,
+              "line": 3498,
               "derivation": "rust_ast"
             },
             {
@@ -1396288,7 +1396447,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2563,
+          "line": 2568,
           "derivation": "rust_ast"
         }
       ],
@@ -1396338,7 +1396497,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2563,
+              "line": 2568,
               "derivation": "rust_ast"
             }
           ],
@@ -1412235,7 +1412394,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3160,
+          "line": 3170,
           "derivation": "rust_ast"
         },
         {
@@ -1412291,7 +1412450,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3160,
+              "line": 3170,
               "derivation": "rust_ast"
             },
             {
@@ -1445964,13 +1446123,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2654,
+          "line": 2659,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1446014,13 +1446173,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2654,
+              "line": 2659,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1491091,7 +1491250,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_type_with_name",
-          "line": 2465,
+          "line": 2470,
           "derivation": "rust_ast"
         }
       ],
@@ -1498794,7 +1498953,7 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 983,
+          "line": 991,
           "derivation": "rust_ast"
         }
       ],
@@ -1498844,7 +1499003,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 983,
+              "line": 991,
               "derivation": "rust_ast"
             }
           ],
@@ -1543905,7 +1544064,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3122,
+          "line": 3132,
           "derivation": "rust_ast"
         },
         {
@@ -1543979,7 +1544138,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3122,
+              "line": 3132,
               "derivation": "rust_ast"
             },
             {
@@ -1560552,13 +1560711,13 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 988,
+          "line": 996,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 989,
+          "line": 997,
           "derivation": "rust_ast"
         }
       ],
@@ -1560608,7 +1560767,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 988,
+              "line": 996,
               "derivation": "rust_ast"
             }
           ],
@@ -1560702,7 +1560861,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 989,
+              "line": 997,
               "derivation": "rust_ast"
             }
           ],
@@ -1563407,19 +1563566,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2525,
-          "derivation": "rust_ast"
-        },
-        {
-          "path": "crates/vibelang-rhai/src/api/sequence.rs",
-          "symbol": "install_v2::register_fn",
           "line": 2530,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
+          "symbol": "install_v2::register_fn",
+          "line": 2535,
+          "derivation": "rust_ast"
+        },
+        {
+          "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1563463,13 +1563622,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2525,
+              "line": 2530,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1563557,13 +1563716,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2530,
+              "line": 2535,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1568948,13 +1569107,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2589,
+          "line": 2594,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1568998,13 +1569157,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2589,
+              "line": 2594,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1591661,7 +1591820,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3252,
+          "line": 3262,
           "derivation": "rust_ast"
         },
         {
@@ -1591717,7 +1591876,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3252,
+              "line": 3262,
               "derivation": "rust_ast"
             },
             {
@@ -1592992,13 +1593151,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3304,
+          "line": 3314,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3314,
+          "line": 3324,
           "derivation": "rust_ast"
         },
         {
@@ -1593054,7 +1593213,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3314,
+              "line": 3324,
               "derivation": "rust_ast"
             },
             {
@@ -1593154,7 +1593313,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3304,
+              "line": 3314,
               "derivation": "rust_ast"
             },
             {
@@ -1596001,7 +1596160,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_type_with_name",
-          "line": 2464,
+          "line": 2469,
           "derivation": "rust_ast"
         }
       ],
@@ -1599715,49 +1599874,49 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 1005,
+          "line": 1014,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 1014,
+          "line": 1023,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "define_synthdef_closure_v2",
-          "line": 1795,
+          "line": 1800,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "define_synthdef_v2",
-          "line": 1751,
+          "line": 1756,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "dsp_closure_migration_error",
-          "line": 1777,
+          "line": 1782,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2483,
+          "line": 2488,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2484,
+          "line": 2489,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         },
         {
@@ -1599819,37 +1599978,37 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 1014,
+              "line": 1023,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "define_synthdef_closure_v2",
-              "line": 1795,
+              "line": 1800,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "define_synthdef_v2",
-              "line": 1751,
+              "line": 1756,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "dsp_closure_migration_error",
-              "line": 1777,
+              "line": 1782,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2484,
+              "line": 2489,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             },
             {
@@ -1599968,25 +1600127,25 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 1005,
+              "line": 1014,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "define_synthdef_v2",
-              "line": 1751,
+              "line": 1756,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2483,
+              "line": 2488,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             },
             {
@@ -1606840,13 +1606999,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2557,
+          "line": 2562,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1606890,13 +1607049,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2557,
+              "line": 2562,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1610035,7 +1610194,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2562,
+          "line": 2567,
           "derivation": "rust_ast"
         }
       ],
@@ -1610085,7 +1610244,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2562,
+              "line": 2567,
               "derivation": "rust_ast"
             }
           ],
@@ -1615921,13 +1616080,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2677,
+          "line": 2682,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1615971,13 +1616130,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2677,
+              "line": 2682,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1629621,19 +1629780,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "effect_ref_v2",
-          "line": 1743,
+          "line": 1748,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2480,
+          "line": 2485,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         },
         {
@@ -1629713,19 +1629872,19 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "effect_ref_v2",
-              "line": 1743,
+              "line": 1748,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2480,
+              "line": 2485,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             },
             {
@@ -1645021,7 +1645180,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3255,
+          "line": 3265,
           "derivation": "rust_ast"
         },
         {
@@ -1645077,7 +1645236,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3255,
+              "line": 3265,
               "derivation": "rust_ast"
             },
             {
@@ -1673600,7 +1673759,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3215,
+          "line": 3225,
           "derivation": "rust_ast"
         },
         {
@@ -1673656,7 +1673815,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3215,
+              "line": 3225,
               "derivation": "rust_ast"
             },
             {
@@ -1692910,6 +1693069,165 @@
       ]
     },
     {
+      "id": "v1:entry:bfd5162d5b246df9",
+      "name": "offset_out",
+      "aliases": [],
+      "stability": {
+        "level": "stable",
+        "since": "0.5.0",
+        "deprecated_since": null,
+        "replacement_id": null,
+        "reason": null,
+        "removal_not_before": null
+      },
+      "availability": {
+        "status": "available",
+        "when": null,
+        "on_unavailable": "structured_error",
+        "evidence": []
+      },
+      "ownership": {
+        "contract_owner": "vibelang-api-manifest",
+        "implementation_owner": "vibelang-dsp",
+        "consumer_owner": "xtask"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-dsp/src/api.rs",
+          "symbol": "SynthDefBuilderHandle::offset_out",
+          "line": 676,
+          "derivation": "rust_ast"
+        },
+        {
+          "path": "crates/vibelang-dsp/src/api.rs",
+          "symbol": "register_synthdef_api::register_fn",
+          "line": 1001,
+          "derivation": "rust_ast"
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::noun_metadata_discovers_production_v2_and_keeps_v1_separate",
+          "line": null,
+          "derivation": "behavioral_fixture"
+        }
+      ],
+      "surface": "dsp_rhai_v2",
+      "kind": "function",
+      "registered_name": "offset_out",
+      "receiver": "SynthDefBuilderHandle",
+      "overloads": [
+        {
+          "id": "v1:overload:f6302f56a659bf19",
+          "name": "offset_out(_: vibelang_dsp::api::SynthDefBuilderHandle) -> SynthDefBuilderHandle",
+          "aliases": [],
+          "stability": {
+            "level": "stable",
+            "since": "0.5.0",
+            "deprecated_since": null,
+            "replacement_id": null,
+            "reason": null,
+            "removal_not_before": null
+          },
+          "availability": {
+            "status": "available",
+            "when": null,
+            "on_unavailable": "structured_error",
+            "evidence": []
+          },
+          "ownership": {
+            "contract_owner": "vibelang-api-manifest",
+            "implementation_owner": "vibelang-dsp",
+            "consumer_owner": "xtask"
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-dsp/src/api.rs",
+              "symbol": "SynthDefBuilderHandle::offset_out",
+              "line": 676,
+              "derivation": "rust_ast"
+            },
+            {
+              "path": "crates/vibelang-dsp/src/api.rs",
+              "symbol": "register_synthdef_api::register_fn",
+              "line": 1001,
+              "derivation": "rust_ast"
+            }
+          ],
+          "test_anchors": [],
+          "signature": "offset_out(_: vibelang_dsp::api::SynthDefBuilderHandle) -> SynthDefBuilderHandle",
+          "parameters": [],
+          "return_type": "SynthDefBuilderHandle",
+          "returns_receiver": true,
+          "lifecycle": {
+            "applicability": "applicable",
+            "value": {
+              "role": "value",
+              "phase": "construct",
+              "effects": [
+                "construct"
+              ],
+              "effect_timing": "evaluation_local",
+              "synchronization": "none",
+              "repeat": "pure",
+              "cancellation": {
+                "applicability": "not_applicable",
+                "reason": "retrieval/configuration does not cancel; explicit cancel retains BeforePlanning semantics"
+              }
+            }
+          },
+          "value_contract": {
+            "applicability": "not_applicable",
+            "reason": "overload-wide value semantics land at M05"
+          },
+          "failure": {
+            "stages": [
+              "validate"
+            ],
+            "error_ids": [],
+            "retryable": false,
+            "prior_state": "unchanged",
+            "fallback": "none",
+            "panic_exposure": "none",
+            "delivery": [
+              "return",
+              "diagnostic"
+            ],
+            "cleanup_owner": null
+          },
+          "operation_ids": []
+        }
+      ],
+      "details": {
+        "type": "rhai",
+        "callable_identities": [
+          "SynthDefBuilderHandle :: offset_out"
+        ]
+      },
+      "lifecycle": {
+        "applicability": "applicable",
+        "value": {
+          "role": "value",
+          "phase": "construct",
+          "effects": [
+            "construct"
+          ],
+          "effect_timing": "evaluation_local",
+          "synchronization": "none",
+          "repeat": "pure",
+          "cancellation": {
+            "applicability": "not_applicable",
+            "reason": "retrieval/configuration does not cancel; explicit cancel retains BeforePlanning semantics"
+          }
+        }
+      },
+      "operation_ids": [],
+      "consumer_ids": [
+        "v1:consumer:16e2e50f489f310b"
+      ]
+    },
+    {
       "id": "v1:entry:bfdb15ffaa4706fc",
       "name": "text_vu_ar",
       "aliases": [],
@@ -1698191,13 +1698509,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2594,
+          "line": 2599,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1698241,13 +1698559,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2594,
+              "line": 2599,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1703090,7 +1703408,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3448,
+          "line": 3458,
           "derivation": "rust_ast"
         },
         {
@@ -1703170,7 +1703488,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3448,
+              "line": 3458,
               "derivation": "rust_ast"
             },
             {
@@ -1750207,55 +1750525,55 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 1009,
+          "line": 1018,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 1027,
+          "line": 1036,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "define_effect_v2",
-          "line": 1766,
+          "line": 1771,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "define_fx_closure_v2",
-          "line": 1810,
+          "line": 1815,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "define_fx_v2",
-          "line": 1773,
+          "line": 1778,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "dsp_closure_migration_error",
-          "line": 1777,
+          "line": 1782,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2487,
+          "line": 2492,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2488,
+          "line": 2493,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         },
         {
@@ -1750317,43 +1750635,43 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 1027,
+              "line": 1036,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "define_effect_v2",
-              "line": 1766,
+              "line": 1771,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "define_fx_closure_v2",
-              "line": 1810,
+              "line": 1815,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "define_fx_v2",
-              "line": 1773,
+              "line": 1778,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "dsp_closure_migration_error",
-              "line": 1777,
+              "line": 1782,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2488,
+              "line": 2493,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             },
             {
@@ -1750472,31 +1750790,31 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 1009,
+              "line": 1018,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "define_effect_v2",
-              "line": 1766,
+              "line": 1771,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "define_fx_v2",
-              "line": 1773,
+              "line": 1778,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2487,
+              "line": 2492,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             },
             {
@@ -1751898,7 +1752216,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_type_with_name",
-          "line": 2461,
+          "line": 2466,
           "derivation": "rust_ast"
         }
       ],
@@ -1760336,19 +1760654,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2726,
-          "derivation": "rust_ast"
-        },
-        {
-          "path": "crates/vibelang-rhai/src/api/sequence.rs",
-          "symbol": "install_v2::register_fn",
           "line": 2731,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
+          "symbol": "install_v2::register_fn",
+          "line": 2736,
+          "derivation": "rust_ast"
+        },
+        {
+          "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1760392,13 +1760710,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2726,
+              "line": 2731,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1760486,13 +1760804,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2731,
+              "line": 2736,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1764741,13 +1765059,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2664,
+          "line": 2669,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1764791,13 +1765109,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2664,
+              "line": 2669,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1765421,7 +1765739,7 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 981,
+          "line": 989,
           "derivation": "rust_ast"
         }
       ],
@@ -1765471,7 +1765789,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 981,
+              "line": 989,
               "derivation": "rust_ast"
             }
           ],
@@ -1789638,13 +1789956,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 3068,
+          "line": 3078,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1789688,13 +1790006,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 3068,
+              "line": 3078,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1798556,13 +1798874,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2669,
+          "line": 2674,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1798606,13 +1798924,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2669,
+              "line": 2674,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1823315,13 +1823633,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2817,
+          "line": 2827,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1823365,13 +1823683,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2817,
+              "line": 2827,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1853525,13 +1853843,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2624,
+          "line": 2629,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1853575,13 +1853893,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2624,
+              "line": 2629,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1877341,19 +1877659,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2504,
-          "derivation": "rust_ast"
-        },
-        {
-          "path": "crates/vibelang-rhai/src/api/sequence.rs",
-          "symbol": "install_v2::register_fn",
           "line": 2509,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
+          "symbol": "install_v2::register_fn",
+          "line": 2514,
+          "derivation": "rust_ast"
+        },
+        {
+          "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1877397,13 +1877715,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2504,
+              "line": 2509,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1877491,13 +1877809,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2509,
+              "line": 2514,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1881139,7 +1881457,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3243,
+          "line": 3253,
           "derivation": "rust_ast"
         },
         {
@@ -1881227,7 +1881545,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3243,
+              "line": 3253,
               "derivation": "rust_ast"
             },
             {
@@ -1886981,13 +1887299,13 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "FxBuilderHandle::body",
-          "line": 766,
+          "line": 774,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 1001,
+          "line": 1010,
           "derivation": "rust_ast"
         }
       ],
@@ -1887031,13 +1887349,13 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "FxBuilderHandle::body",
-              "line": 766,
+              "line": 774,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 1001,
+              "line": 1010,
               "derivation": "rust_ast"
             }
           ],
@@ -1887154,13 +1887472,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2700,
+          "line": 2705,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1887204,13 +1887522,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2700,
+              "line": 2705,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1927173,13 +1927491,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2690,
+          "line": 2695,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1927223,13 +1927541,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2690,
+              "line": 2695,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1932397,13 +1932715,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2822,
+          "line": 2832,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1932447,13 +1932765,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2822,
+              "line": 2832,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1962975,13 +1963293,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2579,
+          "line": 2584,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -1963025,13 +1963343,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2579,
+              "line": 2584,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -1999408,7 +1999726,7 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 992,
+          "line": 1000,
           "derivation": "rust_ast"
         }
       ],
@@ -1999458,7 +1999776,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 992,
+              "line": 1000,
               "derivation": "rust_ast"
             }
           ],
@@ -2017737,13 +2018055,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2604,
+          "line": 2609,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -2017787,13 +2018105,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2604,
+              "line": 2609,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -2034065,7 +2034383,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3147,
+          "line": 3157,
           "derivation": "rust_ast"
         },
         {
@@ -2034135,7 +2034453,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3147,
+              "line": 3157,
               "derivation": "rust_ast"
             },
             {
@@ -2044794,19 +2045112,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3408,
+          "line": 3418,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2520,
+          "line": 2525,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         },
         {
@@ -2044862,7 +2045180,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3408,
+              "line": 3418,
               "derivation": "rust_ast"
             },
             {
@@ -2044962,13 +2045280,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2520,
+              "line": 2525,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -2060940,13 +2061258,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2850,
+          "line": 2860,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -2060990,13 +2061308,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2850,
+              "line": 2860,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -2071314,13 +2071632,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 3088,
+          "line": 3098,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -2071364,13 +2071682,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 3088,
+              "line": 3098,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -2080605,13 +2080923,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3380,
+          "line": 3390,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3386,
+          "line": 3396,
           "derivation": "rust_ast"
         },
         {
@@ -2080667,7 +2080985,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3380,
+              "line": 3390,
               "derivation": "rust_ast"
             },
             {
@@ -2080767,7 +2081085,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3386,
+              "line": 3396,
               "derivation": "rust_ast"
             },
             {
@@ -2104034,7 +2104352,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3191,
+          "line": 3201,
           "derivation": "rust_ast"
         },
         {
@@ -2104104,7 +2104422,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3191,
+              "line": 3201,
               "derivation": "rust_ast"
             },
             {
@@ -2114723,13 +2115041,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2827,
+          "line": 2837,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -2114773,13 +2115091,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2827,
+              "line": 2837,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -2140840,7 +2141158,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3336,
+          "line": 3346,
           "derivation": "rust_ast"
         },
         {
@@ -2140896,7 +2141214,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3336,
+              "line": 3346,
               "derivation": "rust_ast"
             },
             {
@@ -2164278,7 +2164596,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3182,
+          "line": 3192,
           "derivation": "rust_ast"
         },
         {
@@ -2164334,7 +2164652,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3182,
+              "line": 3192,
               "derivation": "rust_ast"
             },
             {
@@ -2169965,13 +2170283,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "SequenceBuilder::looping",
-          "line": 2007,
+          "line": 2012,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2887,
+          "line": 2897,
           "derivation": "rust_ast"
         }
       ],
@@ -2170015,13 +2170333,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "SequenceBuilder::looping",
-              "line": 2007,
+              "line": 2012,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2887,
+              "line": 2897,
               "derivation": "rust_ast"
             }
           ],
@@ -2175474,7 +2175792,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3482,
+          "line": 3492,
           "derivation": "rust_ast"
         },
         {
@@ -2175530,7 +2175848,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3482,
+              "line": 3492,
               "derivation": "rust_ast"
             },
             {
@@ -2185830,13 +2186148,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2840,
+          "line": 2850,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -2185880,13 +2186198,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2840,
+              "line": 2850,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -2195371,13 +2195689,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 3093,
+          "line": 3103,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -2195421,13 +2195739,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 3093,
+              "line": 3103,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -2197809,7 +2198127,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_type_with_name",
-          "line": 3121,
+          "line": 3131,
           "derivation": "rust_ast"
         }
       ],
@@ -2205698,13 +2206016,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3470,
+          "line": 3480,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3476,
+          "line": 3486,
           "derivation": "rust_ast"
         },
         {
@@ -2205760,7 +2206078,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3470,
+              "line": 3480,
               "derivation": "rust_ast"
             },
             {
@@ -2205860,7 +2206178,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3476,
+              "line": 3486,
               "derivation": "rust_ast"
             },
             {
@@ -2217727,19 +2218045,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "fade_builder_v2",
-          "line": 1717,
+          "line": 1722,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2468,
+          "line": 2473,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         },
         {
@@ -2217813,19 +2218131,19 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "fade_builder_v2",
-              "line": 1717,
+              "line": 1722,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2468,
+              "line": 2473,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             },
             {
@@ -2220157,13 +2220475,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 3073,
+          "line": 3083,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -2220207,13 +2220525,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 3073,
+              "line": 3083,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -2225683,7 +2226001,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3221,
+          "line": 3231,
           "derivation": "rust_ast"
         },
         {
@@ -2225739,7 +2226057,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3221,
+              "line": 3231,
               "derivation": "rust_ast"
             },
             {
@@ -2226552,13 +2226870,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2634,
+          "line": 2639,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -2226602,13 +2226920,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2634,
+              "line": 2639,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -2233985,19 +2234303,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "effect_builder_v2",
-          "line": 1732,
+          "line": 1737,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2474,
+          "line": 2479,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         },
         {
@@ -2234071,19 +2234389,19 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "effect_builder_v2",
-              "line": 1732,
+              "line": 1737,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2474,
+              "line": 2479,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             },
             {
@@ -2236077,7 +2236395,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3274,
+          "line": 3284,
           "derivation": "rust_ast"
         },
         {
@@ -2236133,7 +2236451,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3274,
+              "line": 3284,
               "derivation": "rust_ast"
             },
             {
@@ -2268793,19 +2269111,19 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "fade_ref_v2",
-          "line": 1724,
+          "line": 1729,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2471,
+          "line": 2476,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         },
         {
@@ -2268885,19 +2269203,19 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "fade_ref_v2",
-              "line": 1724,
+              "line": 1729,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2471,
+              "line": 2476,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             },
             {
@@ -2270199,13 +2270517,13 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "FxBuilderHandle::param",
-          "line": 749,
+          "line": 757,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 998,
+          "line": 1007,
           "derivation": "rust_ast"
         }
       ],
@@ -2270249,13 +2270567,13 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "FxBuilderHandle::param",
-              "line": 749,
+              "line": 757,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 998,
+              "line": 1007,
               "derivation": "rust_ast"
             }
           ],
@@ -2271706,7 +2272024,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_named_v2::register_fn",
-          "line": 3173,
+          "line": 3183,
           "derivation": "rust_ast"
         },
         {
@@ -2271780,7 +2272098,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_named_v2::register_fn",
-              "line": 3173,
+              "line": 3183,
               "derivation": "rust_ast"
             },
             {
@@ -2282683,13 +2283001,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "install_v2::register_fn",
-          "line": 2629,
+          "line": 2634,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/sequence.rs",
           "symbol": "sequence_v2_error",
-          "line": 2328,
+          "line": 2333,
           "derivation": "rust_ast"
         }
       ],
@@ -2282733,13 +2283051,13 @@
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "install_v2::register_fn",
-              "line": 2629,
+              "line": 2634,
               "derivation": "rust_ast"
             },
             {
               "path": "crates/vibelang-rhai/src/api/sequence.rs",
               "symbol": "sequence_v2_error",
-              "line": 2328,
+              "line": 2333,
               "derivation": "rust_ast"
             }
           ],
@@ -2394828,6 +2395146,7 @@
         "v1:entry:5522eb99275a9fbe",
         "v1:entry:55278693d40c2c9f",
         "v1:entry:5533232c683c3e70",
+        "v1:entry:5536f810ff7bd7a1",
         "v1:entry:554285fd9178373b",
         "v1:entry:555de2152b15d322",
         "v1:entry:555de579f34bfaa3",
@@ -2397070,6 +2397389,7 @@
         "v1:entry:bfaf0a1d0d00bbb1",
         "v1:entry:bfc7ad8f0b403272",
         "v1:entry:bfd3435486a5e45d",
+        "v1:entry:bfd5162d5b246df9",
         "v1:entry:bfdb15ffaa4706fc",
         "v1:entry:bfe05c9a617c1e57",
         "v1:entry:bff44dc153884b0b",
@@ -2409850,6 +2410170,7 @@
         "v1:overload:b3e6d4ec209cd5ee",
         "v1:overload:b3e9b931d0fe5602",
         "v1:overload:b3f07fe4ae619583",
+        "v1:overload:b3f206d65aac3019",
         "v1:overload:b3f80ec7a28da0c6",
         "v1:overload:b3fe3b143bda1e29",
         "v1:overload:b406f74f6fef0ec9",
@@ -2413748,6 +2414069,7 @@
         "v1:overload:f625491a1354a1a9",
         "v1:overload:f6295c57d41b2d42",
         "v1:overload:f62fb979790ca2f9",
+        "v1:overload:f6302f56a659bf19",
         "v1:overload:f631e348590273c3",
         "v1:overload:f633bbbff41bcc43",
         "v1:overload:f639375899ace817",
@@ -2418586,6 +2418908,7 @@
         "v1:overload:b304222e3dc030f5",
         "v1:overload:b32d8457bed0f349",
         "v1:overload:b374d4e4a0c356d5",
+        "v1:overload:b3f206d65aac3019",
         "v1:overload:b410485db1d7c476",
         "v1:overload:b47160f0d3548753",
         "v1:overload:b48538bc552fe15d",
@@ -2418926,6 +2419249,7 @@
         "v1:overload:f52961d1c30df377",
         "v1:overload:f581f93006eaae40",
         "v1:overload:f600ec03aa9dafde",
+        "v1:overload:f6302f56a659bf19",
         "v1:overload:f664c21e454b8bab",
         "v1:overload:f668b3a7275675b6",
         "v1:overload:f6898021799db55a",
@@ -2422831,8 +2423155,8 @@
       "base_denominator": 51
     },
     "v1:consumer:16e2e50f489f310b": {
-      "numerator": 22133,
-      "denominator": 22133,
+      "numerator": 22137,
+      "denominator": 22137,
       "exclusions_by_reason": {},
       "unresolved_ids": [],
       "stale_ids": [],
@@ -2422865,8 +2423189,8 @@
       "base_denominator": 21
     },
     "v1:consumer:ea25ac3bbcaff076": {
-      "numerator": 2907,
-      "denominator": 3907,
+      "numerator": 2909,
+      "denominator": 3909,
       "exclusions_by_reason": {
         "intentional_curation": 704,
         "unsupported_host": 21
@@ -2423165,18 +2423489,18 @@
     "core_wire_fields": 159,
     "core_wire_types": 53,
     "core_wire_variants": 112,
-    "effective_entries": 5465,
+    "effective_entries": 5467,
     "effective_fallible_generated_property_setters": 30,
     "effective_generated_property_overloads": 239,
-    "effective_overloads": 15170,
+    "effective_overloads": 15172,
     "effective_rhai_functions": 6839,
     "effective_rhai_types": 34,
     "generated_custom_type_accessor_declarations": 268,
     "http_fields": 434,
     "http_routes": 104,
     "http_types": 110,
-    "installed_v2_entries": 1839,
-    "installed_v2_functions": 6737,
+    "installed_v2_entries": 1841,
+    "installed_v2_functions": 6739,
     "installed_v2_types": 60,
     "manifest_entries": 3626,
     "manifest_overloads": 8433,

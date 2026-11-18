@@ -1,10 +1,10 @@
 {
   "schema": "https://vibelang.org/schemas/public-api-coverage/v2",
   "schema_version": 2,
-  "contract_digest": "59bbba5dd482368dc5af242789fcf2f6d05cd3eb24a3c2ca41a33ca6eeedebe9",
+  "contract_digest": "f0045dabbcf2b52516f9499b3b9154ed1617f911ee3113c553e350c33517e1ab",
   "totals": {
-    "entries": 5465,
-    "overloads": 15170,
+    "entries": 5467,
+    "overloads": 15172,
     "routes": 104,
     "http_types": 110,
     "http_fields": 434,
@@ -1581,7 +1581,7 @@
       "id": "v1:source:0fd62d631b6da86f",
       "path": "crates/vibelang-dsp/src/api.rs",
       "kind": "mechanical_declaration",
-      "node_count": 84,
+      "node_count": 86,
       "node_ids": [
         "v1:entry:009c887d4fb3db64",
         "v1:entry:05c2f3442e6a8fe9",
@@ -1610,6 +1610,7 @@
         "v1:entry:a9719856371649b9",
         "v1:entry:b04065f51ed65fde",
         "v1:entry:b4c58176c80ee091",
+        "v1:entry:bfd5162d5b246df9",
         "v1:entry:c5eaa627657174ce",
         "v1:entry:c7f279af140bd0a8",
         "v1:entry:cb6ea66d326d97ff",
@@ -1666,9 +1667,10 @@
         "v1:overload:e3a8f8248eb3cf0c",
         "v1:overload:e69e3175c74f4d69",
         "v1:overload:ee7eaf92da34e6f0",
-        "v1:overload:eeb835fc1886668f"
+        "v1:overload:eeb835fc1886668f",
+        "v1:overload:f6302f56a659bf19"
       ],
-      "node_ids_sha256": "a9e71e09fbcf8ffb856b0a6b5fca721a0fc162e2d07ef84c42956c438114b732"
+      "node_ids_sha256": "75ad129174f783ac727cd3efcc8096d17cc773708e00918bd04436b463028971"
     },
     {
       "id": "v1:source:0ff48bbe6ffbcd20",
@@ -36653,7 +36655,7 @@
       "id": "v1:source:ade44a6604ce3bfe",
       "path": "crates/vibelang-rhai/src/api/sequence.rs",
       "kind": "mechanical_declaration",
-      "node_count": 481,
+      "node_count": 483,
       "node_ids": [
         "v1:entry:021165c38f31b6b1",
         "v1:entry:021f55b00707af77",
@@ -36724,6 +36726,7 @@
         "v1:entry:5245b8a7e7e6d482",
         "v1:entry:527961a62bcb09df",
         "v1:entry:550d5f7135b195a7",
+        "v1:entry:5536f810ff7bd7a1",
         "v1:entry:55a00d8ee5e46b87",
         "v1:entry:57a8ba807371d683",
         "v1:entry:5904b5b4042df034",
@@ -37062,6 +37065,7 @@
         "v1:overload:b10eb9cb64b20e8b",
         "v1:overload:b1a3328217183ab0",
         "v1:overload:b374d4e4a0c356d5",
+        "v1:overload:b3f206d65aac3019",
         "v1:overload:b4b72b6819772154",
         "v1:overload:b52c7fadc4d5322c",
         "v1:overload:b5b916de12a43ac5",
@@ -37137,7 +37141,7 @@
         "v1:overload:fe460f0cc1cf68b6",
         "v1:overload:feca8e0b59c0e364"
       ],
-      "node_ids_sha256": "59347c3c5c52d35b7faa9a0a778a8edfb0bb58428095e68f7f9e46b65d6833a2"
+      "node_ids_sha256": "fe0a8a4c53af591a095138afdf103140cbbc6551326ae39594fdda7bb50675ab"
     },
     {
       "id": "v1:source:adfd08a6b0f26cb0",
@@ -46385,8 +46389,8 @@
       "projection_paths": [
         "api/public-api-manifest-v1.json"
       ],
-      "included_count": 22133,
-      "eligible_count": 22133,
+      "included_count": 22137,
+      "eligible_count": 22137,
       "accepted_denominator": 13001,
       "denominator_baseline_owner": "xtask",
       "denominator_baseline_revision": "128dbc2381476a39d999f1f61dacae4448c6b669",
@@ -46511,8 +46515,8 @@
         "vscode-extension/ugen_manifests/reverb.json",
         "vscode-extension/ugen_manifests/triggers.json"
       ],
-      "included_count": 2907,
-      "eligible_count": 3907,
+      "included_count": 2909,
+      "eligible_count": 3909,
       "accepted_denominator": 3141,
       "denominator_baseline_owner": "vibelang-tools",
       "denominator_baseline_revision": "128dbc2381476a39d999f1f61dacae4448c6b669",

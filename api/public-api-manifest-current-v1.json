@@ -2731,12 +2731,12 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "FxBuilderHandle::body",
-              "line": 766
+              "line": 774
             },
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 1001
+              "line": 1010
             }
           ]
         }
@@ -2758,12 +2758,12 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "FxBuilderHandle::body",
-          "line": 766
+          "line": 774
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 1001
+          "line": 1010
         }
       ],
       "test_anchors": [
@@ -2863,12 +2863,12 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "SynthDefBuilderHandle::body",
-              "line": 702
+              "line": 710
             },
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 993
+              "line": 1002
             }
           ]
         }
@@ -2890,12 +2890,12 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "SynthDefBuilderHandle::body",
-          "line": 702
+          "line": 710
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 993
+          "line": 1002
         }
       ],
       "test_anchors": [
@@ -2996,12 +2996,12 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "FxBuilderHandle::body_map",
-              "line": 780
+              "line": 788
             },
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 1002
+              "line": 1011
             }
           ]
         }
@@ -3023,12 +3023,12 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "FxBuilderHandle::body_map",
-          "line": 780
+          "line": 788
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 1002
+          "line": 1011
         }
       ],
       "test_anchors": [
@@ -3128,12 +3128,12 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "SynthDefBuilderHandle::body_map",
-              "line": 712
+              "line": 720
             },
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 994
+              "line": 1003
             }
           ]
         }
@@ -3155,12 +3155,12 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "SynthDefBuilderHandle::body_map",
-          "line": 712
+          "line": 720
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 994
+          "line": 1003
         }
       ],
       "test_anchors": [
@@ -3953,12 +3953,12 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "FxBuilderHandle::channels",
-              "line": 759
+              "line": 767
             },
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 1000
+              "line": 1009
             }
           ]
         }
@@ -3980,12 +3980,12 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "FxBuilderHandle::channels",
-          "line": 759
+          "line": 767
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 1000
+          "line": 1009
         }
       ],
       "test_anchors": [
@@ -5131,7 +5131,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 1009
+              "line": 1018
             }
           ]
         },
@@ -5218,7 +5218,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 1027
+              "line": 1036
             }
           ]
         }
@@ -5240,12 +5240,12 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 1009
+          "line": 1018
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 1027
+          "line": 1036
         }
       ],
       "test_anchors": [
@@ -5345,7 +5345,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 1005
+              "line": 1014
             }
           ]
         },
@@ -5432,7 +5432,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 1014
+              "line": 1023
             }
           ]
         }
@@ -5454,12 +5454,12 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 1005
+          "line": 1014
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 1014
+          "line": 1023
         }
       ],
       "test_anchors": [
@@ -8274,12 +8274,12 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "FxBuilderHandle::glide_ms",
-              "line": 754
+              "line": 762
             },
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 999
+              "line": 1008
             }
           ]
         }
@@ -8301,12 +8301,12 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "FxBuilderHandle::glide_ms",
-          "line": 754
+          "line": 762
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 999
+          "line": 1008
         }
       ],
       "test_anchors": [
@@ -8419,7 +8419,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 982
+              "line": 990
             }
           ]
         }
@@ -8446,7 +8446,7 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 982
+          "line": 990
         }
       ],
       "test_anchors": [
@@ -9656,7 +9656,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 984
+              "line": 992
             }
           ]
         },
@@ -9750,7 +9750,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 985
+              "line": 993
             }
           ]
         }
@@ -9782,12 +9782,12 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 984
+          "line": 992
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 985
+          "line": 993
         }
       ],
       "test_anchors": [
@@ -11871,6 +11871,127 @@
       }
     },
     {
+      "id": "v1:entry:245e26c159b40e03",
+      "surface": "dsp_rhai",
+      "kind": "function",
+      "registered_name": "offset_out",
+      "aliases": [],
+      "receiver": "SynthDefBuilderHandle",
+      "overloads": [
+        {
+          "id": "v1:overload:052f521df31b1ea9",
+          "signature": "offset_out(_: vibelang_dsp::api::SynthDefBuilderHandle) -> vibelang_dsp::api::SynthDefBuilderHandle",
+          "aliases": [],
+          "parameters": [],
+          "return_type": "vibelang_dsp::api::SynthDefBuilderHandle",
+          "returns_receiver": true,
+          "boundary": {
+            "classification": "rust-callable-ast",
+            "coercions": {
+              "status": "none",
+              "details": [
+                "no coercion operation found in the registered Rust callable AST"
+              ]
+            },
+            "casts": {
+              "status": "none",
+              "details": [
+                "no cast operation found in the registered Rust callable AST"
+              ]
+            },
+            "clamps": {
+              "status": "none",
+              "details": [
+                "no clamp operation found in the registered Rust callable AST"
+              ]
+            },
+            "ranges": {
+              "status": "none",
+              "details": [
+                "no explicit range operation found in the registered Rust callable AST"
+              ]
+            },
+            "fallbacks": {
+              "status": "none",
+              "details": [
+                "no explicit fallback operation found in the registered Rust callable AST"
+              ]
+            },
+            "structured_errors": {
+              "status": "none",
+              "details": [
+                "no structured error operation found in the registered Rust callable AST"
+              ]
+            },
+            "panic_exposure": {
+              "status": "none",
+              "details": [
+                "no panic primitive found in the registered Rust callable AST"
+              ]
+            }
+          },
+          "availability": {
+            "status": "available",
+            "cfg": [],
+            "targets": [],
+            "features": [],
+            "plugins": [],
+            "runtime_conditions": []
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-dsp/src/api.rs",
+              "symbol": "SynthDefBuilderHandle::offset_out",
+              "line": 676
+            },
+            {
+              "path": "crates/vibelang-dsp/src/api.rs",
+              "symbol": "register_synthdef_api::register_fn",
+              "line": 1001
+            }
+          ]
+        }
+      ],
+      "availability": {
+        "status": "available",
+        "cfg": [],
+        "targets": [],
+        "features": [],
+        "plugins": [],
+        "runtime_conditions": []
+      },
+      "lifecycle": {
+        "phase": "builder_or_handle_call",
+        "terminal": "non_terminal_chain",
+        "classification": "signature-and-registration-derived"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-dsp/src/api.rs",
+          "symbol": "SynthDefBuilderHandle::offset_out",
+          "line": 676
+        },
+        {
+          "path": "crates/vibelang-dsp/src/api.rs",
+          "symbol": "register_synthdef_api::register_fn",
+          "line": 1001
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null
+        }
+      ],
+      "details": {
+        "type": "rhai",
+        "callable_identities": [
+          "SynthDefBuilderHandle :: offset_out"
+        ]
+      }
+    },
+    {
       "id": "v1:entry:23844af79c216f04",
       "surface": "dsp_rhai",
       "kind": "function",
@@ -11957,7 +12078,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 983
+              "line": 991
             }
           ]
         }
@@ -11984,7 +12105,7 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 983
+          "line": 991
         }
       ],
       "test_anchors": [
@@ -12089,7 +12210,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 986
+              "line": 994
             }
           ]
         },
@@ -12183,7 +12304,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 987
+              "line": 995
             }
           ]
         }
@@ -12215,12 +12336,12 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 986
+          "line": 994
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 987
+          "line": 995
         }
       ],
       "test_anchors": [
@@ -12326,7 +12447,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 988
+              "line": 996
             }
           ]
         },
@@ -12420,7 +12541,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 989
+              "line": 997
             }
           ]
         }
@@ -12452,12 +12573,12 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 988
+          "line": 996
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 989
+          "line": 997
         }
       ],
       "test_anchors": [
@@ -12563,7 +12684,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 990
+              "line": 998
             }
           ]
         },
@@ -12657,7 +12778,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 991
+              "line": 999
             }
           ]
         }
@@ -12689,12 +12810,12 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 990
+          "line": 998
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 991
+          "line": 999
         }
       ],
       "test_anchors": [
@@ -12801,7 +12922,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 992
+              "line": 1000
             }
           ]
         }
@@ -12828,7 +12949,7 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 992
+          "line": 1000
         }
       ],
       "test_anchors": [
@@ -12936,12 +13057,12 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "FxBuilderHandle::param",
-              "line": 749
+              "line": 757
             },
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 998
+              "line": 1007
             }
           ]
         }
@@ -12963,12 +13084,12 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "FxBuilderHandle::param",
-          "line": 749
+          "line": 757
         },
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 998
+          "line": 1007
         }
       ],
       "test_anchors": [
@@ -13081,7 +13202,7 @@
             {
               "path": "crates/vibelang-dsp/src/api.rs",
               "symbol": "register_synthdef_api::register_fn",
-              "line": 981
+              "line": 989
             }
           ]
         }
@@ -13108,7 +13229,7 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_fn",
-          "line": 981
+          "line": 989
         }
       ],
       "test_anchors": [
@@ -18273,7 +18394,7 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_type",
-          "line": 997
+          "line": 1006
         }
       ],
       "test_anchors": [
@@ -18313,7 +18434,7 @@
         {
           "path": "crates/vibelang-dsp/src/api.rs",
           "symbol": "register_synthdef_api::register_type",
-          "line": 980
+          "line": 988
         }
       ],
       "test_anchors": [
@@ -1073941,15 +1074062,15 @@
   "stats": {
     "effective_fallible_generated_property_setters": 37,
     "effective_generated_property_overloads": 273,
-    "effective_rhai_functions": 6926,
+    "effective_rhai_functions": 6927,
     "effective_rhai_types": 35,
     "generated_custom_type_accessor_declarations": 302,
-    "manifest_entries": 3705,
-    "manifest_overloads": 8523,
+    "manifest_entries": 3706,
+    "manifest_overloads": 8524,
     "manifest_ugen_callable_entries": 1174,
     "manifest_ugen_callable_overloads": 5962,
     "registered_type_declarations": 35,
-    "registration_declarations": 741,
+    "registration_declarations": 742,
     "stdlib_definition_names": 889,
     "stdlib_definition_occurrences": 889,
     "stdlib_files": 831,

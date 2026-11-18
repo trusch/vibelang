@@ -302,6 +302,17 @@ const V1_INTENTIONAL_CHANGES: &[(&str, &str, &str)] = &[(
     "1c946903: GroupHandle::body propagates closure errors as a script error instead of swallowing them",
 )];
 
+// Intentional v1 API additions since the reconciliation authority: one new overload each,
+// as (surface, kind, registered name, receiver, complete signature, reason).
+const V1_INTENTIONAL_ADDITIONS: &[(&str, &str, &str, Option<&str>, &str, &str)] = &[(
+    "dsp_rhai",
+    "function",
+    "offset_out",
+    Some("SynthDefBuilderHandle"),
+    "offset_out(_: vibelang_dsp::api::SynthDefBuilderHandle) -> vibelang_dsp::api::SynthDefBuilderHandle",
+    "0.5.0: SynthDefBuilderHandle::offset_out writes ar outputs with OffsetOut",
+)];
+
 fn reviewed_native_authority(root: &Path) -> Result<NativeAuthority, String> {
     let bytes = fs::read(root.join(NATIVE_AUTHORITY_PATH)).map_err(|error| error.to_string())?;
     if vibelang_api_manifest::canonical::sha256_hex(&bytes) != NATIVE_AUTHORITY_SHA256 {
@@ -323,6 +334,26 @@ fn native_authority(root: &Path) -> Result<NativeAuthority, String> {
             before: Some((*before).into()),
             after: Some((*after).into()),
         }));
+    for (surface, kind, name, receiver, signature, _reason) in V1_INTENTIONAL_ADDITIONS {
+        authority.current_entry_keys.push((
+            (*surface).into(),
+            (*kind).into(),
+            (*name).into(),
+            receiver.map(Into::into),
+        ));
+        authority.metadata_edits.push(MetadataEdit {
+            before: None,
+            after: Some((*signature).into()),
+        });
+        for stat in [
+            "registration_declarations",
+            "effective_rhai_functions",
+            "manifest_entries",
+            "manifest_overloads",
+        ] {
+            *authority.stat_delta.entry(stat.into()).or_default() += 1;
+        }
+    }
     Ok(authority)
 }
 

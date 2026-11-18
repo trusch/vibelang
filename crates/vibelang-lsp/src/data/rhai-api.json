@@ -3918,6 +3918,30 @@
     "signature": "modulo(_: vibelang_dsp::rhainodes::NodeRef, _: vibelang_dsp::rhainodes::NodeRef) -> vibelang_dsp::rhainodes::NodeRef"
   },
   {
+    "argument_count": 0,
+    "availability": {
+      "cfg": [],
+      "features": [],
+      "plugins": [],
+      "runtime_conditions": [],
+      "status": "available",
+      "targets": []
+    },
+    "description": "Source-backed dsp_rhai method on SynthDefBuilderHandle registration; availability: available.",
+    "example": "",
+    "language_version": 1,
+    "lifecycle": {
+      "classification": "signature-and-registration-derived",
+      "phase": "builder_or_handle_call",
+      "terminal": "non_terminal_chain"
+    },
+    "name": "offset_out",
+    "parameters": [],
+    "receiver": "SynthDefBuilderHandle",
+    "return_type": "vibelang_dsp::api::SynthDefBuilderHandle",
+    "signature": "offset_out(_: vibelang_dsp::api::SynthDefBuilderHandle) -> vibelang_dsp::api::SynthDefBuilderHandle"
+  },
+  {
     "argument_count": 1,
     "availability": {
       "cfg": [],
@@ -32997,6 +33021,28 @@
   {
     "argument_count": 0,
     "availability": {
+      "evidence": [],
+      "on_unavailable": "structured_error",
+      "status": "available",
+      "when": null
+    },
+    "description": "Production vibe-api 2 registration; explicit terminals validate candidate intent, not live completion.",
+    "example": "",
+    "language_version": 2,
+    "lifecycle": {
+      "classification": "installed-v2-and-authoring-fragment",
+      "phase": "configure",
+      "terminal": "non_materializing_or_field_edit"
+    },
+    "name": "offset_out",
+    "parameters": [],
+    "receiver": "SynthDefBuilder",
+    "return_type": "SynthDefBuilder",
+    "signature": "offset_out(_: SynthDefBuilder) -> SynthDefBuilder"
+  },
+  {
+    "argument_count": 0,
+    "availability": {
       "evidence": [
         "cfg:cfg (feature = \"midi\")",
         "feature:midi"
@@ -42389,6 +42435,28 @@
     "receiver": "NodeRef",
     "return_type": "NodeRef",
     "signature": "-(_: vibelang_dsp::rhainodes::NodeRef, _: f64) -> NodeRef"
+  },
+  {
+    "argument_count": 0,
+    "availability": {
+      "evidence": [],
+      "on_unavailable": "structured_error",
+      "status": "available",
+      "when": null
+    },
+    "description": "Production vibe-api 2 registration; explicit terminals validate candidate intent, not live completion.",
+    "example": "",
+    "language_version": 2,
+    "lifecycle": {
+      "classification": "installed-v2-and-authoring-fragment",
+      "phase": "construct",
+      "terminal": "non_materializing_or_field_edit"
+    },
+    "name": "offset_out",
+    "parameters": [],
+    "receiver": "SynthDefBuilderHandle",
+    "return_type": "SynthDefBuilderHandle",
+    "signature": "offset_out(_: vibelang_dsp::api::SynthDefBuilderHandle) -> SynthDefBuilderHandle"
   },
   {
     "argument_count": 6,
