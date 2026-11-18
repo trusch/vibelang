@@ -77,13 +77,33 @@ def archive_files(name):
     return files
 
 
-def dependency_semantics(manifest):
+def workspace_dependencies():
+    root = tomllib.loads(git("show", f"{CONTEXT.sha}:Cargo.toml").decode())
+    return root.get("workspace", {}).get("dependencies", {})
+
+
+def inherit_workspace(alias, spec, inherited):
+    # Cargo's `{ workspace = true }`: take the workspace entry, add member features,
+    # and let the member set `optional`.
+    if not spec.pop("workspace", False):
+        return spec
+    if alias not in inherited:
+        raise AssertionError(f"{alias}: workspace = true without [workspace.dependencies] entry")
+    base = inherited[alias]
+    merged = {"version": base} if isinstance(base, str) else dict(base)
+    merged["features"] = list(merged.get("features", [])) + list(spec.pop("features", []))
+    merged.update(spec)
+    return merged
+
+
+def dependency_semantics(manifest, inherited=None):
     result = {}
     sections = [(None, manifest)] + list(manifest.get("target", {}).items())
     for target, section in sections:
         for table in ("dependencies", "dev-dependencies", "build-dependencies"):
             for alias, spec in section.get(table, {}).items():
                 spec = {"version": spec} if isinstance(spec, str) else dict(spec)
+                spec = inherit_workspace(alias, spec, inherited or {})
                 spec.pop("path", None)
                 spec.setdefault("optional", False)
                 spec.setdefault("default-features", True)
@@ -126,7 +146,8 @@ class ArchiveIntegration(unittest.TestCase):
                 self.assertEqual(normalized["package"]["name"], name)
                 self.assertEqual(normalized["package"]["version"], VERSION)
                 self.assertFalse({"patch", "replace", "workspace"} & normalized.keys())
-                self.assertEqual(dependency_semantics(normalized), dependency_semantics(original))
+                self.assertEqual(dependency_semantics(normalized),
+                                 dependency_semantics(original, workspace_dependencies()))
                 self.assertEqual(normalized.get("features", {}), original.get("features", {}))
                 for spec in dependency_semantics(normalized).values():
                     self.assertFalse({"path", "git", "registry", "workspace"} & spec.keys())
