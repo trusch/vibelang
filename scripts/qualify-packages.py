@@ -290,9 +290,9 @@ def lsp_refresh(binary, case, env, label):
                         "params": {"capabilities": {}}})
             result = response(proc, 1, transcript)
             require("capabilities" in result, "LSP initialize response missing capabilities")
-            send(proc, {"jsonrpc": "2.0", "id": 2, "method": "shutdown", "params": None})
+            send(proc, {"jsonrpc": "2.0", "id": 2, "method": "shutdown"})
             response(proc, 2, transcript)
-            send(proc, {"jsonrpc": "2.0", "method": "exit", "params": None})
+            send(proc, {"jsonrpc": "2.0", "method": "exit"})
             proc.stdin.close()
             proc.wait(timeout=60)
         finally:
