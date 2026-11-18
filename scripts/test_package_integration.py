@@ -155,10 +155,14 @@ class ArchiveIntegration(unittest.TestCase):
                     if spec.get("package", alias).startswith("vibelang-"):
                         self.assertEqual(spec["version"], VERSION)
         std = tomllib.loads(archive_files("vibelang-std")["Cargo.toml"].decode())
-        self.assertIn((None, "dev-dependencies", "vibelang-rhai"), dependency_semantics(std))
+        # Stage 4 is linear (RELEASING.md): stdlib has no internal edge of any kind,
+        # and Rhai reaches stdlib through its dev and wasm32 edges.
+        self.assertEqual([key for key, spec in dependency_semantics(std).items()
+                          if spec.get("package", key[2]).startswith("vibelang-")], [])
         rhai = tomllib.loads(archive_files("vibelang-rhai")["Cargo.toml"].decode())
         self.assertIn(('cfg(target_arch = "wasm32")', "dependencies", "vibelang-std"),
                       dependency_semantics(rhai))
+        self.assertIn((None, "dev-dependencies", "vibelang-std"), dependency_semantics(rhai))
 
     def test_schema_archive_contains_exact_candidate_runtime_metadata(self):
         files = archive_files("vibelang-api-manifest")
