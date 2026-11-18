@@ -4881,25 +4881,40 @@ mod tests {
             assert_eq!(drained(&rx), vec![("off", 0, 60, 0)]);
         }
 
-        #[tokio::test]
+        /// `note_off` on a note whose onset is still queued hands the physical
+        /// release to a task that sleeps (tokio time) until that onset. Under
+        /// the paused test clock this runs that task to completion without
+        /// waiting real time: tokio fires timers in deadline order while the
+        /// runtime is idle, and `onset` precedes the instant awaited here.
+        async fn run_recovery_due_at(onset: Instant) {
+            tokio::time::sleep_until(tokio::time::Instant::from_std(
+                onset + Duration::from_millis(1),
+            ))
+            .await;
+        }
+
+        #[tokio::test(start_paused = true)]
         async fn stale_gate_does_not_pull_fresh_quantized_onset_forward() {
             let (handler, state, rx) = midi_handler();
             let v = make_midi_voice(&handler, &state, 1, false).await;
-            let old_onset = Instant::now() + Duration::from_millis(10);
+            // Both onsets lie far beyond any real scheduling delay, so the
+            // wall clock read by production stays before them; only the
+            // paused tokio clock crosses `old_onset`.
+            let old_onset = Instant::now() + Duration::from_secs(3600);
 
             let stale = handler
                 .note_on_at_owned(v, 60, 1.0, Some(old_onset))
                 .await
                 .unwrap();
             handler.note_off(v, 60).await.unwrap();
-            let fresh_onset = Instant::now() + Duration::from_millis(100);
+            let fresh_onset = old_onset + Duration::from_secs(3600);
             let fresh = handler
                 .note_on_at_owned(v, 60, 0.5, Some(fresh_onset))
                 .await
                 .unwrap();
             let _ = drained(&rx);
 
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            run_recovery_due_at(old_onset).await;
             handler.finish_tracked_note_on(v, 60, stale).await.unwrap();
 
             let recovery = drained_scheduled(&rx);
@@ -4921,7 +4936,7 @@ mod tests {
             );
         }
 
-        #[tokio::test]
+        #[tokio::test(start_paused = true)]
         async fn stale_gate_recovery_does_not_touch_fresh_different_endpoint() {
             let (handler, state, old_rx) = midi_handler();
             let v = make_midi_voice(&handler, &state, 1, false).await;
@@ -4935,8 +4950,9 @@ mod tests {
                 .unwrap()
                 .insert(fresh_device, fresh_tx);
 
+            let old_onset = Instant::now() + Duration::from_secs(3600);
             let stale = handler
-                .note_on_at_owned(v, 60, 1.0, Some(Instant::now() + Duration::from_millis(10)))
+                .note_on_at_owned(v, 60, 1.0, Some(old_onset))
                 .await
                 .unwrap();
             handler.note_off(v, 60).await.unwrap();
@@ -4950,7 +4966,7 @@ mod tests {
             let _ = drained(&old_rx);
             assert_eq!(drained(&fresh_rx), vec![("on", 9, 60, 63)]);
 
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            run_recovery_due_at(old_onset).await;
             handler.finish_tracked_note_on(v, 60, stale).await.unwrap();
 
             assert_eq!(drained(&old_rx), vec![("off", 0, 60, 0)]);

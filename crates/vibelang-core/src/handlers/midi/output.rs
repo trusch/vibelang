@@ -870,6 +870,11 @@ mod tests {
         // in timestamp order and each within a reasonable latency of its
         // deadline, i.e. the new event-driven wait strategy still hits the
         // sub-millisecond spin window rather than overshooting to MAX_BLOCK.
+        //
+        // The loop runs on a simulated clock: `pop_due_event` and `next_wait`
+        // take `now` explicitly, and every sleep the strategy asks for
+        // advances `now` by exactly that duration. The latencies below are
+        // therefore the strategy's own, not the host scheduler's.
         use crossbeam_channel::TryRecvError;
 
         let (tx, rx) = crossbeam_channel::bounded::<ScheduledMidiEvent>(8);
@@ -902,6 +907,7 @@ mod tests {
         let mut scheduled: BinaryHeap<ScheduledMidiEvent> = BinaryHeap::new();
         let mut sent: Vec<(u8, Instant)> = Vec::new();
         let mut disconnected = false;
+        let mut now = base;
 
         loop {
             loop {
@@ -915,10 +921,9 @@ mod tests {
                 }
             }
 
-            let now = Instant::now();
             while let Some((event, _)) = pop_due_event(&mut scheduled, now) {
                 if let QueuedMidiEvent::NoteOn { note, .. } = event.event {
-                    sent.push((note, Instant::now()));
+                    sent.push((note, now));
                 }
             }
 
@@ -930,13 +935,13 @@ mod tests {
             }
 
             // Same spin/block decision as run_output_thread's step 4.
-            let wait = next_wait(scheduled.peek().map(|e| e.timestamp), Instant::now());
+            let wait = next_wait(scheduled.peek().map(|e| e.timestamp), now);
             if wait <= MIDI_THREAD_SPIN_WINDOW {
                 if !wait.is_zero() {
-                    thread::sleep(poll_duration.min(wait));
+                    now += poll_duration.min(wait);
                 }
             } else {
-                thread::sleep(wait.min(MIDI_THREAD_MAX_BLOCK));
+                now += wait.min(MIDI_THREAD_MAX_BLOCK);
             }
         }
 

@@ -49,7 +49,7 @@ runtime-fragment = "../../api/contract/runtime.toml"
 wire-schema-version = 1
 
 [dev-dependencies]
-tokio = { version = "1", features = ["sync", "rt", "time", "macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["sync", "rt", "time", "macros", "rt-multi-thread", "test-util"] }
 tracing-subscriber = "0.3"
 rhai = { version = "1", features = ["serde"] }
 

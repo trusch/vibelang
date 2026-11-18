@@ -1307,6 +1307,19 @@ mod tests {
                 physical_multiplicity(&events).1
             }
 
+            /// Run every task `tick`/`stop` left sleeping on tokio time (the
+            /// queued-onset recovery and the gate release, both within one
+            /// lookahead window) to completion. Under the paused test clock
+            /// tokio fires timers in deadline order while the runtime is
+            /// idle, so they all complete before the far later instant
+            /// awaited here, without waiting real time.
+            async fn run_queued_onset_and_gate_tasks() {
+                tokio::time::sleep_until(tokio::time::Instant::from_std(
+                    Instant::now() + Duration::from_secs(60),
+                ))
+                .await;
+            }
+
             #[tokio::test]
             async fn owned_step_params_send_cc_before_default_note_and_stop_cleans_owner() {
                 let (state, _voices, handler, voice_id, pattern_id, rx) = setup().await;
@@ -1375,13 +1388,13 @@ mod tests {
                 assert!(!state.midi_voice_pool.contains_key(&voice_id));
             }
 
-            #[tokio::test]
+            #[tokio::test(start_paused = true)]
             async fn stop_balances_note_on_already_queued_in_lookahead() {
                 let (_state, _voices, handler, _voice_id, pattern_id, rx) = setup().await;
 
                 handler.tick(Beat::ZERO).await;
                 handler.stop(pattern_id).await.expect("pattern stop");
-                tokio::time::sleep(Duration::from_millis(80)).await;
+                run_queued_onset_and_gate_tasks().await;
 
                 assert!(
                     outstanding_from(&rx).values().all(|count| *count == 0),
