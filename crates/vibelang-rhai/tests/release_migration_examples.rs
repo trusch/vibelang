@@ -1685,18 +1685,8 @@ async fn wait_for_gate_release(f: &mut Fixture, synth: &str) {
                     if on_node != node {
                         return false;
                     }
-                    #[cfg(feature = "midi")]
-                    {
-                        matches!((on, off), (Some(on), Some(off)) if off > on)
-                    }
-                    #[cfg(not(feature = "midi"))]
-                    {
-                        assert!(
-                            on.is_none() && off.is_none(),
-                            "non-MIDI audio dispatch is immediate"
-                        );
-                        true
-                    }
+                    // Melody note-on/off are time-tagged in every profile (96893c36).
+                    matches!((on, off), (Some(on), Some(off)) if off > on)
                 })
             }) {
                 break;
