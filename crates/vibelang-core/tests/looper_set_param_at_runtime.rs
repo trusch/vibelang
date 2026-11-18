@@ -1,3 +1,5 @@
+#![cfg(all(feature = "native", not(target_arch = "wasm32")))]
+
 use rosc::{decoder, encoder, OscMessage, OscPacket, OscType};
 use std::net::UdpSocket;
 use std::sync::atomic::{AtomicBool, Ordering};

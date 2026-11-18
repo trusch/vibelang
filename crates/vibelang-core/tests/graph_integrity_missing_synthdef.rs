@@ -19,6 +19,8 @@
 //! both halves: the refusal is attributed to the right def, and the def's
 //! content hash is dropped so the next evaluation re-sends it.
 
+#![cfg(all(feature = "native", not(target_arch = "wasm32")))]
+
 use std::net::UdpSocket;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};

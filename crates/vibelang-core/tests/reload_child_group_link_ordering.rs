@@ -14,6 +14,8 @@
 //! controls of every synth, so the assertion is the ENGINE'S OWN verdict:
 //! `audio_path_breaks` over the live tree in evaluation order.
 
+#![cfg(all(feature = "native", not(target_arch = "wasm32")))]
+
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
