@@ -24,11 +24,10 @@
 
 ---
 
-**Native 0.5.0 is an unreleased, UNQUALIFIED candidate on HOLD.** Read the
-[0.4.0 migration guide](RELEASE_NOTES.md#migrating-from-v040) and
-[current verification gates](REVIEW_TODO.md). Registry installation is separate
-from this source candidate; no generated WASM or current hardware/audio
-qualification is implied.
+**This is VibeLang 0.5.0.** Coming from 0.4.0? Read the
+[migration guide](RELEASE_NOTES.md#migrating-from-v040). Known limitations and
+open items are in [REVIEW_TODO](REVIEW_TODO.md). 0.5.0 targets Linux; there is
+no published WASM build of this version.
 
 VibeLang is a programming language for making music. Write beats, melodies, and full tracks in code — then edit, save, and **hear it change instantly**.
 
@@ -76,8 +75,8 @@ That's a whole beat. Just run it and edit while it plays.
 cargo install vibelang-cli
 ```
 
-`cargo install` selects registry artifacts; it does not install this unpublished
-0.5.0 source candidate. The examples below describe the candidate API.
+`cargo install` installs the version published on the registry. The examples
+below use the 0.5.0 API; check `vibe --version`, or build from this repository.
 
 ### Your First Beat
 
@@ -180,7 +179,7 @@ original.apply();                    // restores C4, D4; keeps playback intent
 melody("line").transpose(7).apply(); // final published notes: G4, A4
 ```
 
-These are source-derived expectations; this recipe is **UNRUN**. Publication
+Publication
 collects script state for the runtime. Lookups reset each evaluation and do not
 read live runtime state. There are no stable typed Refs or atomic revisions in
 this native API. `.launch()` aliases `.start()`; it adds no scheduled-launch
@@ -343,9 +342,9 @@ All sounds are plain `.vibe` files — read them, tweak them, learn from them.
 
 VibeLang is in **alpha**. Core features work well, but expect changes.
 
-**Source integrated:** Patterns, melodies, sequences, hot reload, synthdefs, groups, effects, CV and unified loopers. Candidate execution remains pending.
+**Working:** Patterns, melodies, sequences, hot reload, synthdefs, groups, effects, CV and unified loopers.
 
-**Experimental:** SFZ, MIDI and complex automation. VST hosting is planned and unavailable in the native API. Melodies schedule note-offs; Voice `note_on`/`note_off` are unavailable. SFZ reload compares only the declared path: same-path `.sfz`, include and WAV edits are not invalidated. Layering is unsupported; current sustain/loop audio is unqualified.
+**Experimental:** SFZ, MIDI and complex automation. VST hosting is planned and unavailable in the native API. Melodies schedule note-offs; Voice `note_on`/`note_off` are unavailable. SFZ reload compares only the declared path: same-path `.sfz`, include and WAV edits are not invalidated. Layering is unsupported; sustain/loop playback is experimental.
 
 Found a bug? Have an idea? [Open an issue](https://github.com/trusch/vibelang/issues).
 

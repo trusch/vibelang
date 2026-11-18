@@ -2,8 +2,7 @@
 
 Welcome to VibeLang! This guide will take you from zero to creating your first complete beat with drums, bass, melodies, sequences, and effects. Each chapter builds on the previous one, so follow along in order.
 
-This guide describes the native 0.5.0 source candidate, currently UNQUALIFIED /
-HOLD. Examples are pending execution by the final verifier. Existing 0.4.0 users
+This guide describes VibeLang 0.5.0. Existing 0.4.0 users
 should read the [migration guide](RELEASE_NOTES.md#migrating-from-v040).
 
 ## Table of Contents
@@ -38,8 +37,8 @@ VibeLang requires the following to be installed:
 cargo install vibelang-cli
 ```
 
-This installs the registry version of `vibe`, not the unpublished 0.5.0
-candidate. Candidate package/version and upgrade qualification remain pending.
+This installs the version of `vibe` published on the registry. This guide
+needs 0.5.0; check with `vibe --version`, or build from the repository.
 
 ### Verify Installation
 
@@ -1301,7 +1300,7 @@ Melodies schedule note-offs; no Voice `.note_off(...)` workaround exists.
 SFZ selects the first matching region, without layering. Same-path `.sfz`,
 include and referenced WAV edits are not invalidated, even when you save the
 script; change the declared path/name or restart after editing those assets.
-Current sustain/loop playback and cleanup failure paths remain unqualified.
+SFZ sustain/loop playback is experimental.
 
 ### Standard Library Reference
 

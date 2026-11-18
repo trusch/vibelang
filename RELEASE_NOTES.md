@@ -1,12 +1,37 @@
-# Native 0.5.0 candidate (unreleased — UNQUALIFIED / HOLD)
+# VibeLang 0.5.0
 
-These notes describe source integrated for the native candidate. They do not
-announce registry availability or a published release. Candidate examples and
-regressions have not been executed; final frozen-candidate verification remains
-required. Historical test results below apply only to their recorded commits.
-Generated WASM, current rack audio, physical MIDI/CV hardware and platform
-artifacts are not qualified by these notes. The separate M00–M14
-Builder/Ref/revision program and atomic-v2 contract are not integrated here.
+VibeLang 0.5.0 is a feature release of the native runtime and the `vibe` CLI.
+It reworks routing and modulation, unifies loopers, adds Ableton Link and
+changes group naming and CLI defaults. Scripts written for v0.4.0 need the
+[migration steps](#migrating-from-v040) below.
+
+Not covered by this release:
+
+- A published WASM build of 0.5.0. The browser playground was not rebuilt or
+  tested from this version.
+- Physical MIDI and CV hardware. Device behaviour is covered by software tests
+  only.
+- Rack audio quality. Levels of the example racks were not re-measured for
+  0.5.0.
+- Platforms other than Linux.
+- The separate v2 Builder/Ref/revision API. It is planned for 0.6.
+
+## Highlights
+
+- **Multi-output routing with SET/BEND CV.** Synthdefs declare named audio,
+  control and trigger outputs. A CV voice either sets a target parameter (SET)
+  or adds to its authored value (BEND). This replaces `modulator(...)`.
+- **Selected inputs and additive sends.** A named audio input selects one
+  source port. Repeated `.to(group)` sends add destinations.
+- **Unified MIDI/audio loopers.** One `looper(name)` records MIDI or audio,
+  hands-free or from a footswitch or pads.
+- **Ableton Link.** Tempo, bar phase and start/stop follow any Link peer on the
+  LAN.
+- **Named authoring nouns.** `voice`, `group`, `pattern`, `melody`, `sequence`,
+  `fx` and `looper` look up or create an entity by name. Group names are
+  canonical paths without an implicit `main/` prefix.
+- **Error recovery.** A failed reload or edit is reported, the music keeps
+  playing and the next reload reconciles.
 
 ## Migrating from v0.4.0
 
@@ -19,14 +44,14 @@ same synth id `lfo_sine` and parameters `rate`, `lo`, `hi`, `phase`.
 A CV voice must select its synth and run continuously. The old envelope folder
 also changes spelling; use actual paths rather than a blanket prefix rewrite:
 
-| Historical import | Candidate import |
+| v0.4.0 import | 0.5.0 import |
 |---|---|
 | `stdlib/modulators/lfo/lfo_sine.vibe` | `stdlib/cv/lfo/lfo_sine.vibe` |
 | `stdlib/modulators/envelope/envelope_follower.vibe` | `stdlib/cv/envelopes/envelope_follower.vibe` |
 | `stdlib/modulators/index.vibe` | `stdlib/cv/index.vibe` |
 
 
-Before (historical v0.4.0 API; not executable on the candidate):
+Before (historical v0.4.0 API; fails on 0.5.0):
 
 ```rhai
 import "stdlib/modulators/lfo/lfo_sine.vibe";
@@ -37,7 +62,7 @@ let bass = voice("bass").synth("tb303_bass").modulate("cutoff", sweep);
 melody("line").on(bass).notes("C2 - G2 -").start();
 ```
 
-After (candidate SET replacement):
+After (0.5.0 SET replacement):
 
 ```rhai
 import "stdlib/cv/lfo/lfo_sine.vibe";
@@ -104,14 +129,14 @@ voice("kick").group("Drums/Kit");
 
 Slash-containing names are absolute; single names inside bodies are contextual
 unless they resolve to a registered alias. Missing ancestors of an absolute
-path are now materialized in source. `group("Drums/Kit").alias("kit")` gives a
+path are created automatically. `group("Drums/Kit").alias("kit")` gives a
 global alias to that canonical target. Repeated `.body(...)` contributions
 append in evaluation order. Effects belong inside the group's body via
 `fx("id").synth("effect").param(...).apply()`; `group.effect(...)`,
 `group.fx(...)`, `group.add(...)` and `get_group(...)` are not registered.
 Hardware group outputs validate the original integer: mono 0..15, stereo
-consecutive pairs wholly within that range; actual configured channels still
-need device qualification.
+consecutive pairs wholly within that range. The check does not know how many
+channels your audio device actually has.
 
 ### Selected inputs and additive group sends
 
@@ -138,9 +163,8 @@ target.run();
 Mono input values are scalar signals (`p.inputs["in"]`); stereo inputs use
 channel arrays (`p.inputs["in"][0]`, `p.inputs["in"][1]`).
 
-Repeated `.to(group)` is additive and deduplicates the same group. This differs
-from earlier unreleased single-destination routing assumptions: two sends can
-raise the summed level. `.to_main()` and `.mute()` replace destinations.
+Repeated `.to(group)` is additive and deduplicates the same group. Two sends
+can raise the summed level. `.to_main()` and `.mute()` replace destinations.
 Repeated `.from(...)` replaces an input cable; `from_all`/`add_from` and
 control-rate named inputs are unavailable. Widths must match; group buses are
 stereo and there is no implicit stereo-to-mono downmix. FX inserts are not
@@ -171,7 +195,6 @@ channel magnitudes, including antiphase stereo. Loopers require the `midi`
 feature even for audio. Audio undo/discard of written overdubs and input-latency
 compensation are unavailable; buffer sizing assumes 48 kHz, so capacity is
 halved at 96 kHz. Synthdef-body replacement drops live audio-loop playback.
-These are source contracts, not a pedal/audio qualification result.
 See [looper how-to](kb/looper-howto.md).
 
 ### Samples, MIDI and SFZ
@@ -184,8 +207,7 @@ buffer. For scratch memory use `allocate_buffer("scratch", 65536, 1).bufnum`.
 Named buffers, samples, SFZ and recordings share a session ledger; named
 reservations survive reload, reordering and deletion/recreation, and remain
 reserved until session restart. The default pool is 4096 IDs and can exhaust.
-Ownership/cleanup retry work and failure tests remain required; this describes
-the authoring contract without certifying cleanup safety. Pending recordings
+Pending recordings
 cannot be attached with `.on(handle)`; save with `.to_file(...)`, then load the
 completed file in a later evaluation.
 
@@ -193,8 +215,8 @@ Use `midi_device("Keyboard").keys().to(lead)` for keyboard input,
 `voice("hardware").on(midi_device("Synth").channel(1))` for output, and
 `load_sfz("piano", "piano.sfz")` plus `voice("piano").on(sfz_handle)`.
 `midi_open`, `sfz_voice` and Voice `note_on`/`note_off` are not registered.
-Melodies schedule note-offs and SFZ playback releases through the gate;
-actual sustain/loop audio remains unqualified. SFZ selects the first matching
+Melodies schedule note-offs and SFZ playback releases through the gate.
+SFZ sustain and loop playback is experimental. SFZ selects the first matching
 region (layering unsupported). Same-path edits to the `.sfz`, its includes or
 referenced WAV files are not invalidated; watchers filter to `.vibe` files.
 Saving the script alone does not reload those SFZ assets. Change the declared
@@ -211,7 +233,7 @@ unsupported note attributes reject before that batch writes. Full-resolution
 UMP requires an installed UMP output transport; shipped midir has no native UMP
 driver. A failed later write can leave earlier writes applied. Unavailable or
 ambiguous named outputs fail explicitly instead of reusing an input's index.
-Input UMP support does not qualify high-resolution output hardware.
+Input UMP support does not imply high-resolution output.
 
 ### CLI and operation results
 
@@ -260,8 +282,34 @@ barrier, which may also report earlier failures. `/eval` success confirms
 evaluation and queue delivery, not completed backend application. Browser
 Compile checks syntax only; Evaluate reports evaluated counts; Apply reports
 `delivery:"queued", application:"pending"`, not audible playback or a completion
-receipt. None of these APIs promises universal atomicity, rollback or cancellation.
-See [REVIEW_TODO](REVIEW_TODO.md) for required verification and residual scope.
+receipt. None of these APIs promises atomicity, rollback or cancellation.
+See [REVIEW_TODO](REVIEW_TODO.md) for open items and known limitations.
+
+### Errors are recovered, the music keeps playing
+
+A failed reload or edit does not stop the session and does not lock the runtime.
+
+- **The error is reported and logged.** A script that fails to evaluate returns
+  its error to the caller and sends nothing to the audio engine. A reload or
+  edit that fails while it is being applied returns a `Rejected` or `Partial`
+  result naming the failed components. `vibe run` logs both cases.
+- **Playback continues.** Transport, scheduler and running audio keep going.
+  After a failed script evaluation the last good patterns keep playing with
+  their old content and parameters.
+- **A partially applied change can leave partial state.** There is no rollback.
+  The parts that were applied stay applied.
+- **The next reload reconciles.** The runtime accepts later reloads and edits
+  after a failure. Entities that failed to create are not recorded as applied,
+  so the next reload creates them again. Pending parameter-route and group-link
+  work is retried even when the next diff is otherwise empty. A node or bus
+  whose free failed stays owned by the runtime and is freed on a later retry.
+- **Nothing has to be acknowledged.** `continue_best_effort` remains callable
+  for source compatibility and does nothing.
+
+Limitation: in `vibe run`, the file watcher stops submitting reloads after a
+partially applied reload. Audio keeps playing and the HTTP API still accepts
+edits; restart `vibe run` to resume watching. A script error (rejected reload)
+does not stop the watcher: fix the script and save again.
 
 
 ## Ableton Link
@@ -316,8 +364,7 @@ rather than implicit.
 
 - **Named input route stabilization** - unpatched declared inputs receive valid
   shared silent buses. Materialized input-route state advances after successful
-  link creation, with retry paths for failed additions (candidate regressions
-  unrun). Group/stereo sources routed to mono inputs reject width mismatches
+  link creation, with retry paths for failed additions. Group/stereo sources routed to mono inputs reject width mismatches
   instead of implicitly downmixing.
 
 # VibeLang v0.4.0

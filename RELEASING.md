@@ -176,10 +176,8 @@ package integration author reviews/extends its coverage. Source authoring uses
 only parser/TOML/diff/rustfmt checks; every command below is currently **UNRUN**.
 
 The verifier must stop localsearch, ensure there is no running vibe or other
-Cargo/build process, and own the host build lane. Run inside a user systemd scope
-with CPUQuota 300%, nice 10, two Cargo jobs, incremental disabled, and CPU Package
-temperature below 80C. The harness checks quota/nice/temperature and checks disk
-between and during commands. Use the single persistent external target below:
+Cargo/build process, and own the host build lane. Heavy builds on the maintainer host go through `bigbuild` (see ~/projects/CLAUDE.md).
+The harness checks disk between and during commands. Use the single persistent external target below:
 18 GiB maximum target, 4 GiB maximum fresh stage/cache/install, at least 8 GiB
 free throughout. These are stop thresholds, not permission to expand or delete
 existing outputs. Preserve evidence on failure. No target/debug or /tmp target,

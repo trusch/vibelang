@@ -891,7 +891,7 @@ async fn historical_before_rejects_and_import_migrations_match_actual_v040_tag()
 #[tokio::test]
 async fn release_set_and_alternative_bend_have_literal_baselines_and_backend_maps() {
     let _serial = SERIAL.lock().await;
-    let set = fence("RELEASE_NOTES.md", "After (candidate SET replacement)", 0);
+    let set = fence("RELEASE_NOTES.md", "After (0.5.0 SET replacement)", 0);
     let bend = fence("RELEASE_NOTES.md", "To choose BEND instead", 0);
     let terminal = "sweep.output(\"out\").to_param(bass, \"cutoff\");";
     assert_eq!(set.matches(terminal).count(), 1);
