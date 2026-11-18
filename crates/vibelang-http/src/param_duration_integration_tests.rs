@@ -1076,9 +1076,14 @@ async fn published_melody_and_sequence_inventory_has_no_paramset_http_routes() {
         ),
     ] {
         assert_eq!(send(&app, "GET", entity, "").await.status.as_u16(), 200);
-        let (status, _, body) =
-            bytes(request(&app, "PUT", setter, r#"{"value":53,"fade_beats":0.0625}"#).await).await;
-        assert_eq!((status, body.as_str()), (404, ""));
-        untouched(&mut runtime, &app, capacity, &before).await;
+        // Both positive duration rows (4 beats and 0.0625 beats) must miss the router.
+        for payload in [
+            r#"{"value":321,"fade_beats":4}"#,
+            r#"{"value":53,"fade_beats":0.0625}"#,
+        ] {
+            let (status, _, body) = bytes(request(&app, "PUT", setter, payload).await).await;
+            assert_eq!((status, body.as_str()), (404, ""), "{setter} {payload}");
+            untouched(&mut runtime, &app, capacity, &before).await;
+        }
     }
 }

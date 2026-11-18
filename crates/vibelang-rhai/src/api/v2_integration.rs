@@ -6713,6 +6713,27 @@ output(lead, "out").replace_with_main();
             .unwrap()
     }
 
+    /// Shared baseline for the native wire tests: a scripted scsynth server, a
+    /// runtime, its engine and an applied `GRAPH_SOURCE` reload receipt.
+    async fn applied_graph_baseline() -> (
+        Server,
+        vibelang_core::Runtime<ScsynthBackend>,
+        vibelang_core::RuntimeHandle,
+        ScriptEngine,
+        vibelang_core::mutation::MutationReceipt,
+    ) {
+        let server = Server::new();
+        let mut runtime = server.runtime().await;
+        let handle = runtime.handle();
+        let mut engine = ScriptEngine::for_runtime(&handle).unwrap();
+        let receipt = reload_ack_submit(&mut engine, &handle, GRAPH_SOURCE).await;
+        assert_eq!(
+            terminal(&mut runtime, receipt.attempt_id).await.state,
+            "applied"
+        );
+        (server, runtime, handle, engine, receipt)
+    }
+
     fn note_source(changed: bool) -> String {
         format!(
             r#"// vibe-api: 2
@@ -7246,15 +7267,7 @@ melody("top").on(top).notes("{top_note} . . .").velocity(1.0).start_now();
 
     #[tokio::test]
     async fn native_sfz_regions_allocator_exhaustion_returns_every_unstaged_region_id() {
-        let server = Server::new();
-        let mut runtime = server.runtime().await;
-        let handle = runtime.handle();
-        let mut engine = ScriptEngine::for_runtime(&handle).unwrap();
-        let prior = reload_ack_submit(&mut engine, &handle, GRAPH_SOURCE).await;
-        assert_eq!(
-            terminal(&mut runtime, prior.attempt_id).await.state,
-            "applied"
-        );
+        let (server, mut runtime, handle, mut engine, _prior) = applied_graph_baseline().await;
         let applied = handle.source_reload_snapshot().applied.unwrap().revision;
         let mut reserved = Vec::new();
         {
@@ -7542,15 +7555,7 @@ melody("top").on(top).notes("{top_note} . . .").velocity(1.0).start_now();
 
     #[tokio::test]
     async fn native_sfz_wire_unsupported_shapes_preserve_entire_accounting_and_commands() {
-        let server = Server::new();
-        let mut runtime = server.runtime().await;
-        let handle = runtime.handle();
-        let mut engine = ScriptEngine::for_runtime(&handle).unwrap();
-        let prior = reload_ack_submit(&mut engine, &handle, GRAPH_SOURCE).await;
-        assert_eq!(
-            terminal(&mut runtime, prior.attempt_id).await.state,
-            "applied"
-        );
+        let (server, mut runtime, handle, mut engine, _prior) = applied_graph_baseline().await;
         let directory = resource_directory();
         resource_wav(&directory.join("clip.wav"), false);
         resource_wav_channels(&directory.join("stereo.wav"), false, 2);
@@ -7852,15 +7857,7 @@ melody("top").on(top).notes("{top_note} . . .").velocity(1.0).start_now();
 
     #[tokio::test]
     async fn native_resources_wire_allocator_exhaustion_cancels_only_unstarted_reservations() {
-        let server = Server::new();
-        let mut runtime = server.runtime().await;
-        let handle = runtime.handle();
-        let mut engine = ScriptEngine::for_runtime(&handle).unwrap();
-        let prior = reload_ack_submit(&mut engine, &handle, GRAPH_SOURCE).await;
-        assert_eq!(
-            terminal(&mut runtime, prior.attempt_id).await.state,
-            "applied"
-        );
+        let (server, mut runtime, handle, mut engine, _prior) = applied_graph_baseline().await;
         let mut reserved = Vec::new();
         {
             let mut state = runtime.state().write().await;
@@ -7994,15 +7991,7 @@ melody("top").on(top).notes("{top_note} . . .").velocity(1.0).start_now();
 
     #[tokio::test]
     async fn native_resources_wire_unsupported_shapes_preserve_entire_accounting_and_commands() {
-        let server = Server::new();
-        let mut runtime = server.runtime().await;
-        let handle = runtime.handle();
-        let mut engine = ScriptEngine::for_runtime(&handle).unwrap();
-        let prior = reload_ack_submit(&mut engine, &handle, GRAPH_SOURCE).await;
-        assert_eq!(
-            terminal(&mut runtime, prior.attempt_id).await.state,
-            "applied"
-        );
+        let (server, mut runtime, handle, mut engine, _prior) = applied_graph_baseline().await;
         let accounting = runtime.resource_manager().accounting();
         let commands = server.state.lock().unwrap().commands.clone();
         for suffix in [
@@ -9051,15 +9040,7 @@ pattern("outside_beat").on(other).step("x...").len(4.0).start();
     #[tokio::test]
     async fn native_cancel_restart_wire_duplicate_action_identity_preserves_entire_authority_and_sink(
     ) {
-        let server = Server::new();
-        let mut runtime = server.runtime().await;
-        let handle = runtime.handle();
-        let mut engine = ScriptEngine::for_runtime(&handle).unwrap();
-        let receipt = reload_ack_submit(&mut engine, &handle, GRAPH_SOURCE).await;
-        assert_eq!(
-            terminal(&mut runtime, receipt.attempt_id).await.state,
-            "applied"
-        );
+        let (server, mut runtime, handle, mut engine, _receipt) = applied_graph_baseline().await;
         let prior = handle.source_reload_snapshot();
         let accounting = runtime.resource_manager().accounting();
         let trace = server.state.lock().unwrap().commands.clone();
@@ -9417,15 +9398,7 @@ pattern("outside_beat").on(other).step("x...").len(4.0).start();
 
     #[tokio::test]
     async fn native_lifecycle_wire_unsupported_intents_preserve_entire_accounting_and_commands() {
-        let server = Server::new();
-        let mut runtime = server.runtime().await;
-        let handle = runtime.handle();
-        let mut engine = ScriptEngine::for_runtime(&handle).unwrap();
-        let receipt = reload_ack_submit(&mut engine, &handle, GRAPH_SOURCE).await;
-        assert_eq!(
-            terminal(&mut runtime, receipt.attempt_id).await.state,
-            "applied"
-        );
+        let (server, mut runtime, handle, mut engine, receipt) = applied_graph_baseline().await;
         let prior = handle.source_reload_snapshot().applied;
         let accounting = runtime.resource_manager().accounting();
         let commands = server.state.lock().unwrap().commands.clone();
@@ -10309,15 +10282,7 @@ pattern("outside_beat").on(other).step("x...").len(4.0).start();
 
     #[tokio::test]
     async fn native_sequence_wire_unsupported_shapes_preserve_full_accounting_and_commands() {
-        let server = Server::new();
-        let mut runtime = server.runtime().await;
-        let handle = runtime.handle();
-        let mut engine = ScriptEngine::for_runtime(&handle).unwrap();
-        let original = reload_ack_submit(&mut engine, &handle, GRAPH_SOURCE).await;
-        assert_eq!(
-            terminal(&mut runtime, original.attempt_id).await.state,
-            "applied"
-        );
+        let (server, mut runtime, handle, mut engine, _original) = applied_graph_baseline().await;
         let applied = handle.source_reload_snapshot().applied.unwrap();
         let accounting = runtime.resource_manager().accounting();
         let commands = server.state.lock().unwrap().commands.clone();
@@ -10636,15 +10601,7 @@ pattern("outside_beat").on(other).step("x...").len(4.0).start();
 
     #[tokio::test]
     async fn native_note_wire_unsupported_shapes_preserve_full_accounting_and_commands() {
-        let server = Server::new();
-        let mut runtime = server.runtime().await;
-        let handle = runtime.handle();
-        let mut engine = ScriptEngine::for_runtime(&handle).unwrap();
-        let receipt = reload_ack_submit(&mut engine, &handle, GRAPH_SOURCE).await;
-        assert_eq!(
-            terminal(&mut runtime, receipt.attempt_id).await.state,
-            "applied"
-        );
+        let (server, mut runtime, handle, mut engine, receipt) = applied_graph_baseline().await;
         let applied = handle.source_reload_snapshot().applied.unwrap();
         let accounting = runtime.resource_manager().accounting();
         let commands = server.state.lock().unwrap().commands.clone();
@@ -10984,15 +10941,7 @@ pattern("outside_beat").on(other).step("x...").len(4.0).start();
 
     #[tokio::test]
     async fn native_scheduler_wire_unsupported_shapes_preserve_entire_accounting_and_commands() {
-        let server = Server::new();
-        let mut runtime = server.runtime().await;
-        let handle = runtime.handle();
-        let mut engine = ScriptEngine::for_runtime(&handle).unwrap();
-        let baseline = reload_ack_submit(&mut engine, &handle, GRAPH_SOURCE).await;
-        assert_eq!(
-            terminal(&mut runtime, baseline.attempt_id).await.state,
-            "applied"
-        );
+        let (server, mut runtime, handle, mut engine, _baseline) = applied_graph_baseline().await;
         let commands = server.state.lock().unwrap().commands.clone();
         let accounting = runtime.resource_manager().accounting();
         let applied = handle.source_reload_snapshot().applied.unwrap();
@@ -13117,15 +13066,7 @@ output(pulse, "pulse").trigger(lead, "amp");
 
     #[tokio::test]
     async fn native_graph_wire_unsupported_content_rejects_before_allocation_or_commands() {
-        let server = Server::new();
-        let mut runtime = server.runtime().await;
-        let handle = runtime.handle();
-        let mut engine = ScriptEngine::for_runtime(&handle).unwrap();
-        let first = reload_ack_submit(&mut engine, &handle, GRAPH_SOURCE).await;
-        assert_eq!(
-            terminal(&mut runtime, first.attempt_id).await.state,
-            "applied"
-        );
+        let (server, mut runtime, handle, mut engine, _first) = applied_graph_baseline().await;
         let prior = handle.source_reload_snapshot().applied;
         let commands = server.state.lock().unwrap().commands.clone();
         let accounting = runtime.resource_manager().accounting();
@@ -13425,15 +13366,7 @@ output(pulse, "pulse").trigger(lead, "amp");
 
     #[tokio::test]
     async fn independent_reload_route_timeout_returns_full_ledger_to_playing_baseline() {
-        let server = Server::new();
-        let mut runtime = server.runtime().await;
-        let handle = runtime.handle();
-        let mut engine = ScriptEngine::for_runtime(&handle).unwrap();
-        let first = reload_ack_submit(&mut engine, &handle, GRAPH_SOURCE).await;
-        assert_eq!(
-            terminal(&mut runtime, first.attempt_id).await.state,
-            "applied"
-        );
+        let (server, mut runtime, handle, mut engine, _first) = applied_graph_baseline().await;
         let prior = handle.source_reload_snapshot().applied;
         let old = runtime.active_native_generation().await;
         let accounting = runtime.resource_manager().accounting();

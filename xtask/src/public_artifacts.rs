@@ -3022,17 +3022,11 @@ mod tests {
     }
 
     #[test]
-    fn http_v1_projection_matches_frozen_source_and_reference() {
+    fn http_v1_projection_excludes_v2_source_reload_mounts() {
+        // The CURRENT_HTTP_PATH / HTTP_REFERENCE_PATH snapshot equality lives in
+        // static_artifacts_match_committed_snapshots.
         let root = root();
         let snapshot = build_http_snapshot(&root).unwrap();
-        assert_eq!(
-            pretty_json(&snapshot).unwrap(),
-            crate::public_api::read_current(&root, CURRENT_HTTP_PATH).unwrap()
-        );
-        assert_eq!(
-            render_http_reference(&snapshot),
-            fs::read_to_string(root.join(HTTP_REFERENCE_PATH)).unwrap()
-        );
         let mounted = mounted_http_routes(
             &fs::read_to_string(root.join("crates/vibelang-http/src/lib.rs")).unwrap(),
         )

@@ -758,24 +758,6 @@ async fn dedicated_positive_fade_keeps_real_start_midpoint_and_completion_timing
         .is_none());
 }
 
-#[tokio::test]
-async fn melody_and_sequence_have_no_parameter_setter_even_when_entities_exist() {
-    let (mut runtime, app, capacity) = fixture().await;
-    let before = snapshot(&app).await;
-    for path in [
-        "/melodies/tune/params/cutoff",
-        "/sequences/song/params/cutoff",
-    ] {
-        assert_eq!(
-            send(&app, "PUT", path, r#"{"value":321,"fade_beats":4}"#)
-                .await
-                .status,
-            StatusCode::NOT_FOUND
-        );
-        unchanged(&mut runtime, &app, capacity, &before).await;
-    }
-}
-
 #[test]
 fn in_process_nonfinite_duration_cannot_bypass_the_http_guard() {
     for duration in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
