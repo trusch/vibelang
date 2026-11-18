@@ -1256,11 +1256,20 @@ async fn tick_until_output(
     name: &str,
     bytes: &[u8],
 ) {
+    tick_until_output_after(runtime, observed, 0, name, bytes).await;
+}
+
+/// Like `tick_until_output`, but only writes at or after index `from`
+/// count, so an earlier identical write cannot satisfy the wait.
+async fn tick_until_output_after(
+    runtime: &mut Runtime<NoAudio>,
+    observed: &Arc<Mutex<OutputObservation>>,
+    from: usize,
+    name: &str,
+    bytes: &[u8],
+) {
     let delivered = |observed: &Arc<Mutex<OutputObservation>>| {
-        observed
-            .lock()
-            .unwrap()
-            .writes
+        observed.lock().unwrap().writes[from..]
             .iter()
             .any(|(target, write)| target == name && write == &Write::Midi1(bytes.to_vec()))
     };
@@ -1959,23 +1968,48 @@ async fn device_default_note_names_and_numbers_preserve_channel_velocity_gate_an
             .unwrap();
         runtime.tick().await;
         wait_for_output(&observed, "Synth", &[0xBF, 74, 63]).await;
-        drive_scheduled_pattern(&mut runtime, 0.0).await;
+        // Current contract: the accepted apply's tick already dispatches the
+        // beat-0 window on the stopped transport, and Seek 0 + Start does not
+        // dispatch it again. That apply-tick pair is time-tagged against the
+        // stopped transport, so its gate is not a scheduler deadline. Drain
+        // it, then start half a beat before the 4-beat loop wraps and measure
+        // the gate on the pair the running transport schedules for beat 4.
         wait_for_output(&observed, "Synth", &[0x9F, note, 63]).await;
         wait_for_output(&observed, "Synth", &[0x8F, note, 0]).await;
+        let started_at = observed.lock().unwrap().writes.len();
+        drive_scheduled_pattern(&mut runtime, 3.5).await;
+        tick_until_output_after(&mut runtime, &observed, started_at, "Synth", &[0x8F, note, 0])
+            .await;
         let observed = observed.lock().unwrap();
-        let on = observed
-            .writes
+        let after_start: Vec<(usize, &Write)> = observed.writes[started_at..]
             .iter()
-            .position(|(_, write)| *write == Write::Midi1(vec![0x9F, note, 63]))
-            .unwrap();
-        let off = observed
-            .writes
+            .enumerate()
+            .map(|(offset, (_, write))| (started_at + offset, write))
+            .collect();
+        let notes: Vec<&(usize, &Write)> = after_start
             .iter()
-            .position(|(_, write)| *write == Write::Midi1(vec![0x8F, note, 0]))
-            .unwrap();
+            .filter(|(_, write)| !matches!(write, Write::Midi1(bytes) if bytes[0] == 0xBF))
+            .collect();
+        assert_eq!(
+            notes.iter().map(|(_, write)| (*write).clone()).collect::<Vec<_>>(),
+            vec![
+                Write::Midi1(vec![0x9F, note, 63]),
+                Write::Midi1(vec![0x8F, note, 0]),
+            ],
+            "the running transport must write exactly one note-on followed by its gated note-off"
+        );
+        assert!(
+            after_start
+                .iter()
+                .filter(|(_, write)| matches!(write, Write::Midi1(bytes) if bytes[0] == 0xBF))
+                .all(|(_, write)| **write == Write::Midi1(vec![0xBF, 74, 63])),
+            "only the mapped cutoff CC may be resent on Start"
+        );
+        let (on, off) = (notes[0].0, notes[1].0);
         assert!(
             observed.write_times[off].duration_since(observed.write_times[on])
-                >= std::time::Duration::from_millis(80)
+                >= std::time::Duration::from_millis(80),
+            "the note-off must keep its 0.2-beat deadline (100 ms at 120 bpm)"
         );
         assert!(observed.writes.iter().all(|(name, _)| name == "Synth"));
     }
