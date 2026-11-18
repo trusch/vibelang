@@ -1095,8 +1095,25 @@ async fn run_simple_mode(
         };
         let eval_handle = handle.clone();
         let eval_buffer_ids = buffer_ids.clone();
+        // The HTTP layer hands jobs over a std channel. A blocking `recv()`
+        // must not run on a tokio worker: answering a job wakes the waiting
+        // HTTP handler into that worker's LIFO slot, which other workers
+        // cannot steal, and the next `recv()` then blocks the worker with
+        // the handler stuck behind it. Forward from a dedicated thread.
+        let (eval_job_tx, mut eval_job_rx) =
+            tokio::sync::mpsc::unbounded_channel::<vibelang_http::EvalJob>();
+        std::thread::Builder::new()
+            .name("http-eval-rx".into())
+            .spawn(move || {
+                while let Ok(job) = eval_rx.recv() {
+                    if eval_job_tx.send(job).is_err() {
+                        break;
+                    }
+                }
+            })
+            .expect("spawn HTTP eval receiver thread");
         tokio::spawn(async move {
-            while let Ok(job) = eval_rx.recv() {
+            while let Some(job) = eval_job_rx.recv().await {
                 let vibelang_http::EvalJob {
                     code,
                     mut attempt,
