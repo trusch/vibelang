@@ -130,7 +130,13 @@ test('method entries are offered only after a dot and string arguments are quote
     const methods = await provider('lead.');
     assert.equal(methods.find(item => item.label === 'get_param').insertText.value, 'get_param("${1:cutoff}")');
     assert.equal(methods.find(item => item.label === 'synth').insertText.value, 'synth("${1:name}")');
-    assert(!methods.some(item => item.label === 'note'));
+    // `note` after a dot is the MidiDevice.note(...) default-note method
+    // (09bf657c), never the top-level note-name parser `note(string)`.
+    const notes = methods.filter(item => item.label === 'note');
+    assert.equal(notes.length, 1);
+    assert(notes[0].documentation.value.includes('method on MidiDevice registration'));
+    assert(!notes[0].documentation.value.includes('note(_: string)'));
+    assert(top.some(item => item.label === 'note' && item.documentation.value.includes('note(_: string)')));
 });
 
 test('source-backed names exclude fictional APIs in every maintained catalogue', () => {
@@ -189,7 +195,14 @@ test('editor UGen loader/provider exposes zero BufWr outputs without demand or p
     const items = await provider();
     assert(items.find(item => item.label === 'buf_wr_ar').documentation.value.includes('**Outputs:** 0'));
     assert(!items.some(item => /_demand$/.test(item.label)));
-    assert(!definitions.some(item => item.requires_plugin || item.pseudo || item.unavailable_reason));
+    assert(!definitions.some(item => item.requires_plugin || item.unavailable_reason));
+    // Pseudo UGens are offered only when they are runtime-rated, which the DSP
+    // build requires to have a codegen lowering; builder-only pseudo entries
+    // such as ExpLin (unavailable_reason) stay hidden.
+    assert(definitions.some(item => item.name === 'LinLin' && item.pseudo));
+    assert(!definitions.some(item => item.name === 'ExpLin'));
+    assert(definitions.filter(item => item.pseudo).every(item =>
+        item.rates.some(rate => ['ar', 'kr', 'ir'].includes(rate)) && !item.rates.includes('builder')));
 });
 
 test('browser UGen catalogue excludes demand, builder and unavailable/plugin-only inventory entries', () => {
