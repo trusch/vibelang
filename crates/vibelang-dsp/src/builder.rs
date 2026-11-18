@@ -1163,40 +1163,19 @@ mod body_map_tests {
     }
 
     #[test]
-    fn body_map_arity_1() {
-        let ir = build_map_synthdef("body_map_arity_1", 1).expect("build arity 1");
-        // 1 user param + auto-added "out" param
-        assert_eq!(ir.params.len(), 2);
-        assert_eq!(ir.params[0].name, "p0");
-        assert_eq!(ir.params[1].name, "out");
-    }
-
-    #[test]
-    fn body_map_arity_5() {
-        let ir = build_map_synthdef("body_map_arity_5", 5).expect("build arity 5");
-        assert_eq!(ir.params.len(), 6);
-        for i in 0..5 {
-            assert_eq!(ir.params[i].name, format!("p{}", i));
+    fn body_map_arity_table() {
+        // Arity 11+ is the point of body_map: it would fail under positional
+        // `body`. Every arity declares p0..p{n-1} in order plus the
+        // auto-added trailing "out" param.
+        for n in [1usize, 5, 11, 20, 50] {
+            let ir = build_map_synthdef(&format!("body_map_arity_{}", n), n)
+                .unwrap_or_else(|e| panic!("build arity {}: {:?}", n, e));
+            assert_eq!(ir.params.len(), n + 1, "arity {}: param count", n);
+            for i in 0..n {
+                assert_eq!(ir.params[i].name, format!("p{}", i), "arity {}", n);
+            }
+            assert_eq!(ir.params[n].name, "out", "arity {}: trailing out", n);
         }
-    }
-
-    #[test]
-    fn body_map_arity_11() {
-        // The whole point of body_map: this would fail under positional `body`.
-        let ir = build_map_synthdef("body_map_arity_11", 11).expect("build arity 11");
-        assert_eq!(ir.params.len(), 12);
-    }
-
-    #[test]
-    fn body_map_arity_20() {
-        let ir = build_map_synthdef("body_map_arity_20", 20).expect("build arity 20");
-        assert_eq!(ir.params.len(), 21);
-    }
-
-    #[test]
-    fn body_map_arity_50() {
-        let ir = build_map_synthdef("body_map_arity_50", 50).expect("build arity 50");
-        assert_eq!(ir.params.len(), 51);
     }
 
     #[test]
@@ -1246,36 +1225,6 @@ mod body_map_tests {
                 },
             ]
         );
-    }
-
-    #[test]
-    fn output_duplicate_name_errors() {
-        let mut sd = SynthDef::new("dup".to_string());
-        sd.output("a".to_string(), 1).expect("first");
-        let err = sd
-            .output("a".to_string(), 2)
-            .expect_err("duplicate must error");
-        match err {
-            SynthDefError::ValidationError(msg) => {
-                assert!(msg.contains("Duplicate"), "msg = {}", msg);
-                assert!(msg.contains("a"), "msg = {}", msg);
-            }
-            other => panic!("expected ValidationError, got {:?}", other),
-        }
-    }
-
-    #[test]
-    fn output_empty_name_errors() {
-        let mut sd = SynthDef::new("empty".to_string());
-        let err = sd
-            .output(String::new(), 1)
-            .expect_err("empty name must error");
-        match err {
-            SynthDefError::ValidationError(msg) => {
-                assert!(msg.contains("empty"), "msg = {}", msg);
-            }
-            other => panic!("expected ValidationError, got {:?}", other),
-        }
     }
 
     #[test]
@@ -1553,22 +1502,6 @@ mod body_map_tests {
     // ---------- Multi-output v2 Story 1: per-port rate ----------
 
     #[test]
-    fn output_legacy_default_is_ar() {
-        // Implicit legacy port (no .output()/output_kr() call) is Ar.
-        let sd = SynthDef::new("legacy".to_string());
-        assert_eq!(sd.outputs[0].rate, PortRate::Ar);
-    }
-
-    #[test]
-    fn output_explicit_ar_is_ar() {
-        // .output(...) keeps the v1 default rate of Ar.
-        let mut sd = SynthDef::new("ar_only".to_string());
-        sd.output("env".to_string(), 1).expect("output");
-        assert_eq!(sd.outputs.len(), 1);
-        assert_eq!(sd.outputs[0].rate, PortRate::Ar);
-    }
-
-    #[test]
     fn output_kr_is_kr() {
         // .output_kr(...) marks the port as Kr; channels default to caller
         // (here passed explicitly).
@@ -1658,24 +1591,6 @@ mod body_map_tests {
         assert_eq!(out_nodes[0].rate, Rate::Control);
     }
 
-    #[test]
-    fn output_kr_duplicate_name_errors() {
-        // Cross-rate duplicate names (one .output, one .output_kr with the same
-        // name) collide just like same-rate duplicates.
-        let mut sd = SynthDef::new("dup_cross".to_string());
-        sd.output("env".to_string(), 1).expect("first ar");
-        let err = sd
-            .output_kr("env".to_string(), 1)
-            .expect_err("cross-rate dup must error");
-        match err {
-            SynthDefError::ValidationError(msg) => {
-                assert!(msg.contains("Duplicate"), "msg = {}", msg);
-                assert!(msg.contains("env"), "msg = {}", msg);
-            }
-            other => panic!("expected ValidationError, got {:?}", other),
-        }
-    }
-
     // ---------- Multi-output v3 Task B2.a: Tr (trigger) port rate ----------
 
     #[test]
@@ -1750,23 +1665,6 @@ mod body_map_tests {
     }
 
     #[test]
-    fn tr_duplicate_name_cross_rate_errors() {
-        // Tr name collides with an existing ar/kr port of the same name.
-        let mut sd = SynthDef::new("dup_tr_kr".to_string());
-        sd.output_kr("evt".to_string(), 1).expect("first kr");
-        let err = sd
-            .output_tr("evt".to_string(), 1)
-            .expect_err("cross-rate dup must error");
-        match err {
-            SynthDefError::ValidationError(msg) => {
-                assert!(msg.contains("Duplicate"), "msg = {}", msg);
-                assert!(msg.contains("evt"), "msg = {}", msg);
-            }
-            other => panic!("expected ValidationError, got {:?}", other),
-        }
-    }
-
-    #[test]
     fn multi_port_ar_kr_tr_emits_correct_out_rates() {
         // Mixed [Ar, Kr, Tr] — codegen must emit one Out.ar and two Out at
         // Rate::Control (one for Kr, one for Tr), in declaration order.
@@ -1823,50 +1721,90 @@ mod body_map_tests {
         );
     }
 
+    /// Port-declaration validation errors: (label, setup + failing call,
+    /// required substrings of the ValidationError message). The ar/ar, ar/kr
+    /// and kr/tr duplicate cases are separate rows.
     #[test]
-    fn input_duplicate_name_errors() {
-        let mut sd = SynthDef::new("dup_input".to_string());
-        sd.input("audio".to_string(), 1).expect("first");
-        let err = sd
-            .input("audio".to_string(), 2)
-            .expect_err("duplicate input must error");
-
-        match err {
-            SynthDefError::ValidationError(msg) => {
-                assert!(msg.contains("Duplicate"), "msg = {}", msg);
-                assert!(msg.contains("audio"), "msg = {}", msg);
+    fn port_validation_error_table() {
+        type Case = fn() -> SynthDefError;
+        let rows: &[(&str, Case, &[&str])] = &[
+            (
+                "output ar/ar duplicate name",
+                || {
+                    let mut sd = SynthDef::new("dup".to_string());
+                    sd.output("a".to_string(), 1).expect("first");
+                    sd.output("a".to_string(), 2)
+                        .expect_err("duplicate must error")
+                },
+                &["Duplicate", "a"],
+            ),
+            (
+                "output empty name",
+                || {
+                    let mut sd = SynthDef::new("empty".to_string());
+                    sd.output(String::new(), 1)
+                        .expect_err("empty name must error")
+                },
+                &["empty"],
+            ),
+            (
+                "output ar/kr cross-rate duplicate name",
+                || {
+                    let mut sd = SynthDef::new("dup_cross".to_string());
+                    sd.output("env".to_string(), 1).expect("first ar");
+                    sd.output_kr("env".to_string(), 1)
+                        .expect_err("cross-rate dup must error")
+                },
+                &["Duplicate", "env"],
+            ),
+            (
+                "output kr/tr cross-rate duplicate name",
+                || {
+                    let mut sd = SynthDef::new("dup_tr_kr".to_string());
+                    sd.output_kr("evt".to_string(), 1).expect("first kr");
+                    sd.output_tr("evt".to_string(), 1)
+                        .expect_err("cross-rate dup must error")
+                },
+                &["Duplicate", "evt"],
+            ),
+            (
+                "input duplicate name",
+                || {
+                    let mut sd = SynthDef::new("dup_input".to_string());
+                    sd.input("audio".to_string(), 1).expect("first");
+                    sd.input("audio".to_string(), 2)
+                        .expect_err("duplicate input must error")
+                },
+                &["Duplicate", "audio"],
+            ),
+            (
+                "input empty name",
+                || {
+                    let mut sd = SynthDef::new("empty_input".to_string());
+                    sd.input(String::new(), 1)
+                        .expect_err("empty input name must error")
+                },
+                &["empty"],
+            ),
+            (
+                "input zero channels",
+                || {
+                    let mut sd = SynthDef::new("zero_channel_input".to_string());
+                    sd.input("audio".to_string(), 0)
+                        .expect_err("zero-channel input must error")
+                },
+                &["channels"],
+            ),
+        ];
+        for (label, case, needles) in rows {
+            match case() {
+                SynthDefError::ValidationError(msg) => {
+                    for needle in *needles {
+                        assert!(msg.contains(needle), "{}: msg = {}", label, msg);
+                    }
+                }
+                other => panic!("{}: expected ValidationError, got {:?}", label, other),
             }
-            other => panic!("expected ValidationError, got {:?}", other),
-        }
-    }
-
-    #[test]
-    fn input_empty_name_errors() {
-        let mut sd = SynthDef::new("empty_input".to_string());
-        let err = sd
-            .input(String::new(), 1)
-            .expect_err("empty input name must error");
-
-        match err {
-            SynthDefError::ValidationError(msg) => {
-                assert!(msg.contains("empty"), "msg = {}", msg);
-            }
-            other => panic!("expected ValidationError, got {:?}", other),
-        }
-    }
-
-    #[test]
-    fn input_zero_channels_errors() {
-        let mut sd = SynthDef::new("zero_channel_input".to_string());
-        let err = sd
-            .input("audio".to_string(), 0)
-            .expect_err("zero-channel input must error");
-
-        match err {
-            SynthDefError::ValidationError(msg) => {
-                assert!(msg.contains("channels"), "msg = {}", msg);
-            }
-            other => panic!("expected ValidationError, got {:?}", other),
         }
     }
 

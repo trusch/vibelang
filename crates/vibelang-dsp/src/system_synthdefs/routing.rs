@@ -1849,51 +1849,45 @@ mod tests {
     }
 
     #[test]
-    fn equiv_port_to_group_link_1() {
-        assert_equivalent(
-            &legacy::create_port_to_group_link_1_bytes().unwrap(),
-            &create_port_to_group_link_1_bytes().unwrap(),
-        );
-    }
-
-    #[test]
-    fn equiv_port_to_group_link_2() {
-        assert_equivalent(
-            &legacy::create_port_to_group_link_2_bytes().unwrap(),
-            &create_port_to_group_link_2_bytes().unwrap(),
-        );
-    }
-
-    #[test]
-    fn equiv_input_link_1() {
-        assert_equivalent(
-            &legacy::create_input_link_1_bytes().unwrap(),
-            &create_input_link_1_bytes().unwrap(),
-        );
-    }
-
-    #[test]
-    fn equiv_input_link_2() {
-        assert_equivalent(
-            &legacy::create_input_link_2_bytes().unwrap(),
-            &create_input_link_2_bytes().unwrap(),
-        );
-    }
-
-    #[test]
-    fn equiv_port_tr_to_param_link_1() {
-        assert_equivalent(
-            &legacy::create_port_tr_to_param_link_1_bytes().unwrap(),
-            &create_port_tr_to_param_link_1_bytes().unwrap(),
-        );
-    }
-
-    #[test]
-    fn equiv_a2k_adapter_1() {
-        assert_equivalent(
-            &legacy::create_a2k_adapter_1_bytes().unwrap(),
-            &create_a2k_adapter_1_bytes().unwrap(),
-        );
+    fn equiv_fixed_link_synthdefs() {
+        type Encoder = fn() -> Result<Vec<u8>, std::io::Error>;
+        let rows: &[(&str, Encoder, Encoder)] = &[
+            (
+                "port_to_group_link_1",
+                legacy::create_port_to_group_link_1_bytes,
+                create_port_to_group_link_1_bytes,
+            ),
+            (
+                "port_to_group_link_2",
+                legacy::create_port_to_group_link_2_bytes,
+                create_port_to_group_link_2_bytes,
+            ),
+            (
+                "input_link_1",
+                legacy::create_input_link_1_bytes,
+                create_input_link_1_bytes,
+            ),
+            (
+                "input_link_2",
+                legacy::create_input_link_2_bytes,
+                create_input_link_2_bytes,
+            ),
+            (
+                "port_tr_to_param_link_1",
+                legacy::create_port_tr_to_param_link_1_bytes,
+                create_port_tr_to_param_link_1_bytes,
+            ),
+            (
+                "a2k_adapter_1",
+                legacy::create_a2k_adapter_1_bytes,
+                create_a2k_adapter_1_bytes,
+            ),
+        ];
+        for (label, reference, candidate) in rows {
+            let r = reference().unwrap_or_else(|e| panic!("{}: legacy: {}", label, e));
+            let c = candidate().unwrap_or_else(|e| panic!("{}: builder: {}", label, e));
+            assert_equivalent(&r, &c);
+        }
     }
 
     #[test]
@@ -1923,15 +1917,6 @@ mod tests {
     // ---------------------------------------------------------------------
     // Original sanity tests (now exercising the builder-based encoders)
     // ---------------------------------------------------------------------
-
-    #[test]
-    fn test_create_system_link_audio_bytes() {
-        let bytes = create_system_link_audio_bytes().unwrap();
-        // Check magic header
-        assert_eq!(&bytes[0..4], b"SCgf");
-        // Should have reasonable size
-        assert!(bytes.len() > 100);
-    }
 
     #[test]
     fn test_create_system_link_audio_mono_bytes() {
@@ -1974,134 +1959,89 @@ mod tests {
         );
     }
 
+    /// Absolute oracle, independent of the legacy encoders: each encoder
+    /// emits a single SCgf v2 synthdef (magic, version and count are asserted
+    /// by `decode_synthdef`) with the expected name and parameter names.
     #[test]
-    fn test_create_port_to_group_link_1_bytes() {
-        let bytes = create_port_to_group_link_1_bytes().unwrap();
-        assert_eq!(&bytes[0..4], b"SCgf");
-        assert_eq!(&bytes[4..8], &2i32.to_be_bytes());
-        // Name "port_to_group_link_1" must be present in the encoded body.
-        let needle = b"port_to_group_link_1";
-        assert!(
-            bytes.windows(needle.len()).any(|w| w == needle),
-            "synthdef name not found in encoded bytes"
-        );
-        // in_bus / out_bus param names must be encoded.
-        assert!(bytes.windows(6).any(|w| w == b"in_bus"));
-        assert!(bytes.windows(7).any(|w| w == b"out_bus"));
-    }
-
-    #[test]
-    fn test_create_port_to_group_link_2_bytes() {
-        let bytes = create_port_to_group_link_2_bytes().unwrap();
-        assert_eq!(&bytes[0..4], b"SCgf");
-        let needle = b"port_to_group_link_2";
-        assert!(
-            bytes.windows(needle.len()).any(|w| w == needle),
-            "synthdef name not found in encoded bytes"
-        );
-        assert!(bytes.windows(6).any(|w| w == b"in_bus"));
-        assert!(bytes.windows(7).any(|w| w == b"out_bus"));
-    }
-
-    #[test]
-    fn test_create_input_link_1_bytes() {
-        let bytes = create_input_link_1_bytes().unwrap();
-        assert_eq!(&bytes[0..4], b"SCgf");
-        assert_eq!(&bytes[4..8], &2i32.to_be_bytes());
-        let needle = b"input_link_1";
-        assert!(
-            bytes.windows(needle.len()).any(|w| w == needle),
-            "synthdef name not found in encoded bytes"
-        );
-        assert!(bytes.windows(6).any(|w| w == b"in_bus"));
-        assert!(bytes.windows(7).any(|w| w == b"out_bus"));
-    }
-
-    #[test]
-    fn test_create_input_link_2_bytes() {
-        let bytes = create_input_link_2_bytes().unwrap();
-        assert_eq!(&bytes[0..4], b"SCgf");
-        let needle = b"input_link_2";
-        assert!(
-            bytes.windows(needle.len()).any(|w| w == needle),
-            "synthdef name not found in encoded bytes"
-        );
-        assert!(bytes.windows(6).any(|w| w == b"in_bus"));
-        assert!(bytes.windows(7).any(|w| w == b"out_bus"));
-    }
-
-    #[test]
-    fn test_create_port_tr_to_param_link_1_bytes() {
-        let bytes = create_port_tr_to_param_link_1_bytes().unwrap();
-        assert_eq!(&bytes[0..4], b"SCgf");
-        assert_eq!(&bytes[4..8], &2i32.to_be_bytes());
-        let needle = b"port_tr_to_param_link_1";
-        assert!(
-            bytes.windows(needle.len()).any(|w| w == needle),
-            "synthdef name not found in encoded bytes"
-        );
-        assert!(bytes.windows(6).any(|w| w == b"in_bus"));
-        assert!(bytes.windows(7).any(|w| w == b"out_bus"));
-    }
-
-    #[test]
-    fn test_create_a2k_adapter_1_bytes() {
-        let bytes = create_a2k_adapter_1_bytes().unwrap();
-        assert_eq!(&bytes[0..4], b"SCgf");
-        assert_eq!(&bytes[4..8], &2i32.to_be_bytes());
-        let needle = b"a2k_adapter_1";
-        assert!(
-            bytes.windows(needle.len()).any(|w| w == needle),
-            "synthdef name not found in encoded bytes"
-        );
-        assert!(bytes.windows(6).any(|w| w == b"in_bus"));
-        assert!(bytes.windows(7).any(|w| w == b"out_bus"));
-        // The A2K UGen name must appear so we know the synthdef invokes the
-        // rate-conversion UGen rather than passing audio straight through.
-        assert!(bytes.windows(3).any(|w| w == b"A2K"));
-    }
-
-    #[test]
-    fn test_create_param_kr_modulate_n_bytes_each_arity() {
-        for n in 1..=PARAM_KR_MODULATE_MAX {
-            let bytes = create_param_kr_modulate_n_bytes(n).unwrap();
-            assert_eq!(&bytes[0..4], b"SCgf");
-            let want_name = format!("param_kr_modulate_{}", n);
-            assert!(
-                bytes
-                    .windows(want_name.len())
-                    .any(|w| w == want_name.as_bytes()),
-                "name {} not found in encoded bytes",
-                want_name,
-            );
-            // Each arity must declare baseline, `in_<i>` / `scale_<i>` /
-            // `offset_<i>` for every i in 0..n, and out_bus.
-            assert!(bytes.windows(8).any(|w| w == b"baseline"));
-            let letters = [b'a', b'b', b'c', b'd', b'e', b'f', b'g', b'h'];
-            for i in 0..n {
-                let in_name = [b'i', b'n', b'_', letters[i]];
+    fn encoders_emit_expected_name_and_params() {
+        type Encoder = fn() -> Result<Vec<u8>, std::io::Error>;
+        let io: &[&str] = &["in_bus", "out_bus"];
+        // (encoder, synthdef name, required param names, required UGen class)
+        let rows: &[(Encoder, &str, &[&str], Option<&str>)] = &[
+            (
+                create_system_link_audio_bytes,
+                "system_link_audio",
+                &[],
+                None,
+            ),
+            (
+                create_port_to_group_link_1_bytes,
+                "port_to_group_link_1",
+                io,
+                None,
+            ),
+            (
+                create_port_to_group_link_2_bytes,
+                "port_to_group_link_2",
+                io,
+                None,
+            ),
+            (create_input_link_1_bytes, "input_link_1", io, None),
+            (create_input_link_2_bytes, "input_link_2", io, None),
+            (
+                create_port_tr_to_param_link_1_bytes,
+                "port_tr_to_param_link_1",
+                io,
+                None,
+            ),
+            // A2K must be invoked, not an audio passthrough.
+            (create_a2k_adapter_1_bytes, "a2k_adapter_1", io, Some("A2K")),
+        ];
+        for (encode, name, params, ugen) in rows {
+            let bytes = encode().unwrap_or_else(|e| panic!("{}: {}", name, e));
+            let def = decode_synthdef(&bytes);
+            assert_eq!(def.name, *name);
+            for p in *params {
                 assert!(
-                    bytes.windows(in_name.len()).any(|w| w == in_name),
-                    "param in_{} not found in {}-arity",
-                    letters[i] as char,
-                    n,
-                );
-                let scale_name = [b's', b'c', b'a', b'l', b'e', b'_', letters[i]];
-                assert!(
-                    bytes.windows(scale_name.len()).any(|w| w == scale_name),
-                    "param scale_{} not found in {}-arity",
-                    letters[i] as char,
-                    n,
-                );
-                let offset_name = [b'o', b'f', b'f', b's', b'e', b't', b'_', letters[i]];
-                assert!(
-                    bytes.windows(offset_name.len()).any(|w| w == offset_name),
-                    "param offset_{} not found in {}-arity",
-                    letters[i] as char,
-                    n,
+                    def.param_names.iter().any(|(n, _)| n == p),
+                    "{}: param {} missing",
+                    name,
+                    p
                 );
             }
-            assert!(bytes.windows(7).any(|w| w == b"out_bus"));
+            if let Some(class) = ugen {
+                assert!(
+                    def.ugens.iter().any(|u| u.class == *class),
+                    "{}: {} UGen missing",
+                    name,
+                    class
+                );
+            }
+        }
+        assert!(create_system_link_audio_bytes().unwrap().len() > 100);
+
+        // Each modulate arity declares baseline, in_/scale_/offset_<x> for
+        // every source x in a..=h up to n, and out_bus.
+        let letters = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+        for n in 1..=PARAM_KR_MODULATE_MAX {
+            let def = decode_synthdef(&create_param_kr_modulate_n_bytes(n).unwrap());
+            assert_eq!(def.name, format!("param_kr_modulate_{}", n));
+            let mut want = vec!["baseline".to_string(), "out_bus".to_string()];
+            for x in &letters[..n] {
+                want.extend([
+                    format!("in_{}", x),
+                    format!("scale_{}", x),
+                    format!("offset_{}", x),
+                ]);
+            }
+            for p in &want {
+                assert!(
+                    def.param_names.iter().any(|(name, _)| name == p),
+                    "param {} not found in {}-arity",
+                    p,
+                    n
+                );
+            }
         }
     }
 
