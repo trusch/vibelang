@@ -1095,11 +1095,15 @@ fn v2_integration_sweep_no_log_only_terminals_in_v2_sources() {
         "recording.rs carries exactly the two classified v1 stop/cancel log sites"
     );
     let midi = source("midi/mod.rs");
-    assert_eq!(
-        midi.matches("log::").count(),
-        1,
-        "midi/mod.rs carries exactly the one classified v1 warn site"
-    );
+    // The v1 "device not found" warn site was removed with the inventory
+    // resolver (7547e3f7): an unknown device now resolves silently to the
+    // sentinel id below and fails loudly at open/clock registration.
+    for pattern in ["log::", "tracing::", "println!", "eprintln!"] {
+        assert!(
+            !midi.contains(pattern),
+            "midi/mod.rs must stay free of log terminals, found {pattern}"
+        );
+    }
     assert_eq!(
         midi.matches("MidiDeviceId::new(u32::MAX)").count(),
         1,
@@ -4069,14 +4073,26 @@ fn docs_noun_authoring_reference_examples_are_production_candidates() {
             "effects-and-fades"
         ])
     );
-    let legacy = include_str!(concat!(
+    let historical = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../tests/fixtures/api-unification/v1/golden/01_groups_voices.vibe"
     ));
+    // The historical golden keeps its old `output(-1)` line (it is digest-
+    // pinned). Group outputs are now validated as 0..=15, so that line is a
+    // script error; the rest of the fixture still evaluates as v1, as in
+    // tests/v1_api_unification_baselines.rs::native_fixture_source.
+    let invalid = r#"group("Drums").output(-1);"#;
+    assert_eq!(historical.matches(invalid).count(), 1);
+    let legacy = historical.replace(invalid, "");
     assert!(matches!(
-        engine.evaluate(legacy).unwrap(),
+        engine.evaluate(&legacy).unwrap(),
         ScriptEvaluation::V1(_)
     ));
+    let error = engine.evaluate(historical).unwrap_err().to_string();
+    assert!(
+        error.contains("channel -1 must be an integer in 0..=15"),
+        "{error}"
+    );
 }
 
 #[derive(Default)]
