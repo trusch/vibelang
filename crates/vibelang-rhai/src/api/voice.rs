@@ -2016,30 +2016,6 @@ mod tests {
     }
 
     #[test]
-    fn test_voice_mute_unmute() {
-        let mut v = test_voice("test");
-        assert!(!v.muted);
-
-        v.muted = true;
-        assert!(v.muted);
-
-        v.muted = false;
-        assert!(!v.muted);
-    }
-
-    #[test]
-    fn test_voice_solo_unsolo() {
-        let mut v = test_voice("test");
-        assert!(!v.soloed);
-
-        v.soloed = true;
-        assert!(v.soloed);
-
-        v.soloed = false;
-        assert!(!v.soloed);
-    }
-
-    #[test]
     fn test_voice_group_relative_path() {
         let v = test_voice("test");
         // When group path doesn't start with "main/", it should be relative

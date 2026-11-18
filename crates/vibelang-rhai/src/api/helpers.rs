@@ -2097,123 +2097,69 @@ mod tests {
     // ==================== Scale Tests ====================
 
     #[test]
-    fn test_get_scale_intervals_major() {
-        let intervals = get_scale_intervals("major").unwrap();
-        assert_eq!(intervals, vec![0, 2, 4, 5, 7, 9, 11]);
-
-        // Alternative name
-        assert_eq!(
-            get_scale_intervals("ionian").unwrap(),
-            vec![0, 2, 4, 5, 7, 9, 11]
-        );
-    }
-
-    #[test]
-    fn test_get_scale_intervals_minor() {
-        let intervals = get_scale_intervals("minor").unwrap();
-        assert_eq!(intervals, vec![0, 2, 3, 5, 7, 8, 10]);
-
-        // Alternative names
-        assert_eq!(
-            get_scale_intervals("natural_minor").unwrap(),
-            vec![0, 2, 3, 5, 7, 8, 10]
-        );
-        assert_eq!(
-            get_scale_intervals("aeolian").unwrap(),
-            vec![0, 2, 3, 5, 7, 8, 10]
-        );
-    }
-
-    #[test]
-    fn test_get_scale_intervals_modes() {
-        // All 7 church modes
-        assert_eq!(
-            get_scale_intervals("dorian").unwrap(),
-            vec![0, 2, 3, 5, 7, 9, 10]
-        );
-        assert_eq!(
-            get_scale_intervals("phrygian").unwrap(),
-            vec![0, 1, 3, 5, 7, 8, 10]
-        );
-        assert_eq!(
-            get_scale_intervals("lydian").unwrap(),
-            vec![0, 2, 4, 6, 7, 9, 11]
-        );
-        assert_eq!(
-            get_scale_intervals("mixolydian").unwrap(),
-            vec![0, 2, 4, 5, 7, 9, 10]
-        );
-        assert_eq!(
-            get_scale_intervals("locrian").unwrap(),
-            vec![0, 1, 3, 5, 6, 8, 10]
-        );
-    }
-
-    #[test]
-    fn test_get_scale_intervals_harmonic_melodic() {
-        // Harmonic minor: raised 7th
-        assert_eq!(
-            get_scale_intervals("harmonic_minor").unwrap(),
-            vec![0, 2, 3, 5, 7, 8, 11]
-        );
-
-        // Melodic minor: raised 6th and 7th
-        assert_eq!(
-            get_scale_intervals("melodic_minor").unwrap(),
-            vec![0, 2, 3, 5, 7, 9, 11]
-        );
-    }
-
-    #[test]
-    fn test_get_scale_intervals_pentatonic() {
-        // Major pentatonic: 1 2 3 5 6
-        assert_eq!(
-            get_scale_intervals("pentatonic").unwrap(),
-            vec![0, 2, 4, 7, 9]
-        );
-        assert_eq!(
-            get_scale_intervals("major_pentatonic").unwrap(),
-            vec![0, 2, 4, 7, 9]
-        );
-
-        // Minor pentatonic: 1 b3 4 5 b7
-        assert_eq!(
-            get_scale_intervals("minor_pentatonic").unwrap(),
-            vec![0, 3, 5, 7, 10]
-        );
-    }
-
-    #[test]
-    fn test_get_scale_intervals_blues() {
-        // Blues scale: 1 b3 4 b5 5 b7
-        assert_eq!(
-            get_scale_intervals("blues").unwrap(),
-            vec![0, 3, 5, 6, 7, 10]
-        );
-    }
-
-    #[test]
-    fn test_get_scale_intervals_chromatic() {
-        // All 12 semitones
-        assert_eq!(
-            get_scale_intervals("chromatic").unwrap(),
-            vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-        );
-    }
-
-    #[test]
-    fn test_get_scale_intervals_whole_tone() {
-        // 6 whole tones
-        assert_eq!(
-            get_scale_intervals("whole_tone").unwrap(),
-            vec![0, 2, 4, 6, 8, 10]
-        );
-    }
-
-    #[test]
-    fn test_get_scale_intervals_unknown() {
-        // Unknown scale names are rejected (no silent fallback to major)
-        assert_eq!(get_scale_intervals("unknown_scale"), None);
+    fn test_get_scale_intervals_table() {
+        // (row, name, expected). Aliases and case-insensitive spellings are
+        // their own rows; unknown names are rejected (no silent fallback to major).
+        let cases: &[(&str, &str, Option<&[u8]>)] = &[
+            ("major", "major", Some(&[0, 2, 4, 5, 7, 9, 11])),
+            ("ionian_alias", "ionian", Some(&[0, 2, 4, 5, 7, 9, 11])),
+            ("minor", "minor", Some(&[0, 2, 3, 5, 7, 8, 10])),
+            (
+                "natural_minor_alias",
+                "natural_minor",
+                Some(&[0, 2, 3, 5, 7, 8, 10]),
+            ),
+            ("aeolian_alias", "aeolian", Some(&[0, 2, 3, 5, 7, 8, 10])),
+            ("dorian", "dorian", Some(&[0, 2, 3, 5, 7, 9, 10])),
+            ("phrygian", "phrygian", Some(&[0, 1, 3, 5, 7, 8, 10])),
+            ("lydian", "lydian", Some(&[0, 2, 4, 6, 7, 9, 11])),
+            ("mixolydian", "mixolydian", Some(&[0, 2, 4, 5, 7, 9, 10])),
+            ("locrian", "locrian", Some(&[0, 1, 3, 5, 6, 8, 10])),
+            // Harmonic minor: raised 7th
+            (
+                "harmonic_minor",
+                "harmonic_minor",
+                Some(&[0, 2, 3, 5, 7, 8, 11]),
+            ),
+            // Melodic minor: raised 6th and 7th
+            (
+                "melodic_minor",
+                "melodic_minor",
+                Some(&[0, 2, 3, 5, 7, 9, 11]),
+            ),
+            // Major pentatonic: 1 2 3 5 6
+            ("pentatonic", "pentatonic", Some(&[0, 2, 4, 7, 9])),
+            (
+                "major_pentatonic_alias",
+                "major_pentatonic",
+                Some(&[0, 2, 4, 7, 9]),
+            ),
+            // Minor pentatonic: 1 b3 4 5 b7
+            (
+                "minor_pentatonic",
+                "minor_pentatonic",
+                Some(&[0, 3, 5, 7, 10]),
+            ),
+            // Blues: 1 b3 4 b5 5 b7
+            ("blues", "blues", Some(&[0, 3, 5, 6, 7, 10])),
+            (
+                "chromatic",
+                "chromatic",
+                Some(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+            ),
+            ("whole_tone", "whole_tone", Some(&[0, 2, 4, 6, 8, 10])),
+            ("upper_major", "MAJOR", Some(&[0, 2, 4, 5, 7, 9, 11])),
+            ("title_minor", "Minor", Some(&[0, 2, 3, 5, 7, 8, 10])),
+            ("mixed_dorian", "DoRiAn", Some(&[0, 2, 3, 5, 7, 9, 10])),
+            ("unknown", "unknown_scale", None),
+        ];
+        for &(row, name, expected) in cases {
+            assert_eq!(
+                get_scale_intervals(name),
+                expected.map(|e| e.to_vec()),
+                "[{row}] get_scale_intervals({name:?})"
+            );
+        }
     }
 
     #[test]
@@ -2246,22 +2192,6 @@ mod tests {
     fn test_scale_degree_invalid_root_errors() {
         let msg = scale_degree("H", "major", 1).unwrap_err().to_string();
         assert!(msg.contains("invalid root note 'H'"), "msg = {}", msg);
-    }
-
-    #[test]
-    fn test_get_scale_intervals_case_insensitive() {
-        assert_eq!(
-            get_scale_intervals("MAJOR").unwrap(),
-            vec![0, 2, 4, 5, 7, 9, 11]
-        );
-        assert_eq!(
-            get_scale_intervals("Minor").unwrap(),
-            vec![0, 2, 3, 5, 7, 8, 10]
-        );
-        assert_eq!(
-            get_scale_intervals("DoRiAn").unwrap(),
-            vec![0, 2, 3, 5, 7, 9, 10]
-        );
     }
 
     #[test]

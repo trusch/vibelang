@@ -2480,18 +2480,23 @@ mod tests {
     // ==================== Scale Intervals Tests ====================
 
     #[test]
-    fn test_scale_intervals() {
-        assert_eq!(get_scale_intervals("major"), vec![0, 2, 4, 5, 7, 9, 11]);
-        assert_eq!(get_scale_intervals("minor"), vec![0, 2, 3, 5, 7, 8, 10]);
-        assert_eq!(get_scale_intervals("dorian"), vec![0, 2, 3, 5, 7, 9, 10]);
-        assert_eq!(get_scale_intervals("pentatonic"), vec![0, 2, 4, 7, 9]);
-        assert_eq!(get_scale_intervals("blues"), vec![0, 3, 5, 6, 7, 10]);
-    }
-
-    #[test]
-    fn test_scale_intervals_case_insensitive() {
-        assert_eq!(get_scale_intervals("MAJOR"), vec![0, 2, 4, 5, 7, 9, 11]);
-        assert_eq!(get_scale_intervals("Minor"), vec![0, 2, 3, 5, 7, 8, 10]);
+    fn test_scale_intervals_table() {
+        let cases: &[(&str, &str, &[u8])] = &[
+            ("major", "major", &[0, 2, 4, 5, 7, 9, 11]),
+            ("minor", "minor", &[0, 2, 3, 5, 7, 8, 10]),
+            ("dorian", "dorian", &[0, 2, 3, 5, 7, 9, 10]),
+            ("pentatonic", "pentatonic", &[0, 2, 4, 7, 9]),
+            ("blues", "blues", &[0, 3, 5, 6, 7, 10]),
+            ("upper_major", "MAJOR", &[0, 2, 4, 5, 7, 9, 11]),
+            ("title_minor", "Minor", &[0, 2, 3, 5, 7, 8, 10]),
+        ];
+        for &(row, name, expected) in cases {
+            assert_eq!(
+                get_scale_intervals(name),
+                expected.to_vec(),
+                "[{row}] get_scale_intervals({name:?})"
+            );
+        }
     }
 
     #[test]
