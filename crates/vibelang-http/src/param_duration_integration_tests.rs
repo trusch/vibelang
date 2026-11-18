@@ -881,10 +881,18 @@ async fn immediate_pattern_reports_actual_processing_and_backend_failures_after_
     assert!(!partial.fenced);
     assert_eq!(partial.last_confirmed_revision, confirmed);
     assert!(receipts[0].revision > confirmed);
-    assert!(matches!(
-        runtime.handle().mutation_status().live_state,
-        LiveState::Partial { fenced: false, .. }
-    ));
+    // No fence: the Partial barrier is reported to this caller, and later
+    // applied revisions (confirmed past the partial one) restore Clean.
+    let status = runtime.handle().mutation_status();
+    assert_eq!(status.live_state, LiveState::Clean);
+    assert!(status.last_confirmed_revision > receipts[1].revision);
+    assert_eq!(
+        runtime
+            .handle()
+            .mutation_receipt(receipts[1].attempt_id)
+            .unwrap(),
+        receipts[1]
+    );
     assert_eq!(
         reply.body["receipt"],
         serde_json::to_value(&receipts[1]).unwrap()
