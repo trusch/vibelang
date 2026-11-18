@@ -31,16 +31,16 @@ ext-net = ["vibelang-rhai/ext-net"]
 
 [dependencies]
 # Core runtime
-vibelang-core = { version = "0.5.0", default-features = false, features = ["native"] }
-vibelang-rhai = { version = "0.5.0", default-features = false, features = ["native"] }
-vibelang-dsp = "0.5.0"
-vibelang-std = "0.5.0"
+vibelang-core = { path = "../vibelang-core", version = "0.5.0", default-features = false, features = ["native"] }
+vibelang-rhai = { path = "../vibelang-rhai", version = "0.5.0", default-features = false, features = ["native"] }
+vibelang-dsp = { path = "../vibelang-dsp", version = "0.5.0" }
+vibelang-std = { path = "../vibelang-std", version = "0.5.0" }
 
 # LSP server
-vibelang-lsp = { version = "0.5.0", optional = true }
+vibelang-lsp = { path = "../vibelang-lsp", version = "0.5.0", optional = true }
 
 # HTTP REST API server
-vibelang-http = { version = "0.5.0", optional = true, default-features = false, features = ["native"] }
+vibelang-http = { path = "../vibelang-http", version = "0.5.0", optional = true, default-features = false, features = ["native"] }
 
 # Rhai engine — needed for the MIDI dispatcher to call Rhai FnPtrs
 rhai = { version = "1", features = ["sync"] }

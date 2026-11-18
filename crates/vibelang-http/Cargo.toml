@@ -17,10 +17,10 @@ link = ["vibelang-core/link"]
 
 [dependencies]
 # Core runtime
-vibelang-core = { version = "0.5.0", default-features = false }
+vibelang-core = { path = "../vibelang-core", version = "0.5.0", default-features = false }
 
 # Canonical note-name parsing (already in the dependency graph via core)
-vibelang-dsp = "0.5.0"
+vibelang-dsp = { path = "../vibelang-dsp", version = "0.5.0" }
 
 # HTTP framework
 axum = { version = "0.8", features = ["ws"] }

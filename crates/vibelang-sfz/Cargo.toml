@@ -13,7 +13,7 @@ categories = ["multimedia::audio"]
 nom = "7.1"
 
 # DSP/Synthdef generation
-vibelang-dsp = "0.5.0"
+vibelang-dsp = { path = "../vibelang-dsp", version = "0.5.0" }
 
 # Error handling
 anyhow = "1.0"
