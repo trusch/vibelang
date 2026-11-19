@@ -4078,7 +4078,7 @@ fn docs_noun_authoring_reference_examples_are_production_candidates() {
         "/../../tests/fixtures/api-unification/v1/golden/01_groups_voices.vibe"
     ));
     // The historical golden keeps its old `output(-1)` line (it is digest-
-    // pinned). Group outputs are now validated as 0..=15, so that line is a
+    // pinned). Group outputs reject negative channels, so that line is a
     // script error; the rest of the fixture still evaluates as v1, as in
     // tests/v1_api_unification_baselines.rs::native_fixture_source.
     let invalid = r#"group("Drums").output(-1);"#;
@@ -4090,7 +4090,7 @@ fn docs_noun_authoring_reference_examples_are_production_candidates() {
     ));
     let error = engine.evaluate(historical).unwrap_err().to_string();
     assert!(
-        error.contains("channel -1 must be an integer in 0..=15"),
+        error.contains("channel -1 must be an integer in 0..=16777215"),
         "{error}"
     );
 }

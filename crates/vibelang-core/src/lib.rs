@@ -165,10 +165,10 @@ pub use runtime::{MutationAttempt, Runtime, RuntimeHandle};
 #[cfg(not(target_arch = "wasm32"))]
 pub use runtime::{ReloadConfiguration, ReloadObservation, SourceReloadSnapshot};
 pub use state::{
-    ActiveFade, BufferRetirement, BufferRetirementOwner, BufferRetirementPhase, EffectRetirement,
-    EffectState, GroupRetirement, GroupState, LinkStatus, MelodyState, MeterLevel, PatternOwner,
-    PatternState, SequenceState, SfzInstrumentState, SfzRegionState, State, VoiceRetirement,
-    VoiceRole, VoiceState,
+    checked_hardware_output, ActiveFade, BufferRetirement, BufferRetirementOwner,
+    BufferRetirementPhase, EffectRetirement, EffectState, GroupRetirement, GroupState, LinkStatus,
+    MelodyState, MeterLevel, PatternOwner, PatternState, SequenceState, SfzInstrumentState,
+    SfzRegionState, State, VoiceRetirement, VoiceRole, VoiceState, MAX_HARDWARE_OUTPUT_BUS,
 };
 
 #[cfg(all(feature = "link", not(target_arch = "wasm32")))]

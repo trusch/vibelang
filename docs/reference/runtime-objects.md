@@ -617,3 +617,19 @@ compatibility entries. Editor rows select language 2 with the source directive;
 unversioned rows and `effective-metadata-v1.json` retain their historical v1
 meaning. Do not hand-edit generated JSON or use the broader public-artifacts
 workflow as a v2-only updater: it also checks v1/HTTP/CLI/package artifacts.
+
+## Group hardware outputs: current range
+
+The historical catalogue above documents `GroupHandle.output` with a 0..15
+bus range. That cap is gone. `output(bus)`, `output([bus])` and
+`output([L, L+1])` accept any zero-based hardware channel in 0..=16777215
+(the largest bus index a scsynth control carries exactly); negative,
+oversized, non-integer and nonconsecutive forms raise a script error and
+leave the previous route in place. The v2 `group(...).output(bus, channels)`
+form uses the same bound.
+
+Whether a channel exists is decided by the running server. With
+`vibe run --output-channels N`, linking a group whose route ends past channel
+N-1 is refused: the group stays unrouted (silent) and an error names the
+channel count it needs. The default is 2 output channels, so multi-output
+rigs must pass `--output-channels`.

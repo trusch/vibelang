@@ -2,6 +2,6 @@
   "schema": "vibelang-current-projection-provenance",
   "schema_version": 1,
   "artifact": "api/public-api-compatibility-debt-current-v1.json",
-  "artifact_sha256": "c3b663109f5521672425a0059dff7fdc0575884095145f3e911ba757fa3efb0d",
+  "artifact_sha256": "eb4385a2b69e80c54a3a53e7efb0dd4682a52c857c283746270c9e1204b1cf1d",
   "authority_sha256": "9eb12e39730d480055809f163f1f953309fefd08bb6fc4fb7b5a985f1b5f72d5"
 }

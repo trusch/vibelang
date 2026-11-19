@@ -1775,10 +1775,13 @@ impl AuthoringDeclaration {
             Self::Group(group) => {
                 validate_params(&group.params)?;
                 if let Some((bus, channels)) = group.output_channels {
-                    if !matches!(channels, 1 | 2) || bus >= 16 || bus + u32::from(channels) > 16 {
-                        return Err(CandidateError::InvalidAuthoring(
-                            "Group output must be one or two channels within buses 0..16".into(),
-                        ));
+                    if crate::state::checked_hardware_output(i64::from(bus), i64::from(channels))
+                        .is_none()
+                    {
+                        return Err(CandidateError::InvalidAuthoring(format!(
+                            "Group output must be one or two channels within buses 0..={}",
+                            crate::state::MAX_HARDWARE_OUTPUT_BUS
+                        )));
                     }
                 }
             }

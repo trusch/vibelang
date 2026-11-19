@@ -132,6 +132,11 @@ fn hardware_output_endpoints_and_forms_are_effective_and_chainable() {
         ("[15]", 15, 1),
         ("[0, 1]", 0, 2),
         ("[14, 15]", 14, 2),
+        ("16", 16, 1),
+        ("[15, 16]", 15, 2),
+        ("[62, 63]", 62, 2),
+        ("16777215", 16_777_215, 1),
+        ("[16777214, 16777215]", 16_777_214, 2),
     ] {
         let state = execute(&format!("group(\"out\").output({form}).gain(0.5);"));
         let (_, config) = group_named(&state, "out");
@@ -147,13 +152,13 @@ fn hardware_output_endpoints_and_forms_are_effective_and_chainable() {
 fn invalid_hardware_outputs_fail_through_the_exported_rhai_api() {
     for form in [
         "-1",
-        "16",
+        "16777216",
         "4294967296",
         "9223372036854775807",
         "[-1]",
-        "[16]",
+        "[16777216]",
         "[4294967296]",
-        "[15, 16]",
+        "[16777215, 16777216]",
         "[4294967296, 4294967297]",
         "[9223372036854775807, 0]",
         "[-1, 0]",
@@ -171,7 +176,9 @@ fn invalid_hardware_outputs_fail_through_the_exported_rhai_api() {
             .to_string();
         assert!(err.contains("group(\"bad\").output"), "{form}: {err}");
         assert!(
-            err.contains("0..=15") || err.contains("consecutive") || err.contains("use output"),
+            err.contains("0..=16777215")
+                || err.contains("consecutive")
+                || err.contains("use output"),
             "{form}: {err}"
         );
     }
@@ -183,7 +190,7 @@ fn caught_invalid_output_preserves_the_previously_authored_route() {
         r#"
         let out = group("out").output([14, 15]);
         try { out.output(4294967296); } catch (err) {}
-        try { out.output([15, 16]); } catch (err) {}
+        try { out.output([16777215, 16777216]); } catch (err) {}
     "#,
     );
     let (_, config) = group_named(&state, "out");

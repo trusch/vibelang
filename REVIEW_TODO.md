@@ -34,7 +34,7 @@ Known limitations:
 | Recordings | Save with `to_file(...)`, then load the file in a later evaluation | A pending recording cannot be attached as a sample |
 | SFZ | First matching region plays | No layering; same-path `.sfz`, include and WAV edits are not reloaded (AP-3); sustain/loop playback is experimental |
 | MIDI output | Direct program change and high-resolution messages dispatch through the connected transport | Stock midir sends MIDI 1 bytes; native UMP output needs a UMP transport; not tested on physical devices |
-| Group hardware outputs | Mono 0..15 and adjacent stereo pairs validate | The check does not know the device's real channel count |
+| Group hardware outputs | Any nonnegative mono channel or adjacent stereo pair validates (no 16-channel cap); linking refuses channels past `--output-channels` | The refusal is link-time (logged, group unrouted), not a script error; actual device channels/audio remain unqualified |
 | Loopers | MIDI and audio loops, auto or button controlled | No audio undo of written overdubs, no input-latency compensation; buffer sizing assumes 48 kHz; not tested with physical pedals or line-in |
 | Link | Tempo, bar phase and start/stop sync | No phrase alignment; play state is not exchanged when peers first merge |
 | HTTP | Creates return 202 queued; pattern/melody edits wait for their result | A queued response does not confirm audible application; positive `quantize_beats` and direct-setter `fade_beats` return 422 |

@@ -7,6 +7,7 @@ use rhai::{
 };
 use std::collections::{BTreeMap, HashMap};
 use vibelang_core::reload::{GroupAliasError, GroupAliasTarget, GroupConfig};
+use vibelang_core::{checked_hardware_output, MAX_HARDWARE_OUTPUT_BUS};
 
 use crate::context;
 
@@ -155,11 +156,13 @@ impl GroupHandle {
     /// Route this group's audio to a specific hardware output bus (mono).
     ///
     /// `bus` is a 0-indexed hardware output channel; the group mixdown is
-    /// routed via `system_link_audio_mono` to that single channel.
+    /// routed via `system_link_audio_mono` to that single channel. Any
+    /// channel the device has can be named; channels beyond the server's
+    /// `--output-channels` count are refused when the group is linked.
     pub fn output_mono(self, bus: i64) -> Result<Self, Box<EvalAltResult>> {
-        if !(0..=15).contains(&bus) {
+        if checked_hardware_output(bus, 1).is_none() {
             return Err(self.output_error(format!(
-                "channel {bus} must be an integer in 0..=15; use output(N), output([N]) or output([L, R])"
+                "channel {bus} must be an integer in 0..={MAX_HARDWARE_OUTPUT_BUS}; use output(N), output([N]) or output([L, R])"
             )));
         }
 
@@ -190,21 +193,29 @@ impl GroupHandle {
     pub fn output(self, channels: Array) -> Result<Self, Box<EvalAltResult>> {
         match channels.len() {
             1 => {
-                let bus = channels[0]
-                    .as_int()
-                    .map_err(|_| self.output_error("channel must be an integer in 0..=15"))?;
+                let bus = channels[0].as_int().map_err(|_| {
+                    self.output_error(format!(
+                        "channel must be an integer in 0..={MAX_HARDWARE_OUTPUT_BUS}"
+                    ))
+                })?;
                 self.output_mono(bus)
             }
             2 => {
-                let left = channels[0]
-                    .as_int()
-                    .map_err(|_| self.output_error("left channel must be an integer in 0..=15"))?;
-                let right = channels[1]
-                    .as_int()
-                    .map_err(|_| self.output_error("right channel must be an integer in 0..=15"))?;
-                if !(0..=15).contains(&left) || !(0..=15).contains(&right) {
+                let left = channels[0].as_int().map_err(|_| {
+                    self.output_error(format!(
+                        "left channel must be an integer in 0..={MAX_HARDWARE_OUTPUT_BUS}"
+                    ))
+                })?;
+                let right = channels[1].as_int().map_err(|_| {
+                    self.output_error(format!(
+                        "right channel must be an integer in 0..={MAX_HARDWARE_OUTPUT_BUS}"
+                    ))
+                })?;
+                if checked_hardware_output(left, 1).is_none()
+                    || checked_hardware_output(right, 1).is_none()
+                {
                     return Err(self.output_error(format!(
-                        "both channels [{left}, {right}] must be in 0..=15"
+                        "both channels [{left}, {right}] must be in 0..={MAX_HARDWARE_OUTPUT_BUS}"
                     )));
                 }
                 if right != left + 1 {
@@ -701,13 +712,13 @@ impl GroupBuilder {
     }
 
     pub fn output(mut self, bus: i64, channels: i64) -> Result<Self, FoundationError> {
-        if !(0..16).contains(&bus) || !matches!(channels, 1 | 2) || bus + channels > 16 {
-            return Err(CandidateError::InvalidAuthoring(
-                "Group output needs bus 0..15 and one or two in-range channels".into(),
-            )
+        let Some(output) = checked_hardware_output(bus, channels) else {
+            return Err(CandidateError::InvalidAuthoring(format!(
+                "Group output needs bus 0..={MAX_HARDWARE_OUTPUT_BUS} and one or two in-range channels"
+            ))
             .into());
-        }
-        self.output_channels = Some((bus as u32, channels as u8));
+        };
+        self.output_channels = Some(output);
         Ok(self)
     }
 
@@ -1790,8 +1801,28 @@ mod tests {
         with_test_context(|| {
             let h = GroupHandle::new("main/big".to_string());
             let _ = context::get_or_create_group_id("main/big");
-            assert!(h.clone().output_mono(16).is_err());
+            let beyond = i64::from(MAX_HARDWARE_OUTPUT_BUS) + 1;
+            assert!(h.clone().output_mono(beyond).is_err());
             assert_eq!(read_output("main/big"), (None, None));
+        });
+    }
+
+    #[test]
+    fn test_group_output_accepts_channels_past_sixteen() {
+        with_test_context(|| {
+            let h = GroupHandle::new("main/wide".to_string());
+            let _ = context::get_or_create_group_id("main/wide");
+            h.clone().output_mono(16).unwrap();
+            assert_eq!(read_output("main/wide"), (Some(16), Some(1)));
+            let pair: Array = vec![rhai::Dynamic::from(30_i64), rhai::Dynamic::from(31_i64)];
+            h.clone().output(pair).unwrap();
+            assert_eq!(read_output("main/wide"), (Some(30), Some(2)));
+            let top = i64::from(MAX_HARDWARE_OUTPUT_BUS);
+            h.clone().output_mono(top).unwrap();
+            assert_eq!(read_output("main/wide"), (Some(top as u32), Some(1)));
+            let over: Array = vec![rhai::Dynamic::from(top), rhai::Dynamic::from(top + 1)];
+            assert!(h.clone().output(over).is_err());
+            assert_eq!(read_output("main/wide"), (Some(top as u32), Some(1)));
         });
     }
 

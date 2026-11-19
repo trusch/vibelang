@@ -393,11 +393,35 @@ impl<B: Backend> GroupsHandler<B> {
             // implicitly muted by another group's solo) before its link synth
             // exists gets the mute passed as an initial /s_new arg.
             let any_soloed = state.groups.values().any(|g| g.soloed);
+            let device_outputs = state.hardware_output_channels();
 
             state
                 .groups
                 .values()
                 .filter(|g| g.link_synth_node_id.is_none())
+                // Authoring accepts any hardware channel; the server only has
+                // the outputs it was started with. A bus past them is a
+                // hardware input or a private group bus, so linking there
+                // would corrupt other audio. Leave such a group unlinked
+                // (silent) and say why.
+                .filter(|g| {
+                    let (Some(bus), Some(outputs)) = (g.output_bus, device_outputs) else {
+                        return true;
+                    };
+                    let width = g.output_channels.unwrap_or(2);
+                    let fits = bus.saturating_add(width) <= outputs;
+                    if !fits {
+                        tracing::error!(
+                            "Group '{}' output needs hardware channels {}..={} but the server has {} output channels; group left unrouted (start with --output-channels {} or more)",
+                            g.name,
+                            bus,
+                            bus.saturating_add(width) - 1,
+                            outputs,
+                            bus.saturating_add(width),
+                        );
+                    }
+                    fits
+                })
                 .map(|g| {
                     // Determine output bus:
                     // 1. Explicit output_bus override → route to hardware bus directly
@@ -1580,6 +1604,41 @@ mod tests {
                 backend.synth_names(),
                 vec![expected.to_string()],
                 "row {row}: output_bus={bus:?} output_channels={channels:?}"
+            );
+        }
+    }
+
+    /// Hardware outputs are not capped at 16: any channel the running server
+    /// has links, and a channel past the server's output count is left
+    /// unlinked instead of writing onto input or private buses.
+    #[tokio::test]
+    async fn test_finalize_checks_hardware_output_against_device_channels() {
+        let rows = [
+            ("mono_last", 31, 1, 1),
+            ("stereo_last_pair", 30, 2, 1),
+            ("stereo_past_sixteen", 16, 2, 1),
+            ("mono_beyond_device", 32, 1, 0),
+            ("stereo_straddles_device_end", 31, 2, 0),
+        ];
+        for (row, bus, channels, linked) in rows {
+            let (handler, backend, state) = create_handler();
+            let group_id = GroupId::new(1);
+            handler.create(group_id, row, None).await.unwrap();
+            {
+                let mut state = state.write().await;
+                state.hardware_input_offset = 32; // server started with 32 outputs
+                let group = state.groups.get_mut(&group_id).unwrap();
+                group.output_bus = Some(bus);
+                group.output_channels = Some(channels);
+            }
+            handler.finalize().await.unwrap();
+            assert_eq!(backend.synths_created(), linked, "row {row}");
+            assert_eq!(
+                state.read().await.groups[&group_id]
+                    .link_synth_node_id
+                    .is_some(),
+                linked == 1,
+                "row {row}"
             );
         }
     }

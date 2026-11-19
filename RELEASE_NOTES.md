@@ -136,9 +136,10 @@ global alias to that canonical target. Repeated `.body(...)` contributions
 append in evaluation order. Effects belong inside the group's body via
 `fx("id").synth("effect").param(...).apply()`; `group.effect(...)`,
 `group.fx(...)`, `group.add(...)` and `get_group(...)` are not registered.
-Hardware group outputs validate the original integer: mono 0..15, stereo
-consecutive pairs wholly within that range. The check does not know how many
-channels your audio device actually has.
+Hardware group outputs are no longer capped at 16 channels: any nonnegative
+mono channel or consecutive stereo pair validates. With `vibe run
+--output-channels N`, a group routed past channel N-1 is left unrouted with an
+error instead of writing onto input or private buses.
 
 ### Selected inputs and additive group sends
 

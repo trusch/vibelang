@@ -351,7 +351,11 @@ async fn failed_reload_keeps_the_pattern_playing_and_a_corrected_reload_applies(
     backend.clear();
     play_at(&mut runtime, 8.0).await;
     let played = triggers(&backend, "authoring_integration_tone");
-    assert_eq!(played.len(), 1, "good pattern emits before the failed reload");
+    assert_eq!(
+        played.len(),
+        1,
+        "good pattern emits before the failed reload"
+    );
     assert_eq!(played[0].1["cutoff"], 640.0);
     let prior = runtime.state().read().await.patterns[&p].content.clone();
 
@@ -375,8 +379,10 @@ async fn failed_reload_keeps_the_pattern_playing_and_a_corrected_reload_applies(
         backend.calls().is_empty(),
         "failed reload emits no runtime mutation"
     );
-    assert!(matches!(runtime.state().read().await.patterns.get(&p), Some(pattern)
-        if pattern.playing && pattern.content.as_ref() == prior.as_ref()));
+    assert!(
+        matches!(runtime.state().read().await.patterns.get(&p), Some(pattern)
+        if pattern.playing && pattern.content.as_ref() == prior.as_ref())
+    );
     receipt(&mut runtime).await.unwrap();
     for bar in 2..=3 {
         backend.clear();
@@ -652,8 +658,11 @@ async fn invalid_public_routes_and_scripts_leave_existing_backend_graph_running(
             "typo",
         ),
         (r#"source.output("missing").to_main();"#, "missing"),
-        (r#"group("mix").output([15, 16]);"#, "0..=15"),
-        (r#"group("mix").output(4294967296);"#, "0..=15"),
+        (
+            r#"group("mix").output([16777215, 16777216]);"#,
+            "0..=16777215",
+        ),
+        (r#"group("mix").output(4294967296);"#, "0..=16777215"),
         (r#"voice("unsourced").run();"#, "no sound source"),
         (r#"let broken = ;"#, ""),
     ] {

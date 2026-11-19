@@ -943,7 +943,7 @@ fn v1_error_omission_and_drift_mutants_are_rejected() {
         .unwrap_err()
         .to_string();
     assert!(rejected.contains("output"));
-    assert!(rejected.contains("0..=15"));
+    assert!(rejected.contains("0..=16777215"));
     assert!(diagnostics.is_empty());
     assert_eq!(summarize(&state, &diagnostics), expected);
     assert_mutant_rejected(

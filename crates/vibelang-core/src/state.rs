@@ -1737,7 +1737,32 @@ impl Default for State {
     }
 }
 
+/// Highest zero-based hardware output channel a group may be routed to.
+///
+/// Authoring no longer caps group outputs at 16 channels. The remaining
+/// bound is technical: bus indexes reach scsynth as `f32` synth controls,
+/// which represent integers exactly only up to 2^24. Whether a channel
+/// exists on the running server is checked at link time against
+/// [`State::hardware_output_channels`].
+pub const MAX_HARDWARE_OUTPUT_BUS: u32 = (1 << 24) - 1;
+
+/// Validate an authored group hardware output: `channels` (1 or 2) adjacent
+/// channels starting at zero-based `bus`, all within
+/// `0..=MAX_HARDWARE_OUTPUT_BUS`. Returns the checked `(bus, channels)`.
+pub fn checked_hardware_output(bus: i64, channels: i64) -> Option<(u32, u8)> {
+    let last = bus.checked_add(channels.checked_sub(1)?)?;
+    (matches!(channels, 1 | 2) && bus >= 0 && last <= i64::from(MAX_HARDWARE_OUTPUT_BUS))
+        .then_some((bus as u32, channels as u8))
+}
+
 impl State {
+    /// Number of hardware output channels the server was started with, when
+    /// known. `None` for states built without [`Self::with_audio_config`]
+    /// (tests, embedded drivers), where no device-size check is possible.
+    pub fn hardware_output_channels(&self) -> Option<u32> {
+        (self.hardware_input_offset > 0).then_some(self.hardware_input_offset)
+    }
+
     /// Zero only a staged synth owner's grace for retirement stress tests.
     ///
     /// Public scheduler group6 must first observe the actual backend creation
