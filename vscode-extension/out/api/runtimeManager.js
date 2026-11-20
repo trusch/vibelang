@@ -6,7 +6,7 @@
  * Handles auto-discovery, connection management, and all API calls.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.RuntimeManager = void 0;
+exports.RuntimeManager = exports.MutationResponseError = void 0;
 const vscode = require("vscode");
 const DEFAULT_PORT = 1606;
 const DEFAULT_HOST = 'localhost';
@@ -15,6 +15,16 @@ const DEFAULT_CONNECTION_TIMEOUT = 2000; // ms
 const DEFAULT_MAX_RETRIES = 10;
 const DEFAULT_RETRY_DELAY = 300; // ms - initial retry delay
 const MAX_RETRY_DELAY = 5000; // ms - cap for exponential backoff
+class MutationResponseError extends Error {
+    constructor(message, mutation, location, status) {
+        super(message);
+        this.mutation = mutation;
+        this.location = location;
+        this.status = status;
+        this.name = 'MutationResponseError';
+    }
+}
+exports.MutationResponseError = MutationResponseError;
 class RuntimeManager {
     constructor(options = {}) {
         this._status = 'disconnected';
@@ -31,6 +41,11 @@ class RuntimeManager {
         this.onError = this._onError.event;
         // Cached state
         this._state = null;
+        // ==========================================================================
+        // HTTP Helpers
+        // ==========================================================================
+        this._lastMutation = null;
+        this._lastMutationLocation = null;
         this._host = options.host ?? DEFAULT_HOST;
         this._port = options.port ?? DEFAULT_PORT;
         this._connectionTimeout = options.connectionTimeout ?? DEFAULT_CONNECTION_TIMEOUT;
@@ -158,13 +173,60 @@ class RuntimeManager {
             this.scheduleReconnect();
         }
     }
-    // ==========================================================================
-    // HTTP Helpers
-    // ==========================================================================
+    get lastMutation() { return this._lastMutation; }
+    get lastMutationLocation() { return this._lastMutationLocation; }
+    mutationResponse(value) {
+        if (!value || typeof value !== 'object' || !('receipt' in value)) {
+            return null;
+        }
+        const carrier = value;
+        if (carrier.related_receipts !== undefined && !Array.isArray(carrier.related_receipts)) {
+            throw new Error('Invalid related mutation receipts');
+        }
+        for (const receipt of [carrier.receipt, ...(carrier.related_receipts || [])]) {
+            if (receipt?.schema_version !== 1 || typeof receipt.attempt_id !== 'string'
+                || typeof receipt.runtime_epoch !== 'string' || !receipt.state
+                || typeof receipt.state.state !== 'string') {
+                throw new Error('Invalid mutation receipt response');
+            }
+        }
+        this._lastMutation = carrier;
+        return carrier;
+    }
+    decodeResponse(value, path, method, response) {
+        if (path === '/eval') {
+            return value;
+        }
+        const carrier = this.mutationResponse(value);
+        if (!carrier) {
+            return value;
+        }
+        this._lastMutationLocation = response.headers.get('location');
+        const receipts = [carrier.receipt, ...(carrier.related_receipts || [])];
+        const failed = receipts.some(receipt => receipt.state.state === 'terminal'
+            && receipt.state.details?.outcome !== 'applied');
+        const pending = receipts.some(receipt => receipt.state.state !== 'terminal');
+        const legacy = carrier.legacy_result;
+        const error = legacy && typeof legacy === 'object' && 'error' in legacy;
+        if (failed || error || (pending && /^\/(patterns|melodies)(?:\/|$)/.test(path))) {
+            const uncertain = pending || receipts.some(receipt => receipt.state.details?.outcome === 'partial');
+            throw new MutationResponseError(`HTTP ${response.status}: ${JSON.stringify(value)}${uncertain ? '; queued changes may still apply' : ''}`, carrier, response.headers.get('location'), response.status);
+        }
+        const queuedCreate = method === 'POST' && (path === '/voices' || path === '/samples');
+        if (pending && queuedCreate && (!legacy || typeof legacy !== 'object'
+            || !('operation' in legacy) || legacy.operation !== (path === '/voices' ? 'create_voice' : 'load_sample')
+            || !('id' in legacy) || typeof legacy.id !== 'string'
+            || !('pending' in legacy) || legacy.pending !== true || !('state' in legacy) || legacy.state !== 'queued')) {
+            throw new MutationResponseError('Invalid queued operation response', carrier, response.headers.get('location'), response.status);
+        }
+        return legacy === undefined ? null : legacy;
+    }
     async fetch(path, options = {}) {
         const url = `${this.baseUrl}${path}`;
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), this._connectionTimeout);
+        const isMutation = options.method !== undefined && options.method !== 'GET';
+        const timeout = isMutation ? Math.max(this._connectionTimeout, 6000) : this._connectionTimeout;
+        const timeoutId = setTimeout(() => controller.abort(), timeout);
         try {
             const response = await fetch(url, {
                 ...options,
@@ -176,10 +238,21 @@ class RuntimeManager {
             });
             clearTimeout(timeoutId);
             if (!response.ok) {
-                if (response.status === 404) {
+                if (response.status === 404 && (!options.method || options.method === 'GET')) {
                     return null;
                 }
-                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                const detail = await response.text();
+                let value;
+                try {
+                    value = JSON.parse(detail);
+                }
+                catch { /* Preserve non-JSON HTTP errors. */ }
+                const carrier = this.mutationResponse(value);
+                if (carrier) {
+                    this._lastMutationLocation = response.headers.get('location');
+                    throw new MutationResponseError(`HTTP ${response.status}: ${detail || response.statusText}`, carrier, response.headers.get('location'), response.status);
+                }
+                throw new Error(`HTTP ${response.status}: ${detail || response.statusText}`);
             }
             if (response.status === 204) {
                 return null;
@@ -195,23 +268,25 @@ class RuntimeManager {
                     return null;
                 }
                 // If there is text, try to parse it as JSON
+                let value;
                 try {
-                    return JSON.parse(text);
+                    value = JSON.parse(text);
                 }
                 catch {
                     return null;
                 }
+                return this.decodeResponse(value, path, options.method || 'GET', response);
             }
             // If content-type isn't JSON, return null
             if (contentType && !contentType.includes('application/json')) {
                 return null;
             }
-            return await response.json();
+            return this.decodeResponse(await response.json(), path, options.method || 'GET', response);
         }
         catch (e) {
             clearTimeout(timeoutId);
             if (e instanceof Error && e.name === 'AbortError') {
-                throw new Error('Connection timeout');
+                throw new Error(isMutation ? 'Connection timeout; queued changes may still apply' : 'Connection timeout');
             }
             throw e;
         }
@@ -327,7 +402,11 @@ class RuntimeManager {
     async unsoloGroup(path) {
         return this.post(`/groups/${encodeURIComponent(path)}/unsolo`);
     }
+    /** Absent/null/zero duration sets immediately; positive duration receives HTTP 422. Use /fades. */
     async setGroupParam(path, param, value, fadeBeats) {
+        if (fadeBeats != null && !Number.isFinite(fadeBeats)) {
+            throw new Error('fadeBeats must be finite; no parameter change sent');
+        }
         await this.put(`/groups/${encodeURIComponent(path)}/params/${param}`, {
             value,
             fade_beats: fadeBeats,
@@ -363,7 +442,11 @@ class RuntimeManager {
     async unmuteVoice(name) {
         await this.post(`/voices/${encodeURIComponent(name)}/unmute`);
     }
+    /** Absent/null/zero duration sets immediately; positive duration receives HTTP 422. Use /fades. */
     async setVoiceParam(name, param, value, fadeBeats) {
+        if (fadeBeats != null && !Number.isFinite(fadeBeats)) {
+            throw new Error('fadeBeats must be finite; no parameter change sent');
+        }
         await this.put(`/voices/${encodeURIComponent(name)}/params/${param}`, {
             value,
             fade_beats: fadeBeats,
@@ -407,12 +490,14 @@ class RuntimeManager {
         return this.patch(`/melodies/${encodeURIComponent(name)}`, update);
     }
     async startMelody(name, quantizeBeats) {
-        await this.post(`/melodies/${encodeURIComponent(name)}/start`, {
+        return this.post(`/melodies/${encodeURIComponent(name)}/start`, {
             quantize_beats: quantizeBeats,
         });
     }
-    async stopMelody(name) {
-        await this.post(`/melodies/${encodeURIComponent(name)}/stop`);
+    async stopMelody(name, quantizeBeats) {
+        return this.post(`/melodies/${encodeURIComponent(name)}/stop`, {
+            quantize_beats: quantizeBeats,
+        });
     }
     // ==========================================================================
     // Sequences API
@@ -450,7 +535,11 @@ class RuntimeManager {
     async removeEffect(id) {
         return this.delete(`/effects/${encodeURIComponent(id)}`);
     }
+    /** Absent/null/zero duration sets immediately; positive duration receives HTTP 422. Use /fades. */
     async setEffectParam(id, param, value, fadeBeats) {
+        if (fadeBeats != null && !Number.isFinite(fadeBeats)) {
+            throw new Error('fadeBeats must be finite; no parameter change sent');
+        }
         await this.put(`/effects/${encodeURIComponent(id)}/params/${param}`, {
             value,
             fade_beats: fadeBeats,
@@ -507,6 +596,19 @@ class RuntimeManager {
     // ==========================================================================
     async createVoice(voice) {
         return this.post('/voices', voice);
+    }
+    /** Wait for readable core publication before dependent commands, without a backend receipt. */
+    async waitForVoice(id, timeoutMs = 6000) {
+        const deadline = Date.now() + timeoutMs;
+        do {
+            const voice = await this.getVoice(id);
+            if (voice)
+                return voice;
+            if (Date.now() >= deadline)
+                break;
+            await this.sleep(20);
+        } while (Date.now() < deadline);
+        throw new Error(`Voice ${id} is still unavailable; queued creation may still apply or may have failed`);
     }
     async deleteVoice(name) {
         return this.delete(`/voices/${encodeURIComponent(name)}`);

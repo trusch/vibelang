@@ -369,16 +369,16 @@ class SampleBrowser {
                 synth_name: sample.synthdef_name,
                 group_path: 'main',
                 polyphony: 1,
-                gain: 0.7,
             });
             if (!voice) {
                 vscode.window.showErrorMessage(`Failed to create test voice for sample ${sampleId}`);
                 return;
             }
+            await runtime.waitForVoice(voice.id);
             this._testVoiceActive = true;
             this._activeTestNotes.add(60);
             // Play the sample at middle C (note 60)
-            await runtime.noteOn(voiceName, 60, 100);
+            await runtime.noteOn(voiceName, 60, SampleBrowser.PREVIEW_VELOCITY);
             // Calculate duration based on sample length, capped for long samples
             const sampleDuration = sample.sample_rate > 0
                 ? sample.num_frames / sample.sample_rate
@@ -475,17 +475,17 @@ class SampleBrowser {
                 synth_name: synthdefName,
                 group_path: 'main',
                 polyphony: 1,
-                gain: 0.7,
             });
             if (!voice) {
                 vscode.window.showErrorMessage(`Failed to create test voice for ${synthdefName}`);
                 this._panel.webview.postMessage({ type: 'testStopped' });
                 return;
             }
+            await runtime.waitForVoice(voice.id);
             this._testVoiceActive = true;
             this._activeTestNotes.add(60);
             // Play a test note (middle C, note 60)
-            await runtime.noteOn(voiceName, 60, 100);
+            await runtime.noteOn(voiceName, 60, SampleBrowser.PREVIEW_VELOCITY);
             // Schedule note-off after 1 second
             this._testNoteOffTimeout = setTimeout(async () => {
                 this._testNoteOffTimeout = null;
@@ -592,20 +592,20 @@ class SampleBrowser {
                     synth_name: synthdefName,
                     group_path: 'main',
                     polyphony: 8, // Allow multiple notes for sustained play
-                    gain: 0.7,
                 });
                 if (!voice) {
                     vscode.window.showErrorMessage(`Failed to create test voice for ${synthdefName}`);
                     this._panel.webview.postMessage({ type: 'testStopped' });
                     return;
                 }
+                await runtime.waitForVoice(voice.id);
                 this._testVoiceActive = true;
                 this._currentTestSynthdef = synthdefName;
             }
             // Track this note as active
             this._activeTestNotes.add(midiNote);
             // Play the note at the specified pitch
-            await runtime.noteOn(voiceName, midiNote, 100);
+            await runtime.noteOn(voiceName, midiNote, SampleBrowser.PREVIEW_VELOCITY);
             // For sustained notes (held keys), don't schedule auto note-off
             if (sustained) {
                 // Note will be released when key is released via releaseTestNote
@@ -668,19 +668,19 @@ class SampleBrowser {
                     synth_name: sample.synthdef_name,
                     group_path: 'main',
                     polyphony: 8, // Allow multiple notes for sustained play
-                    gain: 0.7,
                 });
                 if (!voice) {
                     vscode.window.showErrorMessage(`Failed to create test voice for sample ${sampleId}`);
                     return;
                 }
+                await runtime.waitForVoice(voice.id);
                 this._testVoiceActive = true;
                 this._currentTestSynthdef = sampleId;
             }
             // Track this note as active
             this._activeTestNotes.add(midiNote);
             // Play the sample at the specified pitch
-            await runtime.noteOn(voiceName, midiNote, 100);
+            await runtime.noteOn(voiceName, midiNote, SampleBrowser.PREVIEW_VELOCITY);
             // For sustained notes (held keys), don't schedule auto note-off
             if (sustained) {
                 // Note will be released when key is released via releaseTestNote
@@ -823,16 +823,18 @@ class SampleBrowser {
                 return;
             // Create a temporary voice for playback
             const voiceName = '_vibelang_chopping_preview';
-            this._choppingPlaybackVoice = voiceName;
-            await runtime.createVoice({
+            const voice = await runtime.createVoice({
                 name: voiceName,
                 synth_name: sample.synthdef_name,
                 group_path: 'main',
                 polyphony: 1,
-                gain: 0.7,
             });
+            if (!voice)
+                throw new Error('No queued voice creation response');
+            await runtime.waitForVoice(voice.id);
             // Play the sample
-            await runtime.noteOn(voiceName, 60, 100);
+            await runtime.noteOn(voiceName, 60, SampleBrowser.PREVIEW_VELOCITY);
+            this._choppingPlaybackVoice = voiceName;
             // Notify webview that playback started
             this._panel.webview.postMessage({
                 type: 'playbackStarted',
@@ -841,6 +843,7 @@ class SampleBrowser {
         }
         catch (err) {
             console.error('Failed to play sample:', err);
+            vscode.window.showErrorMessage(`Failed to play sample: ${err}`);
         }
     }
     async _stopSamplePlayback() {
@@ -4758,4 +4761,6 @@ class SampleBrowser {
 exports.SampleBrowser = SampleBrowser;
 SampleBrowser.viewType = 'vibelang.sampleBrowser';
 SampleBrowser.TEST_VOICE_NAME = '_vibelang_sample_browser_test';
+// HTTP note-on uses normalized velocity as amp, overriding voice params.
+SampleBrowser.PREVIEW_VELOCITY = 0.7;
 //# sourceMappingURL=sampleBrowser.js.map

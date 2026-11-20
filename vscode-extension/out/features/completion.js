@@ -9,6 +9,8 @@ class VibelangCompletionItemProvider {
     }
     async provideCompletionItems(document, position, token, context) {
         const items = [];
+        const beforeCursor = document.lineAt(position.line).text.slice(0, position.character);
+        const methodContext = /\.\w*$/.test(beforeCursor);
         const source = document.getText();
         const rhaiApi = dataLoader_1.DataLoader.loadRhaiApi(this.extensionPath, source);
         const prefix = source.slice(0, document.offsetAt(position));
@@ -52,24 +54,27 @@ class VibelangCompletionItemProvider {
         // 2. Rhai API Completions
         const emitted = new Set();
         for (const func of rhaiApi) {
-            if (func.receiver || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(func.name)) {
+            if (Boolean(func.receiver) !== methodContext || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(func.name)) {
                 continue;
             }
-            if (func.language_version === 2 && emitted.has(func.name)) {
+            if (emitted.has(func.name)) {
                 continue;
             }
             emitted.add(func.name);
-            const overloads = func.language_version === 2
-                ? rhaiApi.filter(row => !row.receiver && row.name === func.name).sort((a, b) => (a.argument_count ?? 0) - (b.argument_count ?? 0))
-                : [func];
-            const primary = overloads[0];
+            const overloads = rhaiApi.filter(row => Boolean(row.receiver) === methodContext && row.name === func.name)
+                .sort((a, b) => (a.argument_count ?? 0) - (b.argument_count ?? 0));
+            const primary = overloads.find(row => row.insertText) ?? overloads[0];
             const item = new vscode.CompletionItem(func.name, vscode.CompletionItemKind.Function);
             item.detail = "Vibelang API";
             item.documentation = new vscode.MarkdownString(`**${overloads.map(row => row.signature).join('\n')}**\n\n${func.description}\n\n*Example:*\n\`\`\`vibe\n${func.example}\n\`\`\``);
             // Simple snippet generation based on signature
-            const snippet = func.language_version === 2
-                ? `${func.name}(${primary.parameters?.map((parameter, index) => `\${${index + 1}:${parameter.name ?? `argument${index + 1}`}}`).join(', ') ?? ''})`
-                : this.generateSnippetFromSignature(func.signature);
+            const snippet = primary.insertText || (primary.parameters
+                ? `${func.name}(${primary.parameters.map((parameter, index) => {
+                    const placeholder = `\${${index + 1}:${parameter.name ?? `argument${index + 1}`}}`;
+                    return parameter.accepted_types.length === 1 && parameter.accepted_types[0] === 'string'
+                        ? `"${placeholder}"` : placeholder;
+                }).join(', ')})`
+                : this.generateSnippetFromSignature(primary.signature));
             if (snippet) {
                 item.insertText = new vscode.SnippetString(snippet);
             }
@@ -99,7 +104,7 @@ class VibelangCompletionItemProvider {
         return str.charAt(0).toUpperCase() + str.slice(1);
     }
     formatStdlibDocs(item) {
-        let docs = `**${item.name}**\n\n${item.description}\n\n`;
+        let docs = `**${item.name}**\n\n${item.description}\n\n${item.availability === 'native' ? 'Native runtime only.\n\n' : ''}`;
         if (item.parameters && item.parameters.length > 0) {
             docs += `*Parameters:*\n`;
             for (const param of item.parameters) {
@@ -113,7 +118,8 @@ class VibelangCompletionItemProvider {
         return docs;
     }
     formatUGenDocs(ugen) {
-        let docs = `**${ugen.description}**\n\n`;
+        let docs = `**${ugen.description}**\n\nDSP registration metadata; backend/plugin availability depends on the target.\n\n`;
+        docs += `**Outputs:** ${ugen.outputs}\n\n`;
         docs += `*Inputs:*\n`;
         for (const input of ugen.inputs) {
             docs += `- \`${input.name}\` (${input.type}): ${input.description} (default: ${input.default})\n`;
@@ -121,7 +127,7 @@ class VibelangCompletionItemProvider {
         return docs;
     }
     formatBuilderDocs(ugen) {
-        let docs = `**${ugen.description}**\n\n`;
+        let docs = `**${ugen.description}**\n\nDSP registration metadata; backend/plugin availability depends on the target.\n\n`;
         if (ugen.inputs && ugen.inputs.length > 0) {
             docs += `*Methods:*\n`;
             for (const input of ugen.inputs) {
@@ -160,7 +166,10 @@ class VibelangCompletionItemProvider {
             const args = match[2].split(',').map(a => a.trim()).filter(a => a.length > 0);
             if (args.length === 0)
                 return `${name}()`;
-            const argSnippet = args.map((a, i) => `\${${i + 1}:${a.split(':')[0].trim()}}`).join(', ');
+            const argSnippet = args.map((a, i) => {
+                const placeholder = `\${${i + 1}:${a.split(':')[0].trim().replace('?', '')}}`;
+                return a.split(':')[1]?.trim() === 'string' ? `"${placeholder}"` : placeholder;
+            }).join(', ');
             return `${name}(${argSnippet})`;
         }
         return null;

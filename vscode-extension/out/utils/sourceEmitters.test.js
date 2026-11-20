@@ -86,6 +86,14 @@ const sourceEmitters_1 = require("./sourceEmitters");
     }
     assert.equal(checked, 558);
 });
+// A cursor at the end of `text` in a fake TextDocument. The completion provider
+// reads the cursor line through the real TextDocument.lineAt API (7f5a783e).
+function documentAtEnd(text) {
+    const lines = text.split('\n');
+    const position = { line: lines.length - 1, character: lines[lines.length - 1].length };
+    const document = { getText: () => text, offsetAt: () => text.length, lineAt: (line) => ({ text: lines[line] }) };
+    return [document, position];
+}
 (0, node_test_1.test)('noun editor providers render the selected v2 surface and retain v1', async () => {
     const modules = require('node:module');
     const original = modules._load;
@@ -144,7 +152,7 @@ const sourceEmitters_1 = require("./sourceEmitters");
         assert.ok(!legacy.some(row => row.language_version === 2));
     }
     const provider = new completions.VibelangCompletionItemProvider(root);
-    const items = await provider.provideCompletionItems({ getText: () => v2, offsetAt: () => v2.length }, {}, {}, {});
+    const items = await provider.provideCompletionItems(...documentAtEnd(v2), {}, {});
     for (const name of ['voice', 'pattern', 'melody', 'group', 'fade', 'sequence', 'effect', 'fx']) {
         const item = items.find(item => item.label === name);
         assert.ok(item, name);
@@ -154,7 +162,7 @@ const sourceEmitters_1 = require("./sourceEmitters");
     assert.match(group.documentation.value, /Fn.*-> GroupRef/);
     for (const expression of ['group("g")', 'group_ref("g")', 'group("g", || {})']) {
         const source = `${v2}${expression}.`;
-        const methods = await provider.provideCompletionItems({ getText: () => source, offsetAt: () => source.length }, {}, {}, {});
+        const methods = await provider.provideCompletionItems(...documentAtEnd(source), {}, {});
         const bodies = methods.filter(item => item.label === 'body');
         assert.equal(bodies.length, 2);
         assert.ok(bodies.some(item => /i64/.test(item.detail)));
@@ -187,7 +195,7 @@ second\`;
             const prefix = `${v2}${declaration}${bound ? 'g' : expression}.`;
             const source = `${prefix}body`;
             assert.equal(loader.DataLoader.resolveRhaiReceiver(rows, source, prefix.slice(0, -1)), expected, source);
-            const methods = await provider.provideCompletionItems({ getText: () => prefix, offsetAt: () => prefix.length }, {}, {}, {});
+            const methods = await provider.provideCompletionItems(...documentAtEnd(prefix), {}, {});
             const bodies = methods.filter(item => item.label === 'body');
             assert.equal(bodies.length, 2, source);
             assert.ok(bodies.every(item => item.detail.endsWith(`-> ${expected}`)), source);
@@ -213,7 +221,7 @@ second\`;
         }
     }
     const effectSource = `${v2}effect("e").`;
-    const effectMethods = await provider.provideCompletionItems({ getText: () => effectSource, offsetAt: () => effectSource.length }, {}, {}, {});
+    const effectMethods = await provider.provideCompletionItems(...documentAtEnd(effectSource), {}, {});
     const params = effectMethods.filter(item => item.label === 'param');
     assert.equal(params.length, 2);
     assert.ok(params.some(item => item.detail.endsWith('-> EffectHandle')));
@@ -222,7 +230,7 @@ second\`;
     for (const [noun, kind] of [['voice', 'Voice'], ['pattern', 'Pattern'], ['melody', 'Melody'], ['group', 'Group'], ['fade', 'Fade'], ['sequence', 'Sequence'], ['effect', 'Effect']]) {
         for (const [suffix, result] of [['', 'Handle'], ['_ref', 'Ref'], ['_builder', 'Builder']]) {
             const source = `${v2}let h = ${noun}${suffix}("unit"); h.`;
-            const methods = await provider.provideCompletionItems({ getText: () => source, offsetAt: () => source.length }, {}, {}, {});
+            const methods = await provider.provideCompletionItems(...documentAtEnd(source), {}, {});
             const terminal = methods.find(item => item.label === (suffix === '_ref' ? 'status' : 'apply'));
             assert.ok(terminal, `${kind}${result}`);
             if (suffix !== '_ref') {
