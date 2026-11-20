@@ -194,8 +194,9 @@ For audio, declare a sourced voice first, then use
 a mix bus. `.control(device.pedal(64))` or per-action `.record/.play/...`
 bindings replace auto capture. `.quantize(0)` now turns MIDI note quantization
 off; positive values have a minimum of 0.0625 beats. Audio auto onset uses
-channel magnitudes, including antiphase stereo. Loopers require the `midi`
-feature even for audio. Audio undo/discard of written overdubs and input-latency
+channel magnitudes, including antiphase stereo. Audio loopers work without the
+`midi` feature (hands-free only: sound starts, silence or `.bars(n)` closes);
+MIDI sources and button bindings need it. Audio undo/discard of written overdubs and input-latency
 compensation are unavailable; buffer sizing assumes 48 kHz, so capacity is
 halved at 96 kHz. Synthdef-body replacement drops live audio-loop playback.
 See [looper how-to](kb/looper-howto.md).
