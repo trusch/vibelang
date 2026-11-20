@@ -729505,12 +729505,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::apply_checked",
-              "line": 885
+              "line": 890
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1099
+              "line": 1104
             }
           ]
         }
@@ -729532,12 +729532,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::apply_checked",
-          "line": 885
+          "line": 890
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1099
+          "line": 1104
         }
       ],
       "test_anchors": [
@@ -735842,7 +735842,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::button",
-              "line": 677
+              "line": 675
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -735873,7 +735873,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::button",
-          "line": 677
+          "line": 675
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -736139,7 +736139,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::cc",
-              "line": 423
+              "line": 421
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -736170,7 +736170,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::cc",
-          "line": 423
+          "line": 421
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -736278,7 +736278,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::cc32",
-              "line": 968
+              "line": 976
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -736309,7 +736309,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::cc32",
-          "line": 968
+          "line": 976
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -736421,7 +736421,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::pedal",
-              "line": 672
+              "line": 670
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -736452,7 +736452,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::pedal",
-          "line": 672
+          "line": 670
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -736709,7 +736709,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::cc_hires",
-              "line": 516
+              "line": 514
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -736740,7 +736740,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::cc_hires",
-          "line": 516
+          "line": 514
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -736857,12 +736857,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::cc_map",
-              "line": 497
+              "line": 502
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1077
+              "line": 1082
             }
           ]
         }
@@ -736888,12 +736888,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::cc_map",
-          "line": 497
+          "line": 502
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1077
+          "line": 1082
         }
       ],
       "test_anchors": [
@@ -736996,7 +736996,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::cc_route",
-              "line": 695
+              "line": 693
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -737027,7 +737027,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::cc_route",
-          "line": 695
+          "line": 693
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -738256,7 +738256,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::channel",
-              "line": 208
+              "line": 206
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -738287,7 +738287,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::channel",
-          "line": 208
+          "line": 206
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -738951,12 +738951,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::channel",
-              "line": 480
+              "line": 485
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1075
+              "line": 1080
             }
           ]
         }
@@ -738982,12 +738982,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::channel",
-          "line": 480
+          "line": 485
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1075
+          "line": 1080
         }
       ],
       "test_anchors": [
@@ -739364,12 +739364,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::choke",
-              "line": 566
+              "line": 571
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1085
+              "line": 1090
             }
           ]
         }
@@ -739391,12 +739391,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::choke",
-          "line": 566
+          "line": 571
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1085
+          "line": 1090
         }
       ],
       "test_anchors": [
@@ -742590,7 +742590,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::get_default_note",
-              "line": 149
+              "line": 147
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -742621,7 +742621,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::get_default_note",
-          "line": 149
+          "line": 147
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -742867,7 +742867,6 @@
             "structured_errors": {
               "status": "present",
               "details": [
-                "registered callable propagates a structured Rust error with `?`",
                 "registered callable return type carries a structured Rust/Rhai error"
               ]
             },
@@ -743368,7 +743367,6 @@
             "structured_errors": {
               "status": "present",
               "details": [
-                "registered callable propagates a structured Rust error with `?`",
                 "registered callable return type carries a structured Rust/Rhai error"
               ]
             },
@@ -743395,7 +743393,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::enable_clock",
-              "line": 849
+              "line": 847
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -743426,7 +743424,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::enable_clock",
-          "line": 849
+          "line": 847
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -746547,12 +746545,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::gain",
-              "line": 526
+              "line": 531
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1080
+              "line": 1085
             }
           ]
         }
@@ -746574,12 +746572,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::gain",
-          "line": 526
+          "line": 531
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1080
+          "line": 1085
         }
       ],
       "test_anchors": [
@@ -747056,7 +747054,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::get_channel",
-              "line": 214
+              "line": 212
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -747087,7 +747085,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::get_channel",
-          "line": 214
+          "line": 212
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -747307,7 +747305,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1055
+              "line": 1060
             }
           ]
         }
@@ -747334,7 +747332,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1055
+          "line": 1060
         }
       ],
       "test_anchors": [
@@ -747690,7 +747688,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1056
+              "line": 1061
             }
           ]
         }
@@ -747717,7 +747715,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1056
+          "line": 1061
         }
       ],
       "test_anchors": [
@@ -748493,7 +748491,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::group",
-              "line": 944
+              "line": 952
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -748524,7 +748522,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::group",
-          "line": 944
+          "line": 952
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -749051,7 +749049,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1064
+              "line": 1069
             }
           ]
         }
@@ -749078,7 +749076,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1064
+          "line": 1069
         }
       ],
       "test_anchors": [
@@ -749301,7 +749299,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1060
+              "line": 1065
             }
           ]
         }
@@ -749328,7 +749326,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1060
+          "line": 1065
         }
       ],
       "test_anchors": [
@@ -749421,7 +749419,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::get_has_input",
-              "line": 139
+              "line": 137
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -749452,7 +749450,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::get_has_input",
-          "line": 139
+          "line": 137
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -749550,7 +749548,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::get_has_output",
-              "line": 144
+              "line": 142
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -749581,7 +749579,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::get_has_output",
-          "line": 144
+          "line": 142
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -749679,7 +749677,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::get_id",
-              "line": 129
+              "line": 127
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -749710,7 +749708,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::get_id",
-          "line": 129
+          "line": 127
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -750188,7 +750186,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1050
+              "line": 1055
             }
           ]
         }
@@ -750215,7 +750213,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1050
+          "line": 1055
         }
       ],
       "test_anchors": [
@@ -750443,12 +750441,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::input",
-              "line": 630
+              "line": 635
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1110
+              "line": 1115
             }
           ]
         }
@@ -750470,12 +750468,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::input",
-          "line": 630
+          "line": 635
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1110
+          "line": 1115
         }
       ],
       "test_anchors": [
@@ -750685,12 +750683,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::is_muted",
-              "line": 780
+              "line": 785
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1093
+              "line": 1098
             }
           ]
         }
@@ -750712,12 +750710,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::is_muted",
-          "line": 780
+          "line": 785
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1093
+          "line": 1098
         }
       ],
       "test_anchors": [
@@ -751290,12 +751288,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::is_soloed",
-              "line": 787
+              "line": 792
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1095
+              "line": 1100
             }
           ]
         }
@@ -751317,12 +751315,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::is_soloed",
-          "line": 787
+          "line": 792
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1095
+          "line": 1100
         }
       ],
       "test_anchors": [
@@ -751415,7 +751413,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::keyboard_route",
-              "line": 623
+              "line": 621
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -751446,7 +751444,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::keyboard_route",
-          "line": 623
+          "line": 621
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -751544,7 +751542,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::keys",
-              "line": 615
+              "line": 613
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -751575,7 +751573,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::keys",
-          "line": 615
+          "line": 613
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -754570,7 +754568,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::looper",
-              "line": 666
+              "line": 664
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -754601,7 +754599,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::looper",
-          "line": 666
+          "line": 664
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -754699,7 +754697,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::map_bend",
-              "line": 687
+              "line": 685
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -754730,7 +754728,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::map_bend",
-          "line": 687
+          "line": 685
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -754838,7 +754836,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::map_cc",
-              "line": 682
+              "line": 680
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -754869,7 +754867,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::map_cc",
-          "line": 682
+          "line": 680
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -756384,12 +756382,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::modulator_only",
-              "line": 584
+              "line": 589
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1086
+              "line": 1091
             }
           ]
         }
@@ -756411,12 +756409,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::modulator_only",
-          "line": 584
+          "line": 589
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1086
+          "line": 1091
         }
       ],
       "test_anchors": [
@@ -756648,12 +756646,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::mono_legato",
-              "line": 518
+              "line": 523
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1079
+              "line": 1084
             }
           ]
         }
@@ -756675,12 +756673,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::mono_legato",
-          "line": 518
+          "line": 523
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1079
+          "line": 1084
         }
       ],
       "test_anchors": [
@@ -757402,12 +757400,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::mute",
-              "line": 748
+              "line": 753
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1089
+              "line": 1094
             }
           ]
         }
@@ -757429,12 +757427,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::mute",
-          "line": 748
+          "line": 753
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1089
+          "line": 1094
         }
       ],
       "test_anchors": [
@@ -757769,7 +757767,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::get_name",
-              "line": 134
+              "line": 132
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -757800,7 +757798,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::get_name",
-          "line": 134
+          "line": 132
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -757899,7 +757897,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1051
+              "line": 1056
             }
           ]
         }
@@ -757926,7 +757924,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1051
+          "line": 1056
         }
       ],
       "test_anchors": [
@@ -758162,7 +758160,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::note",
-              "line": 169
+              "line": 167
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -758193,7 +758191,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::note",
-          "line": 169
+          "line": 167
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -758440,7 +758438,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::note_off",
-              "line": 406
+              "line": 404
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -758471,7 +758469,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::note_off",
-          "line": 406
+          "line": 404
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -758599,7 +758597,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::note_off_hires",
-              "line": 496
+              "line": 494
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -758630,7 +758628,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::note_off_hires",
-          "line": 496
+          "line": 494
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -758757,7 +758755,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::note_on",
-              "line": 383
+              "line": 381
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -758788,7 +758786,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::note_on",
-          "line": 383
+          "line": 381
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -758916,7 +758914,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::note_on_hires",
-              "line": 476
+              "line": 474
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -758947,7 +758945,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::note_on_hires",
-          "line": 476
+          "line": 474
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -759055,7 +759053,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::note_route",
-              "line": 659
+              "line": 657
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -759086,7 +759084,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::note_route",
-          "line": 659
+          "line": 657
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -760795,7 +760793,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1066
+              "line": 1071
             }
           ]
         },
@@ -760851,7 +760849,6 @@
             "structured_errors": {
               "status": "present",
               "details": [
-                "registered callable constructs a Rust `Err`",
                 "registered callable return type carries a structured Rust/Rhai error"
               ]
             },
@@ -760883,7 +760880,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1073
+              "line": 1078
             }
           ]
         },
@@ -760967,7 +760964,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1067
+              "line": 1072
             }
           ]
         },
@@ -761056,7 +761053,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1069
+              "line": 1074
             }
           ]
         }
@@ -761105,22 +761102,22 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1066
+          "line": 1071
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1067
+          "line": 1072
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1069
+          "line": 1074
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1073
+          "line": 1078
         }
       ],
       "test_anchors": [
@@ -761226,7 +761223,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::on_cc",
-              "line": 743
+              "line": 741
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -761257,7 +761254,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::on_cc",
-          "line": 743
+          "line": 741
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -761374,7 +761371,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::on_cc_num",
-              "line": 762
+              "line": 760
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -761405,7 +761402,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::on_cc_num",
-          "line": 762
+          "line": 760
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -761513,7 +761510,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::on_clock_sync",
-              "line": 781
+              "line": 779
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -761544,7 +761541,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::on_clock_sync",
-          "line": 781
+          "line": 779
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -762008,7 +762005,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::on_midi",
-              "line": 800
+              "line": 798
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -762039,7 +762036,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::on_midi",
-          "line": 800
+          "line": 798
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -762147,7 +762144,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::on_note",
-              "line": 705
+              "line": 703
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -762178,7 +762175,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::on_note",
-          "line": 705
+          "line": 703
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -762295,7 +762292,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::on_note_channel",
-              "line": 724
+              "line": 722
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -762326,7 +762323,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::on_note_channel",
-          "line": 724
+          "line": 722
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -762443,7 +762440,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1071
+              "line": 1076
             }
           ]
         }
@@ -762474,7 +762471,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1071
+          "line": 1076
         }
       ],
       "test_anchors": [
@@ -762913,7 +762910,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::open_input",
-              "line": 343
+              "line": 341
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -762944,7 +762941,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::open_input",
-          "line": 343
+          "line": 341
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -763016,7 +763013,6 @@
             "structured_errors": {
               "status": "present",
               "details": [
-                "registered callable constructs a Rust `Err`",
                 "registered callable return type carries a structured Rust/Rhai error"
               ]
             },
@@ -763043,7 +763039,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::open_output",
-              "line": 356
+              "line": 354
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -763074,7 +763070,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::open_output",
-          "line": 356
+          "line": 354
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -763408,12 +763404,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::output_by_idx",
-              "line": 662
+              "line": 667
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1104
+              "line": 1109
             }
           ]
         },
@@ -763492,12 +763488,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::output_by_name",
-              "line": 645
+              "line": 650
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1103
+              "line": 1108
             }
           ]
         }
@@ -763519,22 +763515,22 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::output_by_idx",
-          "line": 662
+          "line": 667
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::output_by_name",
-          "line": 645
+          "line": 650
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1103
+          "line": 1108
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1104
+          "line": 1109
         }
       ],
       "test_anchors": [
@@ -763636,12 +763632,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::outputs",
-              "line": 689
+              "line": 694
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1107
+              "line": 1112
             }
           ]
         }
@@ -763663,12 +763659,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::outputs",
-          "line": 689
+          "line": 694
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1107
+          "line": 1112
         }
       ],
       "test_anchors": [
@@ -764308,7 +764304,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::pad",
-              "line": 628
+              "line": 626
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -764339,7 +764335,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::pad",
-          "line": 628
+          "line": 626
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -764808,12 +764804,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::param_handle",
-              "line": 603
+              "line": 608
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1083
+              "line": 1088
             }
           ]
         },
@@ -764900,12 +764896,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::param",
-              "line": 545
+              "line": 550
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1082
+              "line": 1087
             }
           ]
         }
@@ -764927,22 +764923,22 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::param",
-          "line": 545
+          "line": 550
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::param_handle",
-          "line": 603
+          "line": 608
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1082
+          "line": 1087
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1083
+          "line": 1088
         }
       ],
       "test_anchors": [
@@ -765646,7 +765642,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::pedal",
-              "line": 672
+              "line": 670
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -765677,7 +765673,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::pedal",
-          "line": 672
+          "line": 670
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -765785,7 +765781,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::per_note_controller",
-              "line": 956
+              "line": 964
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -765816,7 +765812,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::per_note_controller",
-          "line": 956
+          "line": 964
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -765914,7 +765910,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::per_note_pitch_bend",
-              "line": 950
+              "line": 958
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -765945,7 +765941,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::per_note_pitch_bend",
-          "line": 950
+          "line": 958
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -766043,7 +766039,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::per_note_pressure",
-              "line": 962
+              "line": 970
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -766074,7 +766070,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::per_note_pressure",
-          "line": 962
+          "line": 970
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -766324,7 +766320,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::pitch_bend",
-              "line": 457
+              "line": 455
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -766355,7 +766351,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::pitch_bend",
-          "line": 457
+          "line": 455
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -766474,7 +766470,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::pitch_bend_hires",
-              "line": 536
+              "line": 534
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -766505,7 +766501,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::pitch_bend_hires",
-          "line": 536
+          "line": 534
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -766892,12 +766888,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::poly",
-              "line": 505
+              "line": 510
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1078
+              "line": 1083
             }
           ]
         }
@@ -766919,12 +766915,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::poly",
-          "line": 505
+          "line": 510
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1078
+          "line": 1083
         }
       ],
       "test_anchors": [
@@ -767047,7 +767043,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::poly_pressure_hires",
-              "line": 592
+              "line": 590
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -767078,7 +767074,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::poly_pressure_hires",
-          "line": 592
+          "line": 590
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -767177,7 +767173,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1058
+              "line": 1063
             }
           ]
         }
@@ -767204,7 +767200,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1058
+          "line": 1063
         }
       ],
       "test_anchors": [
@@ -767317,7 +767313,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::program_change",
-              "line": 441
+              "line": 439
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -767348,7 +767344,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::program_change",
-          "line": 441
+          "line": 439
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -770944,12 +770940,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::round_robin",
-              "line": 554
+              "line": 559
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1084
+              "line": 1089
             }
           ]
         }
@@ -770971,12 +770967,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::round_robin",
-          "line": 554
+          "line": 559
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1084
+          "line": 1089
         }
       ],
       "test_anchors": [
@@ -771116,7 +771112,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::route_cc_to_voice",
-              "line": 283
+              "line": 281
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -771147,7 +771143,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::route_cc_to_voice",
-          "line": 283
+          "line": 281
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -771292,7 +771288,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::route_cc_to_group",
-              "line": 311
+              "line": 309
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -771323,7 +771319,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::route_cc_to_group",
-          "line": 311
+          "line": 309
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -771668,7 +771664,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::route_to",
-              "line": 221
+              "line": 219
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -771755,7 +771751,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::route_to_name",
-              "line": 239
+              "line": 237
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -771786,12 +771782,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::route_to",
-          "line": 221
+          "line": 219
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::route_to_name",
-          "line": 239
+          "line": 237
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -771914,7 +771910,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::route_to_channel",
-              "line": 257
+              "line": 255
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -771945,7 +771941,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::route_to_channel",
-          "line": 257
+          "line": 255
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -772040,12 +772036,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::run_checked",
-              "line": 1016
+              "line": 1021
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1100
+              "line": 1105
             }
           ]
         }
@@ -772067,12 +772063,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::run_checked",
-          "line": 1016
+          "line": 1021
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1100
+          "line": 1105
         }
       ],
       "test_anchors": [
@@ -773588,7 +773584,6 @@
             "structured_errors": {
               "status": "present",
               "details": [
-                "registered callable propagates a structured Rust error with `?`",
                 "registered callable return type carries a structured Rust/Rhai error"
               ]
             },
@@ -773615,7 +773610,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::send_continue",
-              "line": 929
+              "line": 935
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -773646,7 +773641,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::send_continue",
-          "line": 929
+          "line": 935
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -773774,7 +773769,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::send_per_note_bend",
-              "line": 549
+              "line": 547
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -773805,7 +773800,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::send_per_note_bend",
-          "line": 549
+          "line": 547
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -773942,7 +773937,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::send_per_note_cc",
-              "line": 569
+              "line": 567
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -773973,7 +773968,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::send_per_note_cc",
-          "line": 569
+          "line": 567
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -774045,7 +774040,6 @@
             "structured_errors": {
               "status": "present",
               "details": [
-                "registered callable propagates a structured Rust error with `?`",
                 "registered callable return type carries a structured Rust/Rhai error"
               ]
             },
@@ -774072,7 +774066,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::send_start",
-              "line": 889
+              "line": 891
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -774103,7 +774097,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::send_start",
-          "line": 889
+          "line": 891
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -774175,7 +774169,6 @@
             "structured_errors": {
               "status": "present",
               "details": [
-                "registered callable propagates a structured Rust error with `?`",
                 "registered callable return type carries a structured Rust/Rhai error"
               ]
             },
@@ -774202,7 +774195,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::send_stop",
-              "line": 909
+              "line": 913
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -774233,7 +774226,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::send_stop",
-          "line": 909
+          "line": 913
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -774767,12 +774760,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::set_param",
-              "line": 537
+              "line": 542
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1081
+              "line": 1086
             }
           ]
         }
@@ -774794,12 +774787,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::set_param",
-          "line": 537
+          "line": 542
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1081
+          "line": 1086
         }
       ],
       "test_anchors": [
@@ -776782,12 +776775,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::solo",
-              "line": 764
+              "line": 769
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1091
+              "line": 1096
             }
           ]
         }
@@ -776809,12 +776802,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::solo",
-          "line": 764
+          "line": 769
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1091
+          "line": 1096
         }
       ],
       "test_anchors": [
@@ -778109,7 +778102,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::start_recording",
-              "line": 821
+              "line": 819
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -778140,7 +778133,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::start_recording",
-          "line": 821
+          "line": 819
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -778248,7 +778241,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::start_recording_channel",
-              "line": 834
+              "line": 832
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -778279,7 +778272,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::start_recording_channel",
-          "line": 834
+          "line": 832
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -779826,7 +779819,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1065
+              "line": 1070
             }
           ]
         }
@@ -779853,7 +779846,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1065
+          "line": 1070
         }
       ],
       "test_anchors": [
@@ -779948,7 +779941,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1053
+              "line": 1058
             }
           ]
         }
@@ -779975,7 +779968,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1053
+          "line": 1058
         }
       ],
       "test_anchors": [
@@ -787135,12 +787128,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::unmute",
-              "line": 756
+              "line": 761
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1090
+              "line": 1095
             }
           ]
         }
@@ -787162,12 +787155,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::unmute",
-          "line": 756
+          "line": 761
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1090
+          "line": 1095
         }
       ],
       "test_anchors": [
@@ -787256,12 +787249,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::unsolo",
-              "line": 772
+              "line": 777
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1092
+              "line": 1097
             }
           ]
         }
@@ -787283,12 +787276,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::unsolo",
-          "line": 772
+          "line": 777
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1092
+          "line": 1097
         }
       ],
       "test_anchors": [
@@ -787951,12 +787944,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1047
+              "line": 1052
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "voice_anon",
-              "line": 1036
+              "line": 1041
             }
           ]
         },
@@ -788034,12 +788027,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_fn",
-              "line": 1046
+              "line": 1051
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "voice",
-              "line": 1028
+              "line": 1033
             }
           ]
         }
@@ -788061,22 +788054,22 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1046
+          "line": 1051
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_fn",
-          "line": 1047
+          "line": 1052
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "voice",
-          "line": 1028
+          "line": 1033
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "voice_anon",
-          "line": 1036
+          "line": 1041
         }
       ],
       "test_anchors": [
@@ -790824,7 +790817,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::get_channel",
-              "line": 214
+              "line": 212
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -790855,7 +790848,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::get_channel",
-          "line": 214
+          "line": 212
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -791341,7 +791334,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -791368,7 +791361,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -792606,7 +792599,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::get_default_note",
-              "line": 149
+              "line": 147
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -792637,7 +792630,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::get_default_note",
-          "line": 149
+          "line": 147
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -795050,7 +795043,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_get",
-              "line": 1057
+              "line": 1062
             }
           ]
         }
@@ -795077,7 +795070,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_get",
-          "line": 1057
+          "line": 1062
         }
       ],
       "test_anchors": [
@@ -796800,7 +796793,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_get",
-              "line": 1061
+              "line": 1066
             }
           ]
         }
@@ -796827,7 +796820,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_get",
-          "line": 1061
+          "line": 1066
         }
       ],
       "test_anchors": [
@@ -796920,7 +796913,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::get_has_input",
-              "line": 139
+              "line": 137
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -796951,7 +796944,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::get_has_input",
-          "line": 139
+          "line": 137
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -797049,7 +797042,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::get_has_output",
-              "line": 144
+              "line": 142
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -797080,7 +797073,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::get_has_output",
-          "line": 144
+          "line": 142
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -797299,7 +797292,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::get_id",
-              "line": 129
+              "line": 127
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -797330,7 +797323,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::get_id",
-          "line": 129
+          "line": 127
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -799598,7 +799591,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -799629,7 +799622,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -799727,7 +799720,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -799758,7 +799751,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -799856,7 +799849,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -799887,7 +799880,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -799985,7 +799978,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -800016,7 +800009,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -800110,7 +800103,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -800137,7 +800130,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -800231,7 +800224,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -800258,7 +800251,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -800468,12 +800461,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::is_muted",
-              "line": 780
+              "line": 785
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_get",
-              "line": 1094
+              "line": 1099
             }
           ]
         }
@@ -800495,12 +800488,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::is_muted",
-          "line": 780
+          "line": 785
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_get",
-          "line": 1094
+          "line": 1099
         }
       ],
       "test_anchors": [
@@ -801200,7 +801193,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/midi/device.rs",
               "symbol": "MidiDevice::get_name",
-              "line": 134
+              "line": 132
             },
             {
               "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -801231,7 +801224,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/midi/device.rs",
           "symbol": "MidiDevice::get_name",
-          "line": 134
+          "line": 132
         },
         {
           "path": "crates/vibelang-rhai/src/api/midi/mod.rs",
@@ -801552,7 +801545,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_get",
-              "line": 1052
+              "line": 1057
             }
           ]
         }
@@ -801579,7 +801572,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_get",
-          "line": 1052
+          "line": 1057
         }
       ],
       "test_anchors": [
@@ -802572,7 +802565,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -802603,7 +802596,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -803181,7 +803174,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -803208,7 +803201,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -804157,7 +804150,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_get",
-              "line": 1059
+              "line": 1064
             }
           ]
         }
@@ -804184,7 +804177,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_get",
-          "line": 1059
+          "line": 1064
         }
       ],
       "test_anchors": [
@@ -804903,7 +804896,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -804930,7 +804923,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -805145,7 +805138,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -805172,7 +805165,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -805391,7 +805384,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -805422,7 +805415,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -805898,12 +805891,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "Voice::is_soloed",
-              "line": 787
+              "line": 792
             },
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_get",
-              "line": 1096
+              "line": 1101
             }
           ]
         }
@@ -805925,12 +805918,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "Voice::is_soloed",
-          "line": 787
+          "line": 792
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_get",
-          "line": 1096
+          "line": 1101
         }
       ],
       "test_anchors": [
@@ -806904,7 +806897,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::register_get",
-              "line": 1054
+              "line": 1059
             }
           ]
         }
@@ -806931,7 +806924,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::register_get",
-          "line": 1054
+          "line": 1059
         }
       ],
       "test_anchors": [
@@ -808134,7 +808127,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -808161,7 +808154,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -811250,7 +811243,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -811277,7 +811270,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -815112,7 +815105,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -815139,7 +815132,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -817008,7 +817001,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -817035,7 +817028,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -820032,7 +820025,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -820063,7 +820056,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -820172,7 +820165,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -820203,7 +820196,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -820312,7 +820305,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -820343,7 +820336,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -820452,7 +820445,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -820483,7 +820476,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -820587,7 +820580,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -820614,7 +820607,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -820718,7 +820711,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -820745,7 +820738,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -820849,7 +820842,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -820876,7 +820869,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -822048,7 +822041,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -822075,7 +822068,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -823148,7 +823141,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -823179,7 +823172,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -823807,7 +823800,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -823834,7 +823827,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -824470,7 +824463,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -824497,7 +824490,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -825277,7 +825270,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -825304,7 +825297,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -825540,7 +825533,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -825567,7 +825560,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -825808,7 +825801,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -825839,7 +825832,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -826229,7 +826222,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -826256,7 +826249,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -827314,7 +827307,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -827341,7 +827334,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -828644,7 +828637,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "register::build_type",
-              "line": 1043
+              "line": 1048
             }
           ]
         }
@@ -828671,7 +828664,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
@@ -830566,7 +830559,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "register::build_type",
-          "line": 1043
+          "line": 1048
         }
       ],
       "test_anchors": [
