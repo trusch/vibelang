@@ -7961,7 +7961,7 @@ mod tests {
                         operation.metadata.availability.status == AvailabilityStatus::Available
                     })
                     .count();
-                assert_eq!((available, http_operations.len() - available), (80, 24));
+                assert_eq!((available, http_operations.len() - available), (81, 23));
 
                 let carrier_id = semantic_id(
                     "type",
