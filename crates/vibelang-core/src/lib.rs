@@ -141,10 +141,15 @@ pub mod validation;
 
 #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
 pub mod link;
-#[cfg(feature = "midi")]
 pub mod looper;
 #[cfg(feature = "midi")]
 pub mod midi;
+/// MIDI take storage, compiled on its own for the looper when the `midi`
+/// module is absent.
+#[cfg(not(feature = "midi"))]
+#[path = "midi/recording.rs"]
+#[allow(dead_code)]
+pub(crate) mod midi_recording;
 
 // Re-exports for convenience
 pub use audio::{AudioConnector, AudioError, PortDirection, PortMatcher};
@@ -175,7 +180,7 @@ pub use state::{
 pub use link::{LinkSnapshot, LinkSync};
 pub use transport_snapshot::TransportSnapshot;
 
-#[cfg(all(feature = "native", feature = "midi", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub use backends::setup_looper_activity;
 // Re-export the scsynth backend when available (native only)
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
@@ -198,7 +203,6 @@ pub use types::{
     time::{Beat, Duration, TimeSignature},
 };
 
-#[cfg(feature = "midi")]
 pub use types::ids::MidiDeviceId;
 
 // Re-export config types (always available)

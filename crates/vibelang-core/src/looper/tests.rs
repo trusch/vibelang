@@ -1512,6 +1512,48 @@ fn audio_auto_onset_starts_take_on_nearest_bar_and_silence_closes_it() {
     assert_eq!(manager.phase(id), Some(LooperPhase::Playing));
 }
 
+/// Sound that is already present while the transport is stopped (a source
+/// audible at script load) must not open a fixed-length take that no bar
+/// count can close: the take starts on a bar once the transport runs.
+#[test]
+fn audio_auto_fixed_bars_onset_before_transport_start_waits_for_the_transport() {
+    let config = audio_auto("auto", 5, LoopLength::Bars(1), 1.0, 0.1);
+    let id = config.id;
+    let voice = VoiceId::new(5);
+    let mut manager = LooperManager::new();
+    manager.reconcile(&[config]);
+    let stopped = LooperClock::new(0.0, TEMPO, TimeSignature::new(4, 4), epoch(), false);
+
+    assert!(manager
+        .handle_audio_activity(voice, true, &stopped)
+        .is_empty());
+    assert!(manager.tick(&stopped).is_empty());
+    assert_eq!(manager.phase(id), Some(LooperPhase::Idle));
+
+    // Transport running: the take opens on the bar and closes one bar later.
+    let start = param_sets(&manager.tick(&clk(0.1)));
+    assert_eq!(find_set(&start, PARAM_REC).1, 0.0, "close is scheduled");
+    assert_eq!(find_set(&start, PARAM_REC).2, Some(4.0));
+    assert_eq!(find_set(&start, PARAM_PLAY).1, 1.0);
+    assert!(start
+        .iter()
+        .any(|(param, value, _)| param == PARAM_REC && *value == 1.0));
+    assert_eq!(manager.phase(id), Some(LooperPhase::Recording));
+    assert!(manager.tick(&clk(3.9)).is_empty());
+    manager.tick(&clk(4.0));
+    assert_eq!(manager.phase(id), Some(LooperPhase::Playing));
+    assert_eq!(manager.instance(id).unwrap().loop_beats(), Some(4.0));
+
+    // Sound that stopped again before the transport started records nothing.
+    let config = audio_auto("quiet", 6, LoopLength::Bars(1), 1.0, 0.1);
+    let quiet = config.id;
+    manager.reconcile(&[config]);
+    manager.handle_audio_activity(VoiceId::new(6), true, &stopped);
+    manager.handle_audio_activity(VoiceId::new(6), false, &stopped);
+    manager.tick(&clk(8.1));
+    assert_eq!(manager.phase(quiet), Some(LooperPhase::Idle));
+}
+
 #[test]
 fn audio_auto_sound_resuming_inside_the_window_keeps_recording() {
     let config = audio_auto("auto", 5, LoopLength::BarQuantized, 1.0, 0.1);

@@ -1,7 +1,3 @@
-//! Real-scsynth looper audio tests. The looper lives behind the `midi` feature,
-//! so this target is empty in MIDI-free CLI builds.
-#![cfg(feature = "midi")]
-
 use rosc::{encoder, OscBundle, OscMessage, OscPacket, OscTime, OscType};
 use std::cmp::Ordering;
 use std::fs::File;

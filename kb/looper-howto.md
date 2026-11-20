@@ -13,9 +13,12 @@ starts a take, `silence` bars of quiet or a fixed `.bars(n)` close it —
 the classic `midi_device(..).looper()` behaviour, now for audio too) or
 **MIDI buttons**: a single footswitch, or one button per action.
 
-Loopers require the `midi` feature, including audio loopers. These native
-candidate examples are source-backed and pending execution, not hardware or
-cleanup qualification. There are no separate audio/MIDI looper constructors.
+Audio loopers work in every native build. MIDI sources and button bindings
+(`.source(midi_device(..))`, `.control(...)`, `.record(...)`, ...) need the
+`midi` feature; a MIDI-free build still registers `looper(...)` and drives
+hands-free audio loopers (`Auto`: sound starts, silence or `.bars(n)`
+closes) from a small looper driver instead of the MIDI handler. These
+native candidate examples are not hardware or cleanup qualification. There are no separate audio/MIDI looper constructors.
 
 Bar capture, silence windows, snapping, and reported `loop_bars` use the
 runtime time signature in quarter-note beats: 3/4 and 6/8 both have 3 beats
@@ -215,6 +218,9 @@ fixed-bar take, `has_loop` remains false until its scheduled close lands.
   audio reached scsynth, not to when the string was plucked. Auto-mode
   onset detection adds the amplitude follower's 5 ms attack on top, which
   only matters in `.free()` mode (bar modes snap to the bar anyway).
+* A `.bars(n)` auto take needs a running transport: sound that is already
+  present while the transport is stopped starts the take on the first bar
+  after the transport starts.
 * Auto mode has no re-trigger while a loop plays: bar-locked audio loops
   cannot tell the performer from the loop, so a new take needs a clear.
 * Changing the `looper_audio` synthdef body re-instantiates the node and

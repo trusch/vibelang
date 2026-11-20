@@ -174,9 +174,7 @@
       "method": "GET",
       "path": "/loopers",
       "handler": "routes::loopers::list_loopers",
-      "availability": [
-        "feature = \"midi\""
-      ]
+      "availability": []
     },
     {
       "method": "GET",

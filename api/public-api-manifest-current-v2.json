@@ -2387898,14 +2387898,11 @@
         "removal_not_before": null
       },
       "availability": {
-        "status": "conditional",
-        "when": {
-          "kind": "ref",
-          "capability_id": "v1:capability:9455cae31f14d57a"
-        },
+        "status": "available",
+        "when": null,
         "on_unavailable": "structured_error",
         "evidence": [
-          "feature = \"midi\""
+          "unconditional Axum route registration"
         ]
       },
       "ownership": {
@@ -2387962,14 +2387959,11 @@
             "removal_not_before": null
           },
           "availability": {
-            "status": "conditional",
-            "when": {
-              "kind": "ref",
-              "capability_id": "v1:capability:9455cae31f14d57a"
-            },
+            "status": "available",
+            "when": null,
             "on_unavailable": "structured_error",
             "evidence": [
-              "feature = \"midi\""
+              "unconditional Axum route registration"
             ]
           },
           "ownership": {

@@ -2,7 +2,10 @@
 //! looper-owned pattern, merges overdubs on loop boundaries.
 
 use super::{name_to_pattern_id, LooperAction, LooperClock, LooperPhase};
+#[cfg(feature = "midi")]
 use crate::midi::MidiRecording;
+#[cfg(not(feature = "midi"))]
+use crate::midi_recording::MidiRecording;
 use crate::reload::LoopLength;
 use crate::traits::{PatternConfig, Step};
 use crate::types::ids::{MidiDeviceId, PatternId, VoiceId};

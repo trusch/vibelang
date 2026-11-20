@@ -4977,9 +4977,9 @@ pub fn setup_node_tracking(
 ///
 /// The `looper_audio*` synthdefs report onset / silence as `SendTrig`
 /// messages with id [`crate::looper::LOOPER_ACTIVITY_TRIG_ID`]; the
-/// MIDI handler drains `sender`'s receiver on its tick and drives the
-/// hands-free (auto) capture from it.
-#[cfg(feature = "midi")]
+/// looper driver (the MIDI handler, or `LooperHandler` in MIDI-free builds)
+/// drains `sender`'s receiver on its tick and drives the hands-free (auto)
+/// capture from it.
 pub fn setup_looper_activity(
     backend: &ScsynthBackend,
     sender: crossbeam_channel::Sender<(NodeId, bool)>,

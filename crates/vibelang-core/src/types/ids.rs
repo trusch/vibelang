@@ -159,7 +159,6 @@ define_id!(
     FadeId
 );
 
-#[cfg(feature = "midi")]
 define_id!(
     /// ID for a MIDI device.
     MidiDeviceId

@@ -5,7 +5,6 @@ pub mod eval;
 pub mod fades;
 pub mod groups;
 pub mod live;
-#[cfg(feature = "midi")]
 pub mod loopers;
 pub mod melodies;
 #[cfg(feature = "midi")]

@@ -78,10 +78,15 @@ pub use script_state::{
 #[cfg(feature = "midi")]
 pub use script_state::{
     AdvancedMidiBendRoute, AdvancedMidiCcRoute, AdvancedMidiKeyboardRoute, AdvancedMidiNoteRoute,
+    Midi2KeyboardRoute, Midi2PerNoteControllerType, Midi2PerNoteRoute, MidiCallbackConfig,
+    MidiCcRoute, MidiClockOutputRequest, MidiKeyboardRoute, MidiOutputMessage,
+    MidiRecordingRequest,
+};
+// Looper configuration is available in every build: audio loopers need no
+// MIDI I/O. MIDI sources and bindings are only reachable with `midi`.
+pub use script_state::{
     LoopLength, LooperBinding, LooperConfig, LooperControl, LooperControlAction,
-    LooperControlInput, LooperId, LooperKey, LooperSource, Midi2KeyboardRoute,
-    Midi2PerNoteControllerType, Midi2PerNoteRoute, MidiCallbackConfig, MidiCcRoute,
-    MidiClockOutputRequest, MidiKeyboardRoute, MidiOutputMessage, MidiRecordingRequest,
+    LooperControlInput, LooperId, LooperKey, LooperSource,
 };
 
 // Types available on all platforms (for order_group_creations)

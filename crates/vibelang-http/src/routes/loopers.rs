@@ -1,6 +1,7 @@
 //! Looper status endpoint.
 //!
-//! Loopers are declared in scripts and driven by MIDI; this endpoint only
+//! Loopers are declared in scripts and driven by MIDI bindings or input
+//! activity (audio loopers work without the `midi` feature); this endpoint only
 //! reports what they are doing (phase, loop length) so status displays and
 //! remote UIs can follow along.
 

@@ -3985,9 +3985,9 @@ fn validate_http_graph(
         .filter(|operation| operation.metadata.availability.status == AvailabilityStatus::Available)
         .count();
     let conditional = actual_operations.len() - available;
-    if available != 80 || conditional != 24 {
+    if available != 81 || conditional != 23 {
         return Err(format!(
-            "HTTP route conditions must be exactly 80 unconditional and 24 conditional, got {available}/{conditional}"
+            "HTTP route conditions must be exactly 81 unconditional and 23 conditional, got {available}/{conditional}"
         ));
     }
     Ok(())
@@ -6312,15 +6312,21 @@ fn native_http_historical_projection(
         return Err("native HTTP source inventory differs from the explicit 0.5 projection".into());
     }
     let mut historical = current.clone();
-    for (path, handler) in [
-        ("/loopers", "routes::loopers::list_loopers"),
-        ("/midi/readiness", "routes::midi::get_readiness"),
+    // `/loopers` is served in every build (audio loopers need no MIDI);
+    // `/midi/readiness` stays behind the `midi` feature.
+    for (path, handler, availability) in [
+        ("/loopers", "routes::loopers::list_loopers", vec![]),
+        (
+            "/midi/readiness",
+            "routes::midi::get_readiness",
+            vec!["feature = \"midi\"".to_string()],
+        ),
     ] {
         let route = HttpRoute {
             method: "GET".into(),
             path: path.into(),
             handler: handler.into(),
-            availability: vec!["feature = \"midi\"".into()],
+            availability,
         };
         let index = historical
             .routes
@@ -7524,10 +7530,19 @@ mod tests {
         changed
             .routes
             .iter_mut()
-            .find(|route| route.path == "/loopers")
+            .find(|route| route.path == "/midi/readiness")
             .unwrap()
             .availability
             .clear();
+        assert!(audit_native_http(&changed, &historical).is_err());
+        let mut changed = current.clone();
+        changed
+            .routes
+            .iter_mut()
+            .find(|route| route.path == "/loopers")
+            .unwrap()
+            .availability
+            .push("feature = \"midi\"".into());
         assert!(audit_native_http(&changed, &historical).is_err());
     }
 

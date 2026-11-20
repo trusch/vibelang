@@ -8,11 +8,16 @@
 //! * [`audio_engine`] drives the params of a stdlib `looper_audio*` voice
 //!   that records line-in audio into a persistent buffer.
 //!
-//! Control comes either from silence detection (`Auto`, MIDI sources only)
-//! or from MIDI buttons decoded into press / double-press / hold gestures
-//! (see [`control`]). Every method returns [`LooperAction`]s; the MIDI
-//! handler turns them into runtime messages and never touches the backend
-//! from inside the manager lock.
+//! Control comes either from activity detection (`Auto`: first note or
+//! first sound starts a take, silence or a fixed bar count closes it) or
+//! from MIDI buttons decoded into press / double-press / hold gestures
+//! (see [`control`]). Every method returns [`LooperAction`]s; the driver
+//! turns them into runtime messages and never touches the backend from
+//! inside the manager lock.
+//!
+//! The module compiles in every build. With the `midi` feature the MIDI
+//! handler drives the manager; without it only hands-free audio loopers can
+//! be authored and `handlers::LooperHandler` drives them.
 
 mod audio_engine;
 pub mod control;

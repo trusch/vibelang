@@ -29,7 +29,7 @@ pub mod recording;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod sfz;
 
-#[cfg(feature = "midi")]
+#[cfg(any(feature = "midi", not(target_arch = "wasm32")))]
 pub mod looper;
 #[cfg(feature = "midi")]
 pub mod midi;
@@ -85,7 +85,8 @@ pub fn register_api(engine: &mut Engine) {
     // Register MIDI API (feature-gated)
     #[cfg(feature = "midi")]
     midi::register(engine);
-    #[cfg(feature = "midi")]
+    // Audio loopers need no MIDI; only wasm has no looper driver.
+    #[cfg(any(feature = "midi", not(target_arch = "wasm32")))]
     looper::register(engine);
 }
 

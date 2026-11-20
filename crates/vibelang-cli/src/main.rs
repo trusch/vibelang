@@ -23,7 +23,6 @@ use vibelang_core::mutation::{
     MutationReceipt, MutationReplySink, MutationSource, ReceiptState, RequestMaterial, Submission,
     SupersessionPolicy, SupersessionReason, TerminalOutcome,
 };
-#[cfg(feature = "midi")]
 use vibelang_core::setup_looper_activity;
 use vibelang_core::{
     setup_metering, setup_node_tracking, Message, MutationAttempt, ReloadMessage, Runtime,
@@ -1100,8 +1099,6 @@ async fn run_simple_mode(
     setup_metering(runtime.backend(), runtime.state().clone());
 
     // Looper input-activity reports (auto-start / silence-close for audio loopers).
-    // Core only provides them with the midi feature.
-    #[cfg(feature = "midi")]
     setup_looper_activity(runtime.backend(), runtime.looper_activity_sender());
 
     // Set up node tracking callback to remove ended nodes from voice state

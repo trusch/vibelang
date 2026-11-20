@@ -81,6 +81,8 @@ mod voices;
 #[cfg(not(target_arch = "wasm32"))]
 mod recordings;
 
+#[cfg(all(not(feature = "midi"), not(target_arch = "wasm32")))]
+mod looper;
 #[cfg(feature = "midi")]
 mod midi;
 
@@ -106,6 +108,8 @@ pub use transport::TransportHandler;
 pub use voices::VoicesHandler;
 pub(crate) use voices::{voice_is_gated, voice_release_grace};
 
+#[cfg(all(not(feature = "midi"), not(target_arch = "wasm32")))]
+pub use looper::LooperHandler;
 #[cfg(not(target_arch = "wasm32"))]
 pub use recordings::RecordingsHandler;
 

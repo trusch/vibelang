@@ -81,6 +81,8 @@ pub struct AudioLoopState {
     active: bool,
     /// Beat at which the input last fell silent while recording.
     silence_since: Option<f64>,
+    /// A fixed-length auto take is waiting for the transport to start.
+    deferred_onset: bool,
 }
 
 impl AudioLoopState {
@@ -105,6 +107,7 @@ impl AudioLoopState {
             auto,
             active: false,
             silence_since: None,
+            deferred_onset: false,
         }
     }
 
@@ -211,26 +214,37 @@ impl AudioLoopState {
         self.close_then_play = true;
         self.resume_on_start = false;
 
-        if let (LoopLength::Bars(n), true) = (self.length, clock.playing) {
-            let mut bars = n.max(1) as f64;
-            let max_bars = self.max_bars(clock);
-            if bars > max_bars {
-                tracing::warn!(
-                    "Audio looper voice {:?}: {} bars exceed the {}s buffer; recording {} bars",
-                    self.voice_id,
-                    bars,
-                    self.max_seconds,
-                    max_bars
-                );
-                bars = max_bars;
-            }
-            let close = start + bars * clock.beats_per_bar;
-            actions.push(self.set(PARAM_OFFSET, 0.0, Some(close)));
-            actions.push(self.set(PARAM_REC, 0.0, Some(close)));
-            actions.push(self.set(PARAM_PLAY, 1.0, Some(close)));
-            self.pending_close_at = Some(close);
-        }
+        actions.extend(self.schedule_fixed_close(start, clock));
         (actions, LooperPhase::Recording)
+    }
+
+    /// Schedule the close of a fixed-length (`Bars(n)`) take that started at
+    /// `start`. Needs a running transport: bar math is meaningless while it
+    /// is stopped, so such a take is scheduled by [`Self::tick`] once the
+    /// transport runs.
+    fn schedule_fixed_close(&mut self, start: f64, clock: &LooperClock) -> Vec<LooperAction> {
+        let (LoopLength::Bars(n), true) = (self.length, clock.playing) else {
+            return Vec::new();
+        };
+        let mut bars = n.max(1) as f64;
+        let max_bars = self.max_bars(clock);
+        if bars > max_bars {
+            tracing::warn!(
+                "Audio looper voice {:?}: {} bars exceed the {}s buffer; recording {} bars",
+                self.voice_id,
+                bars,
+                self.max_seconds,
+                max_bars
+            );
+            bars = max_bars;
+        }
+        let close = start + bars * clock.beats_per_bar;
+        self.pending_close_at = Some(close);
+        vec![
+            self.set(PARAM_OFFSET, 0.0, Some(close)),
+            self.set(PARAM_REC, 0.0, Some(close)),
+            self.set(PARAM_PLAY, 1.0, Some(close)),
+        ]
     }
 
     fn close_target(&self, clock: &LooperClock) -> f64 {
@@ -427,7 +441,19 @@ impl AudioLoopState {
         let Some(auto) = self.auto else {
             return (Vec::new(), phase);
         };
+        if !active {
+            self.deferred_onset = false;
+        }
         match (active, phase) {
+            // A fixed-length take is counted in bars, which only exist while
+            // the transport runs. Recording now would leave a take that no
+            // bar count ever closes, so wait for the transport (see `tick`).
+            (true, LooperPhase::Idle)
+                if !clock.playing && matches!(self.length, LoopLength::Bars(_)) =>
+            {
+                self.deferred_onset = true;
+                (Vec::new(), phase)
+            }
             (true, LooperPhase::Idle) => {
                 let target = match self.length {
                     LoopLength::Free => clock.beat - clock.secs_to_beats(auto.lookback_secs),
@@ -502,6 +528,14 @@ impl AudioLoopState {
         phase: LooperPhase,
         clock: &LooperClock,
     ) -> (Vec<LooperAction>, LooperPhase) {
+        // Sound was already present while the transport was stopped: start
+        // the fixed-length take on the bar line now that bars exist.
+        if phase == LooperPhase::Idle && self.deferred_onset && clock.playing {
+            self.deferred_onset = false;
+            if self.active {
+                return self.record_at(clock.bar_round(clock.beat), clock);
+            }
+        }
         if phase == LooperPhase::Recording {
             if let Some(close) = self.pending_close_at {
                 if clock.beat + 1e-9 >= close {

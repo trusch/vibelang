@@ -29,6 +29,7 @@
 //! runtime drives that voice's params from the MIDI control bindings.
 
 use rhai::{CustomType, Dynamic, Engine, EvalAltResult, Position, TypeBuilder};
+#[cfg(feature = "midi")]
 use vibelang_core::midi::parse_note_name;
 use vibelang_core::reload::{
     LoopLength, LooperBinding, LooperConfig, LooperControl, LooperControlAction,
@@ -38,6 +39,7 @@ use vibelang_core::types::MidiDeviceId;
 
 use crate::api::buffer::allocate_buffer;
 use crate::api::group::GroupHandle;
+#[cfg(feature = "midi")]
 use crate::api::midi::MidiDevice;
 use crate::api::voice::Voice;
 use crate::context;
@@ -62,6 +64,9 @@ pub struct LooperSwitch {
     latching: bool,
 }
 
+// Switches are built from MIDI device handles, so without `midi` nothing
+// constructs one; the type stays so the binding verbs keep one signature.
+#[cfg_attr(not(feature = "midi"), allow(dead_code))]
 impl LooperSwitch {
     pub fn cc(device_id: MidiDeviceId, cc: u8) -> Self {
         Self {
@@ -106,6 +111,7 @@ impl LooperSwitch {
 }
 
 /// Parse an int or note-name dynamic into a MIDI note number.
+#[cfg(feature = "midi")]
 pub(crate) fn note_number(value: Dynamic, what: &str) -> Result<u8, Box<EvalAltResult>> {
     if value.is_int() {
         return Ok(value.as_int().unwrap_or(60).clamp(0, 127) as u8);
@@ -178,6 +184,7 @@ impl LooperBuilder {
     }
 
     /// The classic `midi_device(..).looper()` entry point.
+    #[cfg(feature = "midi")]
     pub fn for_midi_device(device_id: MidiDeviceId) -> Self {
         let mut builder = Self::new(String::new());
         builder.source = Some(Source::Midi {
@@ -190,6 +197,7 @@ impl LooperBuilder {
     // ---- source -------------------------------------------------------
 
     /// Record MIDI notes from a device (all channels unless `.channel()`).
+    #[cfg(feature = "midi")]
     pub fn source_midi(mut self, device: MidiDevice) -> Self {
         self.source = Some(Source::Midi {
             device_id: device.id,
@@ -391,7 +399,11 @@ impl LooperBuilder {
     fn commit(mut self, target: Option<Target>) -> Result<Self, Box<EvalAltResult>> {
         let Some(source) = self.source.clone() else {
             return Err(self.error(
-                "no source; call .source(midi_device(..)), .source(voice(..)) or .source(group(..)) first",
+                if cfg!(feature = "midi") {
+                    "no source; call .source(midi_device(..)), .source(voice(..)) or .source(group(..)) first"
+                } else {
+                    "no source; call .source(voice(..)) or .source(group(..)) first"
+                },
             ));
         };
         let control = if self.bindings.is_empty() {
@@ -425,6 +437,7 @@ impl LooperBuilder {
                     }
                 };
                 let voice_id = context::get_or_create_voice_id(&voice.name);
+                #[cfg(feature = "midi")]
                 context::with_state(|state| {
                     state.midi_inputs.insert(device_id);
                 });
@@ -470,10 +483,12 @@ impl LooperBuilder {
             quantize_beats: self.quantize_beats,
             feedback: self.feedback,
         };
+        #[cfg(feature = "midi")]
         let devices = config.midi_devices();
         context::with_state(|state| {
             state.loopers.retain(|l| l.id != config.id);
             state.loopers.push(config);
+            #[cfg(feature = "midi")]
             for device in devices {
                 state.midi_inputs.insert(device);
             }
@@ -567,6 +582,7 @@ pub fn register(engine: &mut Engine) {
 
     engine.build_type::<LooperBuilder>();
     engine.register_fn("looper", looper);
+    #[cfg(feature = "midi")]
     engine.register_fn("source", LooperBuilder::source_midi);
     engine.register_fn("source", LooperBuilder::source_voice);
     engine.register_fn("source", LooperBuilder::source_voice_port);

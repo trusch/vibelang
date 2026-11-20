@@ -728867,9 +728867,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -728880,12 +728882,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::apply",
-              "line": 380
+              "line": 388
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 611
+              "line": 627
             }
           ]
         }
@@ -728893,9 +728895,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -728911,12 +728915,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::apply",
-          "line": 380
+          "line": 388
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 611
+          "line": 627
         }
       ],
       "test_anchors": [
@@ -734702,9 +734706,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -734715,12 +734721,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::bars",
-              "line": 296
+              "line": 304
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 587
+              "line": 603
             }
           ]
         }
@@ -734728,9 +734734,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -734746,12 +734754,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::bars",
-          "line": 296
+          "line": 304
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 587
+          "line": 603
         }
       ],
       "test_anchors": [
@@ -737948,9 +737956,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -737961,12 +737971,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::channel",
-              "line": 223
+              "line": 231
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 574
+              "line": 590
             }
           ]
         }
@@ -737974,9 +737984,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -737992,12 +738004,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::channel",
-          "line": 223
+          "line": 231
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 574
+          "line": 590
         }
       ],
       "test_anchors": [
@@ -738087,9 +738099,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -738100,12 +738114,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperSwitch::channel",
-              "line": 85
+              "line": 90
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 565
+              "line": 580
             }
           ]
         }
@@ -738113,9 +738127,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -738131,12 +738147,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperSwitch::channel",
-          "line": 85
+          "line": 90
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 565
+          "line": 580
         }
       ],
       "test_anchors": [
@@ -740273,9 +740289,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -740286,12 +740304,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::clear",
-              "line": 269
+              "line": 277
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 581
+              "line": 597
             }
           ]
         }
@@ -740299,9 +740317,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -740317,12 +740337,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::clear",
-          "line": 269
+          "line": 277
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 581
+          "line": 597
         }
       ],
       "test_anchors": [
@@ -741090,9 +741110,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -741103,12 +741125,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::control",
-              "line": 245
+              "line": 253
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 575
+              "line": 591
             }
           ]
         }
@@ -741116,9 +741138,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -741134,12 +741158,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::control",
-          "line": 245
+          "line": 253
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 575
+          "line": 591
         }
       ],
       "test_anchors": [
@@ -744329,9 +744353,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -744342,7 +744368,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 585
+              "line": 601
             }
           ]
         }
@@ -744350,9 +744376,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -744368,7 +744396,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 585
+          "line": 601
         }
       ],
       "test_anchors": [
@@ -744458,9 +744486,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -744471,12 +744501,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::feedback_switch",
-              "line": 278
+              "line": 286
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 583
+              "line": 599
             }
           ]
         },
@@ -744545,9 +744575,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -744558,12 +744590,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::feedback",
-              "line": 283
+              "line": 291
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 584
+              "line": 600
             }
           ]
         }
@@ -744571,9 +744603,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -744589,22 +744623,22 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::feedback",
-          "line": 283
+          "line": 291
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::feedback_switch",
-          "line": 278
+          "line": 286
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 583
+          "line": 599
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 584
+          "line": 600
         }
       ],
       "test_anchors": [
@@ -745104,9 +745138,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -745117,12 +745153,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::footswitch",
-              "line": 249
+              "line": 257
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 576
+              "line": 592
             }
           ]
         }
@@ -745130,9 +745166,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -745148,12 +745186,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::footswitch",
-          "line": 249
+          "line": 257
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 576
+          "line": 592
         }
       ],
       "test_anchors": [
@@ -745233,9 +745271,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -745246,12 +745286,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::free",
-              "line": 302
+              "line": 310
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 588
+              "line": 604
             }
           ]
         }
@@ -745259,9 +745299,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -745277,12 +745319,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::free",
-          "line": 302
+          "line": 310
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 588
+          "line": 604
         }
       ],
       "test_anchors": [
@@ -751618,9 +751660,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -751631,12 +751675,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperSwitch::latching",
-              "line": 92
+              "line": 97
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 566
+              "line": 581
             }
           ]
         }
@@ -751644,9 +751688,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -751662,12 +751708,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperSwitch::latching",
-          "line": 92
+          "line": 97
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 566
+          "line": 581
         }
       ],
       "test_anchors": [
@@ -752784,9 +752830,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -752797,12 +752845,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::level",
-              "line": 289
+              "line": 297
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 586
+              "line": 602
             }
           ]
         }
@@ -752810,9 +752858,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -752828,12 +752878,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::level",
-          "line": 289
+          "line": 297
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 586
+          "line": 602
         }
       ],
       "test_anchors": [
@@ -753611,9 +753661,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -753624,7 +753676,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 602
+              "line": 618
             }
           ]
         }
@@ -753632,9 +753684,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -753650,7 +753704,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 602
+          "line": 618
         }
       ],
       "test_anchors": [
@@ -753740,9 +753794,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -753753,12 +753809,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::lookback",
-              "line": 343
+              "line": 351
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 601
+              "line": 617
             }
           ]
         }
@@ -753766,9 +753822,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -753784,12 +753842,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::lookback",
-          "line": 343
+          "line": 351
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 601
+          "line": 617
         }
       ],
       "test_anchors": [
@@ -754366,9 +754424,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -754379,12 +754439,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "looper",
-              "line": 559
+              "line": 574
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 569
+              "line": 584
             }
           ]
         }
@@ -754392,9 +754452,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -754410,12 +754472,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "looper",
-          "line": 559
+          "line": 574
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 569
+          "line": 584
         }
       ],
       "test_anchors": [
@@ -755078,9 +755140,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -755091,7 +755155,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 604
+              "line": 620
             }
           ]
         }
@@ -755099,9 +755163,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -755117,7 +755183,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 604
+          "line": 620
         }
       ],
       "test_anchors": [
@@ -755207,9 +755273,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -755220,12 +755288,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::max_seconds",
-              "line": 349
+              "line": 357
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 603
+              "line": 619
             }
           ]
         }
@@ -755233,9 +755301,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -755251,12 +755321,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::max_seconds",
-          "line": 349
+          "line": 357
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 603
+          "line": 619
         }
       ],
       "test_anchors": [
@@ -756426,9 +756496,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -756439,12 +756511,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::mono",
-              "line": 361
+              "line": 369
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 608
+              "line": 624
             }
           ]
         }
@@ -756452,9 +756524,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -756470,12 +756544,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::mono",
-          "line": 361
+          "line": 369
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 608
+          "line": 624
         }
       ],
       "test_anchors": [
@@ -763946,9 +764020,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -763959,12 +764035,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::overdub",
-              "line": 265
+              "line": 273
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 580
+              "line": 596
             }
           ]
         }
@@ -763972,9 +764048,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -763990,12 +764068,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::overdub",
-          "line": 265
+          "line": 273
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 580
+          "line": 596
         }
       ],
       "test_anchors": [
@@ -766522,9 +766600,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -766535,12 +766615,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::play",
-              "line": 257
+              "line": 265
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 578
+              "line": 594
             }
           ]
         }
@@ -766548,9 +766628,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -766566,12 +766648,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::play",
-          "line": 257
+          "line": 265
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 578
+          "line": 594
         }
       ],
       "test_anchors": [
@@ -767370,9 +767452,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -767383,7 +767467,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 590
+              "line": 606
             }
           ]
         },
@@ -767488,9 +767572,11 @@
       "availability": {
         "status": "available",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -767521,7 +767607,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 590
+          "line": 606
         }
       ],
       "test_anchors": [
@@ -767614,9 +767700,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -767627,12 +767715,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::quantize",
-              "line": 308
+              "line": 316
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 589
+              "line": 605
             }
           ]
         }
@@ -767640,9 +767728,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -767658,12 +767748,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::quantize",
-          "line": 308
+          "line": 316
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 589
+          "line": 605
         }
       ],
       "test_anchors": [
@@ -769764,9 +769854,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -769777,12 +769869,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::record",
-              "line": 253
+              "line": 261
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 577
+              "line": 593
             }
           ]
         }
@@ -769790,9 +769882,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -769808,12 +769902,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::record",
-          "line": 253
+          "line": 261
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 577
+          "line": 593
         }
       ],
       "test_anchors": [
@@ -775557,9 +775651,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -775570,7 +775666,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 592
+              "line": 608
             }
           ]
         }
@@ -775578,9 +775674,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -775596,7 +775694,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 592
+          "line": 608
         }
       ],
       "test_anchors": [
@@ -775686,9 +775784,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -775699,12 +775799,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::silence",
-              "line": 319
+              "line": 327
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 591
+              "line": 607
             }
           ]
         }
@@ -775712,9 +775812,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -775730,12 +775832,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::silence",
-          "line": 319
+          "line": 327
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 591
+          "line": 607
         }
       ],
       "test_anchors": [
@@ -775834,9 +775936,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -775847,7 +775951,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 598
+              "line": 614
             }
           ]
         }
@@ -775855,9 +775959,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -775873,7 +775979,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 598
+          "line": 614
         }
       ],
       "test_anchors": [
@@ -775963,9 +776069,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -775976,12 +776084,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::silence_threshold",
-              "line": 336
+              "line": 344
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 597
+              "line": 613
             }
           ]
         }
@@ -775989,9 +776097,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -776007,12 +776117,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::silence_threshold",
-          "line": 336
+          "line": 344
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 597
+          "line": 613
         }
       ],
       "test_anchors": [
@@ -776794,9 +776904,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -776807,12 +776919,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::source_group",
-              "line": 217
+              "line": 225
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 573
+              "line": 589
             }
           ]
         },
@@ -776881,9 +776993,12 @@
           "availability": {
             "status": "conditional",
             "cfg": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))",
               "cfg (feature = \"midi\")"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -776894,12 +777009,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::source_midi",
-              "line": 193
+              "line": 201
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 570
+              "line": 586
             }
           ]
         },
@@ -776968,9 +777083,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -776981,12 +777098,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::source_voice",
-              "line": 202
+              "line": 210
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 571
+              "line": 587
             }
           ]
         },
@@ -777064,9 +777181,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -777077,12 +777196,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::source_voice_port",
-              "line": 208
+              "line": 216
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 572
+              "line": 588
             }
           ]
         }
@@ -777090,9 +777209,12 @@
       "availability": {
         "status": "conditional",
         "cfg": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))",
           "cfg (feature = \"midi\")"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -777108,42 +777230,42 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::source_group",
-          "line": 217
+          "line": 225
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::source_midi",
-          "line": 193
+          "line": 201
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::source_voice",
-          "line": 202
+          "line": 210
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::source_voice_port",
-          "line": 208
+          "line": 216
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 570
+          "line": 586
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 571
+          "line": 587
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 572
+          "line": 588
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 573
+          "line": 589
         }
       ],
       "test_anchors": [
@@ -778373,9 +778495,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -778386,12 +778510,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::stereo",
-              "line": 356
+              "line": 364
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 607
+              "line": 623
             }
           ]
         }
@@ -778399,9 +778523,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -778417,12 +778543,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::stereo",
-          "line": 356
+          "line": 364
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 607
+          "line": 623
         }
       ],
       "test_anchors": [
@@ -778512,9 +778638,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -778525,12 +778653,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::stop",
-              "line": 261
+              "line": 269
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 579
+              "line": 595
             }
           ]
         }
@@ -778538,9 +778666,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -778556,12 +778686,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::stop",
-          "line": 261
+          "line": 269
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 579
+          "line": 595
         }
       ],
       "test_anchors": [
@@ -780621,9 +780751,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -780634,7 +780766,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 594
+              "line": 610
             }
           ]
         }
@@ -780642,9 +780774,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -780660,7 +780794,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 594
+          "line": 610
         }
       ],
       "test_anchors": [
@@ -780751,9 +780885,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -780764,12 +780900,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::threshold",
-              "line": 326
+              "line": 334
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 593
+              "line": 609
             }
           ]
         }
@@ -780777,9 +780913,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -780795,12 +780933,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::threshold",
-          "line": 326
+          "line": 334
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 593
+          "line": 609
         }
       ],
       "test_anchors": [
@@ -782139,9 +782277,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -782152,12 +782292,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::to_group",
-              "line": 374
+              "line": 382
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 610
+              "line": 626
             }
           ]
         },
@@ -782226,9 +782366,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -782239,12 +782381,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::to_voice",
-              "line": 369
+              "line": 377
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 609
+              "line": 625
             }
           ]
         }
@@ -782252,9 +782394,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -782270,22 +782414,22 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::to_group",
-          "line": 374
+          "line": 382
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::to_voice",
-          "line": 369
+          "line": 377
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 609
+          "line": 625
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 610
+          "line": 626
         }
       ],
       "test_anchors": [
@@ -786728,9 +786872,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -786741,12 +786887,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::undo",
-              "line": 273
+              "line": 281
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::register_fn",
-              "line": 582
+              "line": 598
             }
           ]
         }
@@ -786754,9 +786900,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -786772,12 +786920,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::undo",
-          "line": 273
+          "line": 281
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::register_fn",
-          "line": 582
+          "line": 598
         }
       ],
       "test_anchors": [
@@ -788734,9 +788882,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -788747,12 +788897,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::bindings::generated_get",
-              "line": 147
+              "line": 153
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -788760,9 +788910,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -788778,12 +788930,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::bindings::generated_get",
-          "line": 147
+          "line": 153
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -790526,9 +790678,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -790539,12 +790693,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperSwitch::channel::generated_get",
-              "line": 60
+              "line": 62
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 564
+              "line": 579
             }
           ]
         }
@@ -790552,9 +790706,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -790570,12 +790726,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperSwitch::channel::generated_get",
-          "line": 60
+          "line": 62
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 564
+          "line": 579
         }
       ],
       "test_anchors": [
@@ -793340,9 +793496,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -793353,12 +793511,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperSwitch::device_id::generated_get",
-              "line": 59
+              "line": 61
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 564
+              "line": 579
             }
           ]
         }
@@ -793366,9 +793524,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -793384,12 +793544,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperSwitch::device_id::generated_get",
-          "line": 59
+          "line": 61
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 564
+          "line": 579
         }
       ],
       "test_anchors": [
@@ -794493,9 +794653,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -794506,12 +794668,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::feedback::generated_get",
-              "line": 152
+              "line": 158
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -794519,9 +794681,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -794537,12 +794701,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::feedback::generated_get",
-          "line": 152
+          "line": 158
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -797630,9 +797794,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -797643,12 +797809,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperSwitch::input::generated_get",
-              "line": 61
+              "line": 63
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 564
+              "line": 579
             }
           ]
         }
@@ -797656,9 +797822,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -797674,12 +797842,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperSwitch::input::generated_get",
-          "line": 61
+          "line": 63
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 564
+          "line": 579
         }
       ],
       "test_anchors": [
@@ -798001,9 +798169,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -798014,12 +798184,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperSwitch::latching::generated_get",
-              "line": 62
+              "line": 64
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 564
+              "line": 579
             }
           ]
         }
@@ -798027,9 +798197,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -798045,12 +798217,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperSwitch::latching::generated_get",
-          "line": 62
+          "line": 64
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 564
+          "line": 579
         }
       ],
       "test_anchors": [
@@ -798130,9 +798302,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -798143,12 +798317,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::length::generated_get",
-              "line": 148
+              "line": 154
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -798156,9 +798330,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -798174,12 +798350,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::length::generated_get",
-          "line": 148
+          "line": 154
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -799009,9 +799185,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -799022,12 +799200,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::lookback_secs::generated_get",
-              "line": 158
+              "line": 164
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -799035,9 +799213,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -799053,12 +799233,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::lookback_secs::generated_get",
-          "line": 158
+          "line": 164
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -799138,9 +799318,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -799151,12 +799333,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::max_seconds::generated_get",
-              "line": 151
+              "line": 157
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -799164,9 +799346,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -799182,12 +799366,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::max_seconds::generated_get",
-          "line": 151
+          "line": 157
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -800759,9 +800943,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -800772,12 +800958,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::name::generated_get",
-              "line": 144
+              "line": 150
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -800785,9 +800971,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -800803,12 +800991,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::name::generated_get",
-          "line": 144
+          "line": 150
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -804318,9 +804506,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -804331,12 +804521,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::quantize_beats::generated_get",
-              "line": 149
+              "line": 155
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -804344,9 +804534,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -804362,12 +804554,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::quantize_beats::generated_get",
-          "line": 149
+          "line": 155
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -805310,9 +805502,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -805323,12 +805517,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::silence_bars::generated_get",
-              "line": 150
+              "line": 156
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -805336,9 +805530,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -805354,12 +805550,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::silence_bars::generated_get",
-          "line": 150
+          "line": 156
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -805439,9 +805635,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -805452,12 +805650,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::silence_threshold_db::generated_get",
-              "line": 156
+              "line": 162
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -805465,9 +805663,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -805483,12 +805683,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::silence_threshold_db::generated_get",
-          "line": 156
+          "line": 162
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -805810,9 +806010,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -805823,12 +806025,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::source::generated_get",
-              "line": 146
+              "line": 152
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -805836,9 +806038,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -805854,12 +806058,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::source::generated_get",
-          "line": 146
+          "line": 152
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -806189,9 +806393,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -806202,12 +806408,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::stereo::generated_get",
-              "line": 153
+              "line": 159
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -806215,9 +806421,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -806233,12 +806441,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::stereo::generated_get",
-          "line": 153
+          "line": 159
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -807408,9 +807616,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -807421,12 +807631,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::threshold_db::generated_get",
-              "line": 154
+              "line": 160
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -807434,9 +807644,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -807452,12 +807664,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::threshold_db::generated_get",
-          "line": 154
+          "line": 160
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -808652,9 +808864,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -808665,12 +808879,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::bindings::generated_set",
-              "line": 147
+              "line": 153
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -808678,9 +808892,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -808696,12 +808912,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::bindings::generated_set",
-          "line": 147
+          "line": 153
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -810317,9 +810533,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -810330,12 +810548,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperSwitch::channel::generated_set",
-              "line": 60
+              "line": 62
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 564
+              "line": 579
             }
           ]
         }
@@ -810343,9 +810561,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -810361,12 +810581,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperSwitch::channel::generated_set",
-          "line": 60
+          "line": 62
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 564
+          "line": 579
         }
       ],
       "test_anchors": [
@@ -813356,9 +813576,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -813369,12 +813591,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperSwitch::device_id::generated_set",
-              "line": 59
+              "line": 61
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 564
+              "line": 579
             }
           ]
         }
@@ -813382,9 +813604,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -813400,12 +813624,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperSwitch::device_id::generated_set",
-          "line": 59
+          "line": 61
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 564
+          "line": 579
         }
       ],
       "test_anchors": [
@@ -814460,9 +814684,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -814473,12 +814699,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::feedback::generated_set",
-              "line": 152
+              "line": 158
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -814486,9 +814712,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -814504,12 +814732,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::feedback::generated_set",
-          "line": 152
+          "line": 158
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -817854,9 +818082,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -817867,12 +818097,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperSwitch::input::generated_set",
-              "line": 61
+              "line": 63
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 564
+              "line": 579
             }
           ]
         }
@@ -817880,9 +818110,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -817898,12 +818130,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperSwitch::input::generated_set",
-          "line": 61
+          "line": 63
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 564
+          "line": 579
         }
       ],
       "test_anchors": [
@@ -818257,9 +818489,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -818270,12 +818504,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperSwitch::latching::generated_set",
-              "line": 62
+              "line": 64
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 564
+              "line": 579
             }
           ]
         }
@@ -818283,9 +818517,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -818301,12 +818537,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperSwitch::latching::generated_set",
-          "line": 62
+          "line": 64
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 564
+          "line": 579
         }
       ],
       "test_anchors": [
@@ -818396,9 +818632,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -818409,12 +818647,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::length::generated_set",
-              "line": 148
+              "line": 154
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -818422,9 +818660,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -818440,12 +818680,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::length::generated_set",
-          "line": 148
+          "line": 154
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -819349,9 +819589,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -819362,12 +819604,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::lookback_secs::generated_set",
-              "line": 158
+              "line": 164
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -819375,9 +819617,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -819393,12 +819637,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::lookback_secs::generated_set",
-          "line": 158
+          "line": 164
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -819488,9 +819732,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -819501,12 +819747,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::max_seconds::generated_set",
-              "line": 151
+              "line": 157
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -819514,9 +819760,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -819532,12 +819780,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::max_seconds::generated_set",
-          "line": 151
+          "line": 157
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -821111,9 +821359,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -821124,12 +821374,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::name::generated_set",
-              "line": 144
+              "line": 150
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -821137,9 +821387,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -821155,12 +821407,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::name::generated_set",
-          "line": 144
+          "line": 150
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -824597,9 +824849,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -824610,12 +824864,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::quantize_beats::generated_set",
-              "line": 149
+              "line": 155
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -824623,9 +824877,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -824641,12 +824897,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::quantize_beats::generated_set",
-          "line": 149
+          "line": 155
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -825673,9 +825929,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -825686,12 +825944,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::silence_bars::generated_set",
-              "line": 150
+              "line": 156
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -825699,9 +825957,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -825717,12 +825977,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::silence_bars::generated_set",
-          "line": 150
+          "line": 156
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -825812,9 +826072,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -825825,12 +826087,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::silence_threshold_db::generated_set",
-              "line": 156
+              "line": 162
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -825838,9 +826100,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -825856,12 +826120,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::silence_threshold_db::generated_set",
-          "line": 156
+          "line": 162
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -826083,9 +826347,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -826096,12 +826362,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::source::generated_set",
-              "line": 146
+              "line": 152
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -826109,9 +826375,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -826127,12 +826395,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::source::generated_set",
-          "line": 146
+          "line": 152
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -826494,9 +826762,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -826507,12 +826777,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::stereo::generated_set",
-              "line": 153
+              "line": 159
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -826520,9 +826790,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -826538,12 +826810,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::stereo::generated_set",
-          "line": 153
+          "line": 159
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -827814,9 +828086,11 @@
           "availability": {
             "status": "conditional",
             "cfg": [
-              "cfg (feature = \"midi\")"
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
             ],
-            "targets": [],
+            "targets": [
+              "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+            ],
             "features": [
               "midi"
             ],
@@ -827827,12 +828101,12 @@
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "LooperBuilder::threshold_db::generated_set",
-              "line": 154
+              "line": 160
             },
             {
               "path": "crates/vibelang-rhai/src/api/looper.rs",
               "symbol": "register::build_type",
-              "line": 568
+              "line": 583
             }
           ]
         }
@@ -827840,9 +828114,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -827858,12 +828134,12 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "LooperBuilder::threshold_db::generated_set",
-          "line": 154
+          "line": 160
         },
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -829552,9 +829828,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -829570,7 +829848,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 568
+          "line": 583
         }
       ],
       "test_anchors": [
@@ -829596,9 +829874,11 @@
       "availability": {
         "status": "conditional",
         "cfg": [
-          "cfg (feature = \"midi\")"
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
         ],
-        "targets": [],
+        "targets": [
+          "cfg (any (feature = \"midi\" , not (target_arch = \"wasm32\")))"
+        ],
         "features": [
           "midi"
         ],
@@ -829614,7 +829894,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/looper.rs",
           "symbol": "register::build_type",
-          "line": 564
+          "line": 579
         }
       ],
       "test_anchors": [

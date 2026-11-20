@@ -4125,10 +4125,12 @@ fn http_router(app_state: Arc<AppState>) -> Router {
             post(routes::recordings::cancel_recording),
         );
 
+    let app = app.route("/loopers", get(routes::loopers::list_loopers));
+
     // Add MIDI routes (feature-gated)
+
     #[cfg(feature = "midi")]
     let app = app
-        .route("/loopers", get(routes::loopers::list_loopers))
         .route("/midi/devices", get(routes::midi::list_devices))
         .route("/midi/readiness", get(routes::midi::get_readiness))
         .route("/midi/input/open", post(routes::midi::open_input))

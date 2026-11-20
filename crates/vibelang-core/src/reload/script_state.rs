@@ -15,7 +15,6 @@ use crate::traits::{
     BufferConfig, FadeConfig, MelodyConfig, PatternConfig, SampleConfig, SequenceConfig, SfzConfig,
     VoiceConfig,
 };
-#[cfg(feature = "midi")]
 use crate::types::MidiDeviceId;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::types::RecordingId;
@@ -826,7 +825,6 @@ pub struct ScriptState {
     pub midi_recording_requests: Vec<MidiRecordingRequest>,
 
     /// Looper configurations.
-    #[cfg(feature = "midi")]
     pub loopers: Vec<LooperConfig>,
 
     /// MIDI clock output configurations.
@@ -843,11 +841,9 @@ pub struct ScriptState {
 }
 
 /// Stable identity of a looper, derived from its script-side name.
-#[cfg(feature = "midi")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LooperId(u32);
 
-#[cfg(feature = "midi")]
 impl LooperId {
     pub const fn new(raw: u32) -> Self {
         Self(raw)
@@ -872,7 +868,6 @@ impl LooperId {
 }
 
 /// What a looper records and plays back.
-#[cfg(feature = "midi")]
 #[derive(Debug, Clone, PartialEq)]
 pub enum LooperSource {
     /// MIDI notes from `device_id` (optionally one channel), played back
@@ -895,7 +890,6 @@ pub enum LooperSource {
 }
 
 /// Which physical MIDI message drives a looper control binding.
-#[cfg(feature = "midi")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LooperControlInput {
     /// Control change: value >= 64 is "pressed" (sustain-pedal convention).
@@ -905,7 +899,6 @@ pub enum LooperControlInput {
 }
 
 /// What a looper control binding does.
-#[cfg(feature = "midi")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LooperControlAction {
     /// Single-button looper: record → play → overdub → play, double-press
@@ -923,7 +916,6 @@ pub enum LooperControlAction {
     Level,
 }
 
-#[cfg(feature = "midi")]
 impl LooperControlAction {
     pub const fn is_continuous(self) -> bool {
         matches!(self, Self::Feedback | Self::Level)
@@ -931,7 +923,6 @@ impl LooperControlAction {
 }
 
 /// One MIDI button/knob bound to a looper action.
-#[cfg(feature = "midi")]
 #[derive(Debug, Clone, PartialEq)]
 pub struct LooperBinding {
     pub device_id: MidiDeviceId,
@@ -945,7 +936,6 @@ pub struct LooperBinding {
 }
 
 /// How a looper is driven.
-#[cfg(feature = "midi")]
 #[derive(Debug, Clone, PartialEq)]
 pub enum LooperControl {
     /// Hands-free: the first note (MIDI) or the first sound above the
@@ -962,7 +952,6 @@ pub enum LooperControl {
 }
 
 /// How the loop length is decided.
-#[cfg(feature = "midi")]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LoopLength {
     /// The performer closes the loop; the length snaps to whole bars.
@@ -974,7 +963,6 @@ pub enum LoopLength {
 }
 
 /// Declarative looper config written by the .vibe script.
-#[cfg(feature = "midi")]
 #[derive(Debug, Clone, PartialEq)]
 pub struct LooperConfig {
     pub id: LooperId,
@@ -989,21 +977,18 @@ pub struct LooperConfig {
 }
 
 /// Identity of a MIDI-source looper: which device/channel it captures.
-#[cfg(feature = "midi")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct LooperKey {
     pub device_id: MidiDeviceId,
     pub channel: Option<u8>,
 }
 
-#[cfg(feature = "midi")]
 impl LooperKey {
     pub const fn new(device_id: MidiDeviceId, channel: Option<u8>) -> Self {
         Self { device_id, channel }
     }
 }
 
-#[cfg(feature = "midi")]
 impl LooperConfig {
     /// Name used by the `midi_device(..).looper()` sugar, so the implicit
     /// looper for a device/channel keeps a stable identity across reloads.
@@ -1083,7 +1068,6 @@ impl LooperConfig {
     }
 }
 
-#[cfg(feature = "midi")]
 impl Default for LooperConfig {
     fn default() -> Self {
         Self::midi_auto(MidiDeviceId::default(), VoiceId::default(), None, 1.0, 0.0)

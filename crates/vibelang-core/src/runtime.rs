@@ -252,6 +252,14 @@ pub struct Runtime<B: Backend> {
     #[cfg(feature = "midi")]
     midi: MidiHandler<B>,
 
+    /// Drives audio loopers when there is no MIDI handler to own them.
+    #[cfg(all(not(feature = "midi"), not(target_arch = "wasm32")))]
+    loopers: crate::handlers::LooperHandler,
+    /// Looper messages produced inside message dispatch or reload, sent on
+    /// the next tick (their loop points are time-tagged, so nothing shifts).
+    #[cfg(all(not(feature = "midi"), not(target_arch = "wasm32")))]
+    pending_looper_messages: Vec<Message>,
+
     /// Legacy MIDI callback/hotplug ingress, promoted into contextual runtime
     /// messages at the start of each tick.
     #[cfg(feature = "midi")]
@@ -545,6 +553,10 @@ impl<B: Backend> Runtime<B> {
             synthdefs: SynthDefsHandler::with_routes(backend.clone(), state.clone(), routes),
             #[cfg(feature = "midi")]
             midi,
+            #[cfg(all(not(feature = "midi"), not(target_arch = "wasm32")))]
+            loopers: crate::handlers::LooperHandler::new(state.clone()),
+            #[cfg(all(not(feature = "midi"), not(target_arch = "wasm32")))]
+            pending_looper_messages: Vec::new(),
             #[cfg(feature = "midi")]
             midi_runtime_rx,
             #[cfg(feature = "midi")]
@@ -852,6 +864,16 @@ impl<B: Backend> Runtime<B> {
         // Tick MIDI (process incoming messages)
         #[cfg(feature = "midi")]
         self.midi.tick().await;
+        #[cfg(all(not(feature = "midi"), not(target_arch = "wasm32")))]
+        {
+            let mut messages = std::mem::take(&mut self.pending_looper_messages);
+            messages.extend(self.loopers.tick().await);
+            for message in messages {
+                if let Err(error) = self.dispatch_message(message).await {
+                    tracing::warn!("Looper message failed: {}", error);
+                }
+            }
+        }
         #[cfg(feature = "midi")]
         self.collect_scheduled_midi_errors();
 
@@ -1209,12 +1231,22 @@ impl<B: Backend> Runtime<B> {
                     self.rebase_schedule_watermarks().await;
                     #[cfg(feature = "midi")]
                     self.midi.resume_loopers_on_transport_start().await;
+                    #[cfg(all(not(feature = "midi"), not(target_arch = "wasm32")))]
+                    {
+                        let messages = self.loopers.resume_on_transport_start().await;
+                        self.queue_looper_messages(messages);
+                    }
                     Ok(())
                 }
                 TransportMessage::Stop => {
                     self.transport.stop().await?;
                     #[cfg(feature = "midi")]
                     self.midi.abort_captures_on_transport_stop().await;
+                    #[cfg(all(not(feature = "midi"), not(target_arch = "wasm32")))]
+                    {
+                        let messages = self.loopers.abort_captures_on_transport_stop().await;
+                        self.queue_looper_messages(messages);
+                    }
                     Ok(())
                 }
                 TransportMessage::SetLink { enabled, quantum } => {
@@ -1548,11 +1580,19 @@ impl<B: Backend> Runtime<B> {
     /// Get a reference to the backend.
     /// Sender the scsynth backend uses to report looper input activity
     /// (see [`crate::backends::setup_looper_activity`]).
-    #[cfg(feature = "midi")]
+    #[cfg(all(not(feature = "midi"), not(target_arch = "wasm32")))]
+    fn queue_looper_messages(&mut self, messages: Vec<Message>) {
+        self.pending_looper_messages.extend(messages);
+    }
+
+    #[cfg(any(feature = "midi", not(target_arch = "wasm32")))]
     pub fn looper_activity_sender(
         &self,
     ) -> crossbeam_channel::Sender<(crate::types::NodeId, bool)> {
-        self.midi.audio_activity_sender()
+        #[cfg(feature = "midi")]
+        return self.midi.audio_activity_sender();
+        #[cfg(not(feature = "midi"))]
+        self.loopers.audio_activity_sender()
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -6058,8 +6098,14 @@ impl<B: Backend> Runtime<B> {
 
     /// Applies MIDI routing and clock-output requests from the script state.
     async fn phase_apply_midi_routes(&mut self, new_state: &reload::ScriptState) -> Result<()> {
-        #[cfg(not(feature = "midi"))]
+        #[cfg(all(not(feature = "midi"), target_arch = "wasm32"))]
         let _ = new_state;
+        // Without MIDI the only work here is the audio loopers.
+        #[cfg(all(not(feature = "midi"), not(target_arch = "wasm32")))]
+        {
+            let messages = self.loopers.reconcile(&new_state.loopers).await;
+            self.queue_looper_messages(messages);
+        }
         #[cfg(feature = "midi")]
         {
             // Apply all MIDI route types. Each apply method clears its own

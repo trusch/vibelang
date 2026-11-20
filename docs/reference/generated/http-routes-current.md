@@ -36,7 +36,7 @@ The source snapshot contains **104 method/path registrations** and **110 public 
 | `GET` | `/live/fades` | `routes::live::get_active_fades` | always |
 | `GET` | `/live/meters` | `routes::live::get_meters` | always |
 | `GET` | `/live/transport` | `routes::live::get_transport_state` | always |
-| `GET` | `/loopers` | `routes::loopers::list_loopers` | `feature = "midi"` |
+| `GET` | `/loopers` | `routes::loopers::list_loopers` | always |
 | `GET` | `/melodies` | `routes::melodies::list_melodies` | always |
 | `POST` | `/melodies` | `routes::melodies::create_melody` | always |
 | `DELETE` | `/melodies/{id}` | `routes::melodies::delete_melody` | always |
