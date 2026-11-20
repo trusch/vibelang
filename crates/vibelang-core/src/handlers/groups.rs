@@ -70,6 +70,115 @@ fn child_group_placement(state: &State, parent: Option<GroupId>) -> Result<(Node
     })
 }
 
+/// Child-group orders required by the live group sends.
+///
+/// A send's mixer synth lives in the sending voice's group and writes the
+/// destination group's bus. scsynth runs nodes in tree order and a bus read
+/// before it is written yields silence, so under their common parent the
+/// branch holding the sender must run before the branch holding the
+/// destination. Creation order alone cannot guarantee that: siblings are
+/// created in name-hash order, and a subgroup of the sender's own group is
+/// created before the mixer exists.
+///
+/// Returns, for every parent with at least one such constraint, all of its
+/// child groups in an order that satisfies them (`None` = root level).
+/// Children without constraints keep their name-hash order. Sends that form a
+/// cycle cannot be ordered; they keep hash order and are reported.
+pub(crate) fn send_ordered_children(state: &State) -> Vec<(Option<GroupId>, Vec<GroupId>)> {
+    use crate::handlers::RouteDest;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    // Path from a group up to the root level: [group, parent, grandparent, ..].
+    let chain = |start: GroupId| -> Vec<GroupId> {
+        let mut path = vec![start];
+        let mut current = start;
+        while let Some(parent) = state.groups.get(&current).and_then(|g| g.parent) {
+            if path.contains(&parent) {
+                break; // corrupt hierarchy; do not loop forever
+            }
+            path.push(parent);
+            current = parent;
+        }
+        path
+    };
+
+    // parent -> (sender branch, destination branch) pairs; a parent with an
+    // empty set still needs its children placed behind its own mixers.
+    let mut constraints: BTreeMap<Option<u32>, BTreeSet<(u32, u32)>> = BTreeMap::new();
+    for (voice_id, _port, dest) in state.route_synths.keys() {
+        let RouteDest::Group(dest_group) = dest else {
+            continue;
+        };
+        let Some(voice) = state.voices.get(voice_id) else {
+            continue;
+        };
+        let source_group = voice.config.group;
+        if !state.groups.contains_key(dest_group) || !state.groups.contains_key(&source_group) {
+            continue;
+        }
+        let source_chain = chain(source_group);
+        if source_chain.contains(dest_group) {
+            continue; // own group or an ancestor: its link already runs later
+        }
+        let dest_chain = chain(*dest_group);
+        // Lowest common ancestor and the branch below it on each side.
+        let common = source_chain
+            .iter()
+            .find(|id| dest_chain.contains(id))
+            .copied();
+        let branch = |path: &[GroupId]| -> Option<GroupId> {
+            match common {
+                Some(common) => {
+                    let at = path.iter().position(|id| *id == common)?;
+                    at.checked_sub(1).map(|below| path[below])
+                }
+                None => path.last().copied(),
+            }
+        };
+        let Some(dest_branch) = branch(&dest_chain) else {
+            continue;
+        };
+        let entry = constraints.entry(common.map(|id| id.raw())).or_default();
+        // No sender branch: the sender sits in the common parent itself, whose
+        // mixers only have to precede that parent's child groups.
+        if let Some(source_branch) = branch(&source_chain) {
+            entry.insert((source_branch.raw(), dest_branch.raw()));
+        }
+    }
+
+    constraints
+        .into_iter()
+        .map(|(parent, edges)| {
+            let parent = parent.map(GroupId::new);
+            let mut remaining: BTreeSet<u32> = state
+                .groups
+                .values()
+                .filter(|g| g.parent == parent)
+                .map(|g| g.id.raw())
+                .collect();
+            let mut ordered = Vec::with_capacity(remaining.len());
+            while !remaining.is_empty() {
+                // Lowest hash first among the children nothing pending feeds.
+                let next = remaining.iter().copied().find(|candidate| {
+                    !edges
+                        .iter()
+                        .any(|(from, to)| to == candidate && remaining.contains(from))
+                });
+                let next = next.unwrap_or_else(|| {
+                    tracing::warn!(
+                        "Group sends under {:?} form a cycle; one direction of the cycle will be silent",
+                        parent
+                    );
+                    *remaining.iter().next().expect("non-empty")
+                });
+                remaining.remove(&next);
+                ordered.push(GroupId::new(next));
+            }
+            (parent, ordered)
+        })
+        .collect()
+}
+
 /// Longest a single deferred group free may hold the runtime tick while the
 /// backend confirms it. On expiry the record stays owned and is retried.
 #[cfg(not(target_arch = "wasm32"))]
@@ -368,6 +477,45 @@ impl<B: Backend> GroupsHandler<B> {
             old_parent.map(|p| p.0),
             new_parent.map(|p| p.0),
         );
+        Ok(())
+    }
+
+    /// Reorder child groups so every group send is written before it is read.
+    ///
+    /// Call after route mixers exist (see [`send_ordered_children`]). Each
+    /// affected parent gets its child groups moved, in the required order, to
+    /// the slot new child groups are created in: behind the parent's voices
+    /// and send mixers, ahead of its effects and link synth. Groups keep
+    /// running; only their position in the server's execution order changes.
+    pub async fn enforce_send_order(&self) -> Result<()> {
+        let plan = {
+            let state = self.state.read().await;
+            send_ordered_children(&state)
+        };
+        for (parent, children) in plan {
+            for child in children {
+                let (node, target, action) = {
+                    let state = self.state.read().await;
+                    let Some(group) = state.groups.get(&child) else {
+                        continue;
+                    };
+                    let (target, action) = child_group_placement(&state, parent)?;
+                    (group.node_id, target, action)
+                };
+                match action {
+                    AddAction::Before => self
+                        .backend
+                        .move_node_before(node, target)
+                        .await
+                        .map_err(Error::backend)?,
+                    _ => self
+                        .backend
+                        .move_node_to_tail(node, target)
+                        .await
+                        .map_err(Error::backend)?,
+                }
+            }
+        }
         Ok(())
     }
 
@@ -1606,6 +1754,90 @@ mod tests {
                 "row {row}: output_bus={bus:?} output_channels={channels:?}"
             );
         }
+    }
+
+    /// Sends decide the order of sibling groups, whatever their name hashes
+    /// are, and a send into a subgroup of the sender's own group reorders
+    /// that group's children behind its mixers.
+    #[tokio::test]
+    async fn send_order_follows_cables_not_group_name_hashes() {
+        use crate::handlers::RouteDest;
+        use crate::state::{VoiceRole, VoiceState};
+        use crate::traits::VoiceConfig;
+        use crate::types::VoiceId;
+
+        fn add_send(state: &mut State, voice: u32, from: GroupId, to: GroupId) {
+            let id = VoiceId::new(voice);
+            state.voices.insert(
+                id,
+                VoiceState {
+                    id,
+                    config: VoiceConfig::new("v", "synth", from),
+                    role: VoiceRole::Audible,
+                    active_nodes: Vec::new(),
+                    note_nodes: Default::default(),
+                    round_robin_position: 0,
+                    pending_params: Default::default(),
+                    output_buses: Vec::new(),
+                    input_buses: Vec::new(),
+                },
+            );
+            state.route_synths.insert(
+                (id, "out".to_string(), RouteDest::Group(to)),
+                NodeId::new(9000 + voice),
+            );
+        }
+
+        let (handler, _backend, state) = create_handler();
+        // Hash order of the ids is 1 < 2 < 3 < 4; the cables want 4 before 2.
+        let (dry, wet, other, lead) = (
+            GroupId::new(1),
+            GroupId::new(2),
+            GroupId::new(3),
+            GroupId::new(4),
+        );
+        for id in [dry, wet, other, lead] {
+            handler.create(id, "g", None).await.unwrap();
+        }
+        let (lead_sub, lead_wet) = (GroupId::new(10), GroupId::new(11));
+        handler.create(lead_sub, "sub", Some(lead)).await.unwrap();
+        handler.create(lead_wet, "wet", Some(lead)).await.unwrap();
+
+        // No sends: nothing to reorder.
+        assert!(send_ordered_children(&*state.read().await).is_empty());
+
+        {
+            let mut state = state.write().await;
+            add_send(&mut state, 1, lead, wet); // sibling send, against hash order
+            add_send(&mut state, 2, lead_sub, wet); // from a subgroup: same branches
+            add_send(&mut state, 3, lead, lead); // own group: no constraint
+            add_send(&mut state, 4, lead_sub, lead); // to an ancestor: no constraint
+        }
+        assert_eq!(
+            send_ordered_children(&*state.read().await),
+            vec![(None, vec![dry, other, lead, wet])]
+        );
+
+        // A send into a subgroup of the sender's own group makes that group's
+        // children line up behind its mixers; siblings follow their cable.
+        {
+            let mut state = state.write().await;
+            add_send(&mut state, 5, lead, lead_wet);
+            add_send(&mut state, 6, lead_wet, lead_sub);
+        }
+        assert_eq!(
+            send_ordered_children(&*state.read().await),
+            vec![
+                (None, vec![dry, other, lead, wet]),
+                (Some(lead), vec![lead_wet, lead_sub]),
+            ]
+        );
+        handler.enforce_send_order().await.unwrap();
+
+        // A cycle cannot be ordered; every child is still placed exactly once.
+        add_send(&mut *state.write().await, 7, wet, lead);
+        let plan = send_ordered_children(&*state.read().await);
+        assert_eq!(plan[0].1.len(), 4);
     }
 
     /// Hardware outputs are not capped at 16: any channel the running server

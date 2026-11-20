@@ -1992,11 +1992,8 @@ impl<B: Backend> Runtime<B> {
                 if let (Some(handoff), Err(error)) = (&sync_handoff, &sync) {
                     *handoff.lock() = Some(error.clone());
                 }
-                let (result, failure) = Self::barrier_outcome(
-                    sync,
-                    pending_errors,
-                    processing_may_have_effect,
-                );
+                let (result, failure) =
+                    Self::barrier_outcome(sync, pending_errors, processing_may_have_effect);
                 let receipt_result = finish_contextual_receipt(
                     &ledger,
                     &context,
@@ -3033,7 +3030,9 @@ impl<B: Backend> Runtime<B> {
         let retried = std::mem::take(&mut staged.failures);
         if !original.is_empty() {
             for error in &retried {
-                tracing::warn!("Reload: inline retry of a failed staged asset also failed: {error}");
+                tracing::warn!(
+                    "Reload: inline retry of a failed staged asset also failed: {error}"
+                );
             }
             return Err(Error::OperationsFailed { failures: original });
         }
@@ -5350,6 +5349,15 @@ impl<B: Backend> Runtime<B> {
                 );
                 return Err(e);
             }
+        }
+        // A send is only heard when its sender runs before its destination.
+        // Mixers exist now, so settle the group order whenever a cable or a
+        // group changed.
+        if !route_diff.is_empty()
+            || !diff.groups.created.is_empty()
+            || !diff.groups.updated.is_empty()
+        {
+            self.groups.enforce_send_order().await?;
         }
         self.state.write().await.current_routes = merged_routes;
         Ok(())
@@ -17538,7 +17546,9 @@ mod native_tests {
             }
         }
 
-        fn edit_ack_message(message: Message) -> (Message, crate::compat::OneshotReceiver<Result<()>>) {
+        fn edit_ack_message(
+            message: Message,
+        ) -> (Message, crate::compat::OneshotReceiver<Result<()>>) {
             let (sender, received) = crate::compat::oneshot();
             let notify = Arc::new(Mutex::new(Some(sender)));
             let message = match message {
@@ -17589,7 +17599,9 @@ mod native_tests {
                 )),
                 Err(_) => assert!(matches!(
                     terminal.state,
-                    ReceiptState::Terminal(TerminalOutcome::Rejected(_) | TerminalOutcome::Partial(_))
+                    ReceiptState::Terminal(
+                        TerminalOutcome::Rejected(_) | TerminalOutcome::Partial(_)
+                    )
                 )),
             }
             result
@@ -17791,7 +17803,10 @@ mod native_tests {
                     &mut runtime,
                     PatternMessage::Create {
                         id: crate::types::PatternId::new(7),
-                        config: crate::traits::PatternConfig::without_voice("p", Beat::from_f64(4.0)),
+                        config: crate::traits::PatternConfig::without_voice(
+                            "p",
+                            Beat::from_f64(4.0),
+                        ),
                         owner: crate::state::PatternOwner::Script,
                     }
                     .into(),
@@ -17802,7 +17817,10 @@ mod native_tests {
                     &mut runtime,
                     MelodyMessage::Create {
                         id: crate::types::MelodyId::new(8),
-                        config: crate::traits::MelodyConfig::without_voice("m", Beat::from_f64(4.0)),
+                        config: crate::traits::MelodyConfig::without_voice(
+                            "m",
+                            Beat::from_f64(4.0),
+                        ),
                     }
                     .into(),
                 )
@@ -18021,13 +18039,19 @@ mod native_tests {
                 let create = if melody {
                     MelodyMessage::Create {
                         id: crate::types::MelodyId::new(8),
-                        config: crate::traits::MelodyConfig::without_voice("m", Beat::from_f64(4.0)),
+                        config: crate::traits::MelodyConfig::without_voice(
+                            "m",
+                            Beat::from_f64(4.0),
+                        ),
                     }
                     .into()
                 } else {
                     PatternMessage::Create {
                         id: crate::types::PatternId::new(7),
-                        config: crate::traits::PatternConfig::without_voice("p", Beat::from_f64(4.0)),
+                        config: crate::traits::PatternConfig::without_voice(
+                            "p",
+                            Beat::from_f64(4.0),
+                        ),
                         owner: crate::state::PatternOwner::Script,
                     }
                     .into()
@@ -18554,7 +18578,8 @@ mod native_tests {
                 let receipt = handle.mutation_receipt(attempt_id).unwrap();
                 assert_eq!(receipt.attempt_id, attempt_id);
                 assert!(receipt.revision.is_none());
-                let ReceiptState::Terminal(TerminalOutcome::Rejected(rejected)) = receipt.state else {
+                let ReceiptState::Terminal(TerminalOutcome::Rejected(rejected)) = receipt.state
+                else {
                     panic!("WASM queue admission failure must be rejected");
                 };
                 assert_eq!(rejected.phase, FailurePhase::Admission);
@@ -18587,8 +18612,8 @@ mod native_tests {
         }
 
         #[tokio::test]
-        async fn handler_failures_reject_pre_effect_or_report_partial_without_blocking_later_mutations()
-        {
+        async fn handler_failures_reject_pre_effect_or_report_partial_without_blocking_later_mutations(
+        ) {
             let mut pre_effect_runtime = Runtime::new(MockBackend);
             disable_test_midi_threads(&mut pre_effect_runtime);
             let pre_effect_handle = pre_effect_runtime.handle();
@@ -18696,7 +18721,9 @@ mod native_tests {
             let handle = runtime.handle();
             let sync_waiter = {
                 let handle = handle.clone();
-                tokio::spawn(async move { handle.sync_and_wait_timeout(Duration::from_secs(1)).await })
+                tokio::spawn(
+                    async move { handle.sync_and_wait_timeout(Duration::from_secs(1)).await },
+                )
             };
             let lower_attempt = wait_for_one_pending(&handle).await;
             runtime.tick().await;
@@ -18751,7 +18778,9 @@ mod native_tests {
             let handle = runtime.handle();
             let sync_waiter = {
                 let handle = handle.clone();
-                tokio::spawn(async move { handle.sync_and_wait_timeout(Duration::from_secs(1)).await })
+                tokio::spawn(
+                    async move { handle.sync_and_wait_timeout(Duration::from_secs(1)).await },
+                )
             };
             let lower_attempt = wait_for_one_pending(&handle).await;
             runtime.tick().await;
@@ -19010,7 +19039,8 @@ mod native_tests {
                     ));
 
                 let receipt = runtime.finish_reload_work(&context, &execution).unwrap();
-                let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = &receipt.state else {
+                let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = &receipt.state
+                else {
                     panic!("{failed_path} failure must produce a partial receipt");
                 };
                 assert!(!partial.fenced, "{failed_path} failure must not fence");
@@ -19050,7 +19080,9 @@ mod native_tests {
             };
             assert!(!partial.fenced);
             assert_eq!(partial.components.len(), RELOAD_PHASE_COMPONENTS.len());
-            for (component, (path, action)) in partial.components.iter().zip(RELOAD_PHASE_COMPONENTS) {
+            for (component, (path, action)) in
+                partial.components.iter().zip(RELOAD_PHASE_COMPONENTS)
+            {
                 assert_eq!(component.path, path);
                 assert_eq!(component.action, action);
             }
@@ -19128,7 +19160,8 @@ mod native_tests {
                 .await
                 .unwrap();
 
-            let receipt = tick_until_receipt_terminal(&mut runtime, &handle, accepted.attempt_id).await;
+            let receipt =
+                tick_until_receipt_terminal(&mut runtime, &handle, accepted.attempt_id).await;
             let ReceiptState::Terminal(TerminalOutcome::Partial(partial)) = &receipt.state else {
                 panic!("a direct staging load failure must be partial");
             };
@@ -19276,7 +19309,8 @@ mod native_tests {
             ));
 
             runtime.backend.load_release.notify_waiters();
-            let receipt = tick_until_receipt_terminal(&mut runtime, &handle, lower.attempt_id).await;
+            let receipt =
+                tick_until_receipt_terminal(&mut runtime, &handle, lower.attempt_id).await;
             let ReceiptState::Terminal(TerminalOutcome::Applied(applied)) = &receipt.state else {
                 panic!("a staged apply must not be blocked by a newer partial: {receipt:?}");
             };
@@ -19382,7 +19416,9 @@ mod native_tests {
             let failed_handle = failed_runtime.handle();
             let failed_waiter = {
                 let handle = failed_handle.clone();
-                tokio::spawn(async move { handle.sync_and_wait_timeout(Duration::from_secs(1)).await })
+                tokio::spawn(
+                    async move { handle.sync_and_wait_timeout(Duration::from_secs(1)).await },
+                )
             };
             wait_for_one_pending(&failed_handle).await;
             let after_failed_sync = Message::Transport(TransportMessage::SetTempo { bpm: 111.0 });
@@ -19451,7 +19487,9 @@ mod native_tests {
             let ack_handle = ack_runtime.handle();
             let ack_waiter = {
                 let handle = ack_handle.clone();
-                tokio::spawn(async move { handle.sync_and_wait_timeout(Duration::from_secs(1)).await })
+                tokio::spawn(
+                    async move { handle.sync_and_wait_timeout(Duration::from_secs(1)).await },
+                )
             };
             let ack_attempt = wait_for_one_pending(&ack_handle).await;
             let _ = ack_handle.ledger.cancel(ack_attempt, SystemTime::now());
@@ -19478,7 +19516,9 @@ mod native_tests {
             let lost_handle = lost_runtime.handle();
             let lost_waiter = {
                 let handle = lost_handle.clone();
-                tokio::spawn(async move { handle.sync_and_wait_timeout(Duration::from_secs(1)).await })
+                tokio::spawn(
+                    async move { handle.sync_and_wait_timeout(Duration::from_secs(1)).await },
+                )
             };
             let lost_attempt = wait_for_one_pending(&lost_handle).await;
             drop(lost_runtime);
