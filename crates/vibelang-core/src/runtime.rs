@@ -4232,7 +4232,7 @@ impl<B: Backend> Runtime<B> {
             }
             // These IDs identify connections, never positions in a device inventory.
             // Reserve around explicit numeric and installed outputs and never recycle them.
-            let mut raw = u32::MAX;
+            let mut raw = MidiDeviceId::ABSENT.raw() - 1;
             let id = loop {
                 let id = MidiDeviceId::new(raw);
                 if !numeric_ids.contains(&id)
@@ -4348,6 +4348,7 @@ impl<B: Backend> Runtime<B> {
                         .filter_map(|voice| voice.midi_output),
                 )
                 .chain(direct_ids.iter().copied())
+                .filter(|id| *id != MidiDeviceId::ABSENT)
                 .collect();
             midi_output_ids.sort_by_key(|id| id.raw());
             midi_output_ids.dedup();

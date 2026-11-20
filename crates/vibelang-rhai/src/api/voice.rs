@@ -456,10 +456,15 @@ impl Voice {
                 (endpoint.id, Some(endpoint.stable_name.clone()))
             }
             super::midi::MidiDeviceOutput::Numeric(id) => (*id, None),
+            // An absent device must not stop the script: warn and keep the
+            // voice as a silent MIDI voice, so everything that references it
+            // still loads and the rest of the script plays.
             super::midi::MidiDeviceOutput::Unavailable(reason) => {
-                return Err(
-                    format!("Voice.on(): {reason}; no MIDI voice output was configured").into(),
+                tracing::warn!(
+                    "Voice.on(): {reason}; voice '{}' is silent until the device is present and the script reloads",
+                    self.name
                 );
+                (MidiDeviceId::ABSENT, None)
             }
         };
         self.clear_source();

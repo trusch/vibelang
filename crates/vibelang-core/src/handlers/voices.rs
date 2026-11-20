@@ -743,6 +743,9 @@ impl<B: Backend> VoicesHandler<B> {
         event: QueuedMidiEvent,
         at: Option<Instant>,
     ) -> Result<()> {
+        if device_id == MidiDeviceId::ABSENT {
+            return Ok(());
+        }
         if self.is_named_midi_output(device_id) {
             let fail = |reason: String| Error::MidiOutputFailed {
                 device: device_id,

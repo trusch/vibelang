@@ -768,25 +768,16 @@ async fn partial_discovery_retains_full_output_name_independently_of_input_port_
 }
 
 #[tokio::test]
-async fn input_only_and_ambiguous_output_authoring_rejects_without_queuing_or_writing() {
+async fn input_only_and_ambiguous_output_authoring_warns_without_queuing_or_writing() {
     for outputs in [
         vec!["Other"],
         vec!["Synth", "Synth"],
         vec!["Synth Left", "Synth Right"],
     ] {
+        // An absent or ambiguous output is a warning: the script keeps loading.
         let mut engine = discovered_engine(discovery(&["Synth"], &outputs));
-        let error = engine
-            .execute("midi_device(\"Synth\").program_change(1, 42);")
-            .unwrap_err()
-            .to_string();
-        assert!(
-            error.contains("missing") || error.contains("ambiguous"),
-            "{error}"
-        );
         let state = engine
-            .execute(
-                "let d = midi_device(\"Synth\"); try { d.program_change(1, 42); } catch (err) { }",
-            )
+            .execute("let d = midi_device(\"Synth\"); d.program_change(1, 42); d.open_output();")
             .unwrap();
         assert!(state.midi_outputs.is_empty() && state.midi_output_messages.is_empty());
         let (mut runtime, _, observed) = named_runtime(&outputs);
@@ -1491,24 +1482,24 @@ async fn scheduled_same_named_reload_validates_reordered_inventory_and_keeps_hel
 }
 
 #[tokio::test]
-async fn scheduled_voice_input_only_duplicate_and_partial_ambiguity_reject_before_open_or_panic() {
+async fn scheduled_voice_input_only_duplicate_and_partial_ambiguity_load_silent_without_open() {
     for outputs in [
         vec!["Other"],
         vec!["Synth", "Synth"],
         vec!["Synth Left", "Synth Right"],
     ] {
+        // The voice and its pattern still load; the voice is a silent MIDI voice.
         let mut engine = discovered_engine(discovery(&["Synth"], &outputs));
-        let script = scheduled_voice_script("\"Synth\"", 60, 1, None);
-        let error = engine.execute(&script).unwrap_err().to_string();
-        assert!(
-            error.contains("missing") || error.contains("ambiguous"),
-            "{error}"
-        );
         let state = engine
-            .execute(&format!("try {{ {script} }} catch (err) {{ }}"))
+            .execute(&scheduled_voice_script("\"Synth\"", 60, 1, None))
             .unwrap();
+        assert!(state
+            .voices
+            .values()
+            .all(|voice| voice.midi_output == Some(MidiDeviceId::ABSENT)
+                && voice.midi_output_name.is_none()));
         assert!(
-            state.voices.is_empty() && state.patterns.is_empty() && state.midi_outputs.is_empty()
+            state.voices.len() == 1 && state.patterns.len() == 1 && state.midi_outputs.is_empty()
         );
         let (mut runtime, _, observed) = named_runtime(&outputs);
         apply(&mut runtime, state).await.unwrap();

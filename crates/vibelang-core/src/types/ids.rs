@@ -164,6 +164,13 @@ define_id!(
     MidiDeviceId
 );
 
+impl MidiDeviceId {
+    /// Output of a voice whose MIDI device was not present when the script
+    /// loaded. Never opened; events for it are dropped. The voice gets a real
+    /// output on the next reload that finds the device.
+    pub const ABSENT: Self = Self(u32::MAX);
+}
+
 /// Derive the stable u32 id for a script-level name (FNV-1a).
 ///
 /// This is the canonical name→id derivation used by the scripting layer for

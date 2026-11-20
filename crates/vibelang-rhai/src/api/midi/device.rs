@@ -76,7 +76,9 @@ impl MidiDevice {
         Ok(value)
     }
 
-    fn output_endpoint(&self, action: &str) -> Result<MidiOutputEndpoint, Box<EvalAltResult>> {
+    /// Resolve the output for clock/transport requests. An absent or ambiguous
+    /// device is a warning: the request is skipped and the script keeps loading.
+    fn output_endpoint(&self, action: &str) -> Option<MidiOutputEndpoint> {
         let result = match &self.output {
             MidiDeviceOutput::Named(endpoint) => Ok(endpoint.clone()),
             // Numeric/input-only handles keep the existing exact-name clock
@@ -85,12 +87,9 @@ impl MidiDevice {
                 resolve_midi_output_endpoint(&self.name).map_err(|error| error.to_string())
             }
         };
-        result.map_err(|error| {
-            Box::new(EvalAltResult::ErrorRuntime(
-                format!("{action}(): {error}; no MIDI message was queued").into(),
-                Position::NONE,
-            ))
-        })
+        result
+            .map_err(|error| tracing::warn!("{action}(): {error}; skipped"))
+            .ok()
     }
 
     fn direct_output_id(&self) -> MidiDeviceId {
@@ -114,9 +113,8 @@ impl MidiDevice {
                 message: Box::new(message),
             },
             MidiDeviceOutput::Unavailable(reason) => {
-                return Err(
-                    format!("direct MIDI output: {reason}; no MIDI message was queued").into(),
-                );
+                tracing::warn!("direct MIDI output: {reason}; message skipped");
+                return Ok(());
             }
         };
         context::with_state(|state| {
@@ -366,7 +364,7 @@ impl MidiDevice {
                     });
             }),
             MidiDeviceOutput::Unavailable(reason) => {
-                return Err(format!("open_output(): {reason}").into())
+                tracing::warn!("open_output(): {reason}; skipped")
             }
         }
         Ok(self)
@@ -847,7 +845,9 @@ impl MidiDevice {
 
     /// Enable MIDI clock output to this device.
     pub fn enable_clock(self) -> Result<Self, Box<EvalAltResult>> {
-        let endpoint = self.output_endpoint("enable_clock")?;
+        let Some(endpoint) = self.output_endpoint("enable_clock") else {
+            return Ok(self);
+        };
         context::with_state(|state| {
             state.midi_output_endpoints.insert(endpoint.clone());
             state.midi_clock_outputs.push(MidiClockOutputRequest {
@@ -860,7 +860,9 @@ impl MidiDevice {
 
     /// Disable MIDI clock output to this device.
     pub fn disable_clock(self) -> Result<Self, Box<EvalAltResult>> {
-        let endpoint = self.output_endpoint("disable_clock")?;
+        let Some(endpoint) = self.output_endpoint("disable_clock") else {
+            return Ok(self);
+        };
         context::with_state(|state| {
             state.midi_output_endpoints.insert(endpoint.clone());
             state.midi_clock_outputs.push(MidiClockOutputRequest {
@@ -887,7 +889,9 @@ impl MidiDevice {
     /// ko2.send_start();  // External device starts in sync
     /// ```
     pub fn send_start(&mut self) -> Result<(), Box<EvalAltResult>> {
-        let endpoint = self.output_endpoint("send_start")?;
+        let Some(endpoint) = self.output_endpoint("send_start") else {
+            return Ok(());
+        };
         context::with_state(|state| {
             state.midi_output_endpoints.insert(endpoint.clone());
             state
@@ -907,7 +911,9 @@ impl MidiDevice {
     /// ko2.send_stop();  // External device stops
     /// ```
     pub fn send_stop(&mut self) -> Result<(), Box<EvalAltResult>> {
-        let endpoint = self.output_endpoint("send_stop")?;
+        let Some(endpoint) = self.output_endpoint("send_stop") else {
+            return Ok(());
+        };
         context::with_state(|state| {
             state.midi_output_endpoints.insert(endpoint.clone());
             state
@@ -927,7 +933,9 @@ impl MidiDevice {
     /// ko2.send_continue();  // External device resumes
     /// ```
     pub fn send_continue(&mut self) -> Result<(), Box<EvalAltResult>> {
-        let endpoint = self.output_endpoint("send_continue")?;
+        let Some(endpoint) = self.output_endpoint("send_continue") else {
+            return Ok(());
+        };
         context::with_state(|state| {
             state.midi_output_endpoints.insert(endpoint.clone());
             state

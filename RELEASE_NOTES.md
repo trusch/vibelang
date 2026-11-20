@@ -236,7 +236,11 @@ a device name. Per-note messages without a MIDI1 equivalent, nonzero groups and
 unsupported note attributes reject before that batch writes. Full-resolution
 UMP requires an installed UMP output transport; shipped midir has no native UMP
 driver. A failed later write can leave earlier writes applied. Unavailable or
-ambiguous named outputs fail explicitly instead of reusing an input's index.
+ambiguous named outputs never reuse an input's index. A script that names such
+a device still loads: `voice.on(device)` makes a silent MIDI voice, direct
+messages, clock and transport requests are skipped, and each case logs a
+warning. Plug the device in and save the script to connect it. An output that
+disappears between script evaluation and apply still fails that reload.
 Input UMP support does not imply high-resolution output.
 
 ### CLI and operation results

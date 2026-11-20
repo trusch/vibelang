@@ -63,8 +63,8 @@ where
 {
     // Check if voice has MIDI output
     let device_id = match config.midi_output {
-        Some(id) => id,
-        None => return false,
+        Some(id) if id != MidiDeviceId::ABSENT => id,
+        _ => return false,
     };
 
     // Check if param has CC mapping
