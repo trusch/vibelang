@@ -2,6 +2,7 @@
 
 use super::patterns::{occurrences_in_window, resolve_window, validate_edit_params};
 use crate::backend::Backend;
+use crate::clock::BeatTimebase;
 use crate::compat::{Instant, RwLock};
 use crate::handlers::VoicesHandler;
 use crate::state::{MelodyState, State};
@@ -128,8 +129,22 @@ impl<B: Backend> MelodiesHandler<B> {
     ///
     /// Uses lookahead scheduling for MIDI: notes are scheduled ahead of time
     /// with precise wall-clock timestamps for sub-millisecond timing accuracy.
+    ///
+    /// Deadlines are extrapolated from `current_beat` sounding now; the
+    /// runtime uses [`Self::tick_with_timebase`] with the transport mapping.
     pub async fn tick(&self, current_beat: Beat) {
-        let now = Instant::now();
+        let timebase = BeatTimebase::anchored(current_beat, Instant::now());
+        self.tick_with_timebase(current_beat, &timebase).await;
+    }
+
+    /// Process melodies for the current beat with note-on/off deadlines taken
+    /// from `timebase` (the transport mapping sampled together with
+    /// `current_beat`).
+    ///
+    /// The lookahead window only selects which notes dispatch this tick;
+    /// every deadline is `timebase.beat_to_instant(absolute beat)`.
+    pub async fn tick_with_timebase(&self, current_beat: Beat, timebase: &BeatTimebase) {
+        let now = timebase.now();
 
         // First, process note-offs that are due
         self.process_note_offs_timed(now).await;
@@ -292,27 +307,24 @@ impl<B: Backend> MelodiesHandler<B> {
                         // Multiply voice amp by note velocity
                         let final_velocity = base_amp * note_event.velocity;
 
-                        // Wall-clock timestamp straight from the absolute
-                        // beat position of this occurrence.
-                        let offset_secs = (abs_beat - current_beat).to_f64() * 60.0 / tempo;
-                        // Clamp to non-negative (schedule immediately if somehow in the past)
-                        let on_timestamp = now + Duration::from_secs_f64(offset_secs.max(0.0));
-
-                        // Calculate note-off timestamp
-                        let duration_secs = note_event.duration.to_f64() * 60.0 / tempo;
-                        let off_offset_secs = offset_secs + duration_secs;
-                        // Clamp to non-negative
-                        let off_timestamp = now + Duration::from_secs_f64(off_offset_secs.max(0.0));
-                        let off_beat =
-                            current_beat + Beat::from_f64(off_offset_secs.max(0.0) * tempo / 60.0);
+                        // Deadlines straight from the absolute beat
+                        // positions of the note-on and note-off (clamped to
+                        // the tick instant).
+                        let on_timestamp = timebase.beat_to_instant(abs_beat.to_f64(), tempo);
+                        let off_beat = (abs_beat + note_event.duration).max(current_beat);
+                        let off_timestamp = timebase
+                            .beat_to_instant(off_beat.to_f64(), tempo)
+                            .max(on_timestamp);
 
                         tracing::debug!(
-                            "Melody note scheduled: voice={:?}, note={}, vel={:.2}, on_offset={:.3}ms, off_offset={:.3}ms",
+                            "Melody note scheduled: voice={:?}, note={}, vel={:.2}, beat={:.3}, off_beat={:.3}, on={:?}, off={:?}",
                             voice_id,
                             note_event.note,
                             final_velocity,
-                            offset_secs * 1000.0,
-                            off_offset_secs * 1000.0
+                            abs_beat.to_f64(),
+                            off_beat.to_f64(),
+                            on_timestamp,
+                            off_timestamp
                         );
 
                         triggers.push(NoteTrigger {

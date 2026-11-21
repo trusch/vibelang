@@ -57,12 +57,15 @@ struct TriggerCall {
 #[derive(Clone)]
 struct MockBackend {
     triggers: Arc<Mutex<Vec<TriggerCall>>>,
+    /// Deadlines of every scheduled `gate` param write (note-offs).
+    gate_writes: Arc<Mutex<Vec<(f32, Option<Instant>)>>>,
 }
 
 impl MockBackend {
     fn new() -> Self {
         Self {
             triggers: Arc::new(Mutex::new(Vec::new())),
+            gate_writes: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
@@ -135,6 +138,18 @@ impl Backend for MockBackend {
         Ok(())
     }
     async fn set_param(&self, _node: NodeId, _param: &str, _value: f32) -> Result<(), MockError> {
+        Ok(())
+    }
+    async fn set_param_at(
+        &self,
+        _node: NodeId,
+        param: &str,
+        value: f32,
+        at: Option<Instant>,
+    ) -> Result<(), MockError> {
+        if param == "gate" {
+            self.gate_writes.lock().unwrap().push((value, at));
+        }
         Ok(())
     }
     async fn map_param_to_bus(
@@ -952,4 +967,102 @@ async fn runtime_reload_applies_swap_immediately_when_not_playing() {
     let p = state.patterns.get(&PATTERN).expect("pattern exists");
     assert!(p.pending_content.is_none(), "no swap left pending");
     assert_eq!(p.content.steps.len(), 2, "new content applied immediately");
+}
+
+// =========================================================================
+// Deadlines from the transport mapping (audio clock domain)
+// =========================================================================
+
+/// Melody note deadlines come from the mapping sampled with the beat: a
+/// delay between the beat read and scheduling must not shift timestamps.
+#[tokio::test(flavor = "current_thread")]
+async fn melody_delay_between_beat_read_and_scheduling_does_not_shift_timestamps() {
+    use vibelang_core::{AudioClock, BeatTimebase, SystemAudioClock, TransportMapping};
+
+    let (backend, _state, melodies) = setup_melody_harness().await;
+    melodies
+        .create(MELODY, melody_config(1.0, 4.0, &[0.05]))
+        .await
+        .unwrap();
+    melodies.start(MELODY).await.unwrap();
+
+    let clock: Arc<dyn AudioClock> = Arc::new(SystemAudioClock::default());
+    let sampled_at = Instant::now();
+    let mapping = TransportMapping {
+        start_beat: 0.0,
+        start_frames: clock.frames_at(sampled_at),
+        tempo: 120.0,
+        nominal_rate: clock.nominal_rate(),
+    };
+    let timebase = BeatTimebase::mapped(mapping, clock.clone(), sampled_at);
+    std::thread::sleep(Duration::from_millis(15));
+    melodies.tick_with_timebase(Beat::ZERO, &timebase).await;
+
+    let triggers = backend.triggers();
+    assert_eq!(triggers.len(), 1);
+    let note_beat = Beat::from_f64(0.05).to_f64();
+    assert_eq!(
+        triggers[0].at,
+        Some(clock.instant_at(mapping.beat_to_frames(note_beat)))
+    );
+}
+
+/// With the audio crystal 300 ppm fast, melody note-on and note-off
+/// deadlines sit exactly on the beat grid in audio frames.
+#[tokio::test(flavor = "current_thread")]
+async fn melody_deadlines_follow_audio_frames_at_plus_300_ppm() {
+    use vibelang_core::{AudioClock, BeatTimebase, SimulatedAudioClock, TransportMapping};
+
+    let (backend, _state, melodies) = setup_melody_harness().await;
+    let mut config = melody_config(1.0, 1.0, &[0.0, 0.25, 0.5, 0.75]);
+    for note in &mut config.notes {
+        note.duration = Beat::from_f64(0.125);
+    }
+    melodies.create(MELODY, config).await.unwrap();
+    melodies.start(MELODY).await.unwrap();
+
+    let epoch = Instant::now();
+    let clock: Arc<dyn AudioClock> = Arc::new(SimulatedAudioClock::new(epoch, 48_000.0, 300.0));
+    let mapping = TransportMapping {
+        start_beat: 0.0,
+        start_frames: 0.0,
+        tempo: 120.0,
+        nominal_rate: 48_000.0,
+    };
+    let mut beat = 0.0;
+    while beat < 64.0 {
+        let now = clock.instant_at(mapping.beat_to_frames(beat));
+        let timebase = BeatTimebase::mapped(mapping, clock.clone(), now);
+        melodies
+            .tick_with_timebase(Beat::from_f64(beat), &timebase)
+            .await;
+        beat += 0.01;
+    }
+
+    let step_frames = 0.25 * 0.5 * 48_000.0;
+    let ons: Vec<Instant> = backend.triggers().iter().map(|t| t.at.unwrap()).collect();
+    assert!(ons.len() >= 255, "got {} note-ons", ons.len());
+    for (k, at) in ons.iter().enumerate() {
+        let frames = clock.frames_at(*at);
+        assert!(
+            (frames - k as f64 * step_frames).abs() < 1e-3,
+            "note-on {k}: {frames} frames"
+        );
+    }
+    let offs: Vec<Instant> = backend
+        .gate_writes
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(value, _)| *value == 0.0)
+        .map(|(_, at)| at.expect("scheduled note-off"))
+        .collect();
+    assert!(offs.len() >= 254, "got {} note-offs", offs.len());
+    for (k, at) in offs.iter().enumerate() {
+        let frames = clock.frames_at(*at);
+        assert!(
+            (frames - (k as f64 + 0.5) * step_frames).abs() < 1e-3,
+            "note-off {k}: {frames} frames"
+        );
+    }
 }

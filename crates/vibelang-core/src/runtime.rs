@@ -875,7 +875,9 @@ impl<B: Backend> Runtime<B> {
         self.patterns
             .tick_with_timebase(current_beat, &timebase)
             .await;
-        self.melodies.tick(current_beat).await;
+        self.melodies
+            .tick_with_timebase(current_beat, &timebase)
+            .await;
 
         // Tick recordings (start/stop based on beat position) - native only
         #[cfg(not(target_arch = "wasm32"))]
