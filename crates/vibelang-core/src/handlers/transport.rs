@@ -88,10 +88,13 @@ impl<B: Backend> TransportHandler<B> {
     /// Update the current beat from the transport clock.
     ///
     /// Called by the runtime's tick loop.
-    pub async fn tick(&self, now: Instant) {
+    ///
+    /// Returns the clock's beat/frame mapping after the tick, read under the
+    /// same lock acquisition.
+    pub async fn tick(&self, now: Instant) -> crate::clock::TransportMapping {
         #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
-        if self.tick_link(now).await {
-            return;
+        if let Some(mapping) = self.tick_link(now).await {
+            return mapping;
         }
         let clock = self.clock.read().await;
         if clock.is_running() {
@@ -99,6 +102,7 @@ impl<B: Backend> TransportHandler<B> {
             let mut state = self.state.write().await;
             state.current_beat = current_beat;
         }
+        clock.mapping()
     }
 }
 
@@ -142,11 +146,12 @@ impl<B: Backend> TransportHandler<B> {
         self.link.as_ref()
     }
 
-    /// Link-driven tick. Returns `false` when Link is not attached so the
-    /// caller falls through to the internal clock.
-    async fn tick_link(&self, now: Instant) -> bool {
+    /// Link-driven tick. Returns `None` when Link is not attached so the
+    /// caller falls through to the internal clock, otherwise the clock's
+    /// mapping after the tick.
+    async fn tick_link(&self, now: Instant) -> Option<crate::clock::TransportMapping> {
         let Some(link) = &self.link else {
-            return false;
+            return None;
         };
         let snap = link.capture(now);
         let mut clock = self.clock.write().await;
@@ -192,7 +197,7 @@ impl<B: Backend> TransportHandler<B> {
         state.link.enabled = true;
         state.link.peers = snap.peers;
         state.link.quantum = link.quantum();
-        true
+        Some(clock.mapping())
     }
 }
 

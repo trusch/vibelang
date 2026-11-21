@@ -824,10 +824,9 @@ impl<B: Backend> Runtime<B> {
         let now = Instant::now();
 
         // Tick transport (updates current beat from clock)
-        self.transport.tick(now).await;
+        let mapping = self.transport.tick(now).await;
 
         // Get current beat for scheduling and update transport snapshot
-        let mapping = self.transport.mapping().await;
         let current_beat = {
             let state = self.state.read().await;
             // Update transport snapshot for background threads (MIDI clock, modulators)
