@@ -89,6 +89,88 @@ impl TransportMapping {
     }
 }
 
+/// Beat-to-deadline conversion for one scheduler tick.
+///
+/// Built once per runtime tick from the same instant the transport beat was
+/// sampled at, so every event deadline of that tick derives from one clock
+/// read: processing delay between the beat read and dispatch never shifts
+/// timestamps. Deadlines before the tick instant are clamped to it (late
+/// catch-up events fire immediately instead of in the past).
+#[derive(Debug, Clone)]
+pub struct BeatTimebase {
+    kind: TimebaseKind,
+    /// Instant the tick sampled the transport at; lower bound for deadlines.
+    floor: Instant,
+}
+
+#[derive(Debug, Clone)]
+enum TimebaseKind {
+    /// Transport running: deadlines follow the audio clock mapping.
+    Mapped {
+        mapping: TransportMapping,
+        audio_clock: Arc<dyn AudioClock>,
+    },
+    /// Linear wall-clock extrapolation from `beat` at the floor instant, at
+    /// the tempo given per conversion (transport stopped / direct handler
+    /// ticks without a transport).
+    Anchored { beat: f64 },
+}
+
+impl BeatTimebase {
+    /// Deadlines from the transport mapping on `audio_clock`; `now` is the
+    /// instant the tick sampled the transport at.
+    pub fn mapped(mapping: TransportMapping, audio_clock: Arc<dyn AudioClock>, now: Instant) -> Self {
+        Self {
+            kind: TimebaseKind::Mapped {
+                mapping,
+                audio_clock,
+            },
+            floor: now,
+        }
+    }
+
+    /// Deadlines extrapolated linearly from `beat` sounding at `now`.
+    pub fn anchored(beat: Beat, now: Instant) -> Self {
+        Self {
+            kind: TimebaseKind::Anchored {
+                beat: beat.to_f64(),
+            },
+            floor: now,
+        }
+    }
+
+    /// The tick instant (lower bound of every deadline).
+    pub fn now(&self) -> Instant {
+        self.floor
+    }
+
+    /// Instant at which absolute `beat` sounds, clamped to the tick instant.
+    ///
+    /// `tempo` is used only by the anchored form; the mapped form uses the
+    /// mapping's tempo.
+    pub fn beat_to_instant(&self, beat: f64, tempo: f64) -> Instant {
+        match &self.kind {
+            TimebaseKind::Mapped {
+                mapping,
+                audio_clock,
+            } => audio_clock
+                .instant_at(mapping.beat_to_frames(beat))
+                .max(self.floor),
+            TimebaseKind::Anchored { beat: anchor } => {
+                let secs = (beat - anchor) * 60.0 / tempo;
+                if secs > 0.0 {
+                    std::time::Duration::try_from_secs_f64(secs)
+                        .ok()
+                        .and_then(|d| self.floor.checked_add(d))
+                        .unwrap_or(self.floor)
+                } else {
+                    self.floor
+                }
+            }
+        }
+    }
+}
+
 impl TransportClock {
     /// Create a new transport clock on a [`SystemAudioClock`].
     pub fn new(tempo: f64) -> Self {

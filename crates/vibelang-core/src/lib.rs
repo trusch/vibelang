@@ -180,7 +180,7 @@ pub use state::{
 
 #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
 pub use link::{LinkSnapshot, LinkSync};
-pub use clock::TransportMapping;
+pub use clock::{BeatTimebase, TransportMapping};
 pub use transport_snapshot::TransportSnapshot;
 
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]

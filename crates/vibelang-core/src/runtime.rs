@@ -827,7 +827,7 @@ impl<B: Backend> Runtime<B> {
         let mapping = self.transport.tick(now).await;
 
         // Get current beat for scheduling and update transport snapshot
-        let current_beat = {
+        let (current_beat, playing) = {
             let state = self.state.read().await;
             // Update transport snapshot for background threads (MIDI clock, modulators)
             self.transport_snapshot.update_with_mapping(
@@ -836,7 +836,18 @@ impl<B: Backend> Runtime<B> {
                 state.playing,
                 mapping,
             );
-            state.current_beat
+            (state.current_beat, state.playing)
+        };
+        // Pattern/melody deadlines of this tick: beat_to_instant on the same
+        // mapping and instant the beat was sampled at (no second clock read).
+        let timebase = if playing {
+            crate::clock::BeatTimebase::mapped(
+                mapping,
+                Arc::clone(self.transport_snapshot.audio_clock()),
+                now,
+            )
+        } else {
+            crate::clock::BeatTimebase::anchored(current_beat, now)
         };
 
         #[cfg(not(target_arch = "wasm32"))]
@@ -861,7 +872,9 @@ impl<B: Backend> Runtime<B> {
         self.tick_buffer_retirements().await;
 
         // Tick schedulers (patterns and melodies now use updated fade values)
-        self.patterns.tick(current_beat).await;
+        self.patterns
+            .tick_with_timebase(current_beat, &timebase)
+            .await;
         self.melodies.tick(current_beat).await;
 
         // Tick recordings (start/stop based on beat position) - native only

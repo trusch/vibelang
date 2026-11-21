@@ -1,6 +1,7 @@
 //! Patterns handler implementation.
 
 use crate::backend::Backend;
+use crate::clock::BeatTimebase;
 use crate::compat::{Instant, RwLock};
 use crate::handlers::VoicesHandler;
 #[cfg(feature = "midi")]
@@ -12,7 +13,6 @@ use crate::validation::Validate;
 use crate::{Error, Result};
 use async_trait::async_trait;
 use std::sync::Arc;
-use std::time::Duration;
 
 /// Lookahead window in milliseconds for pattern scheduling.
 ///
@@ -169,13 +169,14 @@ struct StepTrigger {
     note: Option<u8>,
     /// Wall-clock time when this step should fire.
     timestamp: Instant,
-    /// Duration after `timestamp` at which to send a matching MIDI note-off.
+    /// Deadline of the matching MIDI note-off.
     /// `None` for audio-synth steps or pattern steps without a `gate` param.
-    /// Set from the step's `gate` param (recorded beats) × `60 / tempo`.
+    /// Set from the step's `gate` param (recorded beats) as the deadline of
+    /// the absolute beat `step + gate` on the tick's timebase.
     /// Without this, the looper plays a note that's never released, and the
     /// polyphony pool only evicts it when the NEXT note for the same voice
     /// arrives — so the last note in a loop is held for the full loop length.
-    gate_dur: Option<Duration>,
+    off_deadline: Option<Instant>,
 }
 
 impl<B: Backend> PatternsHandler<B> {
@@ -331,8 +332,21 @@ impl<B: Backend> PatternsHandler<B> {
     /// Uses lookahead scheduling: steps within the lookahead window ahead of
     /// the current beat are scheduled with precise wall-clock timestamps.
     /// This enables sub-millisecond timing accuracy for MIDI patterns.
+    ///
+    /// Deadlines are extrapolated from `current_beat` sounding now; the
+    /// runtime uses [`Self::tick_with_timebase`] with the transport mapping.
     pub async fn tick(&self, current_beat: Beat) {
-        let now = crate::compat::scheduling_now();
+        let timebase = BeatTimebase::anchored(current_beat, crate::compat::scheduling_now());
+        self.tick_with_timebase(current_beat, &timebase).await;
+    }
+
+    /// Process patterns for the current beat with event deadlines taken from
+    /// `timebase` (the transport mapping sampled together with
+    /// `current_beat`).
+    ///
+    /// The lookahead window only selects which events dispatch this tick;
+    /// every deadline is `timebase.beat_to_instant(absolute beat)`.
+    pub async fn tick_with_timebase(&self, current_beat: Beat, timebase: &BeatTimebase) {
 
         // Collect triggers while holding lock
         let triggers = {
@@ -508,26 +522,29 @@ impl<B: Backend> PatternsHandler<B> {
                         params.extend(step_params.clone());
                         params.insert("amp".to_string(), final_amp);
 
-                        // Wall-clock timestamp straight from the absolute beat
-                        // position of this occurrence.
-                        let offset_secs = (abs_beat - current_beat).to_f64() * 60.0 / tempo;
-                        // Clamp to non-negative (schedule immediately if somehow in the past)
-                        let timestamp = now + Duration::from_secs_f64(offset_secs.max(0.0));
+                        // Deadline straight from the absolute beat position
+                        // of this occurrence (clamped to the tick instant).
+                        let timestamp = timebase.beat_to_instant(abs_beat.to_f64(), tempo);
 
                         // Check for note parameter (for MIDI patterns)
                         let note = step_params.get("note").map(|n| *n as u8);
                         #[cfg(feature = "midi")]
                         let note = note.or(midi_default_note);
 
-                        // Translate the recorded `gate` (beats) into a
-                        // wall-clock duration so the dispatch loop can
-                        // schedule a matching note-off. Only meaningful for
-                        // MIDI steps; ignored for audio-synth triggers.
-                        let gate_dur = if note.is_some() {
+                        // The recorded `gate` (beats) ends at the absolute
+                        // beat `abs_beat + gate`; its deadline comes from the
+                        // same timebase so the dispatch loop can schedule a
+                        // matching note-off. Only meaningful for MIDI steps;
+                        // ignored for audio-synth triggers.
+                        let off_deadline = if note.is_some() {
                             step_params.get("gate").and_then(|gate_beats| {
-                                let secs = (*gate_beats as f64) * 60.0 / tempo;
-                                if secs.is_finite() && secs > 0.0 {
-                                    Some(Duration::from_secs_f64(secs))
+                                let gate_beats = *gate_beats as f64;
+                                if gate_beats.is_finite() && gate_beats > 0.0 {
+                                    Some(
+                                        timebase
+                                            .beat_to_instant(abs_beat.to_f64() + gate_beats, tempo)
+                                            .max(timestamp),
+                                    )
                                 } else {
                                     None
                                 }
@@ -537,11 +554,12 @@ impl<B: Backend> PatternsHandler<B> {
                         };
 
                         tracing::debug!(
-                            "Pattern step scheduled: voice={:?}, note={:?}, offset={:.3}ms, gate={:?}",
+                            "Pattern step scheduled: voice={:?}, note={:?}, beat={:.3}, at={:?}, off={:?}",
                             voice_id,
                             note,
-                            offset_secs * 1000.0,
-                            gate_dur
+                            abs_beat.to_f64(),
+                            timestamp,
+                            off_deadline
                         );
 
                         triggers.push(StepTrigger {
@@ -550,7 +568,7 @@ impl<B: Backend> PatternsHandler<B> {
                             params,
                             note,
                             timestamp,
-                            gate_dur,
+                            off_deadline,
                         });
                     }
                 }
@@ -608,15 +626,16 @@ impl<B: Backend> PatternsHandler<B> {
                 // lookahead onset actually sounds; the token still releases
                 // that queued onset afterward. A newer same-pitch MIDI
                 // generation remains protected from the stale release.
-                if let (Some(gate), Some(tracked_note)) = (trigger.gate_dur, tracked_note) {
+                if let (Some(off_deadline), Some(tracked_note)) =
+                    (trigger.off_deadline, tracked_note)
+                {
                     let voices = self.voices.clone();
                     let voice_id = trigger.voice_id;
-                    // Anchor the release to the note-on's scheduled start,
-                    // not to dispatch time: audio-voice note-ons are now
+                    // The release deadline is the absolute gate-end beat,
+                    // not dispatch time: audio-voice note-ons are
                     // backend-scheduled (no sleep before dispatch returns),
                     // so sleeping a bare `gate` here would release up to a
                     // full lookahead window early.
-                    let off_deadline = trigger.timestamp + gate;
                     let _ = voices
                         .arm_tracked_audio_note_off(tracked_note, off_deadline)
                         .await;
@@ -735,6 +754,7 @@ impl<B: Backend> Patterns for PatternsHandler<B> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn http_notation_preserves_bar_token_velocity_and_swing_semantics() {
@@ -1183,6 +1203,118 @@ mod tests {
                 calls[0].1.is_none(),
                 "immediate triggers must not carry a schedule deadline"
             );
+        }
+
+        async fn pattern_with_steps(
+            handler: &PatternsHandler<SchedulingBackend>,
+            voice_id: VoiceId,
+            beats: &[f64],
+            length: f64,
+        ) {
+            let pattern_id = PatternId::new(1);
+            let config = PatternConfig {
+                name: "p".to_string(),
+                voice: Some(voice_id),
+                steps: beats
+                    .iter()
+                    .map(|b| Step {
+                        beat: Beat::from_f64(*b),
+                        params: ParamMap::new(),
+                    })
+                    .collect(),
+                length: Beat::from_f64(length),
+                swing: 0.0,
+            };
+            handler.create(pattern_id, config).await.expect("create");
+            handler.start(pattern_id).await.expect("start");
+        }
+
+        /// Deadlines come from the mapping sampled with the beat: a delay
+        /// between the beat read and scheduling must not shift timestamps.
+        #[tokio::test]
+        async fn delay_between_beat_read_and_scheduling_does_not_shift_timestamps() {
+            use crate::audio_clock::{AudioClock, SystemAudioClock};
+            use crate::clock::TransportMapping;
+
+            let backend = Arc::new(SchedulingBackend::new());
+            let state = Arc::new(RwLock::new(State::default()));
+            let (voices, voice_id) = setup_voice(&backend, &state).await;
+            let handler = PatternsHandler::new(state.clone(), voices);
+            pattern_with_steps(&handler, voice_id, &[0.05], 4.0).await;
+
+            let clock: Arc<dyn AudioClock> = Arc::new(SystemAudioClock::default());
+            let sampled_at = Instant::now();
+            let mapping = TransportMapping {
+                start_beat: 0.0,
+                start_frames: clock.frames_at(sampled_at),
+                tempo: 120.0,
+                nominal_rate: clock.nominal_rate(),
+            };
+            let timebase = BeatTimebase::mapped(mapping, clock.clone(), sampled_at);
+            // Processing delay after the beat was sampled.
+            std::thread::sleep(Duration::from_millis(15));
+            handler.tick_with_timebase(Beat::ZERO, &timebase).await;
+
+            let calls = backend.calls();
+            assert_eq!(calls.len(), 1);
+            let at = calls[0].1.expect("deadline");
+            let step_beat = Beat::from_f64(0.05).to_f64();
+            assert_eq!(at, clock.instant_at(mapping.beat_to_frames(step_beat)));
+            let lead = at.duration_since(sampled_at).as_secs_f64();
+            assert!((lead - step_beat * 0.5).abs() < 1e-6, "lead {lead}");
+        }
+
+        /// With the audio crystal 300 ppm fast, consecutive step deadlines
+        /// are exactly one step apart in audio frames (not in host time).
+        #[tokio::test]
+        async fn step_deadlines_follow_audio_frames_at_plus_300_ppm() {
+            use crate::audio_clock::{AudioClock, SimulatedAudioClock};
+            use crate::clock::TransportMapping;
+
+            let backend = Arc::new(SchedulingBackend::new());
+            let state = Arc::new(RwLock::new(State::default()));
+            let (voices, voice_id) = setup_voice(&backend, &state).await;
+            let handler = PatternsHandler::new(state.clone(), voices);
+            pattern_with_steps(&handler, voice_id, &[0.0, 0.25, 0.5, 0.75], 1.0).await;
+
+            let epoch = Instant::now();
+            let clock: Arc<dyn AudioClock> = Arc::new(SimulatedAudioClock::new(epoch, 48_000.0, 300.0));
+            let mapping = TransportMapping {
+                start_beat: 0.0,
+                start_frames: 0.0,
+                tempo: 120.0,
+                nominal_rate: 48_000.0,
+            };
+            // 64 beats in 0.03-beat ticks; each tick samples the transport at
+            // the instant its beat sounds.
+            let mut beat = 0.0;
+            while beat < 64.0 {
+                let now = clock.instant_at(mapping.beat_to_frames(beat));
+                let timebase = BeatTimebase::mapped(mapping, clock.clone(), now);
+                handler
+                    .tick_with_timebase(Beat::from_f64(beat), &timebase)
+                    .await;
+                beat += 0.03;
+            }
+
+            let stamps: Vec<Instant> = backend.calls().iter().map(|c| c.1.unwrap()).collect();
+            assert!(stamps.len() >= 255, "got {} steps", stamps.len());
+            let step_frames = 0.25 * 0.5 * 48_000.0;
+            for (k, pair) in stamps.windows(2).enumerate() {
+                let spacing = clock.frames_at(pair[1]) - clock.frames_at(pair[0]);
+                assert!(
+                    (spacing - step_frames).abs() < 1e-3,
+                    "step {k}: spacing {spacing} frames"
+                );
+            }
+            for (k, at) in stamps.iter().enumerate() {
+                let expected = k as f64 * step_frames;
+                assert!((clock.frames_at(*at) - expected).abs() < 1e-3);
+            }
+            // Host-time spacing is shorter than nominal by the crystal offset.
+            let host = stamps[stamps.len() - 1].duration_since(stamps[0]).as_secs_f64();
+            let nominal = (stamps.len() - 1) as f64 * 0.125;
+            assert!(((nominal - host) / nominal * 1e6 - 300.0).abs() < 1.0);
         }
 
         #[cfg(feature = "midi")]
