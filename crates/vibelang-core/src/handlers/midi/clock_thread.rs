@@ -821,6 +821,73 @@ mod tests {
         assert!(straddle > RATE * 60.0 / (140.0 * PPQN) - 1e-3);
     }
 
+    /// Link capture jitter of a few hundred microseconds must neither move
+    /// the published mapping nor re-phase the MIDI clock; a real crystal
+    /// offset against Link's host-time timeline re-anchors only in small
+    /// continuous steps that keep the tick index.
+    #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+    #[test]
+    fn link_capture_jitter_does_not_rephase_midi_clock() {
+        use crate::handlers::transport::follow_link_beat;
+
+        for ppm in [0.0, 300.0] {
+            let (epoch, clock) = sim(ppm);
+            let clock: Arc<dyn AudioClock> = Arc::new(clock);
+            let tempo = 120.0;
+            let mut transport = TransportClock::with_audio_clock(tempo, clock.clone());
+            // Link's ideal timeline in host time, captured with jitter in
+            // [-400, +400] us at every 10 ms runtime tick.
+            let link_beat = |at: Instant, tick: u64| {
+                let jitter_us = ((tick * 7919) % 801) as f64 - 400.0;
+                (at.duration_since(epoch).as_secs_f64() + jitter_us * 1e-6) * tempo / 60.0
+            };
+            assert!(follow_link_beat(&mut transport, link_beat(epoch, 0), epoch));
+            let initial = transport.mapping();
+            let mut scheduler = ClockScheduler::new(Duration::from_micros(LATE_TOLERANCE_US));
+            assert!(scheduler
+                .poll(epoch, initial, clock.as_ref(), true, 1)
+                .start);
+
+            let mut reanchors = 0;
+            let mut emitted = 0;
+            // 60 s in 1 ms steps; a runtime tick every 10 ms.
+            for ms in 1..=60_000u64 {
+                let now = epoch + Duration::from_millis(ms);
+                if ms % 10 == 0 {
+                    let before = transport.mapping();
+                    if follow_link_beat(&mut transport, link_beat(now, ms / 10), now) {
+                        reanchors += 1;
+                        assert!(
+                            mapping_continuous(&before, &transport.mapping()),
+                            "{ppm} ppm: re-anchor at {ms} ms is not continuous"
+                        );
+                    }
+                }
+                let tick_before = scheduler.next_tick.unwrap();
+                let action = scheduler.poll(now, transport.mapping(), clock.as_ref(), true, 1);
+                let tick_after = scheduler.next_tick.unwrap();
+                if action.clock {
+                    emitted += 1;
+                    assert_eq!(action.dropped_ticks, 0);
+                    assert_eq!(tick_after, tick_before + 1, "{ppm} ppm at {ms} ms");
+                } else {
+                    assert_eq!(tick_after, tick_before, "{ppm} ppm: re-phase at {ms} ms");
+                }
+            }
+            // 60 s at 120 BPM = 2880 tick periods; the first tick is index 0
+            // or 1 depending on the initial jitter sign, the last may still
+            // be pending.
+            assert!((2879..=2881).contains(&emitted), "{ppm} ppm: {emitted} ticks");
+            if ppm == 0.0 {
+                assert_eq!(reanchors, 0, "jitter alone must not re-anchor");
+                assert_eq!(transport.mapping(), initial);
+            } else {
+                // 300 ppm drift vs a 1 ms tolerance: one step every ~3.3 s.
+                assert!((10..=25).contains(&reanchors), "{reanchors} re-anchors");
+            }
+        }
+    }
+
     #[test]
     fn two_looper_finalize_load_still_keeps_clock_min_spaced() {
         let mut manager = LooperManager::new();

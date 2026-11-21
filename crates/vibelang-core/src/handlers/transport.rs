@@ -106,6 +106,24 @@ impl<B: Backend> TransportHandler<B> {
     }
 }
 
+/// Keep a running transport on the Link session beat `link_beat` at `now`.
+///
+/// Starts the clock if it is stopped; otherwise re-anchors only when the
+/// local mapping deviates from Link by more than
+/// [`crate::link::LINK_REANCHOR_TOLERANCE_SECS`], so capture jitter does not
+/// republish a new mapping every tick. Returns true if it (re-)anchored.
+#[cfg(all(feature = "link", not(target_arch = "wasm32")))]
+pub(crate) fn follow_link_beat(clock: &mut TransportClock, link_beat: f64, now: Instant) -> bool {
+    if clock.is_running() {
+        let local_beat = clock.frames_to_beat(clock.audio_clock().frames_at(now));
+        if !crate::link::link_needs_reanchor(local_beat, link_beat, clock.tempo()) {
+            return false;
+        }
+    }
+    clock.start(Beat::from_f64(link_beat), now);
+    true
+}
+
 #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
 impl<B: Backend> TransportHandler<B> {
     /// Attach (or detach with `None`) the Link time source.
@@ -181,9 +199,8 @@ impl<B: Backend> TransportHandler<B> {
         }
 
         if snap.is_playing {
-            let beat = Beat::from_f64(snap.beat - anchor.origin);
-            clock.start(beat, now);
-            state.current_beat = beat;
+            follow_link_beat(&mut clock, snap.beat - anchor.origin, now);
+            state.current_beat = clock.instant_to_beat(now);
             state.playing = true;
         } else if clock.is_running() {
             // The session timeline keeps running while stopped; freeze at

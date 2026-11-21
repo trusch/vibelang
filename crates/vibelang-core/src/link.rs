@@ -19,6 +19,23 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// Default quantum (beats per bar) used for phase alignment.
 pub const DEFAULT_QUANTUM: f64 = 4.0;
 
+/// Largest deviation between the Link session beat and the local transport
+/// mapping, in seconds, that does not re-anchor the local mapping.
+///
+/// Link stays the authority: the local mapping is re-anchored to Link's beat
+/// whenever it deviates by more than this. Below it, per-tick capture jitter
+/// (scheduling, `Instant` <-> Link clock conversion) leaves the published
+/// mapping untouched, so beat deadlines and the MIDI clock stay stable. 1 ms
+/// is well inside the MIDI clock's 1/48-beat continuity window at any
+/// supported tempo.
+pub const LINK_REANCHOR_TOLERANCE_SECS: f64 = 0.001;
+
+/// Whether a local beat must be re-anchored to the Link session beat.
+pub fn link_needs_reanchor(local_beat: f64, link_beat: f64, tempo: f64) -> bool {
+    let tolerance = LINK_REANCHOR_TOLERANCE_SECS * tempo.abs() / 60.0;
+    !((link_beat - local_beat).abs() <= tolerance)
+}
+
 /// A point-in-time view of the Link session.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LinkSnapshot {
@@ -268,5 +285,16 @@ mod tests {
         link.set_quantum(0.0);
         link.set_quantum(f64::NAN);
         assert_eq!(link.quantum(), 3.0);
+    }
+
+    #[test]
+    fn reanchor_only_beyond_tolerance() {
+        // 120 BPM: 1 ms = 0.002 beats.
+        assert!(!link_needs_reanchor(10.0, 10.0, 120.0));
+        assert!(!link_needs_reanchor(10.0, 10.0 + 0.0006, 120.0)); // 300 us
+        assert!(!link_needs_reanchor(10.0, 10.0 - 0.0019, 120.0));
+        assert!(link_needs_reanchor(10.0, 10.0 + 0.0021, 120.0));
+        assert!(link_needs_reanchor(10.0, 12.0, 120.0));
+        assert!(link_needs_reanchor(10.0, f64::NAN, 120.0));
     }
 }
