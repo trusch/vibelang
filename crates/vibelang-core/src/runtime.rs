@@ -7566,6 +7566,58 @@ mod native_tests {
     /// A mock backend for testing.
     struct MockBackend;
 
+    thread_local! {
+        /// Clock the last runtime built on this thread bound to its backend.
+        static BOUND_RATE_CLOCK: std::cell::RefCell<Option<Arc<crate::audio_clock::ScsynthRateClock>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    fn data_ptr<T: ?Sized>(arc: &Arc<T>) -> *const u8 {
+        Arc::as_ptr(arc) as *const u8
+    }
+
+    /// The backend-bound rate clock, the transport clock and the snapshot
+    /// share ONE Arc: a rate measured by scsynth moves the transport mapping,
+    /// pattern/melody deadlines and the MIDI clock together.
+    #[tokio::test]
+    async fn runtime_shares_one_audio_clock_between_backend_transport_and_snapshot() {
+        use crate::audio_clock::AudioClock;
+        BOUND_RATE_CLOCK.with(|slot| *slot.borrow_mut() = None);
+        let runtime = Runtime::new(MockBackend);
+        let bound = BOUND_RATE_CLOCK
+            .with(|slot| slot.borrow_mut().take())
+            .expect("runtime binds its audio clock to the backend");
+        let snapshot = runtime.transport_snapshot();
+        let transport_clock = runtime.transport.audio_clock().await;
+        assert_eq!(data_ptr(&bound), data_ptr(snapshot.audio_clock()));
+        assert_eq!(data_ptr(&bound), data_ptr(&transport_clock));
+
+        // Behavioural: a measured rate on the bound clock is what the
+        // snapshot's deadlines follow.
+        let now = Instant::now();
+        assert!(bound.observe(48_000.0, 48_000.0 * 1.001, now));
+        let later = now + std::time::Duration::from_secs(100);
+        let frames = snapshot.audio_clock().frames_at(later) - snapshot.audio_clock().frames_at(now);
+        assert!((frames / (100.0 * 48_000.0) - 1.001).abs() < 1e-9, "{frames}");
+        let frames = transport_clock.frames_at(later) - transport_clock.frames_at(now);
+        assert!((frames / (100.0 * 48_000.0) - 1.001).abs() < 1e-9, "{frames}");
+    }
+
+    /// The runtime tick schedules patterns and melodies on the tick's
+    /// BeatTimebase (transport mapping), never on the anchored
+    /// `tick(current_beat)` legacy path (system clock).
+    #[test]
+    fn runtime_tick_schedules_patterns_on_the_transport_timebase() {
+        let source = include_str!("runtime.rs");
+        let tick = &source[source.find("async fn tick_internal_with_source_notes_only").unwrap()..];
+        let tick = &tick[..tick.find("\n    }\n").unwrap()];
+        let compact: String = tick.split_whitespace().collect();
+        assert!(compact.contains("self.patterns.tick_with_timebase(current_beat,&timebase)"));
+        assert!(compact.contains("self.melodies.tick_with_timebase(current_beat,&timebase)"));
+        assert!(!compact.contains("self.patterns.tick(current_beat)"));
+        assert!(!compact.contains("self.melodies.tick(current_beat)"));
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
     #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
     impl Backend for MockBackend {
@@ -7664,6 +7716,10 @@ mod native_tests {
 
         async fn free_buffer(&self, _id: BufferId) -> std::result::Result<(), Self::Error> {
             Ok(())
+        }
+
+        fn bind_audio_clock(&self, clock: Arc<crate::audio_clock::ScsynthRateClock>) {
+            BOUND_RATE_CLOCK.with(|slot| *slot.borrow_mut() = Some(clock));
         }
 
         fn current_time(&self) -> Instant {

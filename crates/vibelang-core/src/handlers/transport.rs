@@ -56,6 +56,11 @@ impl<B: Backend> TransportHandler<B> {
         )
     }
 
+    /// The audio clock the transport clock runs on.
+    pub async fn audio_clock(&self) -> Arc<dyn crate::audio_clock::AudioClock> {
+        Arc::clone(self.clock.read().await.audio_clock())
+    }
+
     /// Create a transport handler whose clock runs on `audio_clock`.
     pub fn with_audio_clock(
         backend: Arc<B>,
