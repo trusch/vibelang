@@ -30,7 +30,23 @@
 use crate::audio_clock::{AudioClock, SystemAudioClock};
 use crate::clock::TransportMapping;
 use crate::compat::{Arc, Instant};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{fence, AtomicU32, AtomicU64, Ordering};
+
+/// All snapshot fields from one seqlock pass.
+#[derive(Clone, Copy)]
+struct RawSnapshot {
+    beat: f64,
+    tempo: f64,
+    flags: u32,
+    generation: u64,
+    mapping: TransportMapping,
+}
+
+impl RawSnapshot {
+    fn playing(&self) -> bool {
+        (self.flags & FLAG_PLAYING) != 0
+    }
+}
 
 /// Flag bits for the flags field.
 const FLAG_PLAYING: u32 = 1 << 0;
@@ -123,16 +139,17 @@ impl TransportSnapshot {
 
     #[inline]
     fn write(&self, beat: f64, tempo: f64, playing: bool, mapping: Option<TransportMapping>) {
-        // Increment sequence to odd (write in progress)
-        let seq = self.sequence.fetch_add(1, Ordering::Release);
+        // Sequence to odd (write in progress). The Release fence keeps the
+        // data stores below from becoming visible before the odd sequence.
+        let seq = self.sequence.fetch_add(1, Ordering::Relaxed);
         debug_assert!(seq.is_multiple_of(2), "Concurrent writers detected");
+        fence(Ordering::Release);
 
         let old_tempo_bits = self.tempo_bits.load(Ordering::Relaxed);
         let old_playing = (self.flags.load(Ordering::Relaxed) & FLAG_PLAYING) != 0;
         let new_tempo_bits = tempo.to_bits();
         let generation_changed = old_tempo_bits != new_tempo_bits || old_playing != playing;
 
-        // Write the values
         self.beat_bits.store(beat.to_bits(), Ordering::Relaxed);
         self.tempo_bits.store(new_tempo_bits, Ordering::Relaxed);
         if let Some(mapping) = mapping {
@@ -144,21 +161,54 @@ impl TransportSnapshot {
                 .store(mapping.tempo.to_bits(), Ordering::Relaxed);
         }
 
-        // Update playing flag (preserve seek flag)
-        let current_flags = self.flags.load(Ordering::Relaxed);
-        let new_flags = if playing {
-            current_flags | FLAG_PLAYING
+        // Playing bit only (atomic RMW: never clobbers a concurrent seek flag).
+        if playing {
+            self.flags.fetch_or(FLAG_PLAYING, Ordering::Relaxed);
         } else {
-            current_flags & !FLAG_PLAYING
-        };
-        self.flags.store(new_flags, Ordering::Relaxed);
-
-        if generation_changed {
-            self.generation.fetch_add(1, Ordering::Release);
+            self.flags.fetch_and(!FLAG_PLAYING, Ordering::Relaxed);
         }
 
-        // Increment sequence to even (write complete)
+        // Inside the write window, so readers see generation and playing
+        // from the same write.
+        if generation_changed {
+            self.generation.fetch_add(1, Ordering::Relaxed);
+        }
+
+        // Sequence to even (write complete).
         self.sequence.fetch_add(1, Ordering::Release);
+    }
+
+    /// One consistent seqlock pass over every field.
+    #[inline]
+    fn load(&self) -> RawSnapshot {
+        loop {
+            let seq1 = self.sequence.load(Ordering::Acquire);
+            if seq1 % 2 == 1 {
+                std::hint::spin_loop();
+                continue;
+            }
+            let raw = RawSnapshot {
+                beat: f64::from_bits(self.beat_bits.load(Ordering::Relaxed)),
+                tempo: f64::from_bits(self.tempo_bits.load(Ordering::Relaxed)),
+                flags: self.flags.load(Ordering::Relaxed),
+                generation: self.generation.load(Ordering::Relaxed),
+                mapping: TransportMapping {
+                    start_beat: f64::from_bits(self.map_start_beat_bits.load(Ordering::Relaxed)),
+                    start_frames: f64::from_bits(
+                        self.map_start_frames_bits.load(Ordering::Relaxed),
+                    ),
+                    tempo: f64::from_bits(self.map_tempo_bits.load(Ordering::Relaxed)),
+                    nominal_rate: self.audio_clock.nominal_rate(),
+                },
+            };
+            // Keeps the data loads above from moving after the re-check.
+            fence(Ordering::Acquire);
+            if self.sequence.load(Ordering::Relaxed) != seq1 {
+                std::hint::spin_loop();
+                continue;
+            }
+            return raw;
+        }
     }
 
     /// Read the current transport state (multiple readers - lock-free).
@@ -168,37 +218,8 @@ impl TransportSnapshot {
     /// Uses a seqlock pattern: retries if a write was in progress.
     #[inline]
     pub fn read(&self) -> (f64, f64, bool) {
-        loop {
-            // Read sequence before
-            let seq1 = self.sequence.load(Ordering::Acquire);
-
-            // If odd, a write is in progress - spin
-            if seq1 % 2 == 1 {
-                std::hint::spin_loop();
-                continue;
-            }
-
-            // Read values
-            let beat_bits = self.beat_bits.load(Ordering::Relaxed);
-            let tempo_bits = self.tempo_bits.load(Ordering::Relaxed);
-            let flags = self.flags.load(Ordering::Relaxed);
-
-            // Read sequence after
-            let seq2 = self.sequence.load(Ordering::Acquire);
-
-            // If sequence changed, a write occurred - retry
-            if seq1 != seq2 {
-                std::hint::spin_loop();
-                continue;
-            }
-
-            // Values are consistent
-            let beat = f64::from_bits(beat_bits);
-            let tempo = f64::from_bits(tempo_bits);
-            let playing = (flags & FLAG_PLAYING) != 0;
-
-            return (beat, tempo, playing);
-        }
+        let raw = self.load();
+        (raw.beat, raw.tempo, raw.playing())
     }
 
     /// Read the current transport state with the control generation.
@@ -208,62 +229,21 @@ impl TransportSnapshot {
     /// discontinuity as missed pulses.
     #[inline]
     pub fn read_with_generation(&self) -> (f64, f64, bool, u64) {
-        let (beat, tempo, playing) = self.read();
-        let generation = self.generation.load(Ordering::Acquire);
-        (beat, tempo, playing, generation)
+        let raw = self.load();
+        (raw.beat, raw.tempo, raw.playing(), raw.generation)
     }
 
-    /// Read only the beat position (faster than full read).
+    /// Read only the beat position.
     #[inline]
     pub fn read_beat(&self) -> f64 {
-        loop {
-            let seq1 = self.sequence.load(Ordering::Acquire);
-            if seq1 % 2 == 1 {
-                std::hint::spin_loop();
-                continue;
-            }
-
-            let beat_bits = self.beat_bits.load(Ordering::Relaxed);
-
-            let seq2 = self.sequence.load(Ordering::Acquire);
-            if seq1 != seq2 {
-                std::hint::spin_loop();
-                continue;
-            }
-
-            return f64::from_bits(beat_bits);
-        }
+        self.load().beat
     }
 
     /// Read the transport's beat/frame mapping and playing state consistently.
     #[inline]
     pub fn read_mapping(&self) -> (TransportMapping, bool) {
-        loop {
-            let seq1 = self.sequence.load(Ordering::Acquire);
-            if seq1 % 2 == 1 {
-                std::hint::spin_loop();
-                continue;
-            }
-
-            let start_beat = self.map_start_beat_bits.load(Ordering::Relaxed);
-            let start_frames = self.map_start_frames_bits.load(Ordering::Relaxed);
-            let tempo = self.map_tempo_bits.load(Ordering::Relaxed);
-            let flags = self.flags.load(Ordering::Relaxed);
-
-            let seq2 = self.sequence.load(Ordering::Acquire);
-            if seq1 != seq2 {
-                std::hint::spin_loop();
-                continue;
-            }
-
-            let mapping = TransportMapping {
-                start_beat: f64::from_bits(start_beat),
-                start_frames: f64::from_bits(start_frames),
-                tempo: f64::from_bits(tempo),
-                nominal_rate: self.audio_clock.nominal_rate(),
-            };
-            return (mapping, (flags & FLAG_PLAYING) != 0);
-        }
+        let raw = self.load();
+        (raw.mapping, raw.playing())
     }
 
     /// Read beat, playing state, control generation and mapping from one
@@ -272,39 +252,8 @@ impl TransportSnapshot {
     /// Returns `(beat, playing, generation, mapping)`.
     #[inline]
     pub fn read_with_mapping(&self) -> (f64, bool, u64, TransportMapping) {
-        loop {
-            let seq1 = self.sequence.load(Ordering::Acquire);
-            if seq1 % 2 == 1 {
-                std::hint::spin_loop();
-                continue;
-            }
-
-            let beat = self.beat_bits.load(Ordering::Relaxed);
-            let start_beat = self.map_start_beat_bits.load(Ordering::Relaxed);
-            let start_frames = self.map_start_frames_bits.load(Ordering::Relaxed);
-            let tempo = self.map_tempo_bits.load(Ordering::Relaxed);
-            let flags = self.flags.load(Ordering::Relaxed);
-
-            let seq2 = self.sequence.load(Ordering::Acquire);
-            if seq1 != seq2 {
-                std::hint::spin_loop();
-                continue;
-            }
-
-            let mapping = TransportMapping {
-                start_beat: f64::from_bits(start_beat),
-                start_frames: f64::from_bits(start_frames),
-                tempo: f64::from_bits(tempo),
-                nominal_rate: self.audio_clock.nominal_rate(),
-            };
-            let generation = self.generation.load(Ordering::Acquire);
-            return (
-                f64::from_bits(beat),
-                (flags & FLAG_PLAYING) != 0,
-                generation,
-                mapping,
-            );
-        }
+        let raw = self.load();
+        (raw.beat, raw.playing(), raw.generation, raw.mapping)
     }
 
     /// Instant at which an absolute beat sounds under the published mapping.
@@ -421,6 +370,51 @@ mod tests {
 
         for handle in handles {
             handle.join().unwrap();
+        }
+    }
+
+    /// Generation is read inside the seqlock window: a reader never pairs
+    /// one write's playing state with a later write's generation.
+    #[test]
+    fn generation_and_playing_come_from_the_same_write() {
+        use std::sync::atomic::AtomicBool;
+        let snapshot = Arc::new(TransportSnapshot::new());
+        let done = Arc::new(AtomicBool::new(false));
+        let readers: Vec<_> = (0..4)
+            .map(|_| {
+                let snap = Arc::clone(&snapshot);
+                let done = Arc::clone(&done);
+                thread::spawn(move || {
+                    let mut checked = 0u64;
+                    while !done.load(Ordering::Relaxed) {
+                        let (beat, playing, generation, _) = snap.read_with_mapping();
+                        if beat == 0.0 && generation == 0 {
+                            continue; // before the first write
+                        }
+                        // Write i: beat i, playing = i even, generation i + 1.
+                        let i = beat as u64;
+                        assert_eq!(generation, i + 1, "beat {beat} generation {generation}");
+                        assert_eq!(playing, i % 2 == 0, "beat {beat}");
+                        let (_, _, playing2, generation2) = snap.read_with_generation();
+                        let _ = (playing2, generation2);
+                        checked += 1;
+                    }
+                    checked
+                })
+            })
+            .collect();
+        let mapping = TransportMapping {
+            start_beat: 0.0,
+            start_frames: 0.0,
+            tempo: 120.0,
+            nominal_rate: 48_000.0,
+        };
+        for i in 0..200_000u64 {
+            snapshot.update_with_mapping(i as f64, 120.0, i % 2 == 0, mapping);
+        }
+        done.store(true, Ordering::Relaxed);
+        for reader in readers {
+            assert!(reader.join().unwrap() > 0);
         }
     }
 
