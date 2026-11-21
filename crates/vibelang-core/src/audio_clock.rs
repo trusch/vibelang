@@ -115,15 +115,45 @@ impl AudioClockMapping {
     }
 
     /// Instant at frame position `frames`.
+    ///
+    /// Total (realtime callers must not panic): a non-finite `frames` maps to
+    /// the anchor instant; positions beyond the representable range saturate
+    /// (far future) or clamp to the epoch (far past).
     pub fn instant_at(&self, frames: f64) -> Instant {
         let (anchor_secs, anchor_frames, rate) = self.load();
-        let secs = anchor_secs + (frames - anchor_frames) / rate;
+        let mut secs = anchor_secs + (frames - anchor_frames) / rate;
+        if !secs.is_finite() {
+            secs = if secs.is_nan() {
+                anchor_secs
+            } else if secs > 0.0 {
+                f64::MAX
+            } else {
+                f64::MIN
+            };
+        }
         if secs >= 0.0 {
-            self.epoch + Duration::from_secs_f64(secs)
-        } else {
+            let offset = Duration::try_from_secs_f64(secs).unwrap_or(Duration::MAX);
             self.epoch
-                .checked_sub(Duration::from_secs_f64(-secs))
+                .checked_add(offset)
+                .unwrap_or_else(|| self.saturated_future(secs))
+        } else {
+            Duration::try_from_secs_f64(-secs)
+                .ok()
+                .and_then(|offset| self.epoch.checked_sub(offset))
                 .unwrap_or(self.epoch)
+        }
+    }
+
+    /// Latest representable instant at or below `epoch + secs`.
+    fn saturated_future(&self, secs: f64) -> Instant {
+        // Halve the offset until it is representable; far-future deadlines
+        // are never reached, any very late instant is equivalent.
+        let mut offset = Duration::try_from_secs_f64(secs.min(1e12)).unwrap_or(Duration::MAX);
+        loop {
+            if let Some(at) = self.epoch.checked_add(offset) {
+                return at;
+            }
+            offset /= 2;
         }
     }
 
@@ -541,6 +571,19 @@ mod tests {
         // New slope applies after the anchor.
         let later = clock.frames_at(at + Duration::from_secs(1));
         assert!((later - after - 48_000.0 * 0.99965).abs() < 1e-6);
+    }
+
+    #[test]
+    fn instant_at_is_total_for_non_finite_and_huge_frames() {
+        let epoch = Instant::now();
+        let mapping = AudioClockMapping::new(epoch, 48_000.0);
+        let anchor = mapping.instant_at(0.0);
+        assert_eq!(mapping.instant_at(f64::NAN), anchor);
+        assert!(mapping.instant_at(f64::INFINITY) > epoch + Duration::from_secs(1_000_000));
+        assert!(mapping.instant_at(f64::NEG_INFINITY) <= epoch);
+        assert!(mapping.instant_at(f64::MAX) > epoch + Duration::from_secs(1_000_000));
+        assert!(mapping.instant_at(1e30) > epoch + Duration::from_secs(1_000_000));
+        assert!(mapping.instant_at(-f64::MAX) <= epoch);
     }
 
     #[test]

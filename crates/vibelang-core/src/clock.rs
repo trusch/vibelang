@@ -315,6 +315,24 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    fn mapped_timebase_does_not_panic_on_non_finite_mapping() {
+        let clock: Arc<dyn AudioClock> = Arc::new(SystemAudioClock::default());
+        let now = Instant::now();
+        for tempo in [f64::NAN, 0.0, f64::INFINITY] {
+            let mapping = TransportMapping {
+                start_beat: 0.0,
+                start_frames: 0.0,
+                tempo,
+                nominal_rate: 48_000.0,
+            };
+            let timebase = BeatTimebase::mapped(mapping, Arc::clone(&clock), now);
+            for beat in [1.0, f64::NAN, f64::INFINITY, 1e300] {
+                assert!(timebase.beat_to_instant(beat, tempo) >= now);
+            }
+        }
+    }
+
+    #[test]
     fn test_clock_creation() {
         let clock = TransportClock::new(120.0);
         assert_eq!(clock.tempo(), 120.0);

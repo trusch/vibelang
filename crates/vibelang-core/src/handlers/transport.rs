@@ -240,6 +240,14 @@ impl<B: Backend> Transport for TransportHandler<B> {
     }
 
     async fn set_tempo(&self, bpm: f64) -> Result<()> {
+        // `clamp` passes NaN through; a NaN/inf tempo would poison the
+        // transport mapping and every deadline derived from it.
+        if !bpm.is_finite() {
+            return Err(crate::Error::InvalidParam {
+                param: "tempo".to_string(),
+                reason: format!("tempo must be finite, got {bpm}"),
+            });
+        }
         let clamped_bpm = bpm.clamp(1.0, 999.0);
         let now = Instant::now();
 
@@ -532,6 +540,16 @@ mod tests {
         handler.set_tempo(140.0).await.unwrap();
         let tempo = handler.tempo().await;
         assert_eq!(tempo, 140.0, "Tempo should be updated to 140 BPM");
+    }
+
+    #[tokio::test]
+    async fn non_finite_tempo_is_rejected() {
+        let handler = create_handler();
+        handler.set_tempo(140.0).await.unwrap();
+        for bpm in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(handler.set_tempo(bpm).await.is_err(), "{bpm}");
+        }
+        assert_eq!(handler.tempo().await, 140.0);
     }
 
     #[tokio::test]
