@@ -114,6 +114,7 @@
 //! sample-accurate timing without floating-point drift over long sessions.
 
 // Core modules
+pub mod audio_clock;
 mod backend;
 pub mod candidate;
 mod clock;
@@ -152,6 +153,7 @@ pub mod midi;
 pub(crate) mod midi_recording;
 
 // Re-exports for convenience
+pub use audio_clock::{AudioClock, SimulatedAudioClock, SystemAudioClock};
 pub use audio::{AudioConnector, AudioError, PortDirection, PortMatcher};
 pub use backend::{AddAction, Backend, BufferInfo};
 pub use candidate::{Candidate, CandidateDraft};
