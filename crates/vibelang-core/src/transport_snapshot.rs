@@ -266,6 +266,47 @@ impl TransportSnapshot {
         }
     }
 
+    /// Read beat, playing state, control generation and mapping from one
+    /// consistent snapshot (one seqlock pass).
+    ///
+    /// Returns `(beat, playing, generation, mapping)`.
+    #[inline]
+    pub fn read_with_mapping(&self) -> (f64, bool, u64, TransportMapping) {
+        loop {
+            let seq1 = self.sequence.load(Ordering::Acquire);
+            if seq1 % 2 == 1 {
+                std::hint::spin_loop();
+                continue;
+            }
+
+            let beat = self.beat_bits.load(Ordering::Relaxed);
+            let start_beat = self.map_start_beat_bits.load(Ordering::Relaxed);
+            let start_frames = self.map_start_frames_bits.load(Ordering::Relaxed);
+            let tempo = self.map_tempo_bits.load(Ordering::Relaxed);
+            let flags = self.flags.load(Ordering::Relaxed);
+
+            let seq2 = self.sequence.load(Ordering::Acquire);
+            if seq1 != seq2 {
+                std::hint::spin_loop();
+                continue;
+            }
+
+            let mapping = TransportMapping {
+                start_beat: f64::from_bits(start_beat),
+                start_frames: f64::from_bits(start_frames),
+                tempo: f64::from_bits(tempo),
+                nominal_rate: self.audio_clock.nominal_rate(),
+            };
+            let generation = self.generation.load(Ordering::Acquire);
+            return (
+                f64::from_bits(beat),
+                (flags & FLAG_PLAYING) != 0,
+                generation,
+                mapping,
+            );
+        }
+    }
+
     /// Instant at which an absolute beat sounds under the published mapping.
     ///
     /// Returns None while stopped.
