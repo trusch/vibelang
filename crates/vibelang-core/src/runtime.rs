@@ -464,8 +464,13 @@ impl<B: Backend> Runtime<B> {
         let state = Arc::new(RwLock::new(state));
         // One audio clock shared by the transport clock and the snapshot so
         // background threads compute deadlines in the transport's domain.
-        let audio_clock: Arc<dyn crate::audio_clock::AudioClock> =
-            Arc::new(crate::audio_clock::SystemAudioClock::default());
+        // The backend feeds it the measured device rate (scsynth
+        // actualSampleRate); without measurements it runs at nominal.
+        let rate_clock = Arc::new(crate::audio_clock::ScsynthRateClock::new(
+            crate::audio_clock::DEFAULT_SAMPLE_RATE,
+        ));
+        backend.bind_audio_clock(rate_clock.clone());
+        let audio_clock: Arc<dyn crate::audio_clock::AudioClock> = rate_clock;
         let transport_snapshot = Arc::new(TransportSnapshot::with_audio_clock(audio_clock.clone()));
         let mutation_ledger = MutationLedger::new(LedgerConfig::default())
             .expect("default mutation ledger configuration must initialize");

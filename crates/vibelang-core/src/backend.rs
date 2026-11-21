@@ -413,6 +413,11 @@ pub trait Backend: Send + Sync + 'static {
         64
     }
 
+    /// Bind the runtime's shared audio clock so the backend can feed it the
+    /// measured device rate. Backends without a rate measurement ignore it
+    /// and the clock stays at its nominal rate.
+    fn bind_audio_clock(&self, _clock: std::sync::Arc<crate::audio_clock::ScsynthRateClock>) {}
+
     /// Synchronize with the backend, ensuring all previous commands are processed.
     ///
     /// This is particularly important when creating synths that target groups,
@@ -604,6 +609,11 @@ pub trait Backend: 'static {
     fn block_size(&self) -> u32 {
         64
     }
+
+    /// Bind the runtime's shared audio clock so the backend can feed it the
+    /// measured device rate. Backends without a rate measurement ignore it
+    /// and the clock stays at its nominal rate.
+    fn bind_audio_clock(&self, _clock: std::sync::Arc<crate::audio_clock::ScsynthRateClock>) {}
 
     /// Synchronize with the backend, returning errors on timeout or failed processing.
     /// Success is a processing barrier and does not imply rollback support.

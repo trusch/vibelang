@@ -581,6 +581,15 @@ impl GenerationAcknowledgements {
     }
 }
 
+/// Interval of the `/status` poll feeding the bound audio clock.
+const STATUS_POLL_INTERVAL: Duration = Duration::from_secs(1);
+
+type RateClockSlot = Arc<Mutex<Option<Arc<crate::audio_clock::ScsynthRateClock>>>>;
+
+fn bound_rate_clock(slot: &RateClockSlot) -> Option<Arc<crate::audio_clock::ScsynthRateClock>> {
+    slot.lock().ok().and_then(|clock| clock.clone())
+}
+
 /// OSC response message from scsynth.
 #[derive(Debug, Clone)]
 pub enum OscResponse {
@@ -1017,6 +1026,10 @@ pub struct ScsynthBackend {
     graph_integrity: Arc<Mutex<GraphIntegrity>>,
     /// Server status (updated by listener).
     server_ready: Arc<AtomicBool>,
+    /// Runtime audio clock fed with `/status.reply` `actualSampleRate`.
+    /// While bound, the listener polls `/status` every
+    /// [`STATUS_POLL_INTERVAL`].
+    rate_clock: RateClockSlot,
     generation_acknowledgements: Arc<Mutex<GenerationAcknowledgements>>,
     // Activation/deletion must drain the active tick before changing root ownership.
     generation_schedule_gate: tokio::sync::Mutex<()>,
@@ -1074,6 +1087,7 @@ impl ScsynthBackend {
 
         let running = Arc::new(AtomicBool::new(true));
         let server_ready = Arc::new(AtomicBool::new(false));
+        let rate_clock: RateClockSlot = Arc::new(Mutex::new(None));
         let (node_end_tx, _node_end_rx) = mpsc::channel(1024);
         let pending_buffer_info = Arc::new(Mutex::new(HashMap::new()));
         let pending_sync = Arc::new(Mutex::new(HashMap::new()));
@@ -1109,11 +1123,28 @@ impl ScsynthBackend {
             node_ended: node_ended.clone(),
             graph_integrity: graph_integrity.clone(),
             server_ready: server_ready.clone(),
+            rate_clock: rate_clock.clone(),
             generation_acknowledgements: generation_acknowledgements.clone(),
             generation_schedule_gate: tokio::sync::Mutex::new(()),
         };
 
+        let status_rate_clock = rate_clock.clone();
         backend.on_wire_response(Arc::new(move |response| match response {
+            OscResponse::Status {
+                sample_rate,
+                actual_sample_rate,
+                ..
+            } => {
+                if let Some(clock) = bound_rate_clock(&status_rate_clock) {
+                    if !clock.observe(sample_rate, actual_sample_rate, Instant::now()) {
+                        tracing::debug!(
+                            "ignoring implausible scsynth rate {} (nominal {})",
+                            actual_sample_rate,
+                            sample_rate
+                        );
+                    }
+                }
+            }
             OscResponse::NodeEnd { node_id, .. } => {
                 if let Ok(mut identities) = node_identities.lock() {
                     identities.observe_end(node_id);
@@ -1177,6 +1208,7 @@ impl ScsynthBackend {
             generation_acknowledgements,
             callbacks.clone(),
             server_ready.clone(),
+            rate_clock,
         );
 
         // Enable notifications
@@ -1251,14 +1283,36 @@ impl ScsynthBackend {
         generation_acknowledgements: Arc<Mutex<GenerationAcknowledgements>>,
         callbacks: Arc<Mutex<Vec<OscCallback>>>,
         server_ready: Arc<AtomicBool>,
+        rate_clock: RateClockSlot,
     ) {
         // Clone socket for receiving (same socket, just Arc clone)
         let recv_socket = socket;
 
         thread::spawn(move || {
             let mut buf = [0u8; 8192];
+            let mut last_status_poll: Option<Instant> = None;
 
             while running.load(Ordering::Relaxed) {
+                // Poll /status for the bound audio clock's rate (reply is
+                // handled by the status callback). Runs on this thread so
+                // the runtime tick never waits on it.
+                if let Some(clock) = bound_rate_clock(&rate_clock) {
+                    let now = Instant::now();
+                    if last_status_poll
+                        .map_or(true, |last| now.duration_since(last) >= STATUS_POLL_INTERVAL)
+                    {
+                        last_status_poll = Some(now);
+                        clock.check_stale(now);
+                        if let Ok(buf) = encoder::encode(&OscPacket::Message(OscMessage {
+                            addr: "/status".to_string(),
+                            args: vec![],
+                        })) {
+                            if let Err(e) = recv_socket.send(&buf) {
+                                tracing::debug!("status poll failed: {}", e);
+                            }
+                        }
+                    }
+                }
                 // Try to receive a packet
                 match recv_socket.recv(&mut buf) {
                     Ok(size) => {
@@ -3614,6 +3668,9 @@ impl Drop for ScsynthBackend {
     fn drop(&mut self) {
         // Signal listener thread to stop
         self.running.store(false, Ordering::Relaxed);
+        if let Some(clock) = bound_rate_clock(&self.rate_clock) {
+            clock.revert_to_nominal(Instant::now());
+        }
     }
 }
 
@@ -4179,6 +4236,12 @@ impl Backend for ScsynthBackend {
 
     fn current_time(&self) -> Instant {
         Instant::now()
+    }
+
+    fn bind_audio_clock(&self, clock: Arc<crate::audio_clock::ScsynthRateClock>) {
+        if let Ok(mut slot) = self.rate_clock.lock() {
+            *slot = Some(clock);
+        }
     }
 
     async fn sync(&self) -> Result<(), Self::Error> {
@@ -6590,6 +6653,83 @@ mod tests {
             "/clearSched must precede /sync — got: {:?}",
             log
         );
+    }
+
+    /// A bound audio clock follows the polled `/status.reply`
+    /// `actualSampleRate` and reverts to nominal when the backend goes away.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn bound_rate_clock_follows_polled_actual_sample_rate() {
+        use crate::audio_clock::{AudioClock, ScsynthRateClock};
+        use std::sync::atomic::AtomicBool;
+
+        let server = UdpSocket::bind("127.0.0.1:0").expect("bind fake scsynth");
+        server
+            .set_read_timeout(Some(Duration::from_millis(50)))
+            .expect("set timeout");
+        let server_addr = server.local_addr().expect("server addr").to_string();
+        let recorded: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let status_polls = Arc::new(AtomicU64::new(0));
+
+        let recorded_clone = Arc::clone(&recorded);
+        let stop_clone = Arc::clone(&stop);
+        let polls_clone = Arc::clone(&status_polls);
+        let server_thread = thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            while !stop_clone.load(Ordering::Relaxed) {
+                let (size, peer) = match server.recv_from(&mut buf) {
+                    Ok(x) => x,
+                    Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => continue,
+                    Err(ref e) if e.kind() == io::ErrorKind::TimedOut => continue,
+                    Err(_) => break,
+                };
+                let Ok((_, packet)) = decoder::decode_udp(&buf[..size]) else {
+                    continue;
+                };
+                match packet {
+                    OscPacket::Message(msg) if msg.addr == "/status" => {
+                        polls_clone.fetch_add(1, Ordering::Relaxed);
+                        let reply = OscPacket::Message(OscMessage {
+                            addr: "/status.reply".to_string(),
+                            args: vec![
+                                OscType::Int(1),
+                                OscType::Int(0),
+                                OscType::Int(0),
+                                OscType::Int(1),
+                                OscType::Int(0),
+                                OscType::Float(0.0),
+                                OscType::Float(0.0),
+                                OscType::Double(48_000.0),
+                                OscType::Double(48_000.0 * 1.0003),
+                            ],
+                        });
+                        if let Ok(buf) = encoder::encode(&reply) {
+                            let _ = server.send_to(&buf, peer);
+                        }
+                    }
+                    packet => fake_scsynth_handle(packet, &server, peer, &recorded_clone),
+                }
+            }
+        });
+
+        let backend = ScsynthBackend::connect(&server_addr)
+            .await
+            .expect("connect should succeed against fake scsynth");
+        let clock = Arc::new(ScsynthRateClock::new(48_000.0));
+        let polls_before_bind = status_polls.load(Ordering::Relaxed);
+        Backend::bind_audio_clock(&backend, clock.clone());
+        tokio::time::sleep(Duration::from_millis(2_500)).await;
+
+        let polls = status_polls.load(Ordering::Relaxed) - polls_before_bind;
+        assert!((2..=4).contains(&polls), "~1 s poll interval, got {polls} polls");
+        let ppm = clock.applied_ppm();
+        assert!(ppm > 0.0 && ppm < 300.0, "smoothed toward +300 ppm, got {ppm}");
+        assert!(clock.rate() > clock.nominal_rate());
+
+        drop(backend);
+        assert_eq!(clock.rate(), 48_000.0, "dropped backend reverts to nominal");
+        stop.store(true, Ordering::Relaxed);
+        server_thread.join().expect("server thread join");
     }
 
     /// Fake-scsynth packet handler. Records the path (with a short summary

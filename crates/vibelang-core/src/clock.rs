@@ -444,6 +444,40 @@ mod tests {
     }
 
     #[test]
+    fn test_scsynth_rate_update_mid_run_keeps_beats_and_respaces_deadlines() {
+        use crate::audio_clock::ScsynthRateClock;
+        let epoch = Instant::now();
+        let audio = Arc::new(ScsynthRateClock::with_epoch(epoch, 48_000.0));
+        let mut clock = TransportClock::with_audio_clock(120.0, audio.clone());
+        clock.start(Beat::ZERO, epoch);
+
+        // Nominal: one beat at 120 BPM = 0.5 s.
+        let spacing = |clock: &TransportClock, beat: f64| {
+            let a = clock.beat_to_instant(Beat::from_f64(beat)).unwrap();
+            let b = clock.beat_to_instant(Beat::from_f64(beat + 1.0)).unwrap();
+            b.duration_since(a).as_secs_f64()
+        };
+        assert!((spacing(&clock, 10.0) - 0.5).abs() < 1e-9);
+
+        // scsynth reports +300 ppm once a second for two minutes, mid-run.
+        for s in 30..150u64 {
+            let at = epoch + Duration::from_secs(s);
+            let before = clock.frames_to_beat(audio.frames_at(at));
+            assert!(audio.observe(48_000.0, 48_000.0 * 1.0003, at));
+            let after = clock.frames_to_beat(audio.frames_at(at));
+            assert!((after - before).abs() < 1e-9, "beat jump at {s}s: {}", after - before);
+        }
+        // Beats sounding after the last update are spaced by the device
+        // rate: the measured ratio has converged to within 1 ppm.
+        let applied = audio.applied_ppm();
+        assert!((applied - 300.0).abs() < 1.0, "applied {applied}");
+        let late = spacing(&clock, 400.0);
+        let expected = 0.5 / (1.0 + applied * 1e-6);
+        assert!((late - expected).abs() < 1e-9, "spacing {late} vs {expected}");
+        assert!(late < 0.5 - 0.5 * 299e-6);
+    }
+
+    #[test]
     fn test_rate_update_keeps_beat_continuous() {
         let epoch = Instant::now();
         let audio = Arc::new(SimulatedAudioClock::new(epoch, 48_000.0, 300.0));
