@@ -1135,7 +1135,10 @@ impl ScsynthBackend {
                 actual_sample_rate,
                 ..
             } => {
-                if let Some(clock) = bound_rate_clock(&status_rate_clock) {
+                // Observe under the slot lock: once Drop has taken the clock
+                // out of the slot, no in-flight reply can apply a rate.
+                let slot = status_rate_clock.lock().ok();
+                if let Some(clock) = slot.as_ref().and_then(|slot| slot.as_ref()) {
                     if !clock.observe(sample_rate, actual_sample_rate, Instant::now()) {
                         tracing::debug!(
                             "ignoring implausible scsynth rate {} (nominal {})",
@@ -1433,8 +1436,10 @@ impl ScsynthBackend {
                         num_synthdefs: Self::get_int(&msg.args, 4).unwrap_or(0),
                         avg_cpu: Self::get_float(&msg.args, 5).unwrap_or(0.0),
                         peak_cpu: Self::get_float(&msg.args, 6).unwrap_or(0.0),
-                        sample_rate: Self::get_double(&msg.args, 7).unwrap_or(44100.0),
-                        actual_sample_rate: Self::get_double(&msg.args, 8).unwrap_or(44100.0),
+                        // NaN when absent/mistyped: never a made-up rate
+                        // (the audio clock rejects non-finite values).
+                        sample_rate: Self::get_double(&msg.args, 7).unwrap_or(f64::NAN),
+                        actual_sample_rate: Self::get_double(&msg.args, 8).unwrap_or(f64::NAN),
                     })
                 } else {
                     None
@@ -3668,8 +3673,12 @@ impl Drop for ScsynthBackend {
     fn drop(&mut self) {
         // Signal listener thread to stop
         self.running.store(false, Ordering::Relaxed);
-        if let Some(clock) = bound_rate_clock(&self.rate_clock) {
-            clock.revert_to_nominal(Instant::now());
+        // Unbind under the slot lock (serialized with the status callback),
+        // then revert: no later reply touches the clock.
+        if let Ok(mut slot) = self.rate_clock.lock() {
+            if let Some(clock) = slot.take() {
+                clock.revert_to_nominal(Instant::now());
+            }
         }
     }
 }
@@ -6286,6 +6295,53 @@ mod tests {
         );
     }
 
+    #[test]
+    fn status_reply_with_missing_rates_reports_nan_not_a_default() {
+        let seen: Arc<Mutex<Vec<(f64, f64)>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen_cb = Arc::clone(&seen);
+        let callback: OscCallback = Arc::new(move |response| {
+            if let OscResponse::Status {
+                sample_rate,
+                actual_sample_rate,
+                ..
+            } = response
+            {
+                seen_cb.lock().unwrap().push((sample_rate, actual_sample_rate));
+            }
+        });
+        let callbacks = Arc::new(Mutex::new(vec![callback]));
+        ScsynthBackend::handle_message(
+            OscMessage {
+                addr: "/status.reply".to_string(),
+                args: vec![
+                    OscType::Int(1),
+                    OscType::Int(0),
+                    OscType::Int(0),
+                    OscType::Int(1),
+                    OscType::Int(0),
+                    OscType::Float(0.0),
+                    OscType::Float(0.0),
+                    OscType::Int(48_000),
+                    OscType::String("bogus".to_string()),
+                ],
+            },
+            &Arc::new(Mutex::new(HashMap::new())),
+            &Arc::new(Mutex::new(HashMap::new())),
+            &Arc::new(Mutex::new(HashMap::new())),
+            &Arc::new(Mutex::new(HashMap::new())),
+            &Arc::new(Mutex::new(None)),
+            &Arc::new(Mutex::new(None)),
+            &Arc::new(Mutex::new(GenerationAcknowledgements::default())),
+            &callbacks,
+            &Arc::new(AtomicBool::new(false)),
+        );
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        assert!(seen[0].0.is_nan() && seen[0].1.is_nan(), "{:?}", seen[0]);
+        let clock = crate::audio_clock::ScsynthRateClock::new(48_000.0);
+        assert!(!clock.observe(seen[0].0, seen[0].1, Instant::now()));
+    }
+
     #[tokio::test]
     async fn done_d_recv_completes_pending_synthdef_load() {
         let pending_buffer_info = Arc::new(Mutex::new(HashMap::new()));
@@ -6723,7 +6779,7 @@ mod tests {
         let polls = status_polls.load(Ordering::Relaxed) - polls_before_bind;
         assert!((2..=4).contains(&polls), "~1 s poll interval, got {polls} polls");
         let ppm = clock.applied_ppm();
-        assert!(ppm > 0.0 && ppm < 300.0, "smoothed toward +300 ppm, got {ppm}");
+        assert!((ppm - 300.0).abs() < 1.0, "startup mean at +300 ppm, got {ppm}");
         assert!(clock.rate() > clock.nominal_rate());
 
         drop(backend);

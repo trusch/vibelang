@@ -247,19 +247,51 @@ impl AudioClock for SimulatedAudioClock {
 pub const MAX_RATE_DEVIATION_PPM: f64 = 2_000.0;
 /// Time constant of the exponential rate smoothing, in seconds.
 pub const RATE_SMOOTHING_SECS: f64 = 20.0;
-/// Without an accepted measurement for this long the clock reverts to nominal.
+/// The first this many accepted measurements are averaged (running mean)
+/// before the exponential smoothing takes over, so the estimate converges
+/// within seconds of the first reply instead of a minute.
+pub const RATE_STARTUP_SAMPLES: u32 = 8;
+/// Without an accepted measurement for this long the estimate counts as
+/// stalled. The last estimate is kept (the crystal does not change because
+/// replies stop); the stall is only logged.
 pub const RATE_STALE_SECS: f64 = 5.0;
 /// Applied-rate changes larger than this are logged (rate-limited).
 const RATE_LOG_THRESHOLD_PPM: f64 = 5.0;
 const RATE_LOG_MIN_INTERVAL_SECS: f64 = 10.0;
+/// Interval of the periodic applied-rate log line.
+const RATE_PERIODIC_LOG_SECS: f64 = 60.0;
+/// scsynth nominal rates differing by more than this are a different device
+/// configuration (restart, device change).
+const NOMINAL_CHANGE_TOLERANCE_HZ: f64 = 0.5;
 
 #[derive(Debug)]
 struct RateEstimate {
     /// Smoothed measured/nominal ratio.
     ratio: f64,
+    /// Accepted measurements since the last reset.
+    accepted: u32,
+    /// scsynth's reported nominal `sampleRate` of the current estimate.
+    server_nominal: Option<f64>,
     last_observation: Option<Instant>,
+    stall_logged: bool,
     last_logged_ppm: f64,
     last_log: Option<Instant>,
+    last_periodic_log: Option<Instant>,
+}
+
+impl RateEstimate {
+    fn nominal() -> Self {
+        Self {
+            ratio: 1.0,
+            accepted: 0,
+            server_nominal: None,
+            last_observation: None,
+            stall_logged: false,
+            last_logged_ppm: 0.0,
+            last_log: None,
+            last_periodic_log: None,
+        }
+    }
 }
 
 /// Audio clock following the device rate measured by scsynth.
@@ -272,9 +304,12 @@ struct RateEstimate {
 /// the audio device. Every update re-anchors at the observation instant, so
 /// frames (and therefore beats) stay continuous.
 ///
-/// Until the first measurement, and after measurements stop for
-/// [`RATE_STALE_SECS`], the clock runs at its nominal rate (identity like
-/// [`SystemAudioClock`]).
+/// The clock runs at its nominal rate (identity like [`SystemAudioClock`])
+/// until the first measurement. The first [`RATE_STARTUP_SAMPLES`]
+/// measurements are averaged; after that the estimate is smoothed with
+/// [`RATE_SMOOTHING_SECS`]. When measurements stop the last estimate is
+/// kept; it reverts to nominal only on [`ScsynthRateClock::revert_to_nominal`]
+/// (backend dropped) or when scsynth reports a different nominal rate.
 #[derive(Debug)]
 pub struct ScsynthRateClock {
     mapping: AudioClockMapping,
@@ -291,12 +326,7 @@ impl ScsynthRateClock {
     pub fn with_epoch(epoch: Instant, nominal_rate: f64) -> Self {
         Self {
             mapping: AudioClockMapping::new(epoch, nominal_rate),
-            estimate: parking_lot::Mutex::new(RateEstimate {
-                ratio: 1.0,
-                last_observation: None,
-                last_logged_ppm: 0.0,
-                last_log: None,
-            }),
+            estimate: parking_lot::Mutex::new(RateEstimate::nominal()),
         }
     }
 
@@ -316,7 +346,8 @@ impl ScsynthRateClock {
     /// `actualSampleRate`. Only their ratio is used, so the clock's own
     /// nominal rate need not match the server's. Returns false (and leaves
     /// the clock untouched) for non-finite, non-positive or implausible
-    /// (beyond [`MAX_RATE_DEVIATION_PPM`]) values.
+    /// (beyond [`MAX_RATE_DEVIATION_PPM`]) values. A changed
+    /// `server_nominal` restarts the estimate from nominal.
     pub fn observe(&self, server_nominal: f64, server_actual: f64, at: Instant) -> bool {
         if !(server_nominal.is_finite()
             && server_nominal > 0.0
@@ -330,35 +361,58 @@ impl ScsynthRateClock {
             return false;
         }
         let mut estimate = self.estimate.lock();
-        let dt = match estimate.last_observation {
-            Some(last) if at > last => at.duration_since(last).as_secs_f64(),
-            Some(_) => 0.0,
-            None => 1.0,
+        if let Some(previous) = estimate.server_nominal {
+            if (previous - server_nominal).abs() > NOMINAL_CHANGE_TOLERANCE_HZ {
+                tracing::info!(
+                    "audio clock: scsynth nominal rate changed {} -> {} Hz, restarting rate estimate",
+                    previous,
+                    server_nominal
+                );
+                *estimate = RateEstimate::nominal();
+            }
         }
-        .min(RATE_STALE_SECS);
-        let alpha = 1.0 - (-dt / RATE_SMOOTHING_SECS).exp();
-        estimate.ratio += alpha * (measured - estimate.ratio);
+        if estimate.accepted < RATE_STARTUP_SAMPLES {
+            // Running mean of the first samples.
+            let n = f64::from(estimate.accepted + 1);
+            estimate.ratio = if estimate.accepted == 0 {
+                measured
+            } else {
+                estimate.ratio + (measured - estimate.ratio) / n
+            };
+        } else {
+            let dt = match estimate.last_observation {
+                Some(last) if at > last => at.duration_since(last).as_secs_f64(),
+                _ => 0.0,
+            }
+            .min(RATE_STALE_SECS);
+            let alpha = 1.0 - (-dt / RATE_SMOOTHING_SECS).exp();
+            estimate.ratio += alpha * (measured - estimate.ratio);
+        }
+        estimate.accepted = estimate.accepted.saturating_add(1);
+        estimate.server_nominal = Some(server_nominal);
         estimate.last_observation = Some(at);
+        estimate.stall_logged = false;
         self.mapping
             .set_rate(self.mapping.nominal_rate() * estimate.ratio, at);
-        Self::log_if_changed(&mut estimate, at);
+        Self::log_rate(&mut estimate, at);
         true
     }
 
-    /// Revert to nominal when no measurement was accepted for
-    /// [`RATE_STALE_SECS`] before `now`. Returns true if it reverted.
+    /// True when no measurement was accepted for [`RATE_STALE_SECS`] before
+    /// `now`. The last estimate stays applied; the stall is logged once.
     pub fn check_stale(&self, now: Instant) -> bool {
-        let stale = {
-            let estimate = self.estimate.lock();
-            match estimate.last_observation {
-                Some(last) => {
-                    now > last && now.duration_since(last).as_secs_f64() > RATE_STALE_SECS
-                }
-                None => false,
-            }
+        let mut estimate = self.estimate.lock();
+        let stale = match estimate.last_observation {
+            Some(last) => now > last && now.duration_since(last).as_secs_f64() > RATE_STALE_SECS,
+            None => false,
         };
-        if stale {
-            self.revert_to_nominal(now);
+        if stale && !estimate.stall_logged {
+            estimate.stall_logged = true;
+            tracing::warn!(
+                "audio clock: no scsynth rate measurement for {:.0} s, holding {:+.1} ppm",
+                RATE_STALE_SECS,
+                (estimate.ratio - 1.0) * 1e6
+            );
         }
         stale
     }
@@ -366,29 +420,46 @@ impl ScsynthRateClock {
     /// Run at the nominal rate from `at` on (scsynth gone). Continuous.
     pub fn revert_to_nominal(&self, at: Instant) {
         let mut estimate = self.estimate.lock();
-        let was_measured = estimate.last_observation.is_some() || estimate.ratio != 1.0;
-        estimate.ratio = 1.0;
-        estimate.last_observation = None;
+        let was_measured = estimate.accepted > 0 || estimate.ratio != 1.0;
+        *estimate = RateEstimate::nominal();
         self.mapping.set_rate(self.mapping.nominal_rate(), at);
         if was_measured {
             tracing::info!("audio clock: scsynth rate unavailable, running at nominal rate");
-            estimate.last_logged_ppm = 0.0;
             estimate.last_log = Some(at);
         }
     }
 
-    fn log_if_changed(estimate: &mut RateEstimate, at: Instant) {
+    fn log_rate(estimate: &mut RateEstimate, at: Instant) {
         let ppm = (estimate.ratio - 1.0) * 1e6;
-        if (ppm - estimate.last_logged_ppm).abs() <= RATE_LOG_THRESHOLD_PPM {
+        if estimate.accepted == 1 {
+            tracing::info!(
+                "audio clock: first scsynth device rate measurement {:+.1} ppm",
+                ppm
+            );
+            estimate.last_logged_ppm = ppm;
+            estimate.last_log = Some(at);
+            estimate.last_periodic_log = Some(at);
             return;
         }
-        let due = estimate.last_log.map_or(true, |last| {
-            at <= last || at.duration_since(last).as_secs_f64() >= RATE_LOG_MIN_INTERVAL_SECS
-        });
-        if due {
+        let elapsed = |since: Option<Instant>| {
+            since.map_or(f64::INFINITY, |last| {
+                if at <= last {
+                    0.0
+                } else {
+                    at.duration_since(last).as_secs_f64()
+                }
+            })
+        };
+        if (ppm - estimate.last_logged_ppm).abs() > RATE_LOG_THRESHOLD_PPM
+            && elapsed(estimate.last_log) >= RATE_LOG_MIN_INTERVAL_SECS
+        {
             tracing::info!("audio clock: following scsynth device rate at {:+.1} ppm", ppm);
             estimate.last_logged_ppm = ppm;
             estimate.last_log = Some(at);
+            estimate.last_periodic_log = Some(at);
+        } else if elapsed(estimate.last_periodic_log) >= RATE_PERIODIC_LOG_SECS {
+            tracing::info!("audio clock: applied scsynth device rate {:+.1} ppm", ppm);
+            estimate.last_periodic_log = Some(at);
         }
     }
 }
@@ -522,19 +593,28 @@ mod tests {
     }
 
     #[test]
-    fn rate_clock_starts_nominal_and_converges_smoothly() {
+    fn rate_clock_starts_nominal_and_converges_fast() {
         let epoch = Instant::now();
         let clock = ScsynthRateClock::with_epoch(epoch, 48_000.0);
         assert_eq!(clock.rate(), 48_000.0);
+        // The first measurement is applied directly (running mean of one).
         feed(&clock, epoch, 1, 2, 300.0);
-        // One second against a 20 s time constant: ~5% of the step.
-        let first = clock.applied_ppm();
-        assert!(first > 10.0 && first < 20.0, "first={first}");
-        feed(&clock, epoch, 2, 121, 300.0);
-        // Six time constants: within 1 ppm of the measurement.
+        assert!((clock.applied_ppm() - 300.0).abs() < 1e-6, "{}", clock.applied_ppm());
+        // Startup mean of noisy samples, then smoothing: within a few ppm
+        // after ten seconds.
+        for s in 2..11u64 {
+            let ppm = if s % 2 == 0 { 310.0 } else { 290.0 };
+            clock.observe(44_100.0, 44_100.0 * (1.0 + ppm * 1e-6), epoch + Duration::from_secs(s));
+        }
+        assert!((clock.applied_ppm() - 300.0).abs() < 5.0, "{}", clock.applied_ppm());
+        feed(&clock, epoch, 11, 121, 300.0);
         assert!((clock.applied_ppm() - 300.0).abs() < 1.0, "{}", clock.applied_ppm());
         // Uses the server ratio, applied to the clock's own nominal rate.
         assert!((clock.rate() / 48_000.0 - 1.0003).abs() < 1e-6);
+        // After startup a step is smoothed (20 s time constant).
+        clock.observe(44_100.0, 44_100.0 * (1.0 + 400e-6), epoch + Duration::from_secs(122));
+        let ppm = clock.applied_ppm();
+        assert!(ppm > 302.0 && ppm < 310.0, "{ppm}");
     }
 
     #[test]
@@ -574,19 +654,40 @@ mod tests {
     }
 
     #[test]
-    fn rate_clock_reverts_to_nominal_when_measurements_stop() {
+    fn rate_clock_holds_estimate_when_measurements_stop() {
         let epoch = Instant::now();
         let clock = ScsynthRateClock::with_epoch(epoch, 48_000.0);
         feed(&clock, epoch, 1, 120, 300.0);
         assert!(!clock.check_stale(epoch + Duration::from_secs(122)));
-        assert!(clock.rate() > 48_000.0);
-        let at = epoch + Duration::from_secs(126);
+        let held = clock.rate();
+        assert!(held > 48_000.0);
+        // scsynth stalls: stale, but the crystal estimate is kept.
+        assert!(clock.check_stale(epoch + Duration::from_secs(126)));
+        assert!(clock.check_stale(epoch + Duration::from_secs(600)));
+        assert_eq!(clock.rate(), held);
+        // Replies resume: smoothing continues from the held estimate.
+        assert!(clock.observe(44_100.0, 44_100.0 * 1.0003, epoch + Duration::from_secs(601)));
+        assert!((clock.applied_ppm() - 300.0).abs() < 1.0);
+        // Explicit revert (backend dropped) is continuous.
+        let at = epoch + Duration::from_secs(602);
         let before = clock.frames_at(at);
-        assert!(clock.check_stale(at));
+        clock.revert_to_nominal(at);
         assert_eq!(clock.rate(), 48_000.0);
         assert!((clock.frames_at(at) - before).abs() < 1e-6);
-        // Never measured: nothing to revert.
+        // Never measured: never stale.
         let fresh = ScsynthRateClock::with_epoch(epoch, 48_000.0);
         assert!(!fresh.check_stale(epoch + Duration::from_secs(100)));
+    }
+
+    #[test]
+    fn rate_clock_restarts_estimate_when_server_nominal_changes() {
+        let epoch = Instant::now();
+        let clock = ScsynthRateClock::with_epoch(epoch, 48_000.0);
+        feed(&clock, epoch, 1, 60, 300.0);
+        // scsynth restarted on a 48 kHz device at -100 ppm: the estimate
+        // starts over from the new device's first sample, not smoothed from
+        // the old +300 ppm.
+        assert!(clock.observe(48_000.0, 48_000.0 * (1.0 - 100e-6), epoch + Duration::from_secs(61)));
+        assert!((clock.applied_ppm() + 100.0).abs() < 1e-6, "{}", clock.applied_ppm());
     }
 }
