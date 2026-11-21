@@ -252,6 +252,9 @@ pub struct MidiHandler<B: Backend> {
     backend: Arc<B>,
     state: Arc<RwLock<State>>,
 
+    /// Runtime's transport snapshot: beat deadlines on the audio clock.
+    transport_snapshot: std::sync::OnceLock<Arc<TransportSnapshot>>,
+
     /// Open input connections (uses std::sync::Mutex because MidiInputConnection is !Send).
     inputs: Arc<Mutex<HashMap<MidiDeviceId, MidiInputConnection<()>>>>,
 
@@ -467,6 +470,7 @@ impl<B: Backend> MidiHandler<B> {
             audio_activity_tx,
             audio_activity_rx,
             last_script_routes: Mutex::new(MidiRouteSnapshot::default()),
+            transport_snapshot: std::sync::OnceLock::new(),
 
             requested_inputs: Arc::new(Mutex::new(HashSet::new())),
             #[cfg(feature = "pipewire-midi2")]
@@ -683,6 +687,12 @@ impl<B: Backend> MidiHandler<B> {
     ///
     /// * `transport_snapshot` - Shared transport state for lock-free reading
     #[cfg(not(target_arch = "wasm32"))]
+    /// Derive beat deadlines (looper parameter changes) from the runtime's
+    /// transport mapping. First call wins.
+    pub fn set_transport_snapshot(&self, snapshot: Arc<TransportSnapshot>) {
+        let _ = self.transport_snapshot.set(snapshot);
+    }
+
     pub fn start_clock_thread(&self, transport_snapshot: Arc<TransportSnapshot>) {
         let mut clock_thread_guard = self.clock_thread.write();
 
@@ -1696,16 +1706,27 @@ impl<B: Backend> MidiHandler<B> {
                     value,
                     at_beat,
                 } => {
-                    // Beat → monotonic deadline on the runtime clock, the same
-                    // mapping the pattern scheduler uses for its time tags.
+                    // Beat → deadline on the transport mapping (audio clock
+                    // domain), the same mapping the pattern scheduler uses;
+                    // tempo formula only without a snapshot or while stopped.
                     let at = match at_beat {
                         Some(target) => {
                             let (current_beat, tempo) = {
                                 let state = self.state.read().await;
                                 (state.current_beat.to_f64(), state.tempo)
                             };
-                            let secs = (target - current_beat) * 60.0 / tempo.max(1.0);
-                            Some(Instant::now() + Duration::from_secs_f64(secs.max(0.0)))
+                            let now = Instant::now();
+                            Some(match self.transport_snapshot.get() {
+                                Some(snapshot) => {
+                                    snapshot.beat_deadline(target, current_beat, tempo, now)
+                                }
+                                None => crate::transport_snapshot::legacy_beat_deadline(
+                                    target,
+                                    current_beat,
+                                    tempo,
+                                    now,
+                                ),
+                            })
                         }
                         None => None,
                     };

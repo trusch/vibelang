@@ -17,7 +17,8 @@ use crate::state::State;
 use crate::types::{NodeId, VoiceId};
 use crossbeam_channel::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use crate::transport_snapshot::{legacy_beat_deadline, TransportSnapshot};
+use std::time::Instant;
 
 /// Capacity of the backend → looper activity queue (matches the MIDI handler).
 const ACTIVITY_QUEUE: usize = 256;
@@ -28,6 +29,8 @@ pub struct LooperHandler {
     manager: Mutex<LooperManager>,
     activity_tx: Sender<(NodeId, bool)>,
     activity_rx: Receiver<(NodeId, bool)>,
+    /// Transport mapping for beat deadlines (runtime's shared snapshot).
+    transport_snapshot: Option<Arc<TransportSnapshot>>,
 }
 
 impl LooperHandler {
@@ -38,10 +41,17 @@ impl LooperHandler {
             manager: Mutex::new(LooperManager::new()),
             activity_tx,
             activity_rx,
+            transport_snapshot: None,
         }
     }
 
     /// Sender for `looper_audio*` activity reports (backend `/tr` callback).
+    /// Derive beat deadlines from the runtime's transport mapping.
+    pub fn with_transport_snapshot(mut self, snapshot: Arc<TransportSnapshot>) -> Self {
+        self.transport_snapshot = Some(snapshot);
+        self
+    }
+
     pub fn audio_activity_sender(&self) -> Sender<(NodeId, bool)> {
         self.activity_tx.clone()
     }
@@ -134,11 +144,15 @@ impl LooperHandler {
                     value,
                     at_beat,
                 } => {
-                    // Beat → monotonic deadline, the same mapping the MIDI
-                    // handler and the pattern scheduler use.
-                    let at = at_beat.map(|target| {
-                        let secs = (target - current_beat) * 60.0 / tempo.max(1.0);
-                        Instant::now() + Duration::from_secs_f64(secs.max(0.0))
+                    // Beat → deadline on the transport mapping (audio clock
+                    // domain), the same mapping the pattern scheduler uses;
+                    // tempo formula only without a snapshot or while stopped.
+                    let now = Instant::now();
+                    let at = at_beat.map(|target| match &self.transport_snapshot {
+                        Some(snapshot) => {
+                            snapshot.beat_deadline(target, current_beat, tempo, now)
+                        }
+                        None => legacy_beat_deadline(target, current_beat, tempo, now),
                     });
                     Some(Message::Voice(VoiceMessage::SetParamAt {
                         id: voice_id,

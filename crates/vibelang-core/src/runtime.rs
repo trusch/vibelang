@@ -509,6 +509,8 @@ impl<B: Backend> Runtime<B> {
         let (midi_runtime_tx, midi_runtime_rx) = channel(1024);
         #[cfg(feature = "midi")]
         let midi = MidiHandler::new(backend.clone(), state.clone(), midi_runtime_tx);
+        #[cfg(feature = "midi")]
+        midi.set_transport_snapshot(Arc::clone(&transport_snapshot));
 
         // Create voices handler and connect MIDI outputs
         let mut voices_handler = VoicesHandler::new(backend.clone(), state.clone());
@@ -542,7 +544,7 @@ impl<B: Backend> Runtime<B> {
             async_mutation_in_flight,
             #[cfg(not(target_arch = "wasm32"))]
             barrier_sync_handoff: Arc::new(parking_lot::Mutex::new(None)),
-            transport_snapshot,
+            transport_snapshot: Arc::clone(&transport_snapshot),
             #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
             link: None,
             transport,
@@ -564,7 +566,8 @@ impl<B: Backend> Runtime<B> {
             #[cfg(feature = "midi")]
             midi,
             #[cfg(all(not(feature = "midi"), not(target_arch = "wasm32")))]
-            loopers: crate::handlers::LooperHandler::new(state.clone()),
+            loopers: crate::handlers::LooperHandler::new(state.clone())
+                .with_transport_snapshot(Arc::clone(&transport_snapshot)),
             #[cfg(all(not(feature = "midi"), not(target_arch = "wasm32")))]
             pending_looper_messages: Vec::new(),
             #[cfg(feature = "midi")]

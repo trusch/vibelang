@@ -79,6 +79,15 @@ pub struct TransportSnapshot {
     audio_clock: Arc<dyn AudioClock>,
 }
 
+/// `now + (beat - current_beat)` at `tempo` (system clock, no mapping).
+pub fn legacy_beat_deadline(beat: f64, current_beat: f64, tempo: f64, now: Instant) -> Instant {
+    let secs = (beat - current_beat) * 60.0 / tempo.max(1.0);
+    std::time::Duration::try_from_secs_f64(secs.max(0.0))
+        .ok()
+        .and_then(|offset| now.checked_add(offset))
+        .unwrap_or(now)
+}
+
 impl Default for TransportSnapshot {
     fn default() -> Self {
         Self::new()
@@ -256,6 +265,16 @@ impl TransportSnapshot {
         (raw.beat, raw.playing(), raw.generation, raw.mapping)
     }
 
+    /// Deadline for absolute `beat`: the published mapping (audio-clock
+    /// domain) clamped to `now`; while stopped, the tempo formula relative to
+    /// `current_beat` (no mapping runs then).
+    pub fn beat_deadline(&self, beat: f64, current_beat: f64, tempo: f64, now: Instant) -> Instant {
+        match self.beat_to_instant(beat) {
+            Some(at) => at.max(now),
+            None => legacy_beat_deadline(beat, current_beat, tempo, now),
+        }
+    }
+
     /// Instant at which an absolute beat sounds under the published mapping.
     ///
     /// Returns None while stopped.
@@ -416,6 +435,34 @@ mod tests {
         for reader in readers {
             assert!(reader.join().unwrap() > 0);
         }
+    }
+
+    #[test]
+    fn beat_deadline_follows_the_audio_clock_mapping() {
+        use crate::audio_clock::SimulatedAudioClock;
+        let epoch = Instant::now();
+        let clock: Arc<dyn AudioClock> =
+            Arc::new(SimulatedAudioClock::new(epoch, 48_000.0, 300.0));
+        let snapshot = TransportSnapshot::with_audio_clock(Arc::clone(&clock));
+        let mapping = TransportMapping {
+            start_beat: 0.0,
+            start_frames: 0.0,
+            tempo: 120.0,
+            nominal_rate: 48_000.0,
+        };
+        snapshot.update_with_mapping(0.0, 120.0, true, mapping);
+        // 600 s of music at +300 ppm: the device reaches beat 1200 180 ms
+        // before the system clock would.
+        let at = snapshot.beat_deadline(1_200.0, 0.0, 120.0, epoch);
+        assert_eq!(at, clock.instant_at(mapping.beat_to_frames(1_200.0)));
+        let legacy = legacy_beat_deadline(1_200.0, 0.0, 120.0, epoch);
+        let ahead = legacy.duration_since(at).as_secs_f64();
+        assert!((ahead - 600.0 * 300e-6 / 1.0003).abs() < 1e-6, "{ahead}");
+        // Past beats clamp to now; stopped falls back to the tempo formula.
+        let later = epoch + std::time::Duration::from_secs(10);
+        assert_eq!(snapshot.beat_deadline(1.0, 0.0, 120.0, later), later);
+        snapshot.update_with_mapping(0.0, 120.0, false, mapping);
+        assert_eq!(snapshot.beat_deadline(4.0, 2.0, 120.0, epoch), epoch + std::time::Duration::from_secs(1));
     }
 
     #[test]
