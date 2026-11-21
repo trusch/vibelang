@@ -1,20 +1,28 @@
-//! Transport clock for wall-clock to beat-time conversion.
+//! Transport clock for audio-frame / wall-clock to beat-time conversion.
 //!
-//! The [`TransportClock`] manages the relationship between real time (wall-clock)
-//! and musical time (beats). It handles tempo changes while preserving the current
+//! The [`TransportClock`] manages the relationship between audio frames, real
+//! time (wall-clock) and musical time (beats). It handles tempo changes while preserving the current
 //! beat position.
 
-use crate::compat::Instant;
+use crate::audio_clock::{AudioClock, SystemAudioClock};
+use crate::compat::{Arc, Instant};
 use crate::types::Beat;
 
-/// Manages wall-clock to beat-time conversion.
+/// Manages the mapping between audio frames, wall-clock instants and beats.
 ///
-/// The clock converts between real time (Instant) and musical time (Beat)
-/// based on the current tempo. It supports:
+/// Musical time runs on audio frames of an [`AudioClock`]:
 ///
-/// - Starting/stopping playback
-/// - Tempo changes that preserve beat position
-/// - Converting between time domains
+/// ```text
+/// beat(i)          = start_beat + (frames_at(i) - start_frames) / nominal * tempo / 60
+/// beat_to_instant(b) = instant_at(start_frames + (b - start_beat) * 60 / tempo * nominal)
+/// ```
+///
+/// With the default [`SystemAudioClock`] frames advance exactly with the
+/// system clock, so the behaviour equals a pure wall-clock transport. With a
+/// measured device clock the beat grid follows the audio crystal.
+///
+/// Tempo changes, seeks and audio clock rate updates keep the beat position
+/// continuous.
 ///
 /// # Example
 ///
@@ -27,34 +35,85 @@ use crate::types::Beat;
 /// // Later, get current beat
 /// let beat = clock.instant_to_beat(Instant::now());
 ///
+/// // Schedule an event on the beat grid
+/// let deadline = clock.beat_to_instant(Beat::from_f64(16.0));
+///
 /// // Change tempo (beat position preserved)
 /// clock.set_tempo(140.0, Instant::now());
 /// ```
 #[derive(Debug, Clone)]
 pub struct TransportClock {
-    /// When playback started (wall clock). None if stopped.
-    start_instant: Option<Instant>,
+    /// Audio clock providing the frame domain.
+    audio_clock: Arc<dyn AudioClock>,
 
-    /// Beat position when playback started.
+    /// Whether playback is running.
+    running: bool,
+
+    /// Audio frame position corresponding to `start_beat` while running.
+    start_frames: f64,
+
+    /// Beat position at `start_frames`.
     start_beat: Beat,
 
     /// Current tempo in BPM.
     tempo: f64,
 }
 
+/// Linear beat/frame mapping of a running transport, copyable across threads.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TransportMapping {
+    /// Beat position at `start_frames`.
+    pub start_beat: f64,
+    /// Audio frame position of `start_beat`.
+    pub start_frames: f64,
+    /// Tempo in BPM.
+    pub tempo: f64,
+    /// Nominal sample rate of the audio clock.
+    pub nominal_rate: f64,
+}
+
+impl TransportMapping {
+    /// Frames per beat at this mapping's tempo.
+    pub fn frames_per_beat(&self) -> f64 {
+        60.0 / self.tempo * self.nominal_rate
+    }
+
+    /// Audio frame position of `beat`.
+    pub fn beat_to_frames(&self, beat: f64) -> f64 {
+        self.start_frames + (beat - self.start_beat) * self.frames_per_beat()
+    }
+
+    /// Beat position at audio frame position `frames`.
+    pub fn frames_to_beat(&self, frames: f64) -> f64 {
+        self.start_beat + (frames - self.start_frames) / self.frames_per_beat()
+    }
+}
+
 impl TransportClock {
-    /// Create a new transport clock with the given tempo.
+    /// Create a new transport clock on a [`SystemAudioClock`].
     pub fn new(tempo: f64) -> Self {
+        Self::with_audio_clock(tempo, Arc::new(SystemAudioClock::default()))
+    }
+
+    /// Create a new transport clock running on `audio_clock`.
+    pub fn with_audio_clock(tempo: f64, audio_clock: Arc<dyn AudioClock>) -> Self {
         Self {
-            start_instant: None,
+            audio_clock,
+            running: false,
+            start_frames: 0.0,
             start_beat: Beat::ZERO,
             tempo,
         }
     }
 
+    /// The audio clock this transport runs on.
+    pub fn audio_clock(&self) -> &Arc<dyn AudioClock> {
+        &self.audio_clock
+    }
+
     /// Check if the clock is running.
     pub fn is_running(&self) -> bool {
-        self.start_instant.is_some()
+        self.running
     }
 
     /// Get the current tempo.
@@ -62,11 +121,23 @@ impl TransportClock {
         self.tempo
     }
 
+    /// Current beat/frame mapping (meaningful while running; when stopped
+    /// `start_beat` is the held position).
+    pub fn mapping(&self) -> TransportMapping {
+        TransportMapping {
+            start_beat: self.start_beat.to_f64(),
+            start_frames: self.start_frames,
+            tempo: self.tempo,
+            nominal_rate: self.audio_clock.nominal_rate(),
+        }
+    }
+
     /// Start playback from the given beat position.
     ///
     /// If already running, this resets the start point.
     pub fn start(&mut self, from_beat: Beat, now: Instant) {
-        self.start_instant = Some(now);
+        self.running = true;
+        self.start_frames = self.audio_clock.frames_at(now);
         self.start_beat = from_beat;
     }
 
@@ -75,58 +146,59 @@ impl TransportClock {
     /// Returns the beat position at the moment of stopping.
     pub fn stop(&mut self, now: Instant) -> Beat {
         let beat = self.instant_to_beat(now);
-        self.start_instant = None;
+        self.running = false;
         self.start_beat = beat;
         beat
     }
 
     /// Update tempo while preserving the current beat position.
     ///
-    /// This recalculates the start instant so that the current beat
-    /// remains the same despite the tempo change.
+    /// The mapping is re-anchored at the frame position of the current
+    /// (fixed-point) beat under the old tempo, so the beat function stays
+    /// continuous.
     pub fn set_tempo(&mut self, bpm: f64, now: Instant) {
-        if self.is_running() {
-            // Calculate current beat position
+        if self.running {
             let current_beat = self.instant_to_beat(now);
-            // Update start point to preserve position
-            self.start_instant = Some(now);
+            self.start_frames = self.beat_to_frames(current_beat);
             self.start_beat = current_beat;
         }
         self.tempo = bpm;
+    }
+
+    /// Audio frame position of a beat under the current mapping.
+    pub fn beat_to_frames(&self, beat: Beat) -> f64 {
+        self.mapping().beat_to_frames(beat.to_f64())
+    }
+
+    /// Beat position (as `f64`, not quantized) at an audio frame position.
+    ///
+    /// If the clock is stopped, returns the held beat position.
+    pub fn frames_to_beat(&self, frames: f64) -> f64 {
+        if self.running {
+            self.mapping().frames_to_beat(frames)
+        } else {
+            self.start_beat.to_f64()
+        }
     }
 
     /// Convert a wall-clock instant to beat position.
     ///
     /// If the clock is stopped, returns the last known beat position.
     pub fn instant_to_beat(&self, instant: Instant) -> Beat {
-        match self.start_instant {
-            Some(start) => {
-                let elapsed_secs = instant.duration_since(start).as_secs_f64();
-                let elapsed_beats = elapsed_secs * self.tempo / 60.0;
-                self.start_beat + Beat::from_f64(elapsed_beats)
-            }
-            None => self.start_beat,
+        if self.running {
+            Beat::from_f64(self.frames_to_beat(self.audio_clock.frames_at(instant)))
+        } else {
+            self.start_beat
         }
     }
 
-    /// Convert a beat position to wall-clock instant.
+    /// Convert a beat position to the wall-clock instant at which it sounds.
     ///
-    /// Returns None if the clock is stopped.
-    ///
-    /// Useful for scheduling events at specific beat positions.
-    #[allow(dead_code)] // Public API for future use
+    /// Returns None if the clock is stopped. This is the core scheduling API:
+    /// deadlines computed from absolute beats follow the audio clock.
     pub fn beat_to_instant(&self, beat: Beat) -> Option<Instant> {
-        self.start_instant.map(|start| {
-            let beats_from_start = (beat - self.start_beat).to_f64();
-            let secs_from_start = beats_from_start * 60.0 / self.tempo;
-
-            if secs_from_start >= 0.0 {
-                start + std::time::Duration::from_secs_f64(secs_from_start)
-            } else {
-                // Beat is before start, subtract duration
-                start - std::time::Duration::from_secs_f64(-secs_from_start)
-            }
-        })
+        self.running
+            .then(|| self.audio_clock.instant_at(self.beat_to_frames(beat)))
     }
 
     /// Get the current beat position.
@@ -142,8 +214,8 @@ impl TransportClock {
     /// If running, adjusts the start point to make the current time
     /// correspond to the given beat.
     pub fn seek(&mut self, beat: Beat, now: Instant) {
-        if self.is_running() {
-            self.start_instant = Some(now);
+        if self.running {
+            self.start_frames = self.audio_clock.frames_at(now);
         }
         self.start_beat = beat;
     }
@@ -235,5 +307,101 @@ mod tests {
 
         let beat = clock.instant_to_beat(now);
         assert!((beat.to_f64() - 16.0).abs() < 0.001);
+    }
+
+    use crate::audio_clock::SimulatedAudioClock;
+
+    fn assert_spacing_exact(ppm: f64) {
+        let epoch = Instant::now();
+        let audio = Arc::new(SimulatedAudioClock::new(epoch, 48_000.0, ppm));
+        let tempo = 130.0;
+        let mut clock = TransportClock::with_audio_clock(tempo, audio.clone());
+        clock.start(Beat::ZERO, epoch);
+
+        let expected_frames = 60.0 / tempo * 48_000.0;
+        let expected_secs = expected_frames / (48_000.0 * (1.0 + ppm * 1e-6));
+        // 10 simulated minutes at 130 BPM.
+        let beats = (10.0 * tempo) as i64;
+        let mut prev_frames = clock.beat_to_frames(Beat::ZERO);
+        let mut prev_instant = clock.beat_to_instant(Beat::ZERO).unwrap();
+        for k in 1..=beats {
+            let beat = Beat::from_f64(k as f64);
+            let frames = clock.beat_to_frames(beat);
+            assert!(
+                (frames - prev_frames - expected_frames).abs() < 1e-6,
+                "ppm={ppm} beat {k}: spacing {}",
+                frames - prev_frames
+            );
+            // The deadline instant follows the device crystal.
+            let instant = clock.beat_to_instant(beat).unwrap();
+            let secs = instant.duration_since(prev_instant).as_secs_f64();
+            assert!((secs - expected_secs).abs() < 2e-9, "ppm={ppm} beat {k}");
+            // Round-trip instant -> frames -> beat lands on the beat.
+            let back = clock.frames_to_beat(audio.frames_at(instant));
+            assert!((back - k as f64).abs() < 1e-8, "ppm={ppm} beat {k}");
+            prev_frames = frames;
+            prev_instant = instant;
+        }
+        // Wall time for 10 minutes of beats is off by exactly the ppm.
+        let total = clock
+            .beat_to_instant(Beat::from_f64(beats as f64))
+            .unwrap()
+            .duration_since(epoch)
+            .as_secs_f64();
+        assert!((total - 600.0 / (1.0 + ppm * 1e-6)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_ppm_plus_300_beat_spacing_exact_in_frames() {
+        assert_spacing_exact(300.0);
+    }
+
+    #[test]
+    fn test_ppm_minus_350_beat_spacing_exact_in_frames() {
+        assert_spacing_exact(-350.0);
+    }
+
+    #[test]
+    fn test_rate_update_keeps_beat_continuous() {
+        let epoch = Instant::now();
+        let audio = Arc::new(SimulatedAudioClock::new(epoch, 48_000.0, 300.0));
+        let mut clock = TransportClock::with_audio_clock(120.0, audio.clone());
+        clock.start(Beat::ZERO, epoch);
+
+        let at = epoch + Duration::from_secs(60);
+        let before = clock.frames_to_beat(audio.frames_at(at));
+        audio.set_ppm(-350.0, at);
+        let after = clock.frames_to_beat(audio.frames_at(at));
+        assert!((after - before).abs() < 1e-9);
+
+        // Frame spacing of beats stays exact after the rate change.
+        let b = clock.instant_to_beat(at);
+        let spacing = clock.beat_to_frames(b + Beat::ONE) - clock.beat_to_frames(b);
+        assert!((spacing - 24_000.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_tempo_change_keeps_beat_continuous_on_frames() {
+        let epoch = Instant::now();
+        let audio = Arc::new(SimulatedAudioClock::new(epoch, 48_000.0, -350.0));
+        let mut clock = TransportClock::with_audio_clock(120.0, audio.clone());
+        clock.start(Beat::ZERO, epoch);
+
+        let at = epoch + Duration::from_millis(12_345);
+        let beat = clock.instant_to_beat(at);
+        let frames_before = clock.beat_to_frames(beat);
+        clock.set_tempo(97.0, at);
+        // The current beat keeps its frame position; only the slope changes.
+        assert!((clock.beat_to_frames(beat) - frames_before).abs() < 1e-9);
+        let spacing = clock.beat_to_frames(beat + Beat::ONE) - clock.beat_to_frames(beat);
+        assert!((spacing - 60.0 / 97.0 * 48_000.0).abs() < 1e-6);
+        let now_beat = clock.instant_to_beat(at);
+        assert!((now_beat.to_f64() - beat.to_f64()).abs() < 1e-4);
+    }
+
+    #[test]
+    fn test_beat_to_instant_none_when_stopped() {
+        let clock = TransportClock::new(120.0);
+        assert!(clock.beat_to_instant(Beat::ONE).is_none());
     }
 }
