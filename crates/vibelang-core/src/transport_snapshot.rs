@@ -11,6 +11,9 @@
 //! - Sequence counter for detecting torn reads
 //! - Separate flags for playing state and seek events
 //! - Generation counter for transport discontinuities and tempo changes
+//! - The transport's beat/frame mapping plus the shared [`AudioClock`], so
+//!   readers compute deadlines from absolute beats ([`TransportSnapshot::beat_to_instant`])
+//!   in the same clock domain as the transport
 //!
 //! ## Usage
 //!
@@ -24,6 +27,9 @@
 //! let (beat, tempo, playing) = snapshot.read();
 //! ```
 
+use crate::audio_clock::{AudioClock, SystemAudioClock};
+use crate::clock::TransportMapping;
+use crate::compat::{Arc, Instant};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 /// Flag bits for the flags field.
@@ -47,6 +53,14 @@ pub struct TransportSnapshot {
     sequence: AtomicU64,
     /// Increments when clock output must reset phase instead of catching up.
     generation: AtomicU64,
+    /// Mapping start beat as f64 bits.
+    map_start_beat_bits: AtomicU64,
+    /// Mapping start frames as f64 bits.
+    map_start_frames_bits: AtomicU64,
+    /// Mapping tempo as f64 bits.
+    map_tempo_bits: AtomicU64,
+    /// Audio clock shared with the transport clock.
+    audio_clock: Arc<dyn AudioClock>,
 }
 
 impl Default for TransportSnapshot {
@@ -58,15 +72,31 @@ impl Default for TransportSnapshot {
 impl TransportSnapshot {
     /// Create a new transport snapshot with default values.
     ///
-    /// Initial state: beat=0.0, tempo=120.0, stopped.
+    /// Initial state: beat=0.0, tempo=120.0, stopped, on a [`SystemAudioClock`].
     pub fn new() -> Self {
+        Self::with_audio_clock(Arc::new(SystemAudioClock::default()))
+    }
+
+    /// Create a snapshot whose mapping is expressed in frames of `audio_clock`.
+    ///
+    /// Must be the same audio clock the transport clock runs on.
+    pub fn with_audio_clock(audio_clock: Arc<dyn AudioClock>) -> Self {
         Self {
             beat_bits: AtomicU64::new(0.0_f64.to_bits()),
             tempo_bits: AtomicU64::new(120.0_f64.to_bits()),
             flags: AtomicU32::new(0),
             sequence: AtomicU64::new(0),
             generation: AtomicU64::new(0),
+            map_start_beat_bits: AtomicU64::new(0.0_f64.to_bits()),
+            map_start_frames_bits: AtomicU64::new(0.0_f64.to_bits()),
+            map_tempo_bits: AtomicU64::new(120.0_f64.to_bits()),
+            audio_clock,
         }
+    }
+
+    /// The audio clock the mapping refers to.
+    pub fn audio_clock(&self) -> &Arc<dyn AudioClock> {
+        &self.audio_clock
     }
 
     /// Update the transport state (single writer - main loop only).
@@ -75,6 +105,24 @@ impl TransportSnapshot {
     /// Multiple concurrent writers will corrupt the state.
     #[inline]
     pub fn update(&self, beat: f64, tempo: f64, playing: bool) {
+        self.write(beat, tempo, playing, None);
+    }
+
+    /// Update the transport state together with the transport clock's
+    /// beat/frame mapping (single writer - main loop only).
+    #[inline]
+    pub fn update_with_mapping(
+        &self,
+        beat: f64,
+        tempo: f64,
+        playing: bool,
+        mapping: TransportMapping,
+    ) {
+        self.write(beat, tempo, playing, Some(mapping));
+    }
+
+    #[inline]
+    fn write(&self, beat: f64, tempo: f64, playing: bool, mapping: Option<TransportMapping>) {
         // Increment sequence to odd (write in progress)
         let seq = self.sequence.fetch_add(1, Ordering::Release);
         debug_assert!(seq.is_multiple_of(2), "Concurrent writers detected");
@@ -87,6 +135,14 @@ impl TransportSnapshot {
         // Write the values
         self.beat_bits.store(beat.to_bits(), Ordering::Relaxed);
         self.tempo_bits.store(new_tempo_bits, Ordering::Relaxed);
+        if let Some(mapping) = mapping {
+            self.map_start_beat_bits
+                .store(mapping.start_beat.to_bits(), Ordering::Relaxed);
+            self.map_start_frames_bits
+                .store(mapping.start_frames.to_bits(), Ordering::Relaxed);
+            self.map_tempo_bits
+                .store(mapping.tempo.to_bits(), Ordering::Relaxed);
+        }
 
         // Update playing flag (preserve seek flag)
         let current_flags = self.flags.load(Ordering::Relaxed);
@@ -176,6 +232,59 @@ impl TransportSnapshot {
             }
 
             return f64::from_bits(beat_bits);
+        }
+    }
+
+    /// Read the transport's beat/frame mapping and playing state consistently.
+    #[inline]
+    pub fn read_mapping(&self) -> (TransportMapping, bool) {
+        loop {
+            let seq1 = self.sequence.load(Ordering::Acquire);
+            if seq1 % 2 == 1 {
+                std::hint::spin_loop();
+                continue;
+            }
+
+            let start_beat = self.map_start_beat_bits.load(Ordering::Relaxed);
+            let start_frames = self.map_start_frames_bits.load(Ordering::Relaxed);
+            let tempo = self.map_tempo_bits.load(Ordering::Relaxed);
+            let flags = self.flags.load(Ordering::Relaxed);
+
+            let seq2 = self.sequence.load(Ordering::Acquire);
+            if seq1 != seq2 {
+                std::hint::spin_loop();
+                continue;
+            }
+
+            let mapping = TransportMapping {
+                start_beat: f64::from_bits(start_beat),
+                start_frames: f64::from_bits(start_frames),
+                tempo: f64::from_bits(tempo),
+                nominal_rate: self.audio_clock.nominal_rate(),
+            };
+            return (mapping, (flags & FLAG_PLAYING) != 0);
+        }
+    }
+
+    /// Instant at which an absolute beat sounds under the published mapping.
+    ///
+    /// Returns None while stopped.
+    #[inline]
+    pub fn beat_to_instant(&self, beat: f64) -> Option<Instant> {
+        let (mapping, playing) = self.read_mapping();
+        playing.then(|| self.audio_clock.instant_at(mapping.beat_to_frames(beat)))
+    }
+
+    /// Beat position at `instant` under the published mapping (not quantized).
+    ///
+    /// While stopped, returns the held beat position.
+    #[inline]
+    pub fn instant_to_beat(&self, instant: Instant) -> f64 {
+        let (mapping, playing) = self.read_mapping();
+        if playing {
+            mapping.frames_to_beat(self.audio_clock.frames_at(instant))
+        } else {
+            mapping.start_beat
         }
     }
 
@@ -291,5 +400,45 @@ mod tests {
 
         snapshot.update(1.0, 120.0, false);
         assert!(!snapshot.is_playing());
+    }
+
+    #[test]
+    fn test_mapping_drives_beat_to_instant() {
+        use crate::audio_clock::SimulatedAudioClock;
+        use crate::clock::TransportClock;
+        use crate::types::Beat;
+
+        let epoch = Instant::now();
+        let audio: Arc<dyn AudioClock> =
+            Arc::new(SimulatedAudioClock::new(epoch, 48_000.0, 300.0));
+        let snapshot = TransportSnapshot::with_audio_clock(audio.clone());
+        let mut clock = TransportClock::with_audio_clock(130.0, audio.clone());
+
+        // Stopped: no deadlines.
+        assert!(snapshot.beat_to_instant(1.0).is_none());
+
+        clock.start(Beat::from_f64(4.0), epoch);
+        snapshot.update_with_mapping(4.0, 130.0, true, clock.mapping());
+
+        for beat in [4.0, 5.0, 16.25, 1300.0] {
+            let expected = clock.beat_to_instant(Beat::from_f64(beat)).unwrap();
+            assert_eq!(snapshot.beat_to_instant(beat), Some(expected));
+            let back = snapshot.instant_to_beat(expected);
+            assert!((back - beat).abs() < 1e-8);
+        }
+
+        // Plain update keeps the published mapping.
+        snapshot.update(5.0, 130.0, true);
+        assert_eq!(snapshot.read_mapping().0, clock.mapping());
+
+        // Tempo change republishes a continuous mapping.
+        let at = epoch + std::time::Duration::from_secs(3);
+        let beat_at = clock.instant_to_beat(at);
+        clock.set_tempo(90.0, at);
+        snapshot.update_with_mapping(beat_at.to_f64(), 90.0, true, clock.mapping());
+        let (mapping, playing) = snapshot.read_mapping();
+        assert!(playing);
+        assert_eq!(mapping.tempo, 90.0);
+        assert!((snapshot.instant_to_beat(at) - beat_at.to_f64()).abs() < 1e-4);
     }
 }

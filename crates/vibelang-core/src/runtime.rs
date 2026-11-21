@@ -462,7 +462,11 @@ impl<B: Backend> Runtime<B> {
         let (tx, rx) = channel(capacity);
         let backend = Arc::new(backend);
         let state = Arc::new(RwLock::new(state));
-        let transport_snapshot = Arc::new(TransportSnapshot::new());
+        // One audio clock shared by the transport clock and the snapshot so
+        // background threads compute deadlines in the transport's domain.
+        let audio_clock: Arc<dyn crate::audio_clock::AudioClock> =
+            Arc::new(crate::audio_clock::SystemAudioClock::default());
+        let transport_snapshot = Arc::new(TransportSnapshot::with_audio_clock(audio_clock.clone()));
         let mutation_ledger = MutationLedger::new(LedgerConfig::default())
             .expect("default mutation ledger configuration must initialize");
         let resource_manager = ResourceManager::new();
@@ -510,7 +514,8 @@ impl<B: Backend> Runtime<B> {
         let voices = Arc::new(voices_handler);
 
         let routes = Arc::new(RoutesHandler::new(backend.clone(), state.clone()));
-        let transport = TransportHandler::new(backend.clone(), state.clone());
+        let transport =
+            TransportHandler::with_audio_clock(backend.clone(), state.clone(), audio_clock);
         #[cfg(not(target_arch = "wasm32"))]
         let source_schedule_clock = transport.generation_schedule_clock();
         #[cfg(not(target_arch = "wasm32"))]
@@ -822,11 +827,16 @@ impl<B: Backend> Runtime<B> {
         self.transport.tick(now).await;
 
         // Get current beat for scheduling and update transport snapshot
+        let mapping = self.transport.mapping().await;
         let current_beat = {
             let state = self.state.read().await;
             // Update transport snapshot for background threads (MIDI clock, modulators)
-            self.transport_snapshot
-                .update(state.current_beat.to_f64(), state.tempo, state.playing);
+            self.transport_snapshot.update_with_mapping(
+                state.current_beat.to_f64(),
+                state.tempo,
+                state.playing,
+                mapping,
+            );
             state.current_beat
         };
 

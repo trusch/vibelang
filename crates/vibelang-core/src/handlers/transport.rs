@@ -49,10 +49,26 @@ pub struct TransportHandler<B: Backend> {
 impl<B: Backend> TransportHandler<B> {
     /// Create a new transport handler.
     pub fn new(backend: Arc<B>, state: Arc<RwLock<State>>) -> Self {
+        Self::with_audio_clock(
+            backend,
+            state,
+            Arc::new(crate::audio_clock::SystemAudioClock::default()),
+        )
+    }
+
+    /// Create a transport handler whose clock runs on `audio_clock`.
+    pub fn with_audio_clock(
+        backend: Arc<B>,
+        state: Arc<RwLock<State>>,
+        audio_clock: Arc<dyn crate::audio_clock::AudioClock>,
+    ) -> Self {
         Self {
             backend,
             state,
-            clock: Arc::new(RwLock::new(TransportClock::default())),
+            clock: Arc::new(RwLock::new(TransportClock::with_audio_clock(
+                120.0,
+                audio_clock,
+            ))),
             #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
             link: None,
             #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
@@ -62,6 +78,11 @@ impl<B: Backend> TransportHandler<B> {
                 tempo: 0.0,
             }),
         }
+    }
+
+    /// Current beat/frame mapping of the transport clock.
+    pub async fn mapping(&self) -> crate::clock::TransportMapping {
+        self.clock.read().await.mapping()
     }
 
     /// Update the current beat from the transport clock.
