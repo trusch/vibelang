@@ -311,9 +311,11 @@ impl ClockScheduler {
         }
     }
 
-    /// Continue from the first grid tick strictly after the beat at `now`.
+    /// Continue from the first grid tick not later than the late tolerance
+    /// before `now`: a Start (or seek) landing on a grid point emits that
+    /// point's tick right away instead of sitting 1/24 beat behind.
     fn rephase(&mut self, now: Instant, mapping: TransportMapping, clock: &dyn AudioClock) {
-        let next = next_tick_after(&mapping, clock, now);
+        let next = first_tick_since(&mapping, clock, now.checked_sub(self.late_tolerance).unwrap_or(now));
         self.next_tick = Some(next);
         self.next_deadline = Some(tick_deadline(&mapping, clock, next));
         self.mapping = Some(mapping);
@@ -354,6 +356,12 @@ fn mapping_continuous(previous: &TransportMapping, next: &TransportMapping) -> b
 
 fn tick_deadline(mapping: &TransportMapping, clock: &dyn AudioClock, tick: i64) -> Instant {
     clock.instant_at(mapping.beat_to_frames(tick as f64 / PPQN))
+}
+
+/// First grid tick whose beat is at or after the beat at `since`.
+fn first_tick_since(mapping: &TransportMapping, clock: &dyn AudioClock, since: Instant) -> i64 {
+    let beat = mapping.frames_to_beat(clock.frames_at(since));
+    (beat * PPQN).ceil() as i64
 }
 
 fn next_tick_after(mapping: &TransportMapping, clock: &dyn AudioClock, now: Instant) -> i64 {
@@ -716,6 +724,13 @@ mod tests {
                 ..SchedulerAction::default()
             }
         );
+        // Start on beat 0: tick 0 is due now (the device counts from the
+        // first pulse after Start, so tick 1 would sit 1/24 beat behind).
+        assert_eq!(scheduler.next_tick, Some(0));
+        assert_eq!(scheduler.next_deadline, Some(clock.instant_at(0.0)));
+        let action = scheduler.poll(start + Duration::from_micros(300), mapping, &clock, true, 1);
+        assert!(action.clock);
+        assert_eq!(action.tick_deadline, Some(clock.instant_at(0.0)));
         assert_eq!(scheduler.next_tick, Some(1));
         assert_eq!(
             scheduler.next_deadline,
@@ -725,6 +740,38 @@ mod tests {
         let action = scheduler.poll(start + Duration::from_secs(1), mapping, &clock, false, 2);
         assert!(action.stop && !action.start && !action.clock);
         assert_eq!(scheduler.next_deadline, None);
+    }
+
+    #[test]
+    fn start_rephase_emits_due_grid_tick_within_late_tolerance() {
+        let (start, clock) = sim(0.0);
+        let mapping = mapping_at(120.0);
+        // Clock thread sees Start 1 ms after beat 0: tick 0 still emitted.
+        let mut scheduler = ClockScheduler::new(Duration::from_micros(LATE_TOLERANCE_US));
+        let now = start + Duration::from_millis(1);
+        assert!(scheduler.poll(now, mapping, &clock, true, 1).start);
+        assert_eq!(scheduler.next_tick, Some(0));
+        let action = scheduler.poll(now, mapping, &clock, true, 1);
+        assert!(action.clock && action.dropped_ticks == 0);
+        // 3 ms after beat 0 (beyond the 2 ms tolerance): next grid point.
+        let mut scheduler = ClockScheduler::new(Duration::from_micros(LATE_TOLERANCE_US));
+        let now = start + Duration::from_millis(3);
+        assert!(scheduler.poll(now, mapping, &clock, true, 1).start);
+        assert_eq!(scheduler.next_tick, Some(1));
+        // A seek landing exactly on a grid point emits that point's tick.
+        let mut scheduler = ClockScheduler::new(Duration::from_micros(LATE_TOLERANCE_US));
+        assert!(scheduler.poll(start, mapping, &clock, true, 1).start);
+        let at = start + Duration::from_millis(500);
+        let seeked = TransportMapping {
+            start_beat: 8.0,
+            start_frames: clock.frames_at(at),
+            tempo: 120.0,
+            nominal_rate: RATE,
+        };
+        scheduler.poll(at, mapping, &clock, true, 2);
+        scheduler.poll(at, seeked, &clock, true, 2);
+        assert_eq!(scheduler.next_tick, Some(8 * 24));
+        assert_eq!(scheduler.next_deadline, Some(tick_deadline(&seeked, &clock, 8 * 24)));
     }
 
     /// Drive the scheduler with injected wake times (deadline + small
@@ -765,7 +812,7 @@ mod tests {
 
             let frames_per_tick = RATE * 60.0 / (130.0 * PPQN);
             for (i, at) in deadlines.iter().enumerate() {
-                let k = (i + 1) as f64;
+                let k = i as f64;
                 let frames = clock.frames_at(*at);
                 assert!(
                     (frames - k * frames_per_tick).abs() <= 1.0,
@@ -775,7 +822,7 @@ mod tests {
             }
             // Host time differs from nominal by the crystal offset.
             let host = deadlines.last().unwrap().duration_since(start).as_secs_f64();
-            let nominal = ticks as f64 * frames_per_tick / RATE;
+            let nominal = (ticks - 1) as f64 * frames_per_tick / RATE;
             let measured_ppm = (nominal / host - 1.0) * 1e6;
             assert!((measured_ppm - ppm).abs() < 1.0, "{measured_ppm}");
         }
@@ -795,7 +842,7 @@ mod tests {
         let mut deadlines = Vec::new();
         run_ticks(&mut scheduler, clock.as_ref(), transport.mapping(), 1, 1000, &mut deadlines);
 
-        // Tempo change between tick 1000 and 1001.
+        // Tempo change between tick 999 and 1000.
         let change_at = *deadlines.last().unwrap() + Duration::from_millis(7);
         let before = transport.mapping();
         transport.set_tempo(140.0, change_at);
@@ -806,7 +853,7 @@ mod tests {
         // Every emitted tick k sits on beat k/24 (no index skipped or
         // repeated, no re-phase at the change).
         for (i, at) in deadlines.iter().enumerate() {
-            let k = (i + 1) as f64;
+            let k = i as f64;
             let mapping = if i < 1000 { before } else { after };
             let beat = mapping.frames_to_beat(clock.frames_at(*at));
             assert!((beat - k / PPQN).abs() < 1e-6, "tick {k}: beat {beat}");
