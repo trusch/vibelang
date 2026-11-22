@@ -120,6 +120,7 @@ pub mod candidate;
 mod clock;
 pub mod compat;
 mod error;
+pub mod midi_latency;
 pub mod mutation;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native_generation;
@@ -153,11 +154,12 @@ pub mod midi;
 pub(crate) mod midi_recording;
 
 // Re-exports for convenience
-pub use audio_clock::{AudioClock, ScsynthRateClock, SimulatedAudioClock, SystemAudioClock};
 pub use audio::{AudioConnector, AudioError, PortDirection, PortMatcher};
+pub use audio_clock::{AudioClock, ScsynthRateClock, SimulatedAudioClock, SystemAudioClock};
 pub use backend::{AddAction, Backend, BufferInfo};
 pub use candidate::{Candidate, CandidateDraft};
 pub use error::{Error, Result, SynthDefRejection};
+pub use midi_latency::{MidiLatencyCompensation, MidiLatencySetting};
 pub use mutation::{MutationContext, MutationLedger};
 #[cfg(not(target_arch = "wasm32"))]
 pub use native_generation::{NativeGenerationCoordinator, NativeGenerationPlanner};
@@ -178,9 +180,9 @@ pub use state::{
     SfzRegionState, State, VoiceRetirement, VoiceRole, VoiceState, MAX_HARDWARE_OUTPUT_BUS,
 };
 
+pub use clock::{BeatTimebase, TransportMapping};
 #[cfg(all(feature = "link", not(target_arch = "wasm32")))]
 pub use link::{LinkSnapshot, LinkSync};
-pub use clock::{BeatTimebase, TransportMapping};
 pub use transport_snapshot::TransportSnapshot;
 
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]

@@ -5,6 +5,7 @@
 
 use crate::compat::{Duration, Instant};
 use crate::midi::{QueuedMidiEvent, ScheduledMidiEvent};
+use crate::midi_latency::MidiLatencyCompensation;
 use crate::traits::MidiOutputCapability;
 use crate::types::ids::MidiDeviceId;
 use crate::Error;
@@ -159,7 +160,15 @@ impl MidiOutputManager {
         let handle = thread::Builder::new()
             .name(format!("midi-out-{}", device_id))
             .spawn(move || {
-                run_output_thread(conn, rx, clock_rx, running_clone, device_id, capability);
+                run_output_thread(
+                    conn,
+                    rx,
+                    clock_rx,
+                    running_clone,
+                    device_id,
+                    capability,
+                    MidiLatencyCompensation::global(),
+                );
             })
             .map_err(|e| Error::MidiError(format!("Failed to spawn output thread: {}", e)))?;
 
@@ -237,6 +246,7 @@ impl MidiOutputManager {
                     thread_running,
                     id.raw(),
                     capability,
+                    MidiLatencyCompensation::global(),
                 )
             })
             .map_err(|error| {
@@ -347,6 +357,7 @@ fn run_output_thread<P: MidiOutputPort>(
     running: Arc<AtomicBool>,
     device_id: u32,
     capability: MidiOutputCapability,
+    latency: &MidiLatencyCompensation,
 ) {
     let cap_str = match capability {
         MidiOutputCapability::Midi2Native => "MIDI 2.0 Native",
@@ -382,8 +393,12 @@ fn run_output_thread<P: MidiOutputPort>(
         }
 
         // 3. Send all normal events that are due, checking clock between sends.
-        let now = Instant::now();
-        while let Some((event, dropped_clocks)) = pop_due_event(&mut scheduled, now) {
+        //    Deadlines are delayed by the audio output latency compensation
+        //    here (at pop time, uniformly for the whole heap), so a change of
+        //    the compensation never reorders queued events.
+        let compensation = latency.compensation();
+        let horizon = due_horizon(Instant::now(), compensation);
+        while let Some((event, dropped_clocks)) = pop_due_event(&mut scheduled, horizon) {
             if dropped_clocks > 0 {
                 tracing::warn!(
                     "[MIDI_OUT_{}] Dropped {} coalesced late clock event(s) from normal queue",
@@ -412,7 +427,10 @@ fn run_output_thread<P: MidiOutputPort>(
         //    (waking select! immediately) and schedules an earlier deadline
         //    is picked up on the very next pass — nothing is cached across
         //    the wait.
-        let wait = next_wait(scheduled.peek().map(|e| e.timestamp), Instant::now());
+        let wait = next_wait(
+            scheduled.peek().map(|e| e.timestamp + compensation),
+            Instant::now(),
+        );
 
         if wait <= MIDI_THREAD_SPIN_WINDOW {
             // Near-deadline (or already due): switch to fine-grained polling
@@ -534,6 +552,12 @@ fn next_wait(next_deadline: Option<Instant>, now: Instant) -> Duration {
         Some(deadline) => deadline.saturating_duration_since(now),
         None => MIDI_THREAD_MAX_BLOCK,
     }
+}
+
+/// Latest original deadline that is due at `now` under `compensation`:
+/// an event with deadline `t` is sent at `t + compensation`.
+fn due_horizon(now: Instant, compensation: Duration) -> Instant {
+    now.checked_sub(compensation).unwrap_or(now)
 }
 
 fn pop_due_event(
@@ -801,6 +825,56 @@ mod tests {
             QueuedMidiEvent::NoteOn { note: 64, .. }
         ));
         assert!(scheduled.pop().is_none());
+    }
+
+    #[test]
+    fn latency_compensation_shifts_deadlines_and_keeps_order_across_changes() {
+        let base = Instant::now() + Duration::from_secs(1);
+        let ms = |n: u64| Duration::from_millis(n);
+        let note = |n: u8| QueuedMidiEvent::NoteOn {
+            channel: 0,
+            note: n,
+            velocity: 100,
+        };
+        let mut scheduled = BinaryHeap::new();
+        scheduled.push(note(60).at(base));
+        scheduled.push(note(62).at(base + ms(5)));
+        scheduled.push(note(64).at(base + ms(10)));
+
+        let comp = ms(20);
+        // Not due one microsecond before deadline + compensation.
+        let before = base + comp - Duration::from_micros(1);
+        assert!(pop_due_event(&mut scheduled, due_horizon(before, comp)).is_none());
+        assert_eq!(
+            next_wait(scheduled.peek().map(|e| e.timestamp + comp), before),
+            Duration::from_micros(1)
+        );
+        // Due exactly at deadline + compensation.
+        let (first, _) = pop_due_event(&mut scheduled, due_horizon(base + comp, comp)).unwrap();
+        assert!(matches!(
+            first.event,
+            QueuedMidiEvent::NoteOn { note: 60, .. }
+        ));
+
+        // Compensation drops from 20 ms to 2 ms: both remaining events are
+        // overdue and still leave in deadline order, none lost or repeated.
+        let now = base + ms(21);
+        let mut order = Vec::new();
+        while let Some((event, _)) = pop_due_event(&mut scheduled, due_horizon(now, ms(2))) {
+            if let QueuedMidiEvent::NoteOn { note, .. } = event.event {
+                order.push(note);
+            }
+        }
+        assert_eq!(order, vec![62, 64]);
+
+        // Zero compensation = deadline unchanged.
+        scheduled.push(note(65).at(base + ms(40)));
+        assert!(
+            pop_due_event(&mut scheduled, due_horizon(base + ms(39), Duration::ZERO)).is_none()
+        );
+        assert!(
+            pop_due_event(&mut scheduled, due_horizon(base + ms(40), Duration::ZERO)).is_some()
+        );
     }
 
     #[test]

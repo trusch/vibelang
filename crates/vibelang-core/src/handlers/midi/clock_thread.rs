@@ -11,11 +11,12 @@ use crate::audio_clock::AudioClock;
 use crate::clock::TransportMapping;
 use crate::compat::Instant;
 use crate::midi::QueuedMidiEvent;
+use crate::midi_latency::MidiLatencyCompensation;
 use crate::transport_snapshot::TransportSnapshot;
 use crate::types::ids::MidiDeviceId;
 use crossbeam_channel::Sender;
 use parking_lot::RwLock;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -27,6 +28,10 @@ const LATE_TOLERANCE_US: u64 = 2_000;
 /// Mapping re-anchors further than half a clock tick from the previous
 /// mapping are transport jumps.
 const MAPPING_JUMP_TOLERANCE_BEATS: f64 = 0.5 / PPQN;
+/// Largest change of the applied latency compensation per emitted clock
+/// tick, so a compensation change shifts the tick grid smoothly instead of
+/// bunching or stretching ticks.
+const COMPENSATION_SLEW_PER_TICK: Duration = Duration::from_micros(500);
 
 #[derive(Clone)]
 struct ClockOutput {
@@ -52,6 +57,8 @@ pub struct MidiClockThread {
     beats_per_bar: Arc<AtomicU64>,
     /// Incremented on enable/disable so the clock thread can refresh senders.
     device_generation: Arc<AtomicU64>,
+    /// Audio output latency compensation applied to every emitted event.
+    latency: &'static MidiLatencyCompensation,
 }
 
 impl MidiClockThread {
@@ -66,7 +73,14 @@ impl MidiClockThread {
             pending_starts: Arc::new(RwLock::new(HashSet::new())),
             beats_per_bar: Arc::new(AtomicU64::new(4.0_f64.to_bits())),
             device_generation: Arc::new(AtomicU64::new(0)),
+            latency: MidiLatencyCompensation::global(),
         }
+    }
+
+    /// Use a specific latency compensation instead of the global one.
+    pub fn with_latency_compensation(mut self, latency: &'static MidiLatencyCompensation) -> Self {
+        self.latency = latency;
+        self
     }
 
     /// Set quarter-note beats per bar from the full time signature.
@@ -99,6 +113,7 @@ impl MidiClockThread {
         let pending_starts = Arc::clone(&self.pending_starts);
         let beats_per_bar = Arc::clone(&self.beats_per_bar);
         let device_generation = Arc::clone(&self.device_generation);
+        let latency = self.latency;
 
         let handle = thread::Builder::new()
             .name("midi-clock".to_string())
@@ -111,6 +126,7 @@ impl MidiClockThread {
                     pending_starts,
                     beats_per_bar,
                     device_generation,
+                    latency,
                 );
             })
             .expect("Failed to spawn MIDI clock thread");
@@ -315,7 +331,11 @@ impl ClockScheduler {
     /// before `now`: a Start (or seek) landing on a grid point emits that
     /// point's tick right away instead of sitting 1/24 beat behind.
     fn rephase(&mut self, now: Instant, mapping: TransportMapping, clock: &dyn AudioClock) {
-        let next = first_tick_since(&mapping, clock, now.checked_sub(self.late_tolerance).unwrap_or(now));
+        let next = first_tick_since(
+            &mapping,
+            clock,
+            now.checked_sub(self.late_tolerance).unwrap_or(now),
+        );
         self.next_tick = Some(next);
         self.next_deadline = Some(tick_deadline(&mapping, clock, next));
         self.mapping = Some(mapping);
@@ -369,6 +389,71 @@ fn next_tick_after(mapping: &TransportMapping, clock: &dyn AudioClock, now: Inst
     (beat * PPQN).floor() as i64 + 1
 }
 
+/// Recipient of a delayed clock/control event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DelayTarget {
+    /// Every clock-enabled output.
+    All,
+    /// A single device (quantized Start).
+    Device(MidiDeviceId),
+}
+
+/// FIFO that delays the clock thread's output by the audio output latency
+/// compensation.
+///
+/// Events are pushed at their nominal instant (tick grid deadline, or the
+/// observation instant for Start/Stop) and released at nominal +
+/// compensation. Releases never go backwards, so the emitted order equals
+/// the push order. The applied compensation follows the target with at most
+/// [`COMPENSATION_SLEW_PER_TICK`] per tick while the clock runs and jumps to
+/// it while idle; tick `n` therefore leaves at
+/// `beat_to_instant(n / 24) + compensation` once settled.
+#[derive(Debug, Default)]
+struct ClockDelayLine {
+    queue: VecDeque<(Instant, DelayTarget, QueuedMidiEvent)>,
+    last_release: Option<Instant>,
+    applied: Duration,
+}
+
+impl ClockDelayLine {
+    /// Move the applied compensation toward `target`: in steps of at most
+    /// `max_step` (tick emission) or at once (`None`).
+    fn track(&mut self, target: Duration, max_step: Option<Duration>) {
+        self.applied = match max_step {
+            None => target,
+            Some(step) if target > self.applied => (self.applied + step).min(target),
+            Some(step) => self.applied.saturating_sub(step).max(target),
+        };
+    }
+
+    fn push(&mut self, nominal: Instant, target: DelayTarget, event: QueuedMidiEvent) -> Instant {
+        let mut release = nominal + self.applied;
+        if let Some(last) = self.last_release {
+            release = release.max(last);
+        }
+        self.last_release = Some(release);
+        self.queue.push_back((release, target, event));
+        release
+    }
+
+    fn pop_due(&mut self, now: Instant) -> Option<(DelayTarget, QueuedMidiEvent)> {
+        if self.queue.front()?.0 > now {
+            return None;
+        }
+        self.queue
+            .pop_front()
+            .map(|(_, target, event)| (target, event))
+    }
+
+    fn next_release(&self) -> Option<Instant> {
+        self.queue.front().map(|(release, _, _)| *release)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+}
+
 /// Tolerance for bar boundary detection (in beats).
 const BAR_BOUNDARY_TOLERANCE: f64 = 0.02;
 
@@ -380,8 +465,10 @@ fn run_clock_thread(
     pending_starts: Arc<RwLock<HashSet<MidiDeviceId>>>,
     beats_per_bar: Arc<AtomicU64>,
     device_generation: Arc<AtomicU64>,
+    latency: &'static MidiLatencyCompensation,
 ) {
     tracing::info!("[MIDI_CLOCK] Thread started with beat-grid scheduler");
+    let mut delay = ClockDelayLine::default();
 
     let mut scheduler = ClockScheduler::new(Duration::from_micros(LATE_TOLERANCE_US));
     let mut cached_outputs = Vec::new();
@@ -405,12 +492,20 @@ fn run_clock_thread(
             transport_generation,
         );
 
+        let target = latency.compensation();
+        if !playing && delay.is_empty() {
+            delay.track(target, None);
+        }
         if action.start {
-            send_to_outputs(&cached_outputs, QueuedMidiEvent::Start);
+            // Idle until now: apply the current compensation exactly.
+            if delay.is_empty() {
+                delay.track(target, None);
+            }
+            delay.push(now, DelayTarget::All, QueuedMidiEvent::Start);
             tracing::debug!("[MIDI_CLOCK] Transport started at beat {}", beat);
         }
         if action.stop {
-            send_to_outputs(&cached_outputs, QueuedMidiEvent::Stop);
+            delay.push(now, DelayTarget::All, QueuedMidiEvent::Stop);
             tracing::debug!("[MIDI_CLOCK] Transport stopped");
         }
         if action.dropped_ticks > 0 {
@@ -421,24 +516,45 @@ fn run_clock_thread(
             );
         }
         if action.clock {
-            let output_drops = send_to_outputs(&cached_outputs, QueuedMidiEvent::Clock);
-            if output_drops > 0 {
-                tracing::warn!(
-                    "[MIDI_CLOCK] Dropped {} clock event(s) because output channel was full",
-                    output_drops
-                );
+            delay.track(target, Some(COMPENSATION_SLEW_PER_TICK));
+            let deadline = action.tick_deadline.unwrap_or(now);
+            delay.push(deadline, DelayTarget::All, QueuedMidiEvent::Clock);
+        }
+
+        for device in take_pending_quantized_starts(beat, playing, &pending_starts, &beats_per_bar)
+        {
+            delay.push(now, DelayTarget::Device(device), QueuedMidiEvent::Start);
+            tracing::info!(
+                "[MIDI_CLOCK] Quantized Start for device {} at bar boundary (beat {})",
+                device.0,
+                beat
+            );
+        }
+
+        let release_now = Instant::now();
+        while let Some((target, event)) = delay.pop_due(release_now) {
+            match target {
+                DelayTarget::All => {
+                    let is_clock = matches!(event, QueuedMidiEvent::Clock);
+                    let output_drops = send_to_outputs(&cached_outputs, event);
+                    if is_clock && output_drops > 0 {
+                        tracing::warn!(
+                            "[MIDI_CLOCK] Dropped {} clock event(s) because output channel was full",
+                            output_drops
+                        );
+                    }
+                }
+                DelayTarget::Device(device) => {
+                    send_to_device(&clock_channels, device, event);
+                }
             }
         }
 
-        send_pending_quantized_starts(
-            beat,
-            playing,
-            &pending_starts,
-            &beats_per_bar,
-            &clock_channels,
-        );
-
-        let sleep_for = scheduler.sleep_duration(Instant::now());
+        let after = Instant::now();
+        let mut sleep_for = scheduler.sleep_duration(after);
+        if let Some(release) = delay.next_release() {
+            sleep_for = sleep_for.min(release.saturating_duration_since(after));
+        }
         if sleep_for.is_zero() {
             thread::yield_now();
         } else {
@@ -516,15 +632,15 @@ fn send_to_device(
     true
 }
 
-fn send_pending_quantized_starts(
+/// Devices whose queued quantized Start is due at this bar boundary.
+fn take_pending_quantized_starts(
     beat: f64,
     playing: bool,
     pending_starts: &Arc<RwLock<HashSet<MidiDeviceId>>>,
     beats_per_bar: &Arc<AtomicU64>,
-    clock_channels: &ClockOutputChannels,
-) {
+) -> Vec<MidiDeviceId> {
     if !playing || pending_starts.read().is_empty() {
-        return;
+        return Vec::new();
     }
 
     let bar_len = f64::from_bits(beats_per_bar.load(Ordering::Relaxed));
@@ -533,19 +649,10 @@ fn send_pending_quantized_starts(
     if position_in_bar >= BAR_BOUNDARY_TOLERANCE
         && position_in_bar <= (bar_len - BAR_BOUNDARY_TOLERANCE)
     {
-        return;
+        return Vec::new();
     }
 
-    let devices: Vec<MidiDeviceId> = pending_starts.write().drain().collect();
-    for device in devices {
-        if send_to_device(clock_channels, device, QueuedMidiEvent::Start) {
-            tracing::info!(
-                "[MIDI_CLOCK] Sent quantized Start to device {} at bar boundary (beat {})",
-                device.0,
-                beat
-            );
-        }
-    }
+    pending_starts.write().drain().collect()
 }
 
 #[cfg(test)]
@@ -558,6 +665,120 @@ mod tests {
 
     fn clock_channels() -> ClockOutputChannels {
         Arc::new(std::sync::Mutex::new(HashMap::new()))
+    }
+
+    fn send_pending_quantized_starts(
+        beat: f64,
+        playing: bool,
+        pending_starts: &Arc<RwLock<HashSet<MidiDeviceId>>>,
+        beats_per_bar: &Arc<AtomicU64>,
+        clock_channels: &ClockOutputChannels,
+    ) {
+        for device in take_pending_quantized_starts(beat, playing, pending_starts, beats_per_bar) {
+            send_to_device(clock_channels, device, QueuedMidiEvent::Start);
+        }
+    }
+
+    /// Run the scheduler through `ticks` ticks while feeding the delay line
+    /// like the thread does; `target(i)` is the compensation before tick i.
+    /// Returns (tick deadline, release) per emitted tick.
+    fn run_delayed_ticks(
+        scheduler: &mut ClockScheduler,
+        delay: &mut ClockDelayLine,
+        clock: &dyn AudioClock,
+        mapping: TransportMapping,
+        ticks: usize,
+        target: impl Fn(usize) -> Duration,
+    ) -> Vec<(Instant, Instant)> {
+        let mut out = Vec::new();
+        while out.len() < ticks {
+            let deadline = scheduler.next_deadline.expect("playing");
+            let action = scheduler.poll(deadline, mapping, clock, true, 1);
+            if action.clock {
+                delay.track(target(out.len()), Some(COMPENSATION_SLEW_PER_TICK));
+                let at = action.tick_deadline.unwrap();
+                let release = delay.push(at, DelayTarget::All, QueuedMidiEvent::Clock);
+                out.push((at, release));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn delayed_clock_ticks_sit_on_the_grid_shifted_by_the_compensation() {
+        let (start, clock) = sim(300.0);
+        let _ = start;
+        let mapping = mapping_at(130.0);
+        let mut scheduler = ClockScheduler::new(Duration::from_micros(LATE_TOLERANCE_US));
+        let _ = scheduler.poll(clock.instant_at(0.0), mapping, &clock, true, 1);
+        let mut delay = ClockDelayLine::default();
+        let comp = Duration::from_micros(29_333);
+        delay.track(comp, None);
+        // Start observed at the transport start instant goes out first.
+        let start_release = delay.push(
+            clock.instant_at(0.0),
+            DelayTarget::All,
+            QueuedMidiEvent::Start,
+        );
+        assert_eq!(start_release, clock.instant_at(0.0) + comp);
+        let ticks = run_delayed_ticks(&mut scheduler, &mut delay, &clock, mapping, 2000, |_| comp);
+        for (i, (deadline, release)) in ticks.iter().enumerate() {
+            assert_eq!(*deadline, tick_deadline(&mapping, &clock, i as i64));
+            assert_eq!(*release, *deadline + comp, "tick {i} release");
+        }
+        assert!(ticks[0].1 >= start_release);
+        // Emission order = push order: Start, then ticks.
+        let mut count = 0;
+        assert!(matches!(
+            delay.pop_due(start_release),
+            Some((_, QueuedMidiEvent::Start))
+        ));
+        while let Some((_, event)) = delay.pop_due(ticks.last().unwrap().1) {
+            assert!(matches!(event, QueuedMidiEvent::Clock));
+            count += 1;
+        }
+        assert_eq!(count, 2000);
+    }
+
+    #[test]
+    fn compensation_change_mid_run_keeps_order_without_lost_or_duplicate_ticks() {
+        let (_, clock) = sim(0.0);
+        let mapping = mapping_at(120.0);
+        let mut scheduler = ClockScheduler::new(Duration::from_micros(LATE_TOLERANCE_US));
+        let _ = scheduler.poll(clock.instant_at(0.0), mapping, &clock, true, 1);
+        let mut delay = ClockDelayLine::default();
+        let high = Duration::from_millis(29);
+        let low = Duration::from_millis(5);
+        delay.track(high, None);
+        // 29 ms for 100 ticks, then 5 ms, then 40 ms (above one tick period of 20.8 ms).
+        let target = |i: usize| match i {
+            0..=99 => high,
+            100..=299 => low,
+            _ => Duration::from_millis(40),
+        };
+        let ticks = run_delayed_ticks(&mut scheduler, &mut delay, &clock, mapping, 500, target);
+        let period = period(&clock, 120.0);
+        for w in ticks.windows(2) {
+            let gap = w[1].1 - w[0].1;
+            assert!(gap > Duration::ZERO, "releases strictly increase");
+            assert!(
+                gap + COMPENSATION_SLEW_PER_TICK >= period - Duration::from_micros(1)
+                    && gap <= period + COMPENSATION_SLEW_PER_TICK + Duration::from_micros(1),
+                "gap {gap:?} vs period {period:?}"
+            );
+        }
+        // Tick indices are consecutive (deadlines on the unshifted grid).
+        for (i, (deadline, _)) in ticks.iter().enumerate() {
+            assert_eq!(*deadline, tick_deadline(&mapping, &clock, i as i64));
+        }
+        // Settled on the new shifted grids.
+        assert_eq!(ticks[299].1, ticks[299].0 + low);
+        assert_eq!(ticks[499].1, ticks[499].0 + Duration::from_millis(40));
+        let mut popped = 0;
+        while delay.pop_due(ticks[499].1).is_some() {
+            popped += 1;
+        }
+        assert_eq!(popped, 500);
     }
 
     #[test]
@@ -681,14 +902,21 @@ mod tests {
         assert!(scheduler.next_deadline.unwrap() > stalled_now);
         // The next tick stays on the beat grid after the drop.
         let next = scheduler.next_tick.unwrap();
-        assert_eq!(scheduler.next_deadline, Some(tick_deadline(&mapping, &clock, next)));
+        assert_eq!(
+            scheduler.next_deadline,
+            Some(tick_deadline(&mapping, &clock, next))
+        );
     }
 
     #[test]
     fn seek_rephases_without_emitting_missed_pulses() {
         let (start, clock) = sim(0.0);
         let mut scheduler = ClockScheduler::new(Duration::from_micros(LATE_TOLERANCE_US));
-        assert!(scheduler.poll(start, mapping_at(120.0), &clock, true, 1).start);
+        assert!(
+            scheduler
+                .poll(start, mapping_at(120.0), &clock, true, 1)
+                .start
+        );
 
         // Seek to beat 10.3 at +500 ms (generation bump, then the jumped
         // mapping published by the next runtime tick).
@@ -707,7 +935,10 @@ mod tests {
         // Next tick: first 1/24 grid point after beat 10.3.
         let next = scheduler.next_tick.unwrap();
         assert_eq!(next, (10.3_f64 * PPQN).floor() as i64 + 1);
-        assert_eq!(scheduler.next_deadline, Some(tick_deadline(&seeked, &clock, next)));
+        assert_eq!(
+            scheduler.next_deadline,
+            Some(tick_deadline(&seeked, &clock, next))
+        );
     }
 
     #[test]
@@ -771,7 +1002,10 @@ mod tests {
         scheduler.poll(at, mapping, &clock, true, 2);
         scheduler.poll(at, seeked, &clock, true, 2);
         assert_eq!(scheduler.next_tick, Some(8 * 24));
-        assert_eq!(scheduler.next_deadline, Some(tick_deadline(&seeked, &clock, 8 * 24)));
+        assert_eq!(
+            scheduler.next_deadline,
+            Some(tick_deadline(&seeked, &clock, 8 * 24))
+        );
     }
 
     /// Drive the scheduler with injected wake times (deadline + small
@@ -821,7 +1055,11 @@ mod tests {
                 );
             }
             // Host time differs from nominal by the crystal offset.
-            let host = deadlines.last().unwrap().duration_since(start).as_secs_f64();
+            let host = deadlines
+                .last()
+                .unwrap()
+                .duration_since(start)
+                .as_secs_f64();
             let nominal = (ticks - 1) as f64 * frames_per_tick / RATE;
             let measured_ppm = (nominal / host - 1.0) * 1e6;
             assert!((measured_ppm - ppm).abs() < 1.0, "{measured_ppm}");
@@ -835,12 +1073,21 @@ mod tests {
         let mut transport = TransportClock::with_audio_clock(130.0, clock.clone());
         transport.start(Beat::ZERO, epoch);
         let mut scheduler = ClockScheduler::new(Duration::from_micros(LATE_TOLERANCE_US));
-        assert!(scheduler
-            .poll(epoch, transport.mapping(), clock.as_ref(), true, 1)
-            .start);
+        assert!(
+            scheduler
+                .poll(epoch, transport.mapping(), clock.as_ref(), true, 1)
+                .start
+        );
 
         let mut deadlines = Vec::new();
-        run_ticks(&mut scheduler, clock.as_ref(), transport.mapping(), 1, 1000, &mut deadlines);
+        run_ticks(
+            &mut scheduler,
+            clock.as_ref(),
+            transport.mapping(),
+            1,
+            1000,
+            &mut deadlines,
+        );
 
         // Tempo change between tick 999 and 1000.
         let change_at = *deadlines.last().unwrap() + Duration::from_millis(7);
@@ -848,7 +1095,14 @@ mod tests {
         transport.set_tempo(140.0, change_at);
         let after = transport.mapping();
         assert!(mapping_continuous(&before, &after));
-        run_ticks(&mut scheduler, clock.as_ref(), after, 2, 2000, &mut deadlines);
+        run_ticks(
+            &mut scheduler,
+            clock.as_ref(),
+            after,
+            2,
+            2000,
+            &mut deadlines,
+        );
 
         // Every emitted tick k sits on beat k/24 (no index skipped or
         // repeated, no re-phase at the change).
@@ -858,8 +1112,7 @@ mod tests {
             let beat = mapping.frames_to_beat(clock.frames_at(*at));
             assert!((beat - k / PPQN).abs() < 1e-6, "tick {k}: beat {beat}");
         }
-        let spacing =
-            |i: usize| clock.frames_at(deadlines[i + 1]) - clock.frames_at(deadlines[i]);
+        let spacing = |i: usize| clock.frames_at(deadlines[i + 1]) - clock.frames_at(deadlines[i]);
         assert!((spacing(500) - RATE * 60.0 / (130.0 * PPQN)).abs() < 1e-3);
         assert!((spacing(1500) - RATE * 60.0 / (140.0 * PPQN)).abs() < 1e-3);
         // The tick straddling the change is a blend, between both spacings.
@@ -891,9 +1144,11 @@ mod tests {
             assert!(follow_link_beat(&mut transport, link_beat(epoch, 0), epoch));
             let initial = transport.mapping();
             let mut scheduler = ClockScheduler::new(Duration::from_micros(LATE_TOLERANCE_US));
-            assert!(scheduler
-                .poll(epoch, initial, clock.as_ref(), true, 1)
-                .start);
+            assert!(
+                scheduler
+                    .poll(epoch, initial, clock.as_ref(), true, 1)
+                    .start
+            );
 
             let mut reanchors = 0;
             let mut emitted = 0;
@@ -924,7 +1179,10 @@ mod tests {
             // 60 s at 120 BPM = 2880 tick periods; the first tick is index 0
             // or 1 depending on the initial jitter sign, the last may still
             // be pending.
-            assert!((2879..=2881).contains(&emitted), "{ppm} ppm: {emitted} ticks");
+            assert!(
+                (2879..=2881).contains(&emitted),
+                "{ppm} ppm: {emitted} ticks"
+            );
             if ppm == 0.0 {
                 assert_eq!(reanchors, 0, "jitter alone must not re-anchor");
                 assert_eq!(transport.mapping(), initial);
