@@ -233,8 +233,10 @@ define_synthdef("morphagene", |builder| {
             let phase = phasor_ar(0.0, rate * buf_scale, 0.0, splice_len_frames, 0.0);
             let read_pos = splice_start_frame
                          + wrap_ar(phase + splice_offset, 0.0, splice_len_frames);
-            let raw_read = channels(buf_rd_ar(2.0, bufnum, read_pos, 1.0, 4.0), 2);
-            let raw = raw_read[0];
+            // The Reel is mono: GrainBuf and the SOS RecordBuf below only work
+            // on one-channel buffers, and a BufRd whose channel count differs
+            // from the buffer's is silent.
+            let raw = buf_rd_ar(1.0, bufnum, read_pos, 1.0, 4.0);
 
             // --- EOS detection (kr) --------------------------------------------
             let phase_prev = delay1_ar(phase);
@@ -331,7 +333,9 @@ define_synthdef("morphagene", |builder| {
             // free (5 ms — same time-constant as the gene-size branch
             // crossfade and the spawn-rate "Dynamic Enveloping" lag).
             let auto_trig_ar = impulse_ar(smoothed_rate, 0.0);
-            let auto_mode_ar = lag_ar(auto_mode, 0.005);
+            // Smooth at control rate, then promote: an audio-rate Lag fed a
+            // control-rate signal reads undefined samples.
+            let auto_mode_ar = k2a_ar(lag_kr(auto_mode, 0.005));
             let clock_mode_ar = 1.0 - auto_mode_ar;
             let spawn_trig = auto_trig_ar * auto_mode_ar
                            + clk_rising_ar * clock_mode_ar;
@@ -404,7 +408,7 @@ define_synthdef("morphagene", |builder| {
             // bit-identical to a single-grain-per-cycle granular at full size).
             // The crossfade is a hard switch lagged by 5 ms to avoid clicks.
             let granular_active = clip((gene_size_n - 0.02) * 1000.0, 0.0, 1.0);
-            let smooth_active = lag_ar(granular_active, 0.005);
+            let smooth_active = k2a_ar(lag_kr(granular_active, 0.005));
             let mix_l = raw * (1.0 - smooth_active) + grain_l * smooth_active;
             let mix_r = raw * (1.0 - smooth_active) + grain_r * smooth_active;
 
@@ -446,7 +450,7 @@ define_synthdef("morphagene", |builder| {
                 .cleanup_on_finish()
                 .build();
 
-            let play_env = lag_ar(clip(play_gate, 0.0, 1.0), 0.005);
+            let play_env = k2a_ar(lag_kr(clip(play_gate, 0.0, 1.0), 0.005));
             let gain = env * play_env * amp;
             let pre_left  = leak_dc_ar(mix_l * gain, 0.995);
             let pre_right = leak_dc_ar(mix_r * gain, 0.995);
@@ -506,9 +510,13 @@ define_synthdef("morphagene_reel_fill", |builder| {
             let noise_mix = m_le_3 - m_le_2;
             // (silence at preset ≥ 4 → all four mixes are zero)
 
+            // A CV-driven `freq` reads 0 until its source has written the
+            // control bus. Band-limited oscillators at 0 Hz produce enormous
+            // values, which would be baked into the start of the Reel.
+            let freq = freq.max(20.0);
             let saw_sig   = saw_ar(freq);
             let sq_sig    = pulse_ar(freq, 0.5);
-            let sn_sig    = sin_osc_ar(freq);
+            let sn_sig    = sin_osc_ar(freq, 0.0);
             let noise_sig = pink_noise_ar();
 
             let val = (saw_sig * saw_mix

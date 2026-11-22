@@ -47,7 +47,7 @@ let splices = group("Splices").body(|| {
         .set_param("vari_speed", 0.7937)         // ≈ unity rate (cube root of 0.5)
         .set_param("slide", 0.0)
         .set_param("amp", 0.55)
-        .gain(db(-6));
+        .gain(db(-7));
 
     sampler::reel_attach(a, reel);
 
@@ -57,7 +57,7 @@ let splices = group("Splices").body(|| {
         .set_param("vari_speed", 0.63)           // ≈ -12 ST (rate ≈ 0.5)
         .set_param("slide", 0.25)
         .set_param("amp", 0.55)
-        .gain(db(-6));
+        .gain(db(-7));
 
     sampler::reel_attach(b, reel);
 
@@ -67,7 +67,7 @@ let splices = group("Splices").body(|| {
         .set_param("vari_speed", -0.5)            // gentle reverse
         .set_param("slide", 0.5)
         .set_param("amp", 0.55)
-        .gain(db(-6));
+        .gain(db(-7));
 
     sampler::reel_attach(c, reel);
 
@@ -77,7 +77,7 @@ let splices = group("Splices").body(|| {
         .set_param("vari_speed", 1.0)             // top forward (+12 ST)
         .set_param("slide", 0.0)
         .set_param("amp", 0.55)
-        .gain(db(-6));
+        .gain(db(-7));
 
     sampler::reel_attach(d, reel);
 

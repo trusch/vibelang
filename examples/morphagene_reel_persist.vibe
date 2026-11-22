@@ -27,16 +27,27 @@
 // (e.g. the LFO rate), save — the saw waveform should stay audible
 // because the Reel buffer is not freed and re-allocated.
 
-import "stdlib/instruments/sampler/morphagene.vibe";
+import "stdlib/instruments/sampler/morphagene.vibe" as sampler;
 import "stdlib/effects/reverbs/plate_reverb.vibe";
 import "stdlib/cv/lfo/lfo_saw.vibe";
 
 set_tempo(110);
 
+// One note tied across the whole clip keeps a single Morphagene instance
+// sounding. A bare `notes("C3")` lasts one bar and would restart the synth,
+// and with it the playhead, on every bar.
+fn held(bars) {
+    let text = "C3 - - -";
+    for bar in 1..bars {
+        text += " | - - - -";
+    }
+    text
+}
+
 // 10 seconds at 48 kHz. Mono is enough for the morphagene synthdef's
 // `record_buf_ar` SOS path (which writes channel 0). Use channels=2 if
 // you want stereo Reel content seeded from a sample later.
-let r = reel("morph_reel", 480000, 1);
+let r = sampler::reel("morph_reel", 480000, 1);
 
 // 4 splices, evenly spaced (the synthdef enforces even spacing — the
 // array length is what matters for `num_splices`).
@@ -49,7 +60,7 @@ let bake_default = true;
 if bake_default {
     // 110 Hz × 10 s ≈ 1100 cycles of saw across the Reel — plenty of
     // sub-grain density for the granular path.
-    reel_fill_preset(r, 0);
+    sampler::reel_fill_preset(r, 0).run();
 }
 
 // Sequencer-driven Organize: rising saw over 8 bars at 110 BPM rotates
@@ -59,7 +70,8 @@ let organize_seq = voice("organize_seq")
     .set_param("rate", 0.0573)        // 1 cycle / 8 bars at 110 BPM
     .set_param("lo", 0.0)
     .set_param("hi", 0.999)
-    .set_param("phase", 0.0);
+    .set_param("phase", 0.0)
+    .run();
 
 let morph_grp = group("Morphagene").body(|| {
     let v = voice("morph")
@@ -69,23 +81,24 @@ let morph_grp = group("Morphagene").body(|| {
         .set_param("gene_size", 0.4)        // mid-grain — granular path
         .set_param("morph", 0.5)            // 2:1 overlap, no pan/pitch yet
         .set_param("amp", 0.55)
-        .gain(db(-9));
+        .gain(db(-4));
 
     // Wire the Reel onto the voice — sets bufnum + num_splices.
-    reel_attach(v, r);
+    sampler::reel_attach(v, r);
 
     v.param("organize").modulate_by(organize_seq, "out");
 
     // Single hold note keeps the synth instance alive; Organize sweeps
     // the splice selection internally.
-    melody("morph_hold").on(v).notes("C3").apply();
+    melody("morph_hold").on(v).notes(held(8)).apply();
 
     fx("morph_verb")
         .synth("plate_reverb")
         .param("size", 0.55)
         .param("decay", 0.5)
         .param("damping", 0.45)
-        .param("mix", 0.3);
+        .param("mix", 0.3)
+        .apply();
 });
 
 sequence("main")

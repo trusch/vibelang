@@ -57,25 +57,29 @@ RUST_LOG=info ./target/release/vibe examples/resynthesizer/main.vibe
 `main.vibe` instantiates one public Spectraphon voice. The `spectraphon`
 synthdef contains both the real FFT/BinData analyzer and the 64-partial additive
 bank; this demo runs it as an SAO oscillator (mode = 2.0) with the built-in
-fallback spectrum. Its clean sine also drives a Morphagene SOS/granular leg
-whose direct playback path is muted because the worktree's Morphagene buffer
-reader still fails standalone.
+fallback spectrum. Its clean sine is recorded into a four-second mono scratch
+Reel through Morphagene's SOS input, and Morphagene granulates that Reel.
 
-Spectraphon's odd, sub, even, and sine outputs feed X-PAN's four named inputs.
-The main X-PAN output runs through QPAS, DXG, and Mimeophon; Mimeophon is the
+Spectraphon's odd, sub and even outputs and Morphagene's granular output feed
+X-PAN's four named inputs: channel 1 fades between odd and sub, channel 2
+between even and the grains. The X-PAN output runs through QPAS, DXG, and Mimeophon; Mimeophon is the
 final processor on the main rack material before the rack group reaches the
 main bus. TEMPI, Rene, MATHS, and Wogglebug run as control-rate voices that
 clock and bend the source, blend, filter, gate, and delay parameters. All
 running voices live in the single `rack` group.
 
+A port that is patched into another module's input still feeds its group by
+default. The patch therefore mutes every intermediate tap (`.mute()` keeps the
+cable), so only Mimeophon's output reaches the mix.
+
 ```text
 SOURCE LAYER
   spectraphon_voice (mode=2.0 SAO)
-                              --+--> sine ----> Morphagene SOS leg
+                              --+--> sine ----> Morphagene SOS input (records the Reel)
                                 +--> odd -----> X-PAN ch1_a
                                 +--> sub -----> X-PAN ch1_b
                                 +--> even ----> X-PAN ch2_a
-                                +--> sine ----> X-PAN ch2_b
+  morph (granular, scratch Reel) ---> left ---> X-PAN ch2_b
 
 MODULATION LAYER (kr)
   TEMPI -> Rene clocks, MATHS triggers, Morphagene clk, Mimeophon repeats
@@ -89,19 +93,18 @@ STEREO PROCESSOR CHAIN
 
 ## Live-Tweak Quick Reference
 
-These are the most useful parameters to edit while `-w` hot reload is running:
+These are the most useful parameters to edit while the patch is running (the file is watched by default):
 
 | Voice | Params | What changes |
 |---|---|---|
-| `morphagene_reel` | `organize`, `vari_speed`, `gene_size`, `slide`, `morph` | Source splice position, speed, grain size, and smear. |
+| `morph` | `organize`, `vari_speed`, `gene_size`, `slide`, `morph` | Source splice position, speed, grain size, and smear. |
 | `spectraphon_voice` | `freq`, `v_oct`, `partials`, `slide`, `focus`, `amp` | Tuning (Hz), 1V/oct transposition CV, partial density, articulation, and spectral motion. |
-| `woggle_motion` | `rate`, `depth_v`, `chaos` | Amount and speed of random drift across the whole rack. |
-| `maths_functions` | `rise1`, `fall1`, `rise4`, `fall4`, `cycle1`, `cycle4` | Envelope/LFO timing for grain, FM, Q, and gate movement. |
-| `touch_macro` | `press1`, `press2`, `press3`, `press4`, `slew` | Manual macro pressure for aux blend, delay mix, and DXG opening. |
-| `xpan_motion` | `ch1_gain`, `ch2_gain`, `aux_gain`, `level` | Balance between odd/even spectral material and dry Morphagene. |
-| `qpas_filter` | `cutoff`, `q`, `radiate`, `mode`, `mix` | Brightness, stereo filter spread, resonance, and filter output flavor. |
-| `dxg_gate` | `ctrl1`, `ctrl2`, `strike_level`, `strike_decay` | Low-pass gate openness and pluck decay. |
-| `mimeophon_space` | `time`, `zone`, `repeats`, `skew`, `color`, `halo`, `mix` | Delay range, feedback, stereo skew, tone, smear, and wet level. |
+| `wog` | `rate`, `depth_v`, `chaos` | Amount and speed of random drift across the whole rack. |
+| `env` | `rise1`, `fall1`, `rise4`, `fall4`, `cycle1`, `cycle4` | Envelope/LFO timing for grain, FM, Q, and gate movement. |
+| `blend` | `ch1_gain`, `ch2_gain`, `aux_gain`, `level` | Balance between the odd/sub channel and the even/granular channel. |
+| `filt` | `cutoff`, `q`, `radiate`, `mode`, `mix` | Brightness, stereo filter spread, resonance, and filter output flavor. |
+| `vca` | `ctrl1`, `ctrl2`, `strike_level`, `strike_decay` | Low-pass gate openness and pluck decay. |
+| `echo` | `time`, `zone`, `repeats`, `skew`, `color`, `halo`, `mix` | Delay range, feedback, stereo skew, tone, smear, and wet level. |
 
 ## Honest Caveats
 

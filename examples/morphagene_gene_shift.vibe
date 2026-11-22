@@ -39,6 +39,17 @@ import "stdlib/cv/lfo/lfo_square.vibe";
 
 set_tempo(110);
 
+// One note tied across the whole clip keeps a single Morphagene instance
+// sounding. A bare `notes("C3")` lasts one bar and would restart the synth,
+// and with it the playhead, on every bar.
+fn held(bars) {
+    let text = "C3 - - -";
+    for bar in 1..bars {
+        text += " | - - - -";
+    }
+    text
+}
+
 let reel = sampler::reel("shift_reel", 192000, 1);
 let bake_default = true;
 if bake_default {
@@ -72,13 +83,13 @@ let shift = group("GeneShift").body(|| {
         .set_param("vari_speed", 0.7937)      // ≈ unity rate (cube root of 0.5)
         .set_param("gene_size", 0.2)          // short Gene; chunky shift
         .set_param("morph", 0.2)              // < 0.46 → Gene Shift
-        .gain(db(-9));
+        .gain(db(-3));
 
     sampler::reel_attach(v, reel);
 
     v.param("clk").modulate_by(shift_clock, "out");
 
-    melody("shift_hold").on(v).notes("C3").apply();
+    melody("shift_hold").on(v).notes(held(8)).apply();
 
     fx("shift_verb")
         .synth("plate_reverb")

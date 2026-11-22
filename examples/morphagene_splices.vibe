@@ -26,6 +26,17 @@ import "stdlib/cv/lfo/lfo_saw.vibe";
 
 set_tempo(110);
 
+// One note tied across the whole clip keeps a single Morphagene instance
+// sounding. A bare `notes("C3")` lasts one bar and would restart the synth,
+// and with it the playhead, on every bar.
+fn held(bars) {
+    let text = "C3 - - -";
+    for bar in 1..bars {
+        text += " | - - - -";
+    }
+    text
+}
+
 let reel = sampler::reel("splices_reel", 384000, 1);
 // With splices_buf=0, the helper uses this count for even division.
 reel.splices = [0.0, 0.25, 0.5, 0.75];
@@ -63,7 +74,7 @@ let splices = group("Splices").body(|| {
         .synth("morphagene")
         .set_param("vari_speed", 0.7937)   // ≈ unity rate (cube root of 0.5)
         .set_param("slide", 0.0)
-        .gain(db(-9));
+        .gain(db(-3));
 
     sampler::reel_attach(v, reel);
 
@@ -71,7 +82,7 @@ let splices = group("Splices").body(|| {
 
     // Single hold note keeps the synth instance alive; the sequencer-driven
     // Organize modulation does the splice cycling internally.
-    melody("morph_hold").on(v).notes("C3").apply();
+    melody("morph_hold").on(v).notes(held(8)).apply();
 
     fx("morph_verb")
         .synth("plate_reverb")

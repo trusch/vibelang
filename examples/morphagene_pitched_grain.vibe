@@ -41,6 +41,17 @@ import "stdlib/effects/reverbs/hall_reverb.vibe";
 
 set_tempo(72);
 
+// One note tied across the whole clip keeps a single Morphagene instance
+// sounding. A bare `notes("C3")` lasts one bar and would restart the synth,
+// and with it the playhead, on every bar.
+fn held(bars) {
+    let text = "C3 - - -";
+    for bar in 1..bars {
+        text += " | - - - -";
+    }
+    text
+}
+
 let reel = sampler::reel("chord_reel", 96000, 1);
 // With splices_buf=0, the helper uses this count for even division.
 reel.splices = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875];
@@ -100,10 +111,10 @@ let chord = group("PitchedChord").body(|| {
 
     sampler::reel_attach(v4, reel);
 
-    melody("hold_root").on(v1).notes("C3").apply();
-    melody("hold_third").on(v2).notes("C3").apply();
-    melody("hold_fifth").on(v3).notes("C3").apply();
-    melody("hold_oct").on(v4).notes("C3").apply();
+    melody("hold_root").on(v1).notes(held(8)).apply();
+    melody("hold_third").on(v2).notes(held(8)).apply();
+    melody("hold_fifth").on(v3).notes(held(8)).apply();
+    melody("hold_oct").on(v4).notes(held(8)).apply();
 
     fx("chord_verb")
         .synth("hall_reverb")

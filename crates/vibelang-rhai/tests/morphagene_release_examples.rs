@@ -568,7 +568,15 @@ fn assert_authored(case: &Case, authored: &ScriptState, bake: bool) -> BufferId 
             .find(|m| m.name == reader.melody)
             .unwrap();
         assert_eq!(melody.voice, Some(id));
-        assert_eq!(melody.length.to_f64(), 4.0);
+        // One note tied across the reader's clip, so a single synth instance
+        // (and its playhead) lasts the whole clip.
+        let (_, start, end) = case
+            .clips
+            .iter()
+            .find(|(name, _, _)| *name == reader.melody)
+            .unwrap();
+        let held = end - start;
+        assert_eq!(melody.length.to_f64(), held);
         assert_eq!(melody.notes.len(), 1);
         let note = &melody.notes[0];
         assert_eq!(
@@ -578,7 +586,7 @@ fn assert_authored(case: &Case, authored: &ScriptState, bake: bool) -> BufferId 
                 note.duration.to_f64(),
                 note.velocity
             ),
-            (48, 0.0, 4.0, 1.0)
+            (48, 0.0, held, 1.0)
         );
         assert!(note.params.is_empty());
     }
@@ -1080,7 +1088,7 @@ async fn time_stretch_whole_script_clock_pitch_and_bake_retirement() {
             Voice {
                 name: "pitch_lfo",
                 synth: "lfo_sine",
-                params: &[("rate", 0.07), ("lo", -0.3), ("hi", 0.5)],
+                params: &[("rate", 0.07), ("lo", -0.1), ("hi", 0.12)],
             },
         ],
         group: "TimeStretch",
@@ -1090,9 +1098,10 @@ async fn time_stretch_whole_script_clock_pitch_and_bake_retirement() {
                 synth: "morphagene",
                 params: &[
                     ("slide", 0.0),
+                    ("vari_speed", 0.7937),
                     ("gene_size", 0.4),
                     ("morph", 0.6),
-                    ("amp", 0.3548134),
+                    ("amp", 0.2818383),
                 ],
             },
             melody: "stretch_hold",
@@ -1119,7 +1128,7 @@ async fn time_stretch_whole_script_clock_pitch_and_bake_retirement() {
                 source: "pitch_lfo",
                 target: "morph_stretch",
                 param: "vari_speed",
-                baseline: 0.0,
+                baseline: 0.7937,
             },
         ],
         tempo: 96.0,
@@ -1240,7 +1249,7 @@ async fn micromontage_whole_script_square_pitch_set_and_tape_cut_order() {
                         ("organize", 0.0),
                         ("vari_speed", 0.7937),
                         ("slide", 0.0),
-                        ("amp", 0.5011872),
+                        ("amp", 0.4466836),
                     ],
                 },
                 melody: "cut_a",
@@ -1253,7 +1262,7 @@ async fn micromontage_whole_script_square_pitch_set_and_tape_cut_order() {
                         ("organize", 0.25),
                         ("vari_speed", 0.63),
                         ("slide", 0.25),
-                        ("amp", 0.5011872),
+                        ("amp", 0.4466836),
                     ],
                 },
                 melody: "cut_b",
@@ -1266,7 +1275,7 @@ async fn micromontage_whole_script_square_pitch_set_and_tape_cut_order() {
                         ("organize", 0.62),
                         ("vari_speed", -0.5),
                         ("slide", 0.5),
-                        ("amp", 0.5011872),
+                        ("amp", 0.4466836),
                     ],
                 },
                 melody: "cut_c",
@@ -1279,7 +1288,7 @@ async fn micromontage_whole_script_square_pitch_set_and_tape_cut_order() {
                         ("organize", 0.87),
                         ("vari_speed", 1.0),
                         ("slide", 0.0),
-                        ("amp", 0.5011872),
+                        ("amp", 0.4466836),
                     ],
                 },
                 melody: "cut_d",
@@ -1339,7 +1348,7 @@ async fn splices_whole_script_saw_pitch_set_and_organize_bend() {
             voice: Voice {
                 name: "morph",
                 synth: "morphagene",
-                params: &[("vari_speed", 0.7937), ("slide", 0.0), ("amp", 0.3548134)],
+                params: &[("vari_speed", 0.7937), ("slide", 0.0), ("amp", 0.7079458)],
             },
             melody: "morph_hold",
         }],
@@ -1376,7 +1385,7 @@ async fn granular_whole_script_noise_gene_size_and_morph_bends() {
         frames: 192000,
         preset: 3.0,
         fill_freq: 110.0,
-        fill_amp: 0.4,
+        fill_amp: 1.0,
         fill_cv: None,
         fill_param: None,
         controls: &[
@@ -1396,7 +1405,7 @@ async fn granular_whole_script_noise_gene_size_and_morph_bends() {
             voice: Voice {
                 name: "morph_grain",
                 synth: "morphagene",
-                params: &[("vari_speed", 0.7937), ("slide", 0.0), ("amp", 0.3548134)],
+                params: &[("vari_speed", 0.7937), ("slide", 0.0), ("amp", 1.1220185)],
             },
             melody: "morph_hold",
         }],
@@ -1445,7 +1454,7 @@ async fn sos_decay_whole_script_noise_gate_set_and_ordered_delay_preview() {
         fill_cv: Some(Voice {
             name: "sos_fill_gate",
             synth: "lfo_square",
-            params: &[("rate", 0.5), ("lo", 0.0), ("hi", 0.5), ("width", 0.08)],
+            params: &[("rate", 0.5), ("lo", 0.0), ("hi", 1.0), ("width", 0.08)],
         }),
         fill_param: Some("amp"),
         controls: &[],
@@ -1458,7 +1467,7 @@ async fn sos_decay_whole_script_noise_gate_set_and_ordered_delay_preview() {
                     ("organize", 0.0),
                     ("vari_speed", 0.7937),
                     ("slide", 0.0),
-                    ("amp", 0.3548134),
+                    ("amp", 1.4125376),
                 ],
             },
             melody: "sos_hold",
@@ -1526,7 +1535,7 @@ async fn gene_shift_whole_script_square_gate_set_and_clock_bend() {
                     ("vari_speed", 0.7937),
                     ("gene_size", 0.2),
                     ("morph", 0.2),
-                    ("amp", 0.3548134),
+                    ("amp", 0.7079458),
                 ],
             },
             melody: "shift_hold",

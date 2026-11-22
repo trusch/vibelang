@@ -34,6 +34,17 @@ import "stdlib/cv/lfo/lfo_square.vibe";
 
 set_tempo(96);
 
+// One note tied across the whole clip keeps a single Morphagene instance
+// sounding. A bare `notes("C3")` lasts one bar and would restart the synth,
+// and with it the playhead, on every bar.
+fn held(bars) {
+    let text = "C3 - - -";
+    for bar in 1..bars {
+        text += " | - - - -";
+    }
+    text
+}
+
 let reel = sampler::reel("sos_reel", 384000, 1);
 // With splices_buf=0, the helper uses this count for even division.
 reel.splices = [0.0, 0.25, 0.5, 0.75];
@@ -43,7 +54,7 @@ if bake_default {
         .synth("lfo_square")
         .set_param("rate", 0.5)
         .set_param("lo", 0.0)
-        .set_param("hi", 0.5)
+        .set_param("hi", 1.0)
         .set_param("width", 0.08)
         .run();
     let fill = sampler::reel_fill_preset(reel, 3)
@@ -62,11 +73,11 @@ let sos = group("SOS").body(|| {
         .set_param("vari_speed", 0.7937)
         .set_param("slide", 0.0)
         .set_param("amp", 0.5)
-        .gain(db(-9));
+        .gain(db(3));
 
     sampler::reel_attach(v, reel);
 
-    melody("sos_hold").on(v).notes("C3").apply();
+    melody("sos_hold").on(v).notes(held(16)).apply();
 
     // Stand-in feedback path: the dub_delay's `feedback` parameter is
     // a decay-time control, providing an SOS-style preview rather than

@@ -399,6 +399,16 @@ A stability and correctness release. v0.4 focuses on fixing bugs found during a 
 - **Voices with empty synthdefs** now log a warning instead of silently failing.
 - **Pattern `.on()` warns** when referencing a nonexistent voice.
 - **Group finalization** now runs on updates too, not just initial creation.
+- **`record_buf_ar` / `record_buf_kr` record.** The recorder was encoded with
+  its inputs in the wrong order and never wrote to its buffer. This also
+  repairs the stdlib effects built on it (granular processors, beat repeater,
+  stutter, reverse buffer, reverse reverb) and Morphagene's Reel fill and SOS.
+- **Cables between voices work in any order.** A voice reading another voice
+  through a named input was silent whenever the audio server ran it before
+  its source. Input links now read the previous block in that case.
+- **Morphagene plays.** Mono Reel reads, grain crossfade and play gate fixed;
+  the demos in `examples/morphagene_*.vibe` and `examples/resynthesizer` are
+  audible and level-checked.
 - **MIDI Start no longer re-sent** on hot-reload; fades restart correctly.
 - **Eliminated all `unwrap()` calls** in vibelang-core, replaced with proper error handling.
 

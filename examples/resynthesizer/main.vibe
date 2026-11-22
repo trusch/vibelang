@@ -5,16 +5,14 @@
 // playback (mode = 2.0); its sine, sub, odd, and even outputs provide the
 // stereo source material.
 //
-// Morphagene plays a real stereo sample (samples/morph_reel.wav) as the
-// Reel; its SOS path also slowly overwrites the reel with Spectraphon's
-// sine output for granular evolution. Its audio output is muted — only
-// the eosg trigger is used for downstream CV.
+// Morphagene records Spectraphon's sine output into a scratch Reel through
+// its SOS input and granulates it. Its audio output is muted in this patch.
 //
 // CV: TEMPI clocks Rene/MATHS, Wogglebug roams, all of them shape
 // Spectraphon, Morphagene, X-PAN, QPAS, DXG and Mimeophon params via scaled
 // kr-to-param routes.
 
-import "stdlib/instruments/sampler/morphagene.vibe";
+import "stdlib/instruments/sampler/morphagene.vibe" as sampler;
 import "stdlib/instruments/eurorack/tempi.vibe";
 import "stdlib/instruments/eurorack/rene.vibe";
 import "stdlib/instruments/eurorack/maths.vibe";
@@ -29,11 +27,13 @@ import "stdlib/theory/core.vibe" as theory;
 set_tempo(96);
 
 group("rack").body(|| { });
-group("rack").gain(db(-16));
+group("rack").gain(db(-1));
 
-// Real stereo sample loaded as the Morphagene Reel. SOS recording can
-// still overlay Spectraphon's sine output over time.
-let morph_reel = sample("resynth_morph_reel", "samples/morph_reel.wav").loop_mode(true);
+// The Morphagene Reel is a four-second mono scratch buffer. It starts empty
+// and is recorded from Spectraphon's sine output through the SOS input below.
+// (A file sample cannot be attached to Morphagene: its Reel must be mono and
+// writable, and file-sample buffer numbers are not readable from a script.)
+let morph_reel = sampler::reel("resynth_morph_reel", 192000, 1);
 
 // ----- CV chain -----
 
@@ -122,17 +122,16 @@ maths.output("ch1").to_param(spec, "amp").scale(0.55).offset(0.20);
 let morph = voice("morph")
     .synth("morphagene")
     .group("rack")
-    .modulator_only()
-    .set_param("bufnum", morph_reel.bufnum.to_float())
-    .set_param("num_splices", 1.0)
     .set_param("organize", 0.0)
     .set_param("sos", 0.5)
     .set_param("vari_speed", 0.7937)
     .set_param("slide", 0.0)
     .set_param("gene_size", 0.10)
     .set_param("morph", 0.38)
-    .set_param("amp", 0.0)
+    .set_param("amp", 1.0)
     .set_param("auto_level", 0.0);
+
+sampler::reel_attach(morph, morph_reel);
 
 morph.input("sos").from(spec, "sine");
 
@@ -147,23 +146,23 @@ tempi.output("ch5").to_param(morph, "clk");
 let xpan = voice("blend")
     .synth("x_pan")
     .group("rack")
-    .set_param("ch1_gain", 15.0)
-    .set_param("ch2_gain", 15.0)
+    .set_param("ch1_gain", 1.0)
+    .set_param("ch2_gain", 1.6)
     .set_param("aux_gain", 0.0)
     .set_param("ch1_fade", 0.38)
     .set_param("ch2_fade", 0.56)
-    .set_param("ch1_pan", -1.0)
-    .set_param("ch2_pan", 1.0)
-    .set_param("level", 6.3);
+    .set_param("ch1_pan", -0.6)
+    .set_param("ch2_pan", 0.6)
+    .set_param("level", 1.0);
 xpan.input("ch1_a").from(spec, "odd");
 xpan.input("ch1_b").from(spec, "sub");
 xpan.input("ch2_a").from(spec, "even");
-xpan.input("ch2_b").from(spec, "sine");
+xpan.input("ch2_b").from(morph, "left");
 
 woggle.output("smooth").to_param(xpan, "ch1_fade").scale(0.35).offset(0.34);
 maths.output("ch1").to_param(xpan, "ch2_fade").scale(0.45).offset(0.42);
 
-morph.output("eosg").mute();
+
 
 // ----- QPAS filter -----
 
@@ -178,14 +177,14 @@ let qpas = voice("filt")
     .set_param("mode", 0.0)
     .set_param("input_gain", 0.86)
     .set_param("mix", 0.88)
-    .set_param("level", 0.10);
+    .set_param("level", 2.0);
 qpas.input("in").from(xpan, "out");
 
 woggle.output("smooth").to_param(qpas, "cutoff").scale(3600.0).offset(1200.0);
 maths.output("ch1").to_param(qpas, "q").scale(0.46).offset(0.20);
 rene.output("x_gate").to_param(qpas, "radiate").scale(0.58).offset(0.18);
 
-// ----- DXG low-pass gate, configured but skipped in the audible route -----
+// ----- DXG low-pass gate: MATHS opens it on every clock -----
 
 let dxg = voice("vca")
     .synth("dxg")
@@ -194,10 +193,10 @@ let dxg = voice("vca")
     .set_param("ctrl2", 0.01)
     .set_param("strike_level", 0.0)
     .set_param("strike_decay", 0.36)
-    .set_param("ch1_gain", 12.0)
-    .set_param("ch2_gain", 3.0)
+    .set_param("ch1_gain", 0.9)
+    .set_param("ch2_gain", 0.4)
     .set_param("aux_gain", 0.0)
-    .set_param("level", 4.0);
+    .set_param("level", 1.6);
 dxg.input("ch1").from(qpas, "out");
 dxg.input("ch2").from(xpan, "out");
 
@@ -211,19 +210,28 @@ let echo = voice("echo")
     .group("rack")
     .set_param("time", 0.40)
     .set_param("zone", 0.0)
-    .set_param("repeats", 0.94)
+    .set_param("repeats", 0.7)
     .set_param("skew", 0.75)
     .set_param("color", -0.18)
-    .set_param("halo", 0.90)
+    .set_param("halo", 0.6)
     .set_param("halftime", 0.0)
-    .set_param("mix", 1.0)
-    .set_param("level", 16.0);
-echo.input("in").from(qpas, "out");
+    .set_param("mix", 0.45)
+    .set_param("level", 1.6);
+echo.input("in").from(dxg, "out");
 echo.output("out").to_current_group();
+
+// A port that is patched into another module still feeds the group mix by
+// default. Only the end of the chain should be audible, so every tap in
+// between is muted; the cables stay connected.
+spec.outputs(["sine", "sub", "odd", "even"]).mute();
+morph.outputs(["left", "right", "eosg"]).mute();
+xpan.output("out").mute();
+qpas.output("out").mute();
+dxg.output("out").mute();
 
 rene.output("y_gate").to_param(echo, "skew").scale(0.44).offset(0.12);
 woggle.output("smooth").to_param(echo, "color").scale(0.44).offset(-0.20);
-tempi.output("ch6").to_param(echo, "repeats").scale(0.06).offset(0.86);
+tempi.output("ch6").to_param(echo, "repeats").scale(0.06).offset(0.66);
 
 // ----- Run -----
 
@@ -240,4 +248,5 @@ morph.run();
 spec.run();
 xpan.run();
 qpas.run();
+dxg.run();
 echo.run();
