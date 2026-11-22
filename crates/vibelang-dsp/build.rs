@@ -557,6 +557,35 @@ fn main() {
                 continue;
             }
 
+            // scsynth's RecordBuf takes the fixed inputs first and the
+            // recorded signals last (`[bufnum, offset, ...] ++ inputArray`),
+            // while the public signature keeps the signal first. Emitted in
+            // signature order, the server reads the signal as the buffer
+            // number and never records.
+            if name == "RecordBuf" {
+                writeln!(f, "    let mut inputs = vec![").unwrap();
+                for param_name in &param_names[1..] {
+                    writeln!(f, "        helpers::dynamic_to_input({})?,", param_name).unwrap();
+                }
+                writeln!(f, "    ];").unwrap();
+                writeln!(
+                    f,
+                    "    inputs.extend(helpers::dynamic_to_signal_inputs({})?);",
+                    &param_names[0]
+                )
+                .unwrap();
+                writeln!(f, "    with_builder(|builder| {{").unwrap();
+                writeln!(
+                    f,
+                    "        builder.add_node(\"RecordBuf\".to_string(), {}, inputs, {}, 0)",
+                    rate_enum, outputs
+                )
+                .unwrap();
+                writeln!(f, "    }})").unwrap();
+                writeln!(f, "}}\n").unwrap();
+                continue;
+            }
+
             let shape_count_var = output_shape_input.map(|input_name| {
                 let escaped_name = param_to_snake_case(input_name);
                 let count_var = format!("{}_shape_count", escaped_name);

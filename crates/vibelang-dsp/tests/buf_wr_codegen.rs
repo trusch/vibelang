@@ -177,3 +177,51 @@ fn buf_wr_ar_appends_multichannel_input_array_after_write_controls() {
     assert_eq!(raw.num_outputs, 0);
     assert!(raw.output_rates.is_empty());
 }
+
+// scsynth's RecordBuf takes `[bufnum, offset, recLevel, preLevel, run, loop,
+// trigger, doneAction] ++ inputArray`. The public signature keeps the signal
+// first; emitted in that order the server reads the signal as the buffer
+// number and records nothing.
+#[test]
+fn record_buf_ar_encodes_fixed_inputs_first_and_signal_last() {
+    let ir = build_via_rhai("record_buf_ar(dc_ar(0.5), 37, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 2.0);");
+    let node = ir
+        .nodes
+        .iter()
+        .find(|node| node.name == "RecordBuf")
+        .expect("RecordBuf node missing");
+
+    assert_eq!(node.rate, Rate::Audio);
+    assert_eq!(node.inputs.len(), 9);
+    assert!(matches!(node.inputs[0], Input::Constant(v) if (v - 37.0).abs() < f32::EPSILON));
+    assert!(matches!(node.inputs[7], Input::Constant(v) if (v - 2.0).abs() < f32::EPSILON));
+    assert!(
+        matches!(node.inputs[8], Input::Node { .. }),
+        "recorded signal must be encoded after the eight fixed inputs"
+    );
+
+    let raw = parse_ugens(&encode_synthdef(&ir).expect("encode succeeds"))
+        .into_iter()
+        .find(|ugen| ugen.name == "RecordBuf")
+        .expect("encoded RecordBuf missing");
+    assert_eq!(raw.inputs.len(), 9);
+    assert_eq!(raw.inputs[0].0, -1, "bufnum constant comes first");
+    assert_ne!(raw.inputs[8].0, -1, "the signal is a UGen output, not a constant");
+}
+
+#[test]
+fn record_buf_ar_appends_every_channel_of_a_signal_array() {
+    let ir = build_via_rhai(
+        "record_buf_ar([dc_ar(0.25), dc_ar(0.5)], 12, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 0.0);",
+    );
+    let node = ir
+        .nodes
+        .iter()
+        .find(|node| node.name == "RecordBuf")
+        .expect("RecordBuf node missing");
+
+    assert_eq!(node.inputs.len(), 10);
+    assert!(matches!(node.inputs[0], Input::Constant(v) if (v - 12.0).abs() < f32::EPSILON));
+    assert!(matches!(node.inputs[8], Input::Node { .. }));
+    assert!(matches!(node.inputs[9], Input::Node { .. }));
+}

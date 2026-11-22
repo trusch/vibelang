@@ -368,12 +368,24 @@ fn build_bus_link(
     channels: u32,
     dup_mono_to_stereo: bool,
 ) -> Result<Vec<u8>, std::io::Error> {
+    build_bus_link_with_reader(name, rate, channels, dup_mono_to_stereo, "In")
+}
+
+/// `reader` is the bus-reading UGen class: `In`, or `InFeedback` for links
+/// that must work regardless of where their source sits in the node order.
+fn build_bus_link_with_reader(
+    name: &str,
+    rate: Rate,
+    channels: u32,
+    dup_mono_to_stereo: bool,
+    reader: &str,
+) -> Result<Vec<u8>, std::io::Error> {
     let mut b = GraphBuilderInner::new();
     b.add_param("in_bus".to_string(), vec![0.0], None);
     b.add_param("out_bus".to_string(), vec![0.0], None);
     b.create_control_ugen();
 
-    let input = b.add_node("In".to_string(), rate, vec![param(0)], channels, 0);
+    let input = b.add_node(reader.to_string(), rate, vec![param(0)], channels, 0);
 
     let mut out_inputs = vec![param(1)];
     for ch in 0..channels {
@@ -429,15 +441,20 @@ pub fn create_port_to_group_link_2_bytes() -> Result<Vec<u8>, std::io::Error> {
 ///
 /// ```supercollider
 /// SynthDef("input_link_1", { |in_bus=0, out_bus=0|
-///     Out.ar(out_bus, In.ar(in_bus, 1))
+///     Out.ar(out_bus, InFeedback.ar(in_bus, 1))
 /// })
 /// ```
+///
+/// `InFeedback` reads this block's signal when the source synth ran earlier in
+/// the node order and the previous block's otherwise. With plain `In` a link
+/// placed before its source reads silence, and the runtime does not order
+/// voices by their cables.
 ///
 /// Used by the named-inputs dispatcher to wire a source bus into a voice's
 /// mono named-input bus. Fan-in summing is free — multiple `input_link_*`
 /// synths writing the same `out_bus` sum at the bus.
 pub fn create_input_link_1_bytes() -> Result<Vec<u8>, std::io::Error> {
-    build_bus_link("input_link_1", Rate::Audio, 1, false)
+    build_bus_link_with_reader("input_link_1", Rate::Audio, 1, false, "InFeedback")
 }
 
 /// Create the `input_link_2` synthdef bytes.
@@ -447,15 +464,20 @@ pub fn create_input_link_1_bytes() -> Result<Vec<u8>, std::io::Error> {
 ///
 /// ```supercollider
 /// SynthDef("input_link_2", { |in_bus=0, out_bus=0|
-///     Out.ar(out_bus, In.ar(in_bus, 2))
+///     Out.ar(out_bus, InFeedback.ar(in_bus, 2))
 /// })
 /// ```
+///
+/// `InFeedback` reads this block's signal when the source synth ran earlier in
+/// the node order and the previous block's otherwise. With plain `In` a link
+/// placed before its source reads silence, and the runtime does not order
+/// voices by their cables.
 ///
 /// Used by the named-inputs dispatcher to wire a source bus into a voice's
 /// stereo named-input bus. Fan-in summing is free — multiple `input_link_*`
 /// synths writing the same `out_bus` sum at the bus.
 pub fn create_input_link_2_bytes() -> Result<Vec<u8>, std::io::Error> {
-    build_bus_link("input_link_2", Rate::Audio, 2, false)
+    build_bus_link_with_reader("input_link_2", Rate::Audio, 2, false, "InFeedback")
 }
 
 /// Create the `port_tr_to_param_link_1` synthdef bytes.
@@ -894,7 +916,7 @@ mod tests {
             buf.push(1); // output 1 rate
 
             // UGen 1: In.ar(in_bus, 1) → mono
-            let in_name = b"In";
+            let in_name = b"InFeedback";
             buf.push(in_name.len() as u8);
             buf.write_all(in_name)?;
             buf.push(2); // audio rate
@@ -970,7 +992,7 @@ mod tests {
             buf.push(1);
 
             // UGen 1: In.ar(in_bus, 2) → stereo
-            let in_name = b"In";
+            let in_name = b"InFeedback";
             buf.push(in_name.len() as u8);
             buf.write_all(in_name)?;
             buf.push(2); // audio rate
