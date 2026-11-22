@@ -464,10 +464,12 @@ fn watch_outcome_report(outcome: &Result<MutationReceipt>) -> String {
             let failed: Vec<String> = partial
                 .components
                 .iter()
-                .filter(|component| !matches!(
+                .filter(|component| {
+                    !matches!(
                         component.state,
                         vibelang_core::mutation::ComponentState::Applied
-                    ))
+                    )
+                })
                 .map(|component| {
                     format!(
                         "{} ({} {:?})",
@@ -708,6 +710,13 @@ enum Commands {
         #[arg(long, value_name = "FILE")]
         profile: Option<PathBuf>,
 
+        /// Delay all MIDI output by the audio output latency so MIDI and
+        /// audio leave the machine aligned: `auto` (measured from the JACK/
+        /// PipeWire playback latency of scsynth's output ports), `off`, or a
+        /// fixed value in milliseconds (e.g. `12.5`)
+        #[arg(long, value_name = "auto|off|MS", default_value = "auto")]
+        midi_latency: vibelang_core::MidiLatencySetting,
+
         /// Disable all script extensions (filesystem, exec, networking)
         #[arg(long)]
         #[cfg_attr(not(feature = "extensions"), arg(hide = true))]
@@ -790,6 +799,7 @@ async fn main() -> Result<()> {
             input_channels: None,
             output_channels: None,
             profile: None,
+            midi_latency: vibelang_core::MidiLatencySetting::Auto,
             no_extensions: false,
             no_fs: false,
             no_exec: false,
@@ -825,6 +835,7 @@ async fn main() -> Result<()> {
             input_channels,
             output_channels,
             profile,
+            midi_latency,
             no_extensions,
             no_fs,
             no_exec,
@@ -857,6 +868,7 @@ async fn main() -> Result<()> {
                 input_channels,
                 output_channels,
                 profile,
+                midi_latency,
                 ext_config,
             )
             .await
@@ -906,6 +918,7 @@ async fn run_simple_mode(
     requested_input_channels: Option<u32>,
     requested_output_channels: Option<u32>,
     profile_path: Option<PathBuf>,
+    midi_latency: vibelang_core::MidiLatencySetting,
     ext_config: ExtensionSettings,
 ) -> Result<()> {
     // Initialize logging - uses RUST_LOG env var.
@@ -1062,6 +1075,17 @@ async fn run_simple_mode(
 
         Some(process)
     };
+
+    // MIDI output latency compensation (see vibelang_core::midi_latency).
+    vibelang_core::MidiLatencyCompensation::global().set(midi_latency);
+    #[cfg(unix)]
+    let _latency_monitor = (midi_latency == vibelang_core::MidiLatencySetting::Auto).then(|| {
+        vibelang_core::midi_latency::JackLatencyMonitor::spawn(
+            device.as_deref().unwrap_or("SuperCollider"),
+            f64::from(sample_rate),
+            vibelang_core::MidiLatencyCompensation::global(),
+        )
+    });
 
     if let Some(profile) = &startup_profile {
         let report = match profile.wait_for_readiness() {

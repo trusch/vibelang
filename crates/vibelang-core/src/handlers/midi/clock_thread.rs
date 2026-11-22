@@ -77,12 +77,6 @@ impl MidiClockThread {
         }
     }
 
-    /// Use a specific latency compensation instead of the global one.
-    pub fn with_latency_compensation(mut self, latency: &'static MidiLatencyCompensation) -> Self {
-        self.latency = latency;
-        self
-    }
-
     /// Set quarter-note beats per bar from the full time signature.
     pub fn set_beats_per_bar(&self, beats: f64) {
         self.beats_per_bar.store(beats.to_bits(), Ordering::Relaxed);

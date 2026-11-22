@@ -345,6 +345,17 @@ Play state is not exchanged when peers first merge into a session (Link SDK
 behaviour); press play or stop once on either side after connecting. See
 [kb/link-howto.md](kb/link-howto.md).
 
+## MIDI/audio latency compensation
+
+- **MIDI output follows the audio output latency** - every scheduled MIDI
+  event (notes/CC from patterns, melodies and loopers, MIDI clock ticks,
+  Start/Stop) is delayed by the audio output latency, measured from the
+  JACK/PipeWire playback latency of scsynth's output ports and followed when
+  the graph quantum or device changes. `vibe run --midi-latency off` disables
+  it, `--midi-latency 12.5` fixes it in milliseconds. Without JACK/PipeWire
+  the compensation is 0 ms. See
+  [docs/reference/midi.md](docs/reference/midi.md#output-latency-compensation).
+
 ## Named-Input Processors
 
 - **Rhai synthdef input builders** (`9b67409`) - `define_synthdef(...)`

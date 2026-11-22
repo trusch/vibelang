@@ -269,23 +269,25 @@ mod monitor {
 
     impl JackLatencyMonitor {
         /// Start polling `jack_lsp` for `client`'s output ports. Frames are
-        /// converted with `sample_rate` (the graph rate scsynth runs at).
+        /// converted with `sample_rate` (the graph rate scsynth runs at);
+        /// `0` queries the graph rate with `jack_samplerate` (48 kHz if that
+        /// fails).
         pub fn spawn(
             client: impl Into<String>,
             sample_rate: f64,
             target: &'static MidiLatencyCompensation,
         ) -> Self {
             let client = client.into();
-            let rate = if sample_rate.is_finite() && sample_rate > 0.0 {
-                sample_rate
-            } else {
-                48_000.0
-            };
             let running = Arc::new(AtomicBool::new(true));
             let thread_running = running.clone();
             let handle = std::thread::Builder::new()
                 .name("audio-latency".into())
                 .spawn(move || {
+                    let rate = if sample_rate.is_finite() && sample_rate > 0.0 {
+                        sample_rate
+                    } else {
+                        graph_rate().unwrap_or(48_000.0)
+                    };
                     let mut filter = LatencyFilter::default();
                     let mut warned = false;
                     while thread_running.load(Ordering::Relaxed) {
@@ -318,6 +320,15 @@ mod monitor {
                 target,
             }
         }
+    }
+
+    fn graph_rate() -> Option<f64> {
+        let output = Command::new("jack_samplerate").output().ok()?;
+        let rate: f64 = String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .parse()
+            .ok()?;
+        (rate > 0.0).then_some(rate)
     }
 
     fn query(client: &str) -> Option<u32> {

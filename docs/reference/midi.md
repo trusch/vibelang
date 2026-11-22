@@ -155,6 +155,28 @@ error. `send_start()`, `send_stop()`, and `send_continue()` return Unit or an
 error. These operations require a strictly resolved output endpoint and error
 on unknown/ambiguous names.
 
+## Output latency compensation
+
+All scheduled MIDI output (pattern, melody and looper notes/CC, MIDI clock
+ticks, Start/Stop, quantized Starts) leaves the machine delayed by the audio
+output latency, so MIDI devices and scsynth audio reach the outside world
+aligned. Clock tick `n` is sent at `beat_to_instant(n / 24) + compensation`.
+
+The compensation is selected with `vibe run --midi-latency <auto|off|MS>`:
+
+| Value | Compensation |
+|---|---|
+| `auto` (default) | JACK/PipeWire playback latency of the scsynth client's output ports (`jack_lsp -l -p <client>`, client = `--device` or `SuperCollider`), polled every 2 s; 0 ms when unavailable |
+| `off` | 0 ms |
+| `12.5` | fixed 12.5 ms (0..500) |
+
+A measured value is applied after it persists for two polls (median of the
+last three) and when it differs from the applied one by more than 0.5 ms;
+each applied change is logged at info (`Audio output latency ... ms`). While
+the clock runs, a compensation change moves the tick grid by at most 0.5 ms
+per tick, so ticks never reorder, repeat or get lost. Audio scheduling is
+unchanged. Direct one-shot output from script application is not delayed.
+
 ## Recording declarations and result handles
 
 `device.start_recording()` and
