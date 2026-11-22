@@ -1,7 +1,7 @@
 {
   "schema": "https://vibelang.org/schemas/public-api-coverage/v2",
   "schema_version": 2,
-  "contract_digest": "cdbde2f9205a2c05b9f880784c72f97ada74a094d1ce0ebfc6530d4f09ae671c",
+  "contract_digest": "8d18e3e137deb96f5706d33863b8313af87c938de4e8c06a979167f67a68ea87",
   "totals": {
     "entries": 5467,
     "overloads": 15172,
