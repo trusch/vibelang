@@ -18,6 +18,10 @@ pipewire-midi2 = ["midi", "dep:libspa", "dep:pipewire"]
 # Ableton Link time source via rusty_link (bundles the Link SDK, GPL-2.0-or-later).
 # Native only; cfg'd out on wasm32.
 link = ["dep:rusty_link"]
+# Measure the audio output latency (MIDI latency compensation) through an
+# in-process JACK client; libjack is loaded at runtime (PipeWire's libjack or
+# JACK), so builds need no JACK development files.
+jack-latency = ["dep:jack"]
 # Cross-crate retirement stress fixtures; never enabled by default.
 retirement-test-support = []
 capability-fixtures = []
@@ -62,6 +66,7 @@ rusty_link = { version = "0.4", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+jack = { version = "0.13", optional = true }
 
 [target.'cfg(all(target_os = "linux", not(target_arch = "wasm32")))'.dependencies]
 libspa = { version = "0.9", optional = true }
@@ -75,3 +80,7 @@ gloo-timers = { version = "0.3", features = ["futures"] }
 js-sys = "0.3"
 getrandom = { version = "0.3", features = ["wasm_js"] }
 uuid = { version = "1.0", features = ["js"] }
+
+[[example]]
+name = "midi_latency_probe"
+required-features = ["jack-latency"]

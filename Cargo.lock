@@ -3186,6 +3186,7 @@ dependencies = [
  "gloo-timers",
  "hmac",
  "humantime",
+ "jack",
  "js-sys",
  "libc",
  "libspa",

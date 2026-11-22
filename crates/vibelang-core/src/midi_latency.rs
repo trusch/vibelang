@@ -8,10 +8,11 @@
 //! outside world aligned.
 //!
 //! The compensation is either measured (`auto`, the default) or fixed by an
-//! override. Measurement reads the JACK playback latency of the scsynth
-//! client's output ports (`jack_lsp -l -p <client>`), which PipeWire's JACK
-//! layer reports as the latency from the port to the hardware. Without a
-//! measurement (no JACK/PipeWire, web, tests) the compensation is 0.
+//! override. With the `jack-latency` feature, [`JackLatencyMonitor`] reads
+//! the JACK playback latency of the scsynth client's output ports through an
+//! in-process passive JACK client (libjack loaded at runtime; PipeWire's
+//! libjack reports the latency from the port to the hardware). Without a
+//! measurement (no libjack/server/client, web, tests) the compensation is 0.
 //!
 //! A future per-output offset is added on top of this value at the same
 //! application points.
@@ -201,62 +202,109 @@ impl LatencyFilter {
     }
 }
 
-/// Parse `jack_lsp -l -p` output and return the maximum playback latency
-/// (frames) over the output ports of `client`. `None` when the client has
-/// no output port with a non-zero playback latency (not connected).
-pub fn parse_jack_lsp_playback_latency(output: &str, client: &str) -> Option<u32> {
-    let prefix = format!("{client}:");
-    let mut best: Option<u32> = None;
-    let mut current: Option<(bool, Option<u32>)> = None; // (is client port, latency)
-
-    let mut finish = |entry: Option<(bool, Option<u32>)>, is_output: bool| {
-        if let Some((true, Some(frames))) = entry {
-            if is_output && frames > 0 {
-                best = Some(best.map_or(frames, |b: u32| b.max(frames)));
-            }
-        }
-    };
-
-    for line in output.lines() {
-        if !line.starts_with(char::is_whitespace) {
-            current = Some((line.starts_with(&prefix), None));
-            continue;
-        }
-        let line = line.trim();
-        if let Some(rest) = line.strip_prefix("port playback latency =") {
-            if let Some(entry) = current.as_mut() {
-                entry.1 = parse_range_max(rest);
-            }
-        } else if let Some(props) = line.strip_prefix("properties:") {
-            let is_output = props.split(',').any(|p| p.trim() == "output");
-            finish(current.take(), is_output);
-        }
-    }
-    best
-}
-
-/// `[ min max ] frames` -> max.
-fn parse_range_max(s: &str) -> Option<u32> {
-    let inner = s.trim().strip_prefix('[')?.split(']').next()?;
-    inner
-        .split_whitespace()
-        .filter_map(|v| v.parse().ok())
+/// Maximum playback latency (frames) over the `(min, max)` latency ranges
+/// of a client's output ports. `None` when no port has a non-zero latency
+/// (no port, or ports not connected to hardware).
+pub fn max_playback_latency(ranges: impl IntoIterator<Item = (u32, u32)>) -> Option<u32> {
+    ranges
+        .into_iter()
+        .map(|(min, max)| min.max(max))
+        .filter(|frames| *frames > 0)
         .max()
 }
 
-#[cfg(all(unix, not(target_arch = "wasm32")))]
-pub use monitor::JackLatencyMonitor;
+/// Convert frames at `sample_rate` to a duration (`None` for invalid rates).
+pub fn frames_to_duration(frames: u32, sample_rate: f64) -> Option<Duration> {
+    (sample_rate.is_finite() && sample_rate > 0.0)
+        .then(|| Duration::from_secs_f64(f64::from(frames) / sample_rate))
+}
 
-#[cfg(all(unix, not(target_arch = "wasm32")))]
+#[cfg(all(feature = "jack-latency", unix, not(target_arch = "wasm32")))]
+pub use monitor::{measure_jack_playback_latency, JackLatencyMonitor, JackLatencySample};
+
+#[cfg(all(feature = "jack-latency", unix, not(target_arch = "wasm32")))]
 mod monitor {
     use super::*;
-    use std::process::Command;
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
     use std::thread::JoinHandle;
 
-    /// Poll interval of the JACK latency query.
+    /// Poll interval of the latency query. The `jack` crate exposes no
+    /// latency callback for unactivated clients, so the monitor polls.
     pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
+    /// Reopen the JACK client after this many polls without a measurement
+    /// (server restarted, client vanished).
+    const REOPEN_AFTER_MISSES: u32 = 3;
+
+    /// One latency measurement.
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct JackLatencySample {
+        /// Output ports of the client that were inspected.
+        pub ports: Vec<(String, u32, u32)>,
+        /// Maximum playback latency in frames (`None`: no connected port).
+        pub frames: Option<u32>,
+        /// JACK graph sample rate.
+        pub sample_rate: f64,
+    }
+
+    impl JackLatencySample {
+        /// Latency as a duration.
+        pub fn latency(&self) -> Option<Duration> {
+            self.frames
+                .and_then(|frames| frames_to_duration(frames, self.sample_rate))
+        }
+    }
+
+    fn open_client() -> Option<jack::Client> {
+        match jack::Client::new(
+            "vibelang-latency",
+            jack::ClientOptions::NO_START_SERVER | jack::ClientOptions::USE_EXACT_NAME,
+        )
+        .or_else(|_| jack::Client::new("vibelang-latency", jack::ClientOptions::NO_START_SERVER))
+        {
+            Ok((client, _status)) => Some(client),
+            Err(err) => {
+                tracing::debug!("JACK latency client unavailable: {err}");
+                None
+            }
+        }
+    }
+
+    fn sample(client: &jack::Client, target_client: &str) -> JackLatencySample {
+        let pattern = format!("^{}:", regex_escape(target_client));
+        let names = client.ports(Some(&pattern), None, jack::PortFlags::IS_OUTPUT);
+        let ports: Vec<(String, u32, u32)> = names
+            .into_iter()
+            .filter_map(|name| {
+                let port = client.port_by_name(&name)?;
+                let (min, max) = port.get_latency_range(jack::LatencyType::Playback);
+                Some((name, min, max))
+            })
+            .collect();
+        JackLatencySample {
+            frames: max_playback_latency(ports.iter().map(|(_, min, max)| (*min, *max))),
+            ports,
+            sample_rate: client.sample_rate() as f64,
+        }
+    }
+
+    fn regex_escape(s: &str) -> String {
+        let mut out = String::with_capacity(s.len());
+        for c in s.chars() {
+            if "\\.+*?()|[]{}^$".contains(c) {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+        out
+    }
+
+    /// One-shot measurement (diagnostics / probes). `None` when libjack or
+    /// the server is unavailable.
+    pub fn measure_jack_playback_latency(target_client: &str) -> Option<JackLatencySample> {
+        let client = open_client()?;
+        Some(sample(&client, target_client))
+    }
 
     /// Background thread that measures the scsynth client's playback
     /// latency and stores it in a [`MidiLatencyCompensation`]. Stops (and
@@ -268,43 +316,52 @@ mod monitor {
     }
 
     impl JackLatencyMonitor {
-        /// Start polling `jack_lsp` for `client`'s output ports. Frames are
-        /// converted with `sample_rate` (the graph rate scsynth runs at);
-        /// `0` queries the graph rate with `jack_samplerate` (48 kHz if that
-        /// fails).
-        pub fn spawn(
-            client: impl Into<String>,
-            sample_rate: f64,
-            target: &'static MidiLatencyCompensation,
-        ) -> Self {
-            let client = client.into();
+        /// Start polling the playback latency of `client`'s output ports.
+        pub fn spawn(client: impl Into<String>, target: &'static MidiLatencyCompensation) -> Self {
+            let target_client = client.into();
             let running = Arc::new(AtomicBool::new(true));
             let thread_running = running.clone();
             let handle = std::thread::Builder::new()
                 .name("audio-latency".into())
                 .spawn(move || {
-                    let rate = if sample_rate.is_finite() && sample_rate > 0.0 {
-                        sample_rate
-                    } else {
-                        graph_rate().unwrap_or(48_000.0)
-                    };
                     let mut filter = LatencyFilter::default();
-                    let mut warned = false;
+                    let mut jack: Option<jack::Client> = None;
+                    let mut misses = 0u32;
+                    let mut reported_unavailable = false;
                     while thread_running.load(Ordering::Relaxed) {
-                        let sample = query(&client).map(|frames| {
-                            Duration::from_secs_f64(f64::from(frames) / rate)
-                        });
-                        if sample.is_none() && !warned {
-                            warned = true;
-                            tracing::debug!(
-                                "No JACK playback latency for client '{}' (jack_lsp unavailable or ports unconnected); MIDI compensation 0 ms",
-                                client
-                            );
+                        if jack.is_none() {
+                            jack = open_client();
                         }
-                        if let Some(value) = filter.update(sample) {
+                        let measured = jack.as_ref().map(|c| sample(c, &target_client));
+                        let latency = measured.as_ref().and_then(JackLatencySample::latency);
+                        if latency.is_some() {
+                            misses = 0;
+                            reported_unavailable = false;
+                        } else {
+                            misses += 1;
+                            if misses >= REOPEN_AFTER_MISSES {
+                                jack = None;
+                                misses = 0;
+                            }
+                            if !reported_unavailable {
+                                reported_unavailable = true;
+                                tracing::debug!(
+                                    "No JACK playback latency for client '{}' (no libjack/server, client absent or ports unconnected); MIDI compensation 0 ms",
+                                    target_client
+                                );
+                            }
+                        }
+                        if let Some(value) = filter.update(latency) {
+                            if let Some(m) = measured.as_ref().filter(|_| latency.is_some()) {
+                                tracing::debug!(
+                                    "JACK playback latency of '{}': {:?} frames at {} Hz",
+                                    target_client,
+                                    m.frames,
+                                    m.sample_rate
+                                );
+                            }
                             target.set_measured(value);
                         }
-                        // Sleep in short steps so drop is prompt.
                         let mut slept = Duration::ZERO;
                         while slept < POLL_INTERVAL && thread_running.load(Ordering::Relaxed) {
                             let step = Duration::from_millis(100);
@@ -322,26 +379,6 @@ mod monitor {
         }
     }
 
-    fn graph_rate() -> Option<f64> {
-        let output = Command::new("jack_samplerate").output().ok()?;
-        let rate: f64 = String::from_utf8_lossy(&output.stdout)
-            .trim()
-            .parse()
-            .ok()?;
-        (rate > 0.0).then_some(rate)
-    }
-
-    fn query(client: &str) -> Option<u32> {
-        let output = Command::new("jack_lsp")
-            .args(["-l", "-p", client])
-            .output()
-            .ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        parse_jack_lsp_playback_latency(&String::from_utf8_lossy(&output.stdout), client)
-    }
-
     impl Drop for JackLatencyMonitor {
         fn drop(&mut self) {
             self.running.store(false, Ordering::Relaxed);
@@ -351,45 +388,38 @@ mod monitor {
             self.target.set_measured(Duration::ZERO);
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn regex_escape_quotes_metacharacters() {
+            assert_eq!(regex_escape("VibelangWF"), "VibelangWF");
+            assert_eq!(regex_escape("a.b(c)"), "a\\.b\\(c\\)");
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const BUDDY_SAMPLE: &str = "VibelangWF:out_1
-\tport playback latency = [ 1408 1408 ] frames
-\tport capture latency = [ 0 0 ] frames
-\tproperties: output,
-VibelangWF:out_2
-\tport playback latency = [ 1408 1536 ] frames
-\tport capture latency = [ 0 0 ] frames
-\tproperties: output,
-VibelangWF:in_1
-\tport playback latency = [ 4000 4000 ] frames
-\tport capture latency = [ 1056 1056 ] frames
-\tproperties: input,
-Meteor Lake-P HD Audio Controller Speaker:playback_FL
-\tport playback latency = [ 9999 9999 ] frames
-\tport capture latency = [ 0 0 ] frames
-\tproperties: input,physical,terminal,
-";
-
     #[test]
-    fn parses_max_playback_latency_of_client_output_ports() {
+    fn max_playback_latency_takes_largest_connected_port() {
+        // buddy 2026-11-22: out_3 -> Scarlett ADAT (1 quantum + 512), others to Waveform (0).
         assert_eq!(
-            parse_jack_lsp_playback_latency(BUDDY_SAMPLE, "VibelangWF"),
-            Some(1536)
+            max_playback_latency([(0, 0), (768, 768), (0, 0)]),
+            Some(768)
         );
+        assert_eq!(max_playback_latency([(700, 800)]), Some(800));
+        assert_eq!(max_playback_latency([(0, 0), (0, 0)]), None);
+        assert_eq!(max_playback_latency([]), None);
         assert_eq!(
-            parse_jack_lsp_playback_latency(BUDDY_SAMPLE, "SuperCollider"),
-            None
+            frames_to_duration(768, 48_000.0),
+            Some(Duration::from_millis(16))
         );
-        let unconnected = "SuperCollider:out_1\n\tport playback latency = [ 0 0 ] frames\n\tproperties: output,\n";
-        assert_eq!(
-            parse_jack_lsp_playback_latency(unconnected, "SuperCollider"),
-            None
-        );
+        assert_eq!(frames_to_duration(768, 0.0), None);
     }
 
     #[test]

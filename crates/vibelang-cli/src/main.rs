@@ -1078,11 +1078,10 @@ async fn run_simple_mode(
 
     // MIDI output latency compensation (see vibelang_core::midi_latency).
     vibelang_core::MidiLatencyCompensation::global().set(midi_latency);
-    #[cfg(unix)]
+    #[cfg(all(feature = "jack-latency", unix))]
     let _latency_monitor = (midi_latency == vibelang_core::MidiLatencySetting::Auto).then(|| {
         vibelang_core::midi_latency::JackLatencyMonitor::spawn(
             device.as_deref().unwrap_or("SuperCollider"),
-            f64::from(sample_rate),
             vibelang_core::MidiLatencyCompensation::global(),
         )
     });

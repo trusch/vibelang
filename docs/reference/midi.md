@@ -166,7 +166,7 @@ The compensation is selected with `vibe run --midi-latency <auto|off|MS>`:
 
 | Value | Compensation |
 |---|---|
-| `auto` (default) | JACK/PipeWire playback latency of the scsynth client's output ports (`jack_lsp -l -p <client>`, client = `--device` or `SuperCollider`), polled every 2 s; 0 ms when unavailable |
+| `auto` (default) | largest JACK playback latency (`jack_port_get_latency_range`, max) over the output ports of the scsynth client (`--device`, default `SuperCollider`), read by an in-process passive JACK client and converted with the JACK sample rate; polled every 2 s; 0 ms when libjack, the server or the client is unavailable or no port is connected |
 | `off` | 0 ms |
 | `12.5` | fixed 12.5 ms (0..500) |
 
@@ -176,6 +176,13 @@ each applied change is logged at info (`Audio output latency ... ms`). While
 the clock runs, a compensation change moves the tick grid by at most 0.5 ms
 per tick, so ticks never reorder, repeat or get lost. Audio scheduling is
 unchanged. Direct one-shot output from script application is not delayed.
+
+`auto` needs the `jack-latency` feature (on by default in `vibe`; libjack is
+loaded at runtime, e.g. from `pipewire-jack`). Example: with PipeWire at
+quantum 256 and outputs linked to a USB interface, ports report
+`[256 768]` frames, i.e. 768 frames = 16 ms at 48 kHz. To print the value
+for a client:
+`cargo run -p vibelang-core --features jack-latency --example midi_latency_probe -- <client>`.
 
 ## Recording declarations and result handles
 
