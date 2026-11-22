@@ -36,7 +36,14 @@ const CATEGORY_MAP = {
   '14': 'Advanced',
   '15': 'Advanced',
   '16': 'Advanced',
+  '20': 'Melodies & Chords',
+  '21': 'Advanced',
 };
+
+// Tutorials that need the native runtime (files, shell, network, sample and
+// SFZ assets). The browser runtime has none of these, so the playground
+// leaves them out.
+const NATIVE_ONLY = ['17', '18', '19', '22', '23'];
 
 // Map file names to tutorial IDs
 const ID_MAP = {
@@ -56,6 +63,8 @@ const ID_MAP = {
   '14_custom_synths': 'custom-synths',
   '15_custom_effects': 'custom-effects',
   '16_cv_sources': 'cv-sources',
+  '20_scale_degree_notation': 'scale-degree-notation',
+  '21_multi_output_voices': 'multi-output-voices',
 };
 
 /**
@@ -227,6 +236,7 @@ function main() {
   // Load all tutorial files
   const files = fs.readdirSync(TUTORIALS_DIR)
     .filter(f => f.endsWith('.vibe'))
+    .filter(f => !NATIVE_ONLY.includes(f.slice(0, 2)))
     .sort();
 
   console.log(`Found ${files.length} tutorial files`);
