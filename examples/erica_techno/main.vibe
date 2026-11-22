@@ -185,21 +185,21 @@ define_synthdef("erica_techno_stereo_trim", |builder| {
         })
 });
 
-define_group("ctrl", || { });
-define_group("kick_bus", || { });
-define_group("snare_bus", || { });
-define_group("hat_ch_bus", || { });
-define_group("hat_oh_bus", || { });
-define_group("drum_sum", || { });
-define_group("acid_raw", || { });
-define_group("acid_filtered", || { });
-define_group("acid_stereo", || { });
-define_group("acid_wet", || { });
-define_group("acid_return", || { });
-define_group("stab_raw", || { });
-define_group("stab_gate", || { });
-define_group("stab_delay", || { });
-define_group("zzzz_output_30", || { });
+group("ctrl").body(|| { });
+group("kick_bus").body(|| { });
+group("snare_bus").body(|| { });
+group("hat_ch_bus").body(|| { });
+group("hat_oh_bus").body(|| { });
+group("drum_sum").body(|| { });
+group("acid_raw").body(|| { });
+group("acid_filtered").body(|| { });
+group("acid_stereo").body(|| { });
+group("acid_wet").body(|| { });
+group("acid_return").body(|| { });
+group("stab_raw").body(|| { });
+group("stab_gate").body(|| { });
+group("stab_delay").body(|| { });
+group("zzzz_output_30").body(|| { });
 
 group("ctrl").gain(0.0);
 group("kick_bus").gain(0.0);

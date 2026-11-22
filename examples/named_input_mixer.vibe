@@ -15,7 +15,7 @@ define_synthdef("mixer_demo_voice")
         [tone, tone]
     });
 
-define_group("MixerPatch", || {
+group("MixerPatch").body(|| {
     let ch1 = voice("ch1").synth("mixer_demo_voice").gain(db(-12));
     let ch2 = voice("ch2").synth("mixer_demo_voice").gain(db(-13));
     let ch3 = voice("ch3").synth("mixer_demo_voice").gain(db(-14));
@@ -35,8 +35,8 @@ define_group("MixerPatch", || {
     mix.input("ch3").from(ch3);
     mix.input("ch4").from(ch4);
 
-    melody("bass").on(ch1).notes("C2 - C2 G1").gate(0.7).start();
-    melody("stab_a").on(ch2).notes("- Eb3 - G3").gate(0.35).start();
-    melody("stab_b").on(ch3).notes("G2 - Bb2 -").gate(0.45).start();
-    melody("top").on(ch4).notes("- - C4 -").gate(0.25).start();
+    melody("bass").on(ch1).notes("C2 - C2 G1").gate_ratio(0.7).start();
+    melody("stab_a").on(ch2).notes("- Eb3 - G3").gate_ratio(0.35).start();
+    melody("stab_b").on(ch3).notes("G2 - Bb2 -").gate_ratio(0.45).start();
+    melody("top").on(ch4).notes("- - C4 -").gate_ratio(0.25).start();
 });

@@ -25,11 +25,11 @@ define_synthdef("verbos_slow_clock", |builder| {
         })
 });
 
-define_group("ctrl", || { });
-define_group("osc_mix", || { });
-define_group("bark_mix", || { });
-define_group("delay_mix", || { });
-define_group("rack", || { });
+group("ctrl").body(|| { });
+group("osc_mix").body(|| { });
+group("bark_mix").body(|| { });
+group("delay_mix").body(|| { });
+group("rack").body(|| { });
 
 group("ctrl").gain(0.0);
 group("osc_mix").gain(0.0);

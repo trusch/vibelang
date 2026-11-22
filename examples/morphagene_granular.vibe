@@ -68,7 +68,7 @@ let morph_lfo = voice("morph_lfo")
     .set_param("phase", 0.0)
     .run();
 
-let granular = define_group("Granular", || {
+let granular = group("Granular").body(|| {
     let v = voice("morph_grain")
         .synth("morphagene")
         .set_param("vari_speed", 0.7937)      // ≈ unity rate (cube root of 0.5)

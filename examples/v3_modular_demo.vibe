@@ -119,16 +119,16 @@ define_synthdef("audio_lfo", |builder| {
 // scsynth's control-bus pool and never carry audio, so this group
 // stays silent. Group exists purely so the kr-source voices have a
 // place to live.
-define_group("ctrl", || { });
+group("ctrl").body(|| { });
 
 // Dry mix bus.
-define_group("main_mix", || { });
+group("main_mix").body(|| { });
 
 // Parallel reverb send. mix=1.0 makes the FX 100% wet — the dry
 // signal is supplied by main_mix on the multi-target fan-out. The
 // verb_send group's bus auto-mixes up into `main` (the implicit
 // parent) alongside main_mix, so both reach the hardware out.
-define_group("verb_send", || {
+group("verb_send").body(|| {
     fx("kick_verb")
         .synth("reverb")
         .param("room", 0.85)

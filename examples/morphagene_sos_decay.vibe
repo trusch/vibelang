@@ -53,7 +53,7 @@ if bake_default {
     fill_cv.output("out").to_param(fill, "amp");
 }
 
-let sos = define_group("SOS", || {
+let sos = group("SOS").body(|| {
     // Unity playback (cube root of 0.5 ≈ 0.7937), short splice so each
     // cycle hits the delay line at a predictable interval.
     let v = voice("sos_src")

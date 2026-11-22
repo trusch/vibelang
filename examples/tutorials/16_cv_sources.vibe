@@ -85,7 +85,7 @@ bass.param("cutoff").modulate_by(filter_lfo, "out"); // LFO controls filter cuto
 melody("bass_line")
     .on(bass)
     .notes("E1 - - - - - - - | E2 - - - - - - -")
-    .gate(0.95)
+    .gate_ratio(0.95)
     .start();
 
 // ============================================================

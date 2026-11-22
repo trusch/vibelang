@@ -19,7 +19,7 @@ define_synthdef("autofeed_demo_source")
         [tone, tone]
     });
 
-define_group("AutoFeed", || {
+group("AutoFeed").body(|| {
     let bass = voice("bass").synth("autofeed_demo_source").gain(db(-12));
     let accent = voice("accent").synth("autofeed_demo_source").gain(db(-16));
 
@@ -33,6 +33,6 @@ define_group("AutoFeed", || {
         .set_param("level", 0.7)
         .gain(db(-8));
 
-    melody("bass_line").on(bass).notes("C2 C2 G1 C2").gate(0.7).start();
-    melody("accents").on(accent).notes("- Eb3 - G3").gate(0.25).start();
+    melody("bass_line").on(bass).notes("C2 C2 G1 C2").gate_ratio(0.7).start();
+    melody("accents").on(accent).notes("- Eb3 - G3").gate_ratio(0.25).start();
 });

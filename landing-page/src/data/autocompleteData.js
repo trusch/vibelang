@@ -16,7 +16,7 @@ export const functions = [
   // Definition
   { name: 'define_synthdef', signature: 'define_synthdef(name: string)', description: 'Define a new synthesizer', category: 'definition', insertText: 'define_synthdef("${1:name}")\n    .param("freq", 440.0)\n    .param("amp", 0.5)\n    .body(|freq, amp| {\n        ${2:// DSP code}\n    })' },
   { name: 'define_fx', signature: 'define_fx(name: string)', description: 'Define an effect processor', category: 'definition', insertText: 'define_fx("${1:name}")\n    .param("mix", 0.5)\n    .body(|input, mix| {\n        ${2:// Effect code}\n    })' },
-  { name: 'define_group', signature: 'define_group(name: string, body: fn)', description: 'Define a mixer group', category: 'definition', insertText: 'define_group("${1:name}", || {\n    ${2:// Group contents}\n})' },
+  { name: 'define_group', signature: 'define_group(name: string, body: fn)', description: 'Define a mixer group', category: 'definition', insertText: 'group("${1:name}").body(|| {\n    ${2:// Group contents}\n})' },
 
   // Builders
   { name: 'voice', signature: 'voice(name: string) -> Voice', description: 'Create a voice builder', category: 'builder', insertText: 'voice("${1:name}").synth("${2:synthdef}").gain(db(-6))' },
@@ -94,7 +94,8 @@ export const methods = [
   { name: 'notes', signature: '.notes(notes: string | Array) -> Melody', description: 'Set the notes to play', context: ['Melody'], insertText: 'notes("${1:C4 E4 G4 C5}")' },
   { name: 'scale', signature: '.scale(name: string) -> Melody', description: 'Set the scale', context: ['Melody'], insertText: 'scale("${1:minor}")' },
   { name: 'root', signature: '.root(note: string) -> Melody', description: 'Set root note', context: ['Melody'], insertText: 'root("${1:E}")' },
-  { name: 'gate', signature: '.gate(duration: float) -> Melody', description: 'Set gate duration', context: ['Melody', 'EnvelopeBuilder'], insertText: 'gate(${1:0.5})' },
+  { name: 'gate_ratio', signature: '.gate_ratio(ratio: float) -> Melody', description: 'Play each note for this fraction of its slot', context: ['Melody'], insertText: 'gate_ratio(${1:0.5})' },
+  { name: 'gate', signature: '.gate(signal) -> EnvelopeBuilder', description: 'Set the envelope gate signal', context: ['EnvelopeBuilder'], insertText: 'gate(${1:gate})' },
   { name: 'transpose', signature: '.transpose(semitones: int) -> Melody', description: 'Transpose by semitones', context: ['Melody'], insertText: 'transpose(${1:12})' },
 
   // Sequence methods

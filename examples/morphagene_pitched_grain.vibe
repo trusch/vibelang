@@ -63,7 +63,7 @@ let v_major3    = 0.8593;   // +4 ST  (rate ≈ 1.260)
 let v_perfect5  = 0.9180;   // +7 ST  (rate ≈ 1.498)
 let v_octave    = 1.0;      // +12 ST (rate 2.000)
 
-let chord = define_group("PitchedChord", || {
+let chord = group("PitchedChord").body(|| {
     let v1 = voice("root")
         .synth("morphagene")
         .set_param("organize", 0.0)

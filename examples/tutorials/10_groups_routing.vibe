@@ -18,7 +18,7 @@ set_tempo(124);
 // DRUM GROUP
 // ------------------------------------------------------------
 // All drums go through one mixer channel
-define_group("Drums", || {
+group("Drums").body(|| {
     let kick = voice("kick").synth("kick_909").gain(db(-6));
     let snare = voice("snare").synth("snare_909").gain(db(-9));
     let hihat = voice("hihat").synth("hihat_909_closed").gain(db(-15));
@@ -31,7 +31,7 @@ define_group("Drums", || {
 // ------------------------------------------------------------
 // BASS GROUP
 // ------------------------------------------------------------
-define_group("Bass", || {
+group("Bass").body(|| {
     let bass = voice("bass").synth("sub_deep").gain(db(-6));
 
     melody("bassline")
@@ -43,13 +43,13 @@ define_group("Bass", || {
 // ------------------------------------------------------------
 // LEAD GROUP
 // ------------------------------------------------------------
-define_group("Lead", || {
+group("Lead").body(|| {
     let lead = voice("lead").synth("lead_saw").gain(db(-9));
 
     melody("lead_mel")
         .on(lead)
         .notes("E4 . G4 . | B4 . . . | A4 . G4 . | E4 - - .")
-        .gate(0.3)
+        .gate_ratio(0.3)
         .start();
 });
 

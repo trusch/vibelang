@@ -71,14 +71,14 @@ define_synthdef("fm_bell")
 // ------------------------------------------------------------
 // Use our custom synths!
 // ------------------------------------------------------------
-define_group("Demo", || {
+group("Demo").body(|| {
     let synth = voice("synth").synth("my_synth").gain(db(-6));
     let bell = voice("bell").synth("fm_bell").gain(db(-9));
 
     melody("synth_line")
         .on(synth)
         .notes("C4 . E4 . | G4 . E4 . | C4 - - -")
-        .gate(0.3)
+        .gate_ratio(0.3)
         .start();
 
     // Trigger a bell sound using melody

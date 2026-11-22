@@ -44,11 +44,11 @@ define_synthdef("mutable_stereo_tap", |builder| {
         })
 });
 
-define_group("ctrl", || { });
-define_group("plaits_bus", || { });
-define_group("rings_bus", || { });
-define_group("beads_bus", || { });
-define_group("mutable_tail", || { });
+group("ctrl").body(|| { });
+group("plaits_bus").body(|| { });
+group("rings_bus").body(|| { });
+group("beads_bus").body(|| { });
+group("mutable_tail").body(|| { });
 
 group("ctrl").gain(0.0);
 group("plaits_bus").gain(0.0);

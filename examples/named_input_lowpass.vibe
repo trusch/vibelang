@@ -29,7 +29,7 @@ define_synthdef("cutoff_lfo_kr")
         [sweep * (hi - lo) + lo]
     });
 
-define_group("Filtered", || {
+group("Filtered").body(|| {
     let source = voice("source").synth("lowpass_demo_source").gain(db(-10));
     let lfo = voice("cutoff_lfo").synth("cutoff_lfo_kr");
     let filter = voice("lowpass")
@@ -45,6 +45,6 @@ define_group("Filtered", || {
     melody("riff")
         .on(source)
         .notes("E2 E2 G2 E2 | D2 E2 - B1")
-        .gate(0.55)
+        .gate_ratio(0.55)
         .start();
 });

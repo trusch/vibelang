@@ -17,7 +17,7 @@ set_tempo(124);
 // ------------------------------------------------------------
 // DRUMS
 // ------------------------------------------------------------
-define_group("Drums", || {
+group("Drums").body(|| {
     let kick = voice("kick").synth("kick_909").gain(db(-6));
     let snare = voice("snare").synth("clap_808").gain(db(-9));
     let ch = voice("ch").synth("hihat_909_closed").gain(db(-15));
@@ -39,7 +39,7 @@ define_group("Drums", || {
 // ------------------------------------------------------------
 // BASS
 // ------------------------------------------------------------
-define_group("Bass", || {
+group("Bass").body(|| {
     let bass = voice("bass").synth("bass_house").gain(db(-9));
 
     melody("bassline")
@@ -51,7 +51,7 @@ define_group("Bass", || {
 // ------------------------------------------------------------
 // PADS
 // ------------------------------------------------------------
-define_group("Pads", || {
+group("Pads").body(|| {
     // Polyphonic synth for chords (.poly(4) = 4 notes at once)
     let pad = voice("pad")
         .synth("pad_warm")

@@ -36,15 +36,15 @@ voice("ramp")
     .synth("cv_test_swept_dc")
     .param("period", 10.0)
     .group("cv1")
-    .start();
+    .run();
 
 voice("voct")
     .synth("cv_voct_calib")
     .param("step_secs", 3.0)
     .group("cv2")
-    .start();
+    .run();
 
 voice("five")
     .synth("cv_v5_steady")
     .group("cv3")
-    .start();
+    .run();

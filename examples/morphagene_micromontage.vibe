@@ -40,7 +40,7 @@ if bake_default {
 
 // Four equal-splice regions from an 8-splice Reel. Arbitrary marker positions
 // and WAV cue chunks are deferred; the current synthdef divides the Reel evenly.
-let splices = define_group("Splices", || {
+let splices = group("Splices").body(|| {
     let a = voice("splice_a")
         .synth("morphagene")
         .set_param("organize", 0.00)

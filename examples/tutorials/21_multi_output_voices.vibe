@@ -58,9 +58,9 @@ define_synthdef("split_saw")
 // owns the FX. The sub-group automatically mixes back into the
 // main output, so the wet signal "just works".
 
-define_group("Leads", || { });
+group("Leads").body(|| { });
 
-define_group("ShimmerFX", || {
+group("ShimmerFX").body(|| {
     fx("shimmer_verb")
         .synth("reverb")
         .param("room", 0.9)
@@ -151,13 +151,13 @@ lead.param("cutoff")
 melody("lead_line")
     .on(lead)
     .notes("A3 - C4 . | E4 - - . | D4 . C4 . | A3 - - -")
-    .gate(0.6)
+    .gate_ratio(0.6)
     .start();
 
 melody("bass_line")
     .on(bass)
     .notes("A1 . A1 . | A1 . G1 . | F1 . F1 . | G1 . G1 .")
-    .gate(0.4)
+    .gate_ratio(0.4)
     .start();
 
 // ============================================================

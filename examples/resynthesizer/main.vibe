@@ -28,7 +28,7 @@ import "stdlib/theory/core.vibe" as theory;
 
 set_tempo(96);
 
-define_group("rack", || { });
+group("rack").body(|| { });
 group("rack").gain(db(-16));
 
 // Real stereo sample loaded as the Morphagene Reel. SOS recording can

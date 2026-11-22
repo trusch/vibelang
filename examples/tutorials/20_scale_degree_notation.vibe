@@ -12,7 +12,7 @@ import "stdlib/bass/sub/sub_deep.vibe";
 
 set_tempo(110);
 
-define_group("Drums", || {
+group("Drums").body(|| {
     let kick = voice("kick").synth("kick_808").gain(db(-6));
     let snare = voice("snare").synth("clap_808").gain(db(-9));
 
@@ -20,7 +20,7 @@ define_group("Drums", || {
     pattern("snare").on(snare).step(".... x... .... x...").start();
 });
 
-define_group("Music", || {
+group("Music").body(|| {
     let lead = voice("lead").synth("lead_saw").gain(db(-12));
     let bass = voice("bass").synth("sub_deep").gain(db(-6));
 
@@ -45,7 +45,7 @@ define_group("Music", || {
         .root("C4")
         .scale("major")
         .notes("1 2 3 4 | 5 6 7 1'")  // 1' = root one octave up
-        .gate(0.5)
+        .gate_ratio(0.5)
         .start();
 
     // --------------------------------------------------------

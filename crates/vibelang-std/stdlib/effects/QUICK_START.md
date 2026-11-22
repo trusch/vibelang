@@ -20,7 +20,7 @@ import "stdlib/effects/all_effects.vibe";
 ### 1. Add Effect to a Group
 
 ```rhai
-define_group("Drums", ||{
+group("Drums").body(|| {
     // ... your voices and patterns ...
     
     // Add reverb
@@ -145,7 +145,7 @@ get_effect("sweep").fade("cutoff").to(3000.0).over("8bar").apply();
 
 ### Master Chain
 ```rhai
-define_group("Master", ||{
+group("Master").body(|| {
     fx("master_comp").synth("compressor")
         .param("threshold", 0.7)
         .param("ratio", 2.5)

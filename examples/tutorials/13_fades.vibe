@@ -10,7 +10,7 @@ import "stdlib/effects/filters/moog_filter.vibe";
 
 set_tempo(120);
 
-define_group("Synth", || {
+group("Synth").body(|| {
     let lead = voice("lead").synth("lead_saw").gain(db(-6));
 
     // A steady repeating note - easier to hear filter changes

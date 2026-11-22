@@ -13,7 +13,7 @@ import "stdlib/drums/percussion/rim.vibe";
 
 set_tempo(128);
 
-define_group("Drums", || {
+group("Drums").body(|| {
     let kick = voice("kick").synth("kick_909").gain(db(-6));
     let snare = voice("snare").synth("snare_909").gain(db(-9));
     let ch = voice("ch").synth("hihat_909_closed").gain(db(-12));

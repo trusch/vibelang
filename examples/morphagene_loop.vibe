@@ -29,7 +29,7 @@ let vs_lfo = voice("vs_lfo")
     .set_param("hi", 0.5)
     .run();
 
-let morph = define_group("Morphagene", || {
+let morph = group("Morphagene").body(|| {
     let v = voice("morph")
         .synth("morphagene")
         .set_param("slide", 0.5)        // start halfway into the splice

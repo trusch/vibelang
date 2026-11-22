@@ -35,7 +35,7 @@ set_tempo(80);
 
 let arr = allocate_buffer("array_capture_arrays", 65536, 1);
 
-let capture_demo = define_group("ArrayCapture", || {
+let capture_demo = group("ArrayCapture").body(|| {
     let source = voice("cap_source")
         .synth("test_saw")
         .set_param("freq", 110.0)

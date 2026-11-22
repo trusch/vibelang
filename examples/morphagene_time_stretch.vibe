@@ -68,7 +68,7 @@ let pitch_lfo = voice("pitch_lfo")
     .set_param("hi", 0.5)
     .run();
 
-let stretch = define_group("TimeStretch", || {
+let stretch = group("TimeStretch").body(|| {
     let v = voice("morph_stretch")
         .synth("morphagene")
         .set_param("slide", 0.0)

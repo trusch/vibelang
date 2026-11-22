@@ -21,7 +21,7 @@ define_synthdef("passthrough_demo_source")
         [left * env * amp, right * env * amp]
     });
 
-define_group("Patch", || {
+group("Patch").body(|| {
     let source = voice("source")
         .synth("passthrough_demo_source")
         .gain(db(-8));
@@ -37,6 +37,6 @@ define_group("Patch", || {
     melody("source_notes")
         .on(source)
         .notes("C3 - G3 - | Bb2 - F3 -")
-        .gate(0.65)
+        .gate_ratio(0.65)
         .start();
 });

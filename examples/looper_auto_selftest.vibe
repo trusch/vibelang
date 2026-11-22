@@ -31,7 +31,7 @@ define_synthdef("autotest_blip", |builder| {
         })
 });
 
-define_group("autotest", || {
+group("autotest").body(|| {
     let blip = voice("blip").synth("autotest_blip");
     blip.output("out").mute();
 
@@ -46,6 +46,6 @@ define_group("autotest", || {
     melody("phrase")
         .on(blip)
         .notes("C4 E4 G4 C5 | - - - - | - - - -")
-        .gate(0.1)
+        .gate_ratio(0.1)
         .start();
 });

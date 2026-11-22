@@ -15,8 +15,8 @@ import "stdlib/synths/tb303.vibe";
 
 set_tempo(120);
 
-define_group("ctrl", || { });
-define_group("bass", || { });
+group("ctrl").body(|| { });
+group("bass").body(|| { });
 
 let m = voice("maths")
     .synth("maths")

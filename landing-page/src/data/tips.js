@@ -57,7 +57,7 @@ export const tips = [
   },
   {
     type: 'tip',
-    text: 'Use .gate(0.8) on melodies to control note length. 1.0 = legato, 0.3 = staccato.',
+    text: 'Use .gate_ratio(0.8) on melodies to control note length. 1.0 = legato, 0.3 = staccato.',
     icon: 'bulb'
   },
   {
@@ -82,7 +82,7 @@ export const tips = [
   },
   {
     type: 'tip',
-    text: 'Chain melody methods: .notes("C4 E4 G4").gate(0.5).transpose(12).start()',
+    text: 'Chain melody methods: .notes("C4 E4 G4").gate_ratio(0.5).transpose(12).start()',
     icon: 'bulb'
   },
   {

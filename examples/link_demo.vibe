@@ -15,7 +15,7 @@ link(true);
 link_quantum(4);   // bar length in beats used for phase alignment
 set_tempo(120);    // pushed into the session; peers can change it too
 
-define_group("Drums", || {
+group("Drums").body(|| {
     let kick = voice("kick").synth("kick_909").gain(db(-6));
     let hat = voice("hat").synth("hihat_909_closed").gain(db(-12));
 

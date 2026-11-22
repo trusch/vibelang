@@ -101,23 +101,16 @@ function generatePreviewScript(synthdef) {
   if (isPercussive) {
     // Trigger a few hits for percussive sounds
     script += `
-define_group("Preview", || {
+group("Preview").body(|| {
     let preview = voice("preview").synth("${name}").gain(db(-6));
 
-    // Trigger a few times
-    preview.trigger();
-    sleep("250ms");
-    preview.trigger();
-    sleep("250ms");
-    preview.trigger();
-    sleep("250ms");
-    preview.trigger();
+    pattern("preview_hits").on(preview).step("x... x... x... x...").start();
 });
 `;
   } else if (isBass) {
     // Play a simple bass note
     script += `
-define_group("Preview", || {
+group("Preview").body(|| {
     let preview = voice("preview").synth("${name}").gain(db(-6));
 
     melody("preview_melody")
@@ -129,25 +122,26 @@ define_group("Preview", || {
   } else if (isPad) {
     // Play a sustained chord
     script += `
-define_group("Preview", || {
+group("Preview").body(|| {
     let preview = voice("preview").synth("${name}").poly(3).gain(db(-9));
 
-    // Play a chord
-    preview.note_on(60, 0.7);
-    preview.note_on(64, 0.6);
-    preview.note_on(67, 0.6);
+    melody("preview_chord")
+        .on(preview)
+        .notes("[C4 E4 G4] - - - | [C4 E4 G4] - - -")
+        .gate_ratio(0.95)
+        .start();
 });
 `;
   } else {
     // Default: play a short melody
     script += `
-define_group("Preview", || {
+group("Preview").body(|| {
     let preview = voice("preview").synth("${name}").gain(db(-6));
 
     melody("preview_melody")
         .on(preview)
         .notes("C4 E4 G4 C5")
-        .gate(0.5)
+        .gate_ratio(0.5)
         .start();
 });
 `;

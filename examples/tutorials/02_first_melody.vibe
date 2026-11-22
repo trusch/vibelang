@@ -11,7 +11,7 @@ import "stdlib/bass/genre/bass_house.vibe";
 
 set_tempo(110);
 
-define_group("Rhythm", || {
+group("Rhythm").body(|| {
     // Simple drums
     let kick = voice("kick").synth("kick_techno_deep").gain(db(-6));
     let hihat = voice("hihat").synth("hihat_909_closed").gain(db(-18));
@@ -20,7 +20,7 @@ define_group("Rhythm", || {
     pattern("hihat").on(hihat).step("..x. ..x. ..x. ..x.").start();
 });
 
-define_group("Bass", || {
+group("Bass").body(|| {
     // Use a bass synth from the stdlib
     let bass = voice("bass")
         .synth("bass_house")    // Fat house bass

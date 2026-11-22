@@ -14,7 +14,7 @@ set_tempo(72);
 let freq_a = 110.0;                  // A2
 let freq_b = freq_a * 1.4983;        // ~perfect fifth above
 
-let chord = define_group("SpectraChord", || {
+let chord = group("SpectraChord").body(|| {
     let arr_a = allocate_buffer("chord_array_a", 65536, 1);
     let arr_b = allocate_buffer("chord_array_b", 65536, 1);
 

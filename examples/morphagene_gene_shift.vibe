@@ -65,7 +65,7 @@ let shift_clock = voice("shift_clock")
     .set_param("division", 4.0)     // 16th-note pulses → 7.33 Hz
     .run();
 
-let shift = define_group("GeneShift", || {
+let shift = group("GeneShift").body(|| {
     let v = voice("morph_shift")
         .synth("morphagene")
         .set_param("slide", 0.0)

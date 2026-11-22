@@ -104,7 +104,7 @@ define_synthdef("riser")
 });
 
 // === DRUMS ===
-let drums = define_group("Drums", || {
+let drums = group("Drums").body(|| {
     let kick = voice("kick").synth("kick_909").gain(db(-4.0));
     let hat_c = voice("hat_c").synth("hihat_808_closed").gain(db(16.5));
     let hat_o = voice("hat_o").synth("hihat_808_open").gain(db(8.5));
@@ -274,7 +274,7 @@ let drums = define_group("Drums", || {
 });
 
 // === BASS ===
-let bass = define_group("Bass", || {
+let bass = group("Bass").body(|| {
     let sub = voice("sub")
         .synth("bass_pluck_bright")
         .set_param("amp", db(-10.0))
@@ -364,7 +364,7 @@ let bass = define_group("Bass", || {
 });
 
 // === SYNTH STAB ===
-let synth = define_group("Synth", || {
+let synth = group("Synth").body(|| {
     let stab = voice("stab").synth("stab").gain(db(-3.0)).poly(4);
 
     // Chicago-inspired signature melody and variations
@@ -548,7 +548,7 @@ let synth = define_group("Synth", || {
 });
 
 // === ATMOSPHERIC PAD ===
-let atmosphere = define_group("Atmosphere", || {
+let atmosphere = group("Atmosphere").body(|| {
     let pad = voice("pad").synth("pad").gain(db(0.0)).poly(4);
     let floor = voice("intro_floor").synth("intro_floor")
         .set_param("amp", 0.12)
@@ -627,7 +627,7 @@ let atmosphere = define_group("Atmosphere", || {
 });
 
 // === RISERS ===
-let risers = define_group("Risers", || {
+let risers = group("Risers").body(|| {
     let riser = voice("riser").synth("riser").gain(db(-45.0)).poly(1);
 
     // Note durations must match fade durations for the fades to sweep while note is playing
@@ -724,7 +724,7 @@ let risers = define_group("Risers", || {
 });
 
 // === VOCALS ===
-let vocals = define_group("Vocals", || {
+let vocals = group("Vocals").body(|| {
     let louder = sample("louder", "./samples/louder.wav");
     let louder_voice = voice("louder").on(louder).gain(db(-14.0));
 

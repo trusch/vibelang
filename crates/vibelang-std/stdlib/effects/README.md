@@ -63,7 +63,7 @@ A comprehensive collection of audio effects for the Vibelang standard library. A
 
 ```rhai
 // Define a group with effects
-define_group("Synths", ||{
+group("Synths").body(|| {
     // ... voices and patterns ...
     
     // Add reverb
@@ -168,7 +168,7 @@ fx("haas")
 
 ```rhai
 // Typical mastering chain
-define_group("Master", ||{
+group("Master").body(|| {
     // EQ
     fx("master_eq")
         .synth("eq_three_band")

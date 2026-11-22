@@ -12,7 +12,7 @@ import "stdlib/bass/genre/bass_house.vibe";
 
 set_tempo(128);
 
-define_group("Rhythm", || {
+group("Rhythm").body(|| {
     let kick = voice("kick").synth("kick_909").gain(db(-6));
     let ch = voice("ch").synth("hihat_909_closed").gain(db(-15));
 
@@ -20,7 +20,7 @@ define_group("Rhythm", || {
     pattern("ch").on(ch).step("..x. ..x. ..x. ..x.").start();
 });
 
-define_group("Arpeggio", || {
+group("Arpeggio").body(|| {
     let arp = voice("arp")
         .synth("lead_pluck_bright")
         .gain(db(-15));

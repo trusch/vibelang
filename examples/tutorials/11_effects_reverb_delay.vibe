@@ -20,7 +20,7 @@ set_tempo(118);
 // ------------------------------------------------------------
 // DRUMS with subtle room reverb
 // ------------------------------------------------------------
-define_group("Drums", || {
+group("Drums").body(|| {
     let kick = voice("kick").synth("kick_909").gain(db(-6));
     let snare = voice("snare").synth("snare_909").gain(db(-9));
 
@@ -40,13 +40,13 @@ define_group("Drums", || {
 // ------------------------------------------------------------
 // LEAD with delay (echo)
 // ------------------------------------------------------------
-define_group("Lead", || {
+group("Lead").body(|| {
     let lead = voice("lead").synth("lead_pluck_bright").gain(db(-9));
 
     melody("lead_mel")
         .on(lead)
         .notes("E4 . G4 . | B4 . . . | A4 . G4 . | E4 . . .")
-        .gate(0.25)
+        .gate_ratio(0.25)
         .start();
 
     // Add delay for rhythmic echoes
@@ -61,7 +61,7 @@ define_group("Lead", || {
 // ------------------------------------------------------------
 // PAD with lush reverb
 // ------------------------------------------------------------
-define_group("Pad", || {
+group("Pad").body(|| {
     let pad = voice("pad").synth("pad_warm").poly(3).gain(db(-12));
 
     // Sustained chord using melody with long notes

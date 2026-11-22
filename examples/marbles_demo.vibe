@@ -31,8 +31,8 @@ set_tempo(120);
 // to an ES-3 jack pair via `.output([N, N+1])`, matching the
 // `examples/cv_calibration.vibe` pattern; we leave that step out so the
 // demo runs on a default 2-channel JACK setup.
-define_group("trig_bus", || { });
-define_group("pitch_cv", || { });
+group("trig_bus").body(|| { });
+group("pitch_cv").body(|| { });
 
 // === Marbles generator ====================================================
 // One voice driving all six ports. Params chosen for an audible "natural
@@ -83,4 +83,4 @@ melody("bass_drone").on(b).notes("A1").start();
 
 // Kick off the marbles generator. It continues running until reload —
 // its routed signals fan out to the three CV groups defined above.
-voice("marbles").start();
+voice("marbles").run();

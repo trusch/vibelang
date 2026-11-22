@@ -61,7 +61,7 @@ let organize_seq = voice("organize_seq")
     .set_param("hi", 0.999)
     .set_param("phase", 0.0);
 
-let morph_grp = define_group("Morphagene", || {
+let morph_grp = group("Morphagene").body(|| {
     let v = voice("morph")
         .synth("morphagene")
         .set_param("vari_speed", 0.7937)   // ≈ unity-rate (cube root of 0.5)

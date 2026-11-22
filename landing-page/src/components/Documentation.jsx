@@ -33,11 +33,11 @@ const apiPrimitives = {
       example: 'set_time_signature(4, 4);'
     },
     {
-      name: 'get_current_beat',
-      signature: 'get_current_beat() -> f64',
-      description: 'Get the current beat position in the transport.',
+      name: 'get_current_bar',
+      signature: 'get_current_bar() -> i64',
+      description: 'Get the current bar of the transport.',
       params: [],
-      example: 'let beat = get_current_beat();'
+      example: 'let bar = get_current_bar();'
     },
     {
       name: 'get_current_bar',
@@ -111,18 +111,6 @@ filter.input("audio").disconnect();`
       params: [{ name: 'params', type: 'Map', description: 'Optional parameter overrides' }],
       example: `kick.trigger();
 kick.trigger(#{ freq: 55.0 });`
-    },
-    {
-      name: '.note_on / .note_off',
-      signature: '.note_on(note, velocity) / .note_off(note)',
-      description: 'Send MIDI-style note on/off messages. Use for SFZ instruments or sustained sounds.',
-      params: [
-        { name: 'note', type: 'String | i64', description: 'MIDI note number or name (e.g., "C4", 60)' },
-        { name: 'velocity', type: 'f64', description: 'Note velocity (0.0 to 1.0)' }
-      ],
-      example: `piano.note_on("C4", 0.8);
-sleep(500);
-piano.note_off("C4");`
     },
     {
       name: '.on (MIDI)',
@@ -250,11 +238,11 @@ melody("lead").on(synth)
     .start();`
     },
     {
-      name: '.gate',
-      signature: '.gate(duration)',
-      description: 'Set the default note duration as a fraction of the step length.',
-      params: [{ name: 'duration', type: 'f64', description: 'Gate time (0.0 to 1.0+, default: 0.9)' }],
-      example: 'melody("staccato").on(lead).gate(0.3).notes("C4 E4 G4 C5");'
+      name: '.gate_ratio',
+      signature: '.gate_ratio(ratio)',
+      description: 'Play each note for this fraction of its slot.',
+      params: [{ name: 'ratio', type: 'f64', description: 'Fraction of the slot, above 0.0 and up to 1.0' }],
+      example: 'melody("staccato").on(lead).notes("C4 E4 G4 C5").gate_ratio(0.3);'
     },
     {
       name: '.transpose',
@@ -271,45 +259,45 @@ melody("lead").on(synth)
       description: 'Get a handle to a group for mixing and effects.',
       params: [{ name: 'path', type: 'String', description: 'Group path (e.g., "drums", "synths/bass")' }],
       example: `group("drums").gain(db(-3));
-group("drums").add_effect("verb", "reverb", #{ mix: 0.2 });`
+group("drums").body(|| {
+    fx("verb").synth("reverb").param("mix", 0.2).apply();
+});`
     },
     {
-      name: 'define_group',
-      signature: 'define_group(name, closure)',
-      description: 'Define a group with a closure that sets up voices and effects.',
+      name: '.body',
+      signature: 'group(name).body(closure)',
+      description: 'Declare the voices, patterns and effects that belong to a group. define_group(name, closure) is the older spelling of the same thing.',
       params: [
-        { name: 'name', type: 'String', description: 'Group name' },
         { name: 'closure', type: 'FnPtr', description: 'Setup function' }
       ],
-      example: `define_group("drums", || {
+      example: `group("drums").body(|| {
     voice("kick").synth("kick_808");
     voice("snare").synth("snare_909");
     fx("comp").synth("compressor").param("ratio", 4.0).apply();
 });`
     },
     {
-      name: '.add_effect',
-      signature: '.add_effect(id, synthdef, params)',
-      description: 'Add an effect to the group\'s signal chain.',
+      name: 'fx',
+      signature: 'fx(id) -> Fx',
+      description: 'Declare an effect on the group whose body it is written in. Effects run in the order they are written.',
       params: [
-        { name: 'id', type: 'String', description: 'Unique effect ID within this group' },
-        { name: 'synthdef', type: 'String', description: 'Effect synthdef name' },
-        { name: 'params', type: 'Map', description: 'Effect parameters' }
+        { name: 'id', type: 'String', description: 'Unique effect ID within this group' }
       ],
-      example: `group("synths")
-    .add_effect("delay", "ping_pong_delay", #{ time: 0.375, feedback: 0.4 })
-    .add_effect("reverb", "hall_reverb", #{ mix: 0.3 });`
+      example: `group("synths").body(|| {
+    fx("delay").synth("ping_pong_delay").param("time", 0.375).param("feedback", 0.4).apply();
+    fx("reverb").synth("hall_reverb").param("mix", 0.3).apply();
+});`
     },
     {
-      name: '.fade_gain_to',
-      signature: '.fade_gain_to(target, duration)',
-      description: 'Smoothly fade the group gain to a target value.',
+      name: 'fade',
+      signature: 'fade(name) -> Fade',
+      description: 'Ramp a group or voice parameter over time.',
       params: [
-        { name: 'target', type: 'f64', description: 'Target gain value' },
-        { name: 'duration', type: 'f64', description: 'Fade duration in seconds' }
+        { name: 'name', type: 'String', description: 'Unique fade name' }
       ],
-      example: `// Fade out over 4 beats
-group("drums").fade_gain_to(0.0, bars(1));`
+      example: `// Fade the drums out over one bar
+fade("drums_out").on_group("drums").param("amp")
+    .from(1.0).to(0.0).over_bars(1).start();`
     }
   ],
   'Sample': [
@@ -327,15 +315,6 @@ let loop = sample("break", "samples/amen_break.wav");
 // Use with a voice
 voice("drums").on(kick).gain(db(-3));
 voice("drums").trigger();`
-    },
-    {
-      name: '.bpm',
-      signature: '.bpm() -> f64',
-      description: 'Get the detected BPM of the sample. VibeLang automatically analyzes samples to detect their tempo.',
-      params: [],
-      example: `let loop = sample("break", "samples/amen_break.wav");
-let detected_bpm = loop.bpm();
-print("Loop BPM: " + detected_bpm);`
     },
     {
       name: '.warp',
@@ -370,16 +349,15 @@ let second_half = loop.slice(loop.duration / 2.0, loop.duration);
 voice("drums").on(first_half).trigger();`
     },
     {
-      name: '.loop',
-      signature: '.loop(enabled) -> SampleHandle',
+      name: '.loop_mode',
+      signature: '.loop_mode(enabled) -> SampleHandle',
       description: 'Enable or disable looping for the sample. When enabled, the sample repeats continuously.',
       params: [{ name: 'enabled', type: 'bool', description: 'Whether to enable looping' }],
       example: `// Create a looping pad
 let pad = sample("texture", "samples/ambient_texture.wav")
-    .loop(true);
+    .loop_mode(true);
 
-voice("ambience").on(pad).gain(db(-12));
-voice("ambience").trigger();`
+voice("ambience").on(pad).gain(db(-12)).run();`
     },
     {
       name: '.reverse',
@@ -735,18 +713,6 @@ fade("intro").over(bars(4));`
       example: `let piano = load_sfz("piano", "instruments/piano.sfz");
 voice("keys").on(piano).poly(8);`
     },
-    {
-      name: 'sleep',
-      signature: 'sleep(ms) / sleep_secs(secs)',
-      description: 'Pause script execution for a duration.',
-      params: [
-        { name: 'ms', type: 'i64', description: 'Milliseconds to sleep' },
-        { name: 'secs', type: 'f64', description: 'Seconds to sleep' }
-      ],
-      example: `kick.trigger();
-sleep(500);  // Wait 500ms
-snare.trigger();`
-    }
   ],
   'Extensions': [
     {

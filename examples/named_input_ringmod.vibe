@@ -24,7 +24,7 @@ define_synthdef("ringmod_modulator_source")
         [tone, tone]
     });
 
-define_group("RingPatch", || {
+group("RingPatch").body(|| {
     let carrier = voice("carrier").synth("ringmod_carrier_source").gain(db(-10));
     let modulator = voice("modulator").synth("ringmod_modulator_source");
     let ring = voice("ringmod")
@@ -39,6 +39,6 @@ define_group("RingPatch", || {
     melody("carrier_notes")
         .on(carrier)
         .notes("A2 - C3 - | E3 - G3 -")
-        .gate(0.7)
+        .gate_ratio(0.7)
         .start();
 });

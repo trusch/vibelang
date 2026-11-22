@@ -19,7 +19,7 @@ import "stdlib/bass/genre/bass_house.vibe";
 
 set_tempo(124);
 
-define_group("Drums", || {
+group("Drums").body(|| {
     let kick = voice("kick").synth("kick_909").gain(db(-6));
     let snare = voice("snare").synth("clap_808").gain(db(-9));
     let hat = voice("hat").synth("hihat_909_closed").gain(db(-15));
@@ -30,7 +30,7 @@ define_group("Drums", || {
     pattern("hat").on(hat).step("..x. ..x. ..x. ..x.").start();
 });
 
-define_group("Bass", || {
+group("Bass").body(|| {
     let bass = voice("bass").synth("bass_house").gain(db(-9));
 
     melody("bassline")
@@ -60,7 +60,7 @@ import "stdlib/bass/synth/bass_moog.vibe";
 
 set_tempo(174);
 
-define_group("Drums", || {
+group("Drums").body(|| {
     let kick = voice("kick").synth("kick_dnb").gain(db(-6));
     let snare = voice("snare").synth("snare_jungle").gain(db(-9));
     let hat = voice("hat").synth("hihat_909_closed").gain(db(-15));
@@ -70,7 +70,7 @@ define_group("Drums", || {
     pattern("hat").on(hat).step("x.x.x.x. x.x.x.x.").start();
 });
 
-define_group("Bass", || {
+group("Bass").body(|| {
     let bass = voice("bass").synth("bass_moog").gain(db(-6));
     melody("bass").on(bass).notes("E2 - - . | E2 . D2 . | E2 - - . | G2 - E2 .").start();
 });
@@ -86,7 +86,7 @@ import "stdlib/effects/reverbs/reverb.vibe";
 
 set_tempo(70);
 
-define_group("Pads", || {
+group("Pads").body(|| {
     let pad = voice("pad").synth("pad_warm").poly(4).gain(db(-9));
     melody("pad_chords").on(pad)
         .notes("[A3 C4 E4 G4] - - - | [F3 A3 C4 E4] - - -").start();
@@ -107,16 +107,16 @@ import "stdlib/effects/delays/delay.vibe";
 
 set_tempo(138);
 
-define_group("Drums", || {
+group("Drums").body(|| {
     let kick = voice("kick").synth("kick_909").gain(db(-6));
     let hat = voice("hat").synth("hihat_909_closed").gain(db(-15));
     pattern("kick").on(kick).step("x... x... x... x...").start();
     pattern("hat").on(hat).step("..x. ..x. ..x. ..x.").start();
 });
 
-define_group("Acid", || {
+group("Acid").body(|| {
     let acid = voice("acid").synth("acid_303_classic").gain(db(-9));
-    melody("squelch").on(acid).notes("A2 A2 . A3 | A2 . G2 . | A2 A2 . A3 | C3 . A2 .").gate(0.2).start();
+    melody("squelch").on(acid).notes("A2 A2 . A3 | A2 . G2 . | A2 A2 . A3 | C3 . A2 .").gate_ratio(0.2).start();
     fx("acid_echo").synth("delay")
         .param("time", 0.188).param("feedback", 0.4).param("mix", 0.3).apply();
 });
@@ -135,7 +135,7 @@ import "stdlib/effects/reverbs/reverb.vibe";
 
 set_tempo(85);
 
-define_group("Drums", || {
+group("Drums").body(|| {
     let kick = voice("kick").synth("kick_lofi").gain(db(-6));
     let snare = voice("snare").synth("snare_lofi").gain(db(-9));
     let hat = voice("hat").synth("hihat_dusty").gain(db(-15));
@@ -144,7 +144,7 @@ define_group("Drums", || {
     pattern("hat").on(hat).step("x.x. x.x. x.x. x.x.").start();
 });
 
-define_group("Keys", || {
+group("Keys").body(|| {
     let keys = voice("keys").synth("rhodes_dark").poly(4).gain(db(-12));
     melody("keys_chords").on(keys)
         .notes("[C4 E4 G4 B4] - - - | [A3 C4 E4 G4] - - -").start();

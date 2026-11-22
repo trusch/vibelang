@@ -25,7 +25,7 @@ define_synthdef("line_in")
 
 let pedal = midi_device("MPK mini 3");
 
-define_group("guitar", || {
+group("guitar").body(|| {
     // Dry signal, always on, mixed into this group as usual.
     let dry = voice("guitar_in")
         .synth("line_in")

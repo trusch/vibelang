@@ -33,9 +33,9 @@ import "stdlib/effects/reverbs/reverb_jpverb.vibe";
 
 set_tempo(72);
 
-define_group("leads", || { });
+group("leads").body(|| { });
 
-define_group("fx_evens", || {
+group("fx_evens").body(|| {
     fx("evens_verb")
         .synth("reverb_jpverb")
         .param("time", 4.0)

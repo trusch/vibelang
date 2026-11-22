@@ -13,7 +13,7 @@ import "stdlib/drums/percussion/cowbell.vibe";
 
 set_tempo(118);
 
-define_group("Euclidean", || {
+group("Euclidean").body(|| {
     let kick = voice("kick").synth("kick_808").gain(db(-6));
     let conga = voice("conga").synth("tom_808").gain(db(-12));
     let shaker = voice("shaker").synth("hihat_short").gain(db(-15));

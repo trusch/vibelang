@@ -12,7 +12,7 @@ import "stdlib/drums/toms/tom_808.vibe";
 
 set_tempo(120);
 
-define_group("Polyrhythm", || {
+group("Polyrhythm").body(|| {
     let kick = voice("kick").synth("kick_808").gain(db(-6));
     let rim = voice("rim").synth("rim").gain(db(-12));
     let clave = voice("clave").synth("clave").gain(db(-12));

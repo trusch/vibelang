@@ -46,7 +46,7 @@ define_synthdef("selftest_hands", |builder| {
         })
 });
 
-define_group("selftest", || {
+group("selftest").body(|| {
     let blip = voice("blip").synth("selftest_blip");
     // Only the loop reaches the output: the dry blips feed the looper's
     // input port but are not mixed into the group.

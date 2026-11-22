@@ -11,12 +11,12 @@ import "stdlib/bass/sub/sub_deep.vibe";
 
 set_tempo(85);
 
-define_group("Rhythm", || {
+group("Rhythm").body(|| {
     let kick = voice("kick").synth("kick_soft").gain(db(-6));
     pattern("kick").on(kick).step("x... x... x.x. x...").start();
 });
 
-define_group("Chords", || {
+group("Chords").body(|| {
     // .poly(4) lets us play 4 notes simultaneously
     let pad = voice("pad")
         .synth("pad_warm")
@@ -37,7 +37,7 @@ define_group("Chords", || {
     melody("chords")
         .on(pad)
         .notes("[A3 C4 E4] - - - | [F3 A3 C4] - - - | [C3 E3 G3] - - - | [G3 B3 D4] - - -")
-        .gate(0.95)  // Long, sustained notes
+        .gate_ratio(0.95)  // Long, sustained notes
         .start();
 
     // Bass plays root notes

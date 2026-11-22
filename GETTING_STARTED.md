@@ -372,7 +372,7 @@ set_tempo(120);
 set_time_signature(4, 4);
 
 // === DRUM GROUP ===
-define_group("Drums", || {
+group("Drums").body(|| {
     let kick = voice("kick").synth("kick_808").gain(db(-6));
     let snare = voice("snare").synth("snare_808").gain(db(-8));
     let hihat = voice("hihat").synth("hihat_808_closed").gain(db(-12));
@@ -385,7 +385,7 @@ define_group("Drums", || {
 });
 
 // === BASS GROUP ===
-define_group("Bass", || {
+group("Bass").body(|| {
     let bass = voice("bass").synth("sub_deep").gain(db(-10)).poly(1);
 
     melody("bassline")
@@ -395,7 +395,7 @@ define_group("Bass", || {
 });
 
 // === SYNTH GROUP ===
-define_group("Synth", || {
+group("Synth").body(|| {
     let lead = voice("lead").synth("lead_saw").gain(db(-14)).poly(4);
 
     melody("lead_melody")
@@ -445,7 +445,7 @@ set_tempo(120);
 set_time_signature(4, 4);
 
 // === DRUM GROUP ===
-define_group("Drums", || {
+group("Drums").body(|| {
     let kick = voice("kick").synth("kick_808").gain(db(-6));
     let snare = voice("snare").synth("snare_808").gain(db(-8));
     let hihat = voice("hihat").synth("hihat_808_closed").gain(db(-12));
@@ -465,7 +465,7 @@ define_group("Drums", || {
 });
 
 // === BASS GROUP ===
-define_group("Bass", || {
+group("Bass").body(|| {
     let bass = voice("bass").synth("sub_deep").gain(db(-10)).poly(1);
 
     melody("bassline")
@@ -482,7 +482,7 @@ define_group("Bass", || {
 });
 
 // === SYNTH GROUP ===
-define_group("Synth", || {
+group("Synth").body(|| {
     let lead = voice("lead").synth("lead_saw").gain(db(-14)).poly(4);
 
     melody("lead_melody")
@@ -584,7 +584,7 @@ set_tempo(120);
 set_time_signature(4, 4);
 
 // === DRUMS ===
-define_group("Drums", || {
+group("Drums").body(|| {
     let kick = voice("kick").synth("kick_808").gain(db(-6));
     let snare = voice("snare").synth("snare_808").gain(db(-8));
     let hihat = voice("hihat").synth("hihat_808_closed").gain(db(-12));
@@ -620,7 +620,7 @@ define_group("Drums", || {
 });
 
 // === BASS ===
-define_group("Bass", || {
+group("Bass").body(|| {
     let bass = voice("bass").synth("sub_deep").gain(db(-10)).poly(1);
 
     let bass_main = melody("bass_main").on(bass)
@@ -644,7 +644,7 @@ define_group("Bass", || {
 });
 
 // === SYNTH ===
-define_group("Synth", || {
+group("Synth").body(|| {
     let lead = voice("lead").synth("lead_saw").gain(db(-14)).poly(4);
 
     let lead_main = melody("lead_main").on(lead)
@@ -703,7 +703,7 @@ import "stdlib/effects/distortion/overdrive.vibe";
 set_tempo(120);
 set_time_signature(4, 4);
 
-define_group("Drums", || {
+group("Drums").body(|| {
     let kick = voice("kick").synth("kick_808").gain(db(-6));
     let snare = voice("snare").synth("snare_808").gain(db(-8));
     let hihat = voice("hihat").synth("hihat_808_closed").gain(db(-12));
@@ -713,7 +713,7 @@ define_group("Drums", || {
     pattern("hihat").on(hihat).step(".x .x .x .x").start();
 });
 
-define_group("Bass", || {
+group("Bass").body(|| {
     let bass = voice("bass")
         .synth("acid_303_classic")  // Acid bass has a filter cutoff parameter
         .gain(db(-10))
@@ -742,7 +742,7 @@ define_group("Bass", || {
     fx("bass_drive").synth("overdrive").param("drive", 0.3).param("mix", 0.4).apply();
 });
 
-define_group("Synth", || {
+group("Synth").body(|| {
     let lead = voice("lead").synth("lead_saw").gain(db(-14)).poly(4);
 
     let lead_melody = melody("lead_melody").on(lead)
@@ -883,7 +883,7 @@ define_synthdef("my_lead")
     });
 
 // Use our custom synths
-define_group("Bass", || {
+group("Bass").body(|| {
     let bass = voice("bass")
         .synth("my_bass")
         .gain(db(-6))
@@ -896,7 +896,7 @@ define_group("Bass", || {
         .start();
 });
 
-define_group("Lead", || {
+group("Lead").body(|| {
     let lead = voice("lead")
         .synth("my_lead")
         .gain(db(-10))
@@ -911,7 +911,7 @@ define_group("Lead", || {
 });
 
 // Add some drums
-define_group("Drums", || {
+group("Drums").body(|| {
     let kick = voice("kick").synth("kick_808").gain(db(-6));
     let hihat = voice("hihat").synth("hihat_808_closed").gain(db(-12));
 
@@ -1060,7 +1060,7 @@ define_synthdef("pluck_lead")
 // DRUMS GROUP
 // ============================================================================
 
-define_group("Drums", || {
+group("Drums").body(|| {
     let kick = voice("kick").synth("kick_909").gain(db(-4));
     let snare = voice("snare").synth("snare_909").gain(db(-6));
     let hat_c = voice("hat_c").synth("hihat_909_closed").gain(db(-10));
@@ -1127,7 +1127,7 @@ define_group("Drums", || {
 // BASS GROUP
 // ============================================================================
 
-define_group("Bass", || {
+group("Bass").body(|| {
     let bass = voice("bass")
         .synth("thick_bass")
         .gain(db(-8))
@@ -1162,7 +1162,7 @@ define_group("Bass", || {
 // SYNTH GROUP
 // ============================================================================
 
-define_group("Synth", || {
+group("Synth").body(|| {
     let lead = voice("lead")
         .synth("pluck_lead")
         .gain(db(-12))
@@ -1203,7 +1203,7 @@ define_group("Synth", || {
 // PAD GROUP
 // ============================================================================
 
-define_group("Pad", || {
+group("Pad").body(|| {
     let pad = voice("pad")
         .synth("pad_warm")
         .gain(db(-16))

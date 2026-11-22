@@ -19,7 +19,7 @@ set_tempo(120);
 // A "group" organizes sounds together for mixing.
 // A "voice" is a slot that plays a sound.
 
-define_group("Drums", || {
+group("Drums").body(|| {
     // Create voices using stdlib synthdefs
     // .synth("name") picks the sound to use
     // .gain(db(-6)) sets volume in decibels

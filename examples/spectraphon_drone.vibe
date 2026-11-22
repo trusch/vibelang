@@ -13,7 +13,7 @@
 import "stdlib/instruments/spectral/spectraphon.vibe";
 import "stdlib/effects/reverbs/reverb_jpverb.vibe";
 
-define_group("pad_wash", || {
+group("pad_wash").body(|| {
     fx("pad_verb")
         .synth("reverb_jpverb")
         .param("time", 4.0)

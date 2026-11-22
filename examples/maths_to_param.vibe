@@ -40,8 +40,8 @@ set_tempo(96);
 // flows through it. The bass goes to its own group so a future per-port
 // FX chain (Story 6b) can decorate the audible side without touching
 // the CV signal path.
-define_group("ctrl", || { });
-define_group("bass", || { });
+group("ctrl").body(|| { });
+group("bass").body(|| { });
 
 // Maths voice: cycle1=1 makes channel 1 free-run at 1/(rise1+fall1) Hz.
 // rise1=0.05, fall1=0.45 → ~2 Hz cycle. Each cycle peaks near +1.0 on

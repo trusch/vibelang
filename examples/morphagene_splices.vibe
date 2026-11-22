@@ -56,7 +56,7 @@ let organize_seq = voice("organize_seq")
     .set_param("phase", 0.0)
     .run();
 
-let splices = define_group("Splices", || {
+let splices = group("Splices").body(|| {
     // Single voice — Story B's single-voice splice-select supersedes the
     // four-voice idiom that morphagene_micromontage.vibe uses for tape cuts.
     let v = voice("morph")

@@ -98,7 +98,7 @@ define_fx("my_bitcrush")
 // ------------------------------------------------------------
 // Use custom effects on groups
 // ------------------------------------------------------------
-define_group("Drums", || {
+group("Drums").body(|| {
     let kick = voice("kick").synth("kick_909").gain(db(-6));
     let snare = voice("snare").synth("snare_909").gain(db(-9));
 
@@ -114,13 +114,13 @@ define_group("Drums", || {
         .apply();
 });
 
-define_group("Lead", || {
+group("Lead").body(|| {
     let lead = voice("lead").synth("lead_saw").gain(db(-9));
 
     melody("lead")
         .on(lead)
         .notes("E4 . G4 . | B4 - A4 . | G4 . E4 . | E4 - - .")
-        .gate(0.25)
+        .gate_ratio(0.25)
         .start();
 
     // Add chorus effect to the lead group

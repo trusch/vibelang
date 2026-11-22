@@ -15,7 +15,7 @@ import "stdlib/effects/reverbs/reverb.vibe";
 import "stdlib/effects/distortion/distortion.vibe";
 
 // === DRUMS ===
-let drums = define_group("Drums", ||{
+let drums = group("Drums").body(|| {
     let kick = voice("kick").synth("kick_acoustic").gain(db(-2));
     let snare = voice("snare").synth("snare_acoustic").gain(db(-3));
     let hat = voice("hat").synth("hihat_808_closed").gain(db(-10));
@@ -85,7 +85,7 @@ let drums = define_group("Drums", ||{
 });
 
 // === BASS ===
-let bass = define_group("Bass", ||{
+let bass = group("Bass").body(|| {
     let reese = voice("reese").synth("reese_classic").gain(db(-5)).poly(1);
     let sub = voice("sub").synth("sub_deep").gain(db(-7)).poly(1);
 
@@ -122,13 +122,13 @@ let bass = define_group("Bass", ||{
 });
 
 // === ATMOSPHERE ===
-let atmos = define_group("Atmos", ||{
+let atmos = group("Atmos").body(|| {
     let pad = voice("pad").synth("pad_space").gain(db(-15)).poly(4);
 
     // Ethereal pad for contrast
     let pad_main = melody("pad_main")
         .on(pad)
-        .gate(0.95)
+        .gate_ratio(0.95)
         .notes("E4 - - - | - - - - | G4 - - - | - - - - | B4 - - - | - - - - | A4 - - - | - - - -")
         .apply();
 
@@ -145,7 +145,7 @@ let atmos = define_group("Atmos", ||{
 });
 
 // === LEAD/STAB ===
-let lead = define_group("Lead", ||{
+let lead = group("Lead").body(|| {
     // Bright pluck for energy
     define_synthdef("dnb_stab")
         .param("freq", 440.0)

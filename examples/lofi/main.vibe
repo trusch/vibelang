@@ -9,7 +9,7 @@ import "stdlib/effects/reverbs/gverb.vibe";
 import "./instruments.vibe";
 
 
-let drums = define_group("Drums", || {
+let drums = group("Drums").body(|| {
     let kick = voice("kick").synth("kick_lofi").gain(db(-7));
     let snare = voice("snare").synth("snare_lofi").gain(db(-7));
     let hat = voice("hat").synth("hihat_dusty").gain(db(-8));
@@ -50,7 +50,7 @@ let drums = define_group("Drums", || {
 
 });
 
-let keys = define_group("Keys", || {
+let keys = group("Keys").body(|| {
     let target_gain = db(-16);
     let rhodes = voice("rhodes").synth("lofi_keys").set_param("amp", target_gain);
 
@@ -99,7 +99,7 @@ let keys = define_group("Keys", || {
         .param("taillevel", 0.5)
 });
 
-let bass = define_group("Bass", || {
+let bass = group("Bass").body(|| {
     let default_gain = db(-8);
 
     let bass = voice("bass").synth("lofi_bass").set_param("amp", default_gain);
@@ -162,7 +162,7 @@ let bass = define_group("Bass", || {
 
 });
 
-let texture = define_group("Texture", || {
+let texture = group("Texture").body(|| {
     fx("vinyl").synth("lofi_crackle").param("amp", 0.15).apply();
 
     fade("vinyl_fade_in")

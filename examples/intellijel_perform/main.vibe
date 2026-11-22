@@ -50,12 +50,12 @@ define_synthdef("intellijel_stereo_to_fold", |builder| {
         })
 });
 
-define_group("ctrl", || { });
-define_group("plonk_raw", || { });
-define_group("mixup_bus", || { });
-define_group("fold_bus", || { });
-define_group("delay_bus", || { });
-define_group("perform_out", || {
+group("ctrl").body(|| { });
+group("plonk_raw").body(|| { });
+group("mixup_bus").body(|| { });
+group("fold_bus").body(|| { });
+group("delay_bus").body(|| { });
+group("perform_out").body(|| {
     fx("tetrapad_chorus")
         .synth("chorus")
         .param("rate", 0.45)

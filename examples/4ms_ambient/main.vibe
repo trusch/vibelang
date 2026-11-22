@@ -63,12 +63,12 @@ define_synthdef("fourms_clock_rate_meter", |builder| {
         })
 });
 
-define_group("ctrl", || { });
-define_group("source_monitor", || { });
-define_group("smr_odd", || { });
-define_group("smr_even", || { });
-define_group("smr_taps", || { });
-define_group("phaseur_tail", || {
+group("ctrl").body(|| { });
+group("source_monitor").body(|| { });
+group("smr_odd").body(|| { });
+group("smr_even").body(|| { });
+group("smr_taps").body(|| { });
+group("phaseur_tail").body(|| {
     fx("phaseur_stand_in")
         .synth("phaser_8stage")
         .param("rate", 0.045)

@@ -66,7 +66,7 @@ let smear = sample("pluck_smear", "assets/pluck_a3.wav")
 // ------------------------------------------------------------
 // STEP 5: Attach samples to voices and make a groove
 // ------------------------------------------------------------
-define_group("Sampler", || {
+group("Sampler").body(|| {
     let hit = voice("hit").on(pluck).gain(db(-6));
     let bass_hit = voice("bass_hit").on(deep).gain(db(-6));
     let sparkle = voice("sparkle").on(fifth).gain(db(-12));

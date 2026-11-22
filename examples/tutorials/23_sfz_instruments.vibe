@@ -54,7 +54,7 @@ let pluck = load_sfz("pluck", "assets/tutorial_pluck.sfz");
 // .on(sfz_handle) works exactly like .synth() - the voice now
 // plays the SFZ instrument.
 
-define_group("Plucks", || {
+group("Plucks").body(|| {
     let keys = voice("keys")
         .on(pluck)
         .gain(db(-6));

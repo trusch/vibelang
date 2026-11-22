@@ -12,7 +12,7 @@ import "stdlib/bass/sub/sub_deep.vibe";
 
 set_tempo(115);
 
-define_group("Rhythm", || {
+group("Rhythm").body(|| {
     let kick = voice("kick").synth("kick_909").gain(db(-6));
     let snare = voice("snare").synth("clap_808").gain(db(-9));
 
@@ -20,7 +20,7 @@ define_group("Rhythm", || {
     pattern("snare").on(snare).step(".... x... .... x...").start();
 });
 
-define_group("Music", || {
+group("Music").body(|| {
     let lead = voice("lead")
         .synth("lead_saw")
         .gain(db(-9));
@@ -42,7 +42,7 @@ define_group("Music", || {
     melody("lead_melody")
         .on(lead)
         .notes("A4 . C5 . | E5 . D5 . | C5 . B4 . | A4 - - .")
-        .gate(0.3)  // Note duration (30% of step)
+        .gate_ratio(0.3)  // Note duration (30% of step)
         .start();
 
     // Bass follows the chord roots
@@ -56,9 +56,9 @@ define_group("Music", || {
 // A MINOR SCALE: A B C D E F G (no sharps/flats!)
 //
 // NOTE DURATION:
-// .gate(0.3) = staccato (short, punchy)
-// .gate(0.7) = normal (connected)
-// .gate(0.95) = legato (smooth, overlapping)
+// .gate_ratio(0.3) = staccato (short, punchy)
+// .gate_ratio(0.7) = normal (connected)
+// .gate_ratio(0.95) = legato (smooth, overlapping)
 //
 // SCALES CHEAT SHEET:
 // Major:      C D E F G A B (happy, bright)
