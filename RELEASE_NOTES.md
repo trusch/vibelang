@@ -352,9 +352,10 @@ behaviour); press play or stop once on either side after connecting. See
   Start/Stop) is delayed by the audio output latency, measured in-process
   from the JACK playback latency of scsynth's output ports (`jack-latency`
   feature, libjack loaded at runtime) and followed when the graph quantum or
-  device changes. `vibe run --midi-latency off` disables
-  it, `--midi-latency 12.5` fixes it in milliseconds. Without JACK/PipeWire
-  the compensation is 0 ms. See
+  device changes; notes and clock slew together (0.5 ms per tick) when it
+  changes. `vibe run --midi-latency off` disables it, `--midi-latency 12.5`
+  fixes it in milliseconds (max 500). Missing measurements keep the last
+  value (0 ms after 60 s); without JACK/PipeWire the compensation is 0 ms. See
   [docs/reference/midi.md](docs/reference/midi.md#output-latency-compensation).
 
 ## Named-Input Processors

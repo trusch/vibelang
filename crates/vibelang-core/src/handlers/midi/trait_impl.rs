@@ -22,6 +22,49 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 impl<B: Backend> MidiHandler<B> {
+    /// Send Start/Stop/Continue with the same latency compensation and
+    /// ordering as the MIDI clock: through the clock thread's delay line when
+    /// it runs and the device has a clock channel (after every queued tick),
+    /// else through the device's scheduled output heap (delayed by the
+    /// compensation), else directly on an unscheduled connection (undelayed).
+    fn send_transport_message(&self, device: MidiDeviceId, event: QueuedMidiEvent) -> Result<()> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(thread) = self.clock_thread.read().as_ref() {
+            if thread.queue_control(device, event.clone()) {
+                tracing::debug!("Queued MIDI {:?} for device {} (clock delay line)", event, device.0);
+                return Ok(());
+            }
+        }
+        if let Some(sender) = self.output_manager.get_output_channel(device) {
+            sender.try_send(event.clone().immediate()).map_err(|e| {
+                Error::MidiError(format!("Failed to queue MIDI {:?}: {}", event, e))
+            })?;
+            tracing::debug!("Queued MIDI {:?} for device {} (output heap)", event, device.0);
+            return Ok(());
+        }
+        let byte = match event {
+            QueuedMidiEvent::Start => 0xFA,
+            QueuedMidiEvent::Continue => 0xFB,
+            QueuedMidiEvent::Stop => 0xFC,
+            _ => {
+                return Err(Error::MidiError(format!(
+                    "not a transport message: {event:?}"
+                )))
+            }
+        };
+        let mut outputs = self
+            .outputs
+            .lock()
+            .map_err(|e| Error::MidiError(format!("MIDI outputs lock poisoned: {}", e)))?;
+        let conn = outputs
+            .get_mut(&device)
+            .ok_or_else(|| Error::MidiError(format!("MIDI output {} not open", device.0)))?;
+        conn.send(&[byte])
+            .map_err(|e| Error::MidiError(format!("Failed to send MIDI {:?}: {}", event, e)))?;
+        tracing::debug!("Sent MIDI {:?} to device {} (direct, undelayed)", event, device.0);
+        Ok(())
+    }
+
     pub(super) async fn open_legacy_input_as(
         &self,
         port_id: MidiDeviceId,
@@ -611,54 +654,15 @@ impl<B: Backend> Midi for MidiHandler<B> {
     }
 
     async fn send_start(&self, device: MidiDeviceId) -> Result<()> {
-        let mut outputs = self
-            .outputs
-            .lock()
-            .map_err(|e| Error::MidiError(format!("MIDI outputs lock poisoned: {}", e)))?;
-        let conn = outputs
-            .get_mut(&device)
-            .ok_or_else(|| Error::MidiError(format!("MIDI output {} not open", device.0)))?;
-
-        conn.send(&[0xFA])
-            .map_err(|e| Error::MidiError(format!("Failed to send MIDI Start: {}", e)))?;
-
-        tracing::debug!("Sent MIDI Start to device {}", device.0);
-
-        Ok(())
+        self.send_transport_message(device, QueuedMidiEvent::Start)
     }
 
     async fn send_stop(&self, device: MidiDeviceId) -> Result<()> {
-        let mut outputs = self
-            .outputs
-            .lock()
-            .map_err(|e| Error::MidiError(format!("MIDI outputs lock poisoned: {}", e)))?;
-        let conn = outputs
-            .get_mut(&device)
-            .ok_or_else(|| Error::MidiError(format!("MIDI output {} not open", device.0)))?;
-
-        conn.send(&[0xFC])
-            .map_err(|e| Error::MidiError(format!("Failed to send MIDI Stop: {}", e)))?;
-
-        tracing::debug!("Sent MIDI Stop to device {}", device.0);
-
-        Ok(())
+        self.send_transport_message(device, QueuedMidiEvent::Stop)
     }
 
     async fn send_continue(&self, device: MidiDeviceId) -> Result<()> {
-        let mut outputs = self
-            .outputs
-            .lock()
-            .map_err(|e| Error::MidiError(format!("MIDI outputs lock poisoned: {}", e)))?;
-        let conn = outputs
-            .get_mut(&device)
-            .ok_or_else(|| Error::MidiError(format!("MIDI output {} not open", device.0)))?;
-
-        conn.send(&[0xFB])
-            .map_err(|e| Error::MidiError(format!("Failed to send MIDI Continue: {}", e)))?;
-
-        tracing::debug!("Sent MIDI Continue to device {}", device.0);
-
-        Ok(())
+        self.send_transport_message(device, QueuedMidiEvent::Continue)
     }
 
     // =========================================================================

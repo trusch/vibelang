@@ -11,7 +11,7 @@ use crate::audio_clock::AudioClock;
 use crate::clock::TransportMapping;
 use crate::compat::Instant;
 use crate::midi::QueuedMidiEvent;
-use crate::midi_latency::MidiLatencyCompensation;
+use crate::midi_latency::{CompensationSlewer, MidiLatencyCompensation, COMPENSATION_SLEW_STEP};
 use crate::transport_snapshot::TransportSnapshot;
 use crate::types::ids::MidiDeviceId;
 use crossbeam_channel::Sender;
@@ -31,7 +31,12 @@ const MAPPING_JUMP_TOLERANCE_BEATS: f64 = 0.5 / PPQN;
 /// Largest change of the applied latency compensation per emitted clock
 /// tick, so a compensation change shifts the tick grid smoothly instead of
 /// bunching or stretching ticks.
-const COMPENSATION_SLEW_PER_TICK: Duration = Duration::from_micros(500);
+const COMPENSATION_SLEW_PER_TICK: Duration = COMPENSATION_SLEW_STEP;
+
+/// Transport messages (Start/Stop/Continue) queued by direct sends; they
+/// pass through the clock thread's delay line so they stay ordered with the
+/// ticks and carry the same compensation.
+type ControlQueue = Arc<parking_lot::Mutex<Vec<(Instant, MidiDeviceId, QueuedMidiEvent)>>>;
 
 #[derive(Clone)]
 struct ClockOutput {
@@ -59,6 +64,8 @@ pub struct MidiClockThread {
     device_generation: Arc<AtomicU64>,
     /// Audio output latency compensation applied to every emitted event.
     latency: &'static MidiLatencyCompensation,
+    /// Direct Start/Stop/Continue sends routed through the delay line.
+    control: ControlQueue,
 }
 
 impl MidiClockThread {
@@ -74,7 +81,39 @@ impl MidiClockThread {
             beats_per_bar: Arc::new(AtomicU64::new(4.0_f64.to_bits())),
             device_generation: Arc::new(AtomicU64::new(0)),
             latency: MidiLatencyCompensation::global(),
+            control: Arc::new(parking_lot::Mutex::new(Vec::new())),
         }
+    }
+
+    /// Use `latency` instead of the process-wide compensation (tests).
+    #[cfg(test)]
+    fn with_latency(mut self, latency: &'static MidiLatencyCompensation) -> Self {
+        self.latency = latency;
+        self
+    }
+
+    /// Send a transport message (Start/Stop/Continue) to `device` through
+    /// the clock thread's delay line: it is delayed by the same (slewed)
+    /// compensation as the ticks and leaves after every tick already
+    /// queued. Returns `false` (nothing queued) when the thread is not
+    /// running or the device has no clock channel.
+    pub fn queue_control(&self, device: MidiDeviceId, event: QueuedMidiEvent) -> bool {
+        if !self.is_running() {
+            return false;
+        }
+        let has_channel = self
+            .clock_channels
+            .lock()
+            .map(|channels| channels.contains_key(&device))
+            .unwrap_or(false);
+        if !has_channel {
+            return false;
+        }
+        self.control.lock().push((Instant::now(), device, event));
+        if let Some(handle) = &self.handle {
+            handle.thread().unpark();
+        }
+        true
     }
 
     /// Set quarter-note beats per bar from the full time signature.
@@ -108,6 +147,7 @@ impl MidiClockThread {
         let beats_per_bar = Arc::clone(&self.beats_per_bar);
         let device_generation = Arc::clone(&self.device_generation);
         let latency = self.latency;
+        let control = Arc::clone(&self.control);
 
         let handle = thread::Builder::new()
             .name("midi-clock".to_string())
@@ -121,6 +161,7 @@ impl MidiClockThread {
                     beats_per_bar,
                     device_generation,
                     latency,
+                    control,
                 );
             })
             .expect("Failed to spawn MIDI clock thread");
@@ -406,22 +447,22 @@ enum DelayTarget {
 struct ClockDelayLine {
     queue: VecDeque<(Instant, DelayTarget, QueuedMidiEvent)>,
     last_release: Option<Instant>,
-    applied: Duration,
+    slewer: CompensationSlewer,
 }
 
 impl ClockDelayLine {
     /// Move the applied compensation toward `target`: in steps of at most
     /// `max_step` (tick emission) or at once (`None`).
     fn track(&mut self, target: Duration, max_step: Option<Duration>) {
-        self.applied = match max_step {
-            None => target,
-            Some(step) if target > self.applied => (self.applied + step).min(target),
-            Some(step) => self.applied.saturating_sub(step).max(target),
-        };
+        self.slewer.track(target, max_step);
+    }
+
+    fn applied(&self) -> Duration {
+        self.slewer.applied()
     }
 
     fn push(&mut self, nominal: Instant, target: DelayTarget, event: QueuedMidiEvent) -> Instant {
-        let mut release = nominal + self.applied;
+        let mut release = nominal + self.applied();
         if let Some(last) = self.last_release {
             release = release.max(last);
         }
@@ -460,9 +501,15 @@ fn run_clock_thread(
     beats_per_bar: Arc<AtomicU64>,
     device_generation: Arc<AtomicU64>,
     latency: &'static MidiLatencyCompensation,
+    control: ControlQueue,
 ) {
     tracing::info!("[MIDI_CLOCK] Thread started with beat-grid scheduler");
     let mut delay = ClockDelayLine::default();
+    delay.track(latency.compensation(), None);
+    latency.publish_applied(delay.applied());
+    // The output threads use the published (slewed) value while this guard
+    // lives, so scheduled notes and clock ticks shift together.
+    let _publisher = latency.register_clock_publisher();
 
     let mut scheduler = ClockScheduler::new(Duration::from_micros(LATE_TOLERANCE_US));
     let mut cached_outputs = Vec::new();
@@ -524,6 +571,11 @@ fn run_clock_thread(
                 beat
             );
         }
+
+        for (observed, device, event) in std::mem::take(&mut *control.lock()) {
+            delay.push(observed, DelayTarget::Device(device), event);
+        }
+        latency.publish_applied(delay.applied());
 
         let release_now = Instant::now();
         while let Some((target, event)) = delay.pop_due(release_now) {
@@ -812,6 +864,168 @@ mod tests {
             );
             assert!(rx.try_recv().is_err(), "one Start per queued request");
         }
+    }
+
+    // ---- Real clock thread with an injected compensation ----------------
+
+    fn leaked_comp(ms: u64) -> &'static MidiLatencyCompensation {
+        let comp: &'static MidiLatencyCompensation =
+            Box::leak(Box::new(MidiLatencyCompensation::new()));
+        comp.set(crate::midi_latency::MidiLatencySetting::Fixed(
+            Duration::from_millis(ms),
+        ));
+        comp
+    }
+
+    struct LiveClock {
+        thread: MidiClockThread,
+        transport: Arc<TransportSnapshot>,
+        rx: crossbeam_channel::Receiver<QueuedMidiEvent>,
+        device: MidiDeviceId,
+    }
+
+    fn live_clock(comp: &'static MidiLatencyCompensation) -> LiveClock {
+        let channels = clock_channels();
+        let device = MidiDeviceId::new(3);
+        let (tx, rx) = crossbeam_channel::bounded(4096);
+        channels.lock().unwrap().insert(device, tx);
+        let transport = Arc::new(TransportSnapshot::new());
+        let mut thread = MidiClockThread::new(transport.clone(), channels).with_latency(comp);
+        thread.enable_clock_output(device);
+        thread.start();
+        LiveClock {
+            thread,
+            transport,
+            rx,
+            device,
+        }
+    }
+
+    /// Start the transport at beat 0 = now (120 BPM); returns the start instant.
+    fn play(transport: &TransportSnapshot) -> Instant {
+        let now = Instant::now();
+        let mapping = TransportMapping {
+            start_beat: 0.0,
+            start_frames: transport.audio_clock().frames_at(now),
+            tempo: 120.0,
+            nominal_rate: transport.audio_clock().nominal_rate(),
+        };
+        transport.update_with_mapping(0.0, 120.0, true, mapping);
+        now
+    }
+
+    fn collect(
+        rx: &crossbeam_channel::Receiver<QueuedMidiEvent>,
+        until: Instant,
+    ) -> Vec<(Instant, QueuedMidiEvent)> {
+        let mut out = Vec::new();
+        while let Some(left) = until.checked_duration_since(Instant::now()) {
+            if let Ok(event) = rx.recv_timeout(left) {
+                out.push((Instant::now(), event));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn live_clock_queued_stop_leaves_after_queued_ticks_with_the_compensation() {
+        let comp = leaked_comp(60);
+        let live = live_clock(comp);
+        play(&live.transport);
+        std::thread::sleep(Duration::from_millis(200));
+        let queued_at = Instant::now();
+        assert!(live
+            .thread
+            .queue_control(live.device, QueuedMidiEvent::Stop));
+        let events = collect(&live.rx, queued_at + Duration::from_millis(150));
+        let stop_at = events
+            .iter()
+            .position(|(_, e)| matches!(e, QueuedMidiEvent::Stop))
+            .expect("Stop delivered");
+        let stop_time = events[stop_at].0;
+        assert!(
+            stop_time >= queued_at + Duration::from_millis(59),
+            "Stop delayed by the compensation, got {:?}",
+            stop_time - queued_at
+        );
+        // Ticks emitted before the Stop was queued (grid deadline < queued_at,
+        // released up to 60 ms later) arrive before the Stop.
+        let ticks_between = events[..stop_at]
+            .iter()
+            .filter(|(t, e)| matches!(e, QueuedMidiEvent::Clock) && *t >= queued_at)
+            .count();
+        assert!(ticks_between >= 2, "queued ticks precede Stop: {ticks_between}");
+        // Transport stop: Stop is the last thing out, no tick after it.
+        live.transport.update(1.0, 120.0, false);
+        let events = collect(&live.rx, Instant::now() + Duration::from_millis(150));
+        let last = events.last().expect("transport Stop").1.clone();
+        assert!(matches!(last, QueuedMidiEvent::Stop), "got {events:?}");
+    }
+
+    #[test]
+    fn live_clock_quantized_start_is_delayed_like_the_ticks() {
+        let comp = leaked_comp(40);
+        let live = live_clock(comp);
+        live.thread.queue_quantized_start(live.device);
+        let start = play(&live.transport);
+        // Feed the beat position like the runtime tick loop does.
+        let mut events = Vec::new();
+        while Instant::now() < start + Duration::from_millis(150) {
+            let beat = live.transport.instant_to_beat(Instant::now());
+            live.transport.update_with_mapping(
+                beat,
+                120.0,
+                true,
+                live.transport.read_mapping().0,
+            );
+            while let Ok(e) = live.rx.try_recv() {
+                events.push((Instant::now(), e));
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let starts: Vec<_> = events
+            .iter()
+            .filter(|(_, e)| matches!(e, QueuedMidiEvent::Start))
+            .collect();
+        // Transport Start plus the quantized Start at beat 0.
+        assert_eq!(starts.len(), 2, "{events:?}");
+        for (t, _) in starts {
+            assert!(*t >= start + Duration::from_millis(39), "{:?}", *t - start);
+        }
+        let first_clock = events
+            .iter()
+            .find(|(_, e)| matches!(e, QueuedMidiEvent::Clock))
+            .expect("ticks")
+            .0;
+        assert!(first_clock >= start + Duration::from_millis(39));
+    }
+
+    #[test]
+    fn live_clock_publishes_its_slewed_compensation() {
+        let comp = leaked_comp(30);
+        let live = live_clock(comp);
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(comp.clock_applied(), Some(Duration::from_millis(30)));
+        play(&live.transport);
+        std::thread::sleep(Duration::from_millis(100));
+        comp.set(crate::midi_latency::MidiLatencySetting::Fixed(Duration::ZERO));
+        // Ticks at 120 BPM are 20.8 ms apart: the published value moves at
+        // most one slew step per tick instead of jumping.
+        let mut previous = comp.clock_applied().unwrap();
+        let mut samples = 0;
+        let until = Instant::now() + Duration::from_millis(400);
+        while Instant::now() < until {
+            let now = comp.clock_applied().unwrap();
+            assert!(previous.saturating_sub(now) <= COMPENSATION_SLEW_PER_TICK, "{previous:?} -> {now:?}");
+            previous = now;
+            samples += 1;
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(samples > 10);
+        assert!(previous >= Duration::from_millis(15), "still slewing: {previous:?}");
+        assert!(previous < Duration::from_millis(30));
+        drop(live);
+        assert_eq!(comp.clock_applied(), None, "publisher unregistered on stop");
     }
 
     #[test]

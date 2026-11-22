@@ -5,7 +5,9 @@
 
 use crate::compat::{Duration, Instant};
 use crate::midi::{QueuedMidiEvent, ScheduledMidiEvent};
-use crate::midi_latency::MidiLatencyCompensation;
+use crate::midi_latency::{
+    CompensationSlewer, MidiLatencyCompensation, COMPENSATION_SLEW_STEP, OUTPUT_SLEW_INTERVAL,
+};
 use crate::traits::MidiOutputCapability;
 use crate::types::ids::MidiDeviceId;
 use crate::Error;
@@ -373,6 +375,7 @@ fn run_output_thread<P: MidiOutputPort>(
     // Priority queue for scheduled events (min-heap by timestamp)
     let mut scheduled: BinaryHeap<ScheduledMidiEvent> = BinaryHeap::new();
     let poll_duration = Duration::from_micros(MIDI_THREAD_POLL_INTERVAL_US);
+    let mut compensation_state = OutputCompensation::new(Instant::now());
 
     while running.load(Ordering::Relaxed) {
         // 1. Clock/control messages have priority and independent coalescing.
@@ -395,8 +398,12 @@ fn run_output_thread<P: MidiOutputPort>(
         // 3. Send all normal events that are due, checking clock between sends.
         //    Deadlines are delayed by the audio output latency compensation
         //    here (at pop time, uniformly for the whole heap), so a change of
-        //    the compensation never reorders queued events.
-        let compensation = latency.compensation();
+        //    the compensation never reorders queued events. The value is the
+        //    clock thread's slewed compensation (or slewed here at the same
+        //    rate without a clock thread), so notes and clock move together
+        //    and a drop releases at most one slew step of events at once.
+        let compensation =
+            compensation_state.current(latency, Instant::now(), scheduled.is_empty());
         let horizon = due_horizon(Instant::now(), compensation);
         while let Some((event, dropped_clocks)) = pop_due_event(&mut scheduled, horizon) {
             if dropped_clocks > 0 {
@@ -446,7 +453,12 @@ fn run_output_thread<P: MidiOutputPort>(
             // so a `running=false` shutdown is observed within ~50ms even
             // with no channel activity. A channel disconnect wakes select!
             // immediately, so shutdown via Drop is still prompt.
-            let block = wait.min(MIDI_THREAD_MAX_BLOCK);
+            let mut block = wait.min(MIDI_THREAD_MAX_BLOCK);
+            if compensation_state.slewing(latency) {
+                // Re-evaluate the moving compensation often enough that a
+                // shrinking value does not delay the next event.
+                block = block.min(OUTPUT_SLEW_INTERVAL / 4);
+            }
             crossbeam_channel::select! {
                 recv(rx) -> msg => match msg {
                     Ok(event) => scheduled.push(event),
@@ -551,6 +563,53 @@ fn next_wait(next_deadline: Option<Instant>, now: Instant) -> Duration {
     match next_deadline {
         Some(deadline) => deadline.saturating_duration_since(now),
         None => MIDI_THREAD_MAX_BLOCK,
+    }
+}
+
+/// Compensation applied by an output thread: the clock thread's published
+/// slewed value while a clock thread runs, otherwise the target slewed here
+/// by [`COMPENSATION_SLEW_STEP`] per [`OUTPUT_SLEW_INTERVAL`] (jumping while
+/// the heap is empty, like the clock thread jumps while idle).
+#[derive(Debug)]
+struct OutputCompensation {
+    slewer: CompensationSlewer,
+    last: Instant,
+    initialized: bool,
+}
+
+impl OutputCompensation {
+    fn new(now: Instant) -> Self {
+        Self {
+            slewer: CompensationSlewer::default(),
+            last: now,
+            initialized: false,
+        }
+    }
+
+    fn current(&mut self, latency: &MidiLatencyCompensation, now: Instant, idle: bool) -> Duration {
+        let elapsed = now.saturating_duration_since(self.last);
+        self.last = now;
+        if let Some(applied) = latency.clock_applied() {
+            self.slewer.follow(applied);
+            self.initialized = true;
+            return applied;
+        }
+        let target = latency.compensation();
+        if idle || !self.initialized {
+            self.initialized = true;
+            return self.slewer.track(target, None);
+        }
+        let step = COMPENSATION_SLEW_STEP.mul_f64(
+            elapsed.as_secs_f64() / OUTPUT_SLEW_INTERVAL.as_secs_f64(),
+        );
+        self.slewer.track(target, Some(step))
+    }
+
+    fn slewing(&self, latency: &MidiLatencyCompensation) -> bool {
+        latency
+            .clock_applied()
+            .is_some_and(|applied| applied != latency.compensation())
+            || self.slewer.applied() != latency.compensation()
     }
 }
 
@@ -1034,6 +1093,158 @@ mod tests {
             lat_late < Duration::from_millis(15),
             "note 64 fired {lat_late:?} after its deadline"
         );
+    }
+
+    // ---- Real run_output_thread with a fake port --------------------------
+
+    #[derive(Clone, Default)]
+    struct RecordingPort(Arc<Mutex<Vec<(Instant, Vec<u8>)>>>);
+
+    impl MidiOutputPort for RecordingPort {
+        fn send_midi1(&mut self, bytes: &[u8]) -> std::result::Result<(), String> {
+            self.0.lock().unwrap().push((Instant::now(), bytes.to_vec()));
+            Ok(())
+        }
+    }
+
+    fn leaked_comp(ms: u64) -> &'static MidiLatencyCompensation {
+        let comp: &'static MidiLatencyCompensation =
+            Box::leak(Box::new(MidiLatencyCompensation::new()));
+        comp.set(crate::midi_latency::MidiLatencySetting::Fixed(
+            Duration::from_millis(ms),
+        ));
+        comp
+    }
+
+    fn note(n: u8) -> QueuedMidiEvent {
+        QueuedMidiEvent::NoteOn {
+            channel: 0,
+            note: n,
+            velocity: 100,
+        }
+    }
+
+    /// Run the real output thread over `events` (sent before it starts);
+    /// `during` runs on the test thread while it is running.
+    fn run_live(
+        comp: &'static MidiLatencyCompensation,
+        events: Vec<ScheduledMidiEvent>,
+        during: impl FnOnce(&Receiver<QueuedMidiEvent>, &crossbeam_channel::Sender<QueuedMidiEvent>),
+        run_for: Duration,
+    ) -> Vec<(Instant, Vec<u8>)> {
+        let port = RecordingPort::default();
+        let (tx, rx) = crossbeam_channel::bounded(1024);
+        let (clock_tx, clock_rx) = crossbeam_channel::bounded(64);
+        for e in events {
+            tx.send(e).unwrap();
+        }
+        let running = Arc::new(AtomicBool::new(true));
+        let handle = {
+            let port = port.clone();
+            let running = running.clone();
+            let clock_rx = clock_rx.clone();
+            std::thread::spawn(move || {
+                run_output_thread(
+                    port,
+                    rx,
+                    clock_rx,
+                    running,
+                    1,
+                    MidiOutputCapability::Midi1Only,
+                    comp,
+                )
+            })
+        };
+        let end = Instant::now() + run_for;
+        during(&clock_rx, &clock_tx);
+        if let Some(left) = end.checked_duration_since(Instant::now()) {
+            std::thread::sleep(left);
+        }
+        running.store(false, Ordering::SeqCst);
+        drop(tx);
+        handle.join().unwrap();
+        let sent = port.0.lock().unwrap().clone();
+        sent
+    }
+
+    #[test]
+    fn live_output_uses_the_clock_threads_slewed_compensation() {
+        // Target 30 ms, but a running clock thread currently applies 10 ms:
+        // notes must use the clock's value so they move together with it.
+        let comp = leaked_comp(30);
+        let publisher = comp.register_clock_publisher();
+        comp.publish_applied(Duration::from_millis(10));
+        let base = Instant::now() + Duration::from_millis(30);
+        let sent = run_live(
+            comp,
+            vec![note(60).at(base), note(61).at(base + Duration::from_millis(100))],
+            |_, _| {
+                std::thread::sleep(Duration::from_millis(80));
+                comp.publish_applied(Duration::from_millis(12));
+            },
+            Duration::from_millis(220),
+        );
+        drop(publisher);
+        assert_eq!(sent.len(), 2, "{sent:?}");
+        let first = sent[0].0 - base;
+        let second = sent[1].0 - (base + Duration::from_millis(100));
+        assert!(
+            first >= Duration::from_millis(10) && first < Duration::from_millis(18),
+            "note 60 delayed by the clock's 10 ms, got {first:?}"
+        );
+        assert!(
+            second >= Duration::from_millis(12) && second < Duration::from_millis(20),
+            "note 61 delayed by the clock's 12 ms, got {second:?}"
+        );
+    }
+
+    #[test]
+    fn live_output_compensation_drop_releases_no_burst() {
+        // No clock thread: the output thread slews by itself. 40 ms -> 0
+        // mid-run must not release the ~8 queued notes at once.
+        let comp = leaked_comp(40);
+        let base = Instant::now() + Duration::from_millis(20);
+        let spacing = Duration::from_millis(5);
+        let events = (0..40u8)
+            .map(|i| note(i).at(base + spacing * u32::from(i)))
+            .collect();
+        let sent = run_live(
+            comp,
+            events,
+            |_, _| {
+                std::thread::sleep(Duration::from_millis(90));
+                comp.set(crate::midi_latency::MidiLatencySetting::Fixed(Duration::ZERO));
+            },
+            Duration::from_millis(400),
+        );
+        assert_eq!(sent.len(), 40);
+        let notes: Vec<u8> = sent.iter().map(|(_, b)| b[1]).collect();
+        assert_eq!(notes, (0..40).collect::<Vec<_>>(), "order kept");
+        for w in sent.windows(3) {
+            assert!(
+                w[2].0 - w[0].0 >= Duration::from_millis(2),
+                "burst: three notes within {:?}",
+                w[2].0 - w[0].0
+            );
+        }
+    }
+
+    #[test]
+    fn live_output_heap_transport_message_follows_the_compensation() {
+        // Without a clock thread, Start/Stop sent via the output heap
+        // (`immediate()`) are delayed like notes and stay after earlier notes.
+        let comp = leaked_comp(25);
+        let t0 = Instant::now();
+        let sent = run_live(
+            comp,
+            vec![note(1).at(t0), QueuedMidiEvent::Stop.immediate()],
+            |_, _| {},
+            Duration::from_millis(80),
+        );
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0].1[0], 0x90);
+        assert_eq!(sent[1].1, vec![0xFC]);
+        assert!(sent[1].0 - t0 >= Duration::from_millis(25));
     }
 
     #[test]

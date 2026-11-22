@@ -166,16 +166,41 @@ The compensation is selected with `vibe run --midi-latency <auto|off|MS>`:
 
 | Value | Compensation |
 |---|---|
-| `auto` (default) | largest JACK playback latency (`jack_port_get_latency_range`, max) over the output ports of the scsynth client (`--device`, default `SuperCollider`), read by an in-process passive JACK client and converted with the JACK sample rate; polled every 2 s; 0 ms when libjack, the server or the client is unavailable or no port is connected |
-| `off` | 0 ms |
-| `12.5` | fixed 12.5 ms (0..500) |
+| `auto` (default) | largest JACK playback latency (`jack_port_get_latency_range`, max) over the output ports of the scsynth client (`--device`, default `SuperCollider`), read by an in-process passive JACK client and converted with the JACK sample rate; measured once at startup before transport starts, then polled every 2 s |
+| `off` (alias `none`) | 0 ms |
+| `12.5` or `12.5ms` | fixed 12.5 ms; values above 500 ms are clamped to 500 ms with a warning |
 
 A measured value is applied after it persists for two polls (median of the
 last three) and when it differs from the applied one by more than 0.5 ms;
-each applied change is logged at info (`Audio output latency ... ms`). While
-the clock runs, a compensation change moves the tick grid by at most 0.5 ms
-per tick, so ticks never reorder, repeat or get lost. Audio scheduling is
-unchanged. Direct one-shot output from script application is not delayed.
+each applied change is logged at info (`Audio output latency ... ms`).
+When no measurement is available (client not found, no output port linked
+to hardware, JACK server gone) the last valid value stays applied; after
+60 s without a measurement the compensation falls back to 0 ms. Without any
+measurement since startup it is 0 ms. A client that is not found is
+reported once at warn, with similarly named clients (e.g.
+`SuperCollider-01`; pass the exact name via `--device`); a dead JACK
+connection is reopened with exponential backoff (2 s up to 60 s).
+
+Compensation changes are slewed, not applied at once: the clock thread
+moves its applied value by at most 0.5 ms per emitted tick and publishes
+it; the note/CC output threads use that same value, so notes and clock
+shift together and a drop never releases a burst of queued events. Without
+a running clock thread the output threads slew by 0.5 ms per 20 ms
+themselves. While stopped and idle the new value applies immediately.
+
+What is delayed:
+
+- scheduled notes/CC/pitch bend from patterns, melodies and loopers;
+- MIDI clock ticks, the transport Start/Stop sent on play/stop, and
+  quantized Starts (through the clock thread's delay line, in order);
+- `send_start`/`send_stop`/`send_continue` on a device: through the clock
+  thread's delay line when it runs and the device has clock output (so a
+  Stop leaves after every tick already queued), otherwise through the
+  device's scheduled output queue (delayed like notes).
+
+What is not delayed: transport messages to a device that only has an
+unscheduled (direct) connection, and direct one-shot output from script
+application (`send_direct_output`). Audio scheduling is unchanged.
 
 `auto` needs the `jack-latency` feature (on by default in `vibe`; libjack is
 loaded at runtime, e.g. from `pipewire-jack`). Example: with PipeWire at
