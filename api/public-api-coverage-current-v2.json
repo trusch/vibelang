@@ -1,7 +1,7 @@
 {
   "schema": "https://vibelang.org/schemas/public-api-coverage/v2",
   "schema_version": 2,
-  "contract_digest": "2cf190391997d8b96c7edad967d4765a5c6bd75d06b7d8a0e6cd7de2625d264d",
+  "contract_digest": "cdbde2f9205a2c05b9f880784c72f97ada74a094d1ce0ebfc6530d4f09ae671c",
   "totals": {
     "entries": 5467,
     "overloads": 15172,
@@ -23745,9 +23745,9 @@
         "v1:type:478eaab47049422d",
         "v1:type:519203138aa65b44",
         "v1:type:5a513275b9910cd2",
+        "v1:type:66ee6f1cd1a1bd0d",
         "v1:type:676c6daccd07d731",
         "v1:type:72afd919835f212c",
-        "v1:type:73bac6272a88199a",
         "v1:type:7b263fc96b0d8d1e",
         "v1:type:87adf053caaffe00",
         "v1:type:890fc8c90e9dd3f8",
@@ -23765,7 +23765,7 @@
         "v1:type:f54b27fc6fc36660",
         "v1:type:febe854bfee00143"
       ],
-      "node_ids_sha256": "c132e2ab720d8bcb83529390a66e9bb37195b94d491be4794eccae7e09a79519"
+      "node_ids_sha256": "bb99bc1970f435a64b7404f4c8c60ec18fabd4b9a4f2d32da74efbe6ef57d111"
     },
     {
       "id": "v1:source:4e8f471e32210442",

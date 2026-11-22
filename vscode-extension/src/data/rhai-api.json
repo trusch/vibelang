@@ -28122,10 +28122,16 @@
   {
     "argument_count": 1,
     "availability": {
-      "evidence": [],
+      "evidence": [
+        "cfg:cfg (not (target_arch = \"wasm32\"))",
+        "target:cfg (not (target_arch = \"wasm32\"))"
+      ],
       "on_unavailable": "structured_error",
-      "status": "available",
-      "when": null
+      "status": "conditional",
+      "when": {
+        "capability_id": "v1:capability:14260f922763ae64",
+        "kind": "ref"
+      }
     },
     "description": "Fresh detached VoiceBuilder value, NOT an alias of the shared noun. Copies remain independent; explicit terminals are create-only and duplicates/mixed owners reject. Detached Pattern/Melody/Fade/Sequence clip content becomes Dormant direct Parent-owned inline declarations.",
     "example": "",
@@ -32556,10 +32562,16 @@
   {
     "argument_count": 1,
     "availability": {
-      "evidence": [],
+      "evidence": [
+        "cfg:cfg (not (target_arch = \"wasm32\"))",
+        "target:cfg (not (target_arch = \"wasm32\"))"
+      ],
       "on_unavailable": "structured_error",
-      "status": "available",
-      "when": null
+      "status": "conditional",
+      "when": {
+        "capability_id": "v1:capability:14260f922763ae64",
+        "kind": "ref"
+      }
     },
     "description": "Candidate-local lazy shared slot: retrieval emits no declaration, owner, start or live lookup. Same-owner field edits share one cell; an explicit terminal is required. Fresh reloads use current source/defaults, not accepted configuration. Handles expire when evaluation closes. VoiceHandle.apply -> VoiceRef (Dormant); run -> VoiceRef (Continuous). Explicit Group placement can rekey once before as_ref/consumer/terminal; reopen the full scoped path. Control sources are ordinary Voices.",
     "example": "",
@@ -33427,10 +33439,16 @@
   {
     "argument_count": 1,
     "availability": {
-      "evidence": [],
+      "evidence": [
+        "cfg:cfg (not (target_arch = \"wasm32\"))",
+        "target:cfg (not (target_arch = \"wasm32\"))"
+      ],
       "on_unavailable": "structured_error",
-      "status": "available",
-      "when": null
+      "status": "conditional",
+      "when": {
+        "capability_id": "v1:capability:14260f922763ae64",
+        "kind": "ref"
+      }
     },
     "description": "Fresh detached VoiceBuilder value, NOT an alias of the shared noun. Copies remain independent; explicit terminals are create-only and duplicates/mixed owners reject. Detached Pattern/Melody/Fade/Sequence clip content becomes Dormant direct Parent-owned inline declarations.",
     "example": "",
@@ -36553,10 +36571,16 @@
   {
     "argument_count": 1,
     "availability": {
-      "evidence": [],
+      "evidence": [
+        "cfg:cfg (not (target_arch = \"wasm32\"))",
+        "target:cfg (not (target_arch = \"wasm32\"))"
+      ],
       "on_unavailable": "structured_error",
-      "status": "available",
-      "when": null
+      "status": "conditional",
+      "when": {
+        "capability_id": "v1:capability:14260f922763ae64",
+        "kind": "ref"
+      }
     },
     "description": "Candidate-local lazy shared slot: retrieval emits no declaration, owner, start or live lookup. Same-owner field edits share one cell; an explicit terminal is required. Fresh reloads use current source/defaults, not accepted configuration. Handles expire when evaluation closes. VoiceHandle.apply -> VoiceRef (Dormant); run -> VoiceRef (Continuous). Explicit Group placement can rekey once before as_ref/consumer/terminal; reopen the full scoped path. Control sources are ordinary Voices.",
     "example": "",

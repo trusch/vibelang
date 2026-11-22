@@ -6205,7 +6205,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1648,
+          "line": 1651,
           "derivation": "rust_ast"
         },
         {
@@ -6261,7 +6261,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1648,
+              "line": 1651,
               "derivation": "rust_ast"
             },
             {
@@ -133993,7 +133993,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1722,
+          "line": 1725,
           "derivation": "rust_ast"
         },
         {
@@ -134103,7 +134103,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1722,
+              "line": 1725,
               "derivation": "rust_ast"
             },
             {
@@ -193297,7 +193297,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1696,
+          "line": 1699,
           "derivation": "rust_ast"
         },
         {
@@ -193353,7 +193353,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1696,
+              "line": 1699,
               "derivation": "rust_ast"
             },
             {
@@ -259970,7 +259970,10 @@
         "status": "available",
         "when": null,
         "on_unavailable": "structured_error",
-        "evidence": []
+        "evidence": [
+          "cfg:cfg (not (target_arch = \"wasm32\"))",
+          "target:cfg (not (target_arch = \"wasm32\"))"
+        ]
       },
       "ownership": {
         "contract_owner": "vibelang-api-manifest",
@@ -259993,13 +259996,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1746,
+          "line": 1749,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1756,
+          "line": 1761,
           "derivation": "rust_ast"
         },
         {
@@ -260061,7 +260064,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1746,
+              "line": 1749,
               "derivation": "rust_ast"
             },
             {
@@ -260141,10 +260144,16 @@
             "removal_not_before": null
           },
           "availability": {
-            "status": "available",
-            "when": null,
+            "status": "conditional",
+            "when": {
+              "kind": "ref",
+              "capability_id": "v1:capability:14260f922763ae64"
+            },
             "on_unavailable": "structured_error",
-            "evidence": []
+            "evidence": [
+              "cfg:cfg (not (target_arch = \"wasm32\"))",
+              "target:cfg (not (target_arch = \"wasm32\"))"
+            ]
           },
           "ownership": {
             "contract_owner": "vibelang-api-manifest",
@@ -260167,7 +260176,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1756,
+              "line": 1761,
               "derivation": "rust_ast"
             },
             {
@@ -290634,7 +290643,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1658,
+          "line": 1661,
           "derivation": "rust_ast"
         },
         {
@@ -290690,7 +290699,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1658,
+              "line": 1661,
               "derivation": "rust_ast"
             },
             {
@@ -341162,7 +341171,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1626,
+          "line": 1629,
           "derivation": "rust_ast"
         },
         {
@@ -341218,7 +341227,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1626,
+              "line": 1629,
               "derivation": "rust_ast"
             },
             {
@@ -418280,7 +418289,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_type_with_name",
-          "line": 1711,
+          "line": 1714,
           "derivation": "rust_ast"
         }
       ],
@@ -418362,7 +418371,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1815,
+          "line": 1821,
           "derivation": "rust_ast"
         },
         {
@@ -418424,7 +418433,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1815,
+              "line": 1821,
               "derivation": "rust_ast"
             },
             {
@@ -471965,7 +471974,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1678,
+          "line": 1681,
           "derivation": "rust_ast"
         },
         {
@@ -472021,7 +472030,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1678,
+              "line": 1681,
               "derivation": "rust_ast"
             },
             {
@@ -479613,7 +479622,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1616,
+          "line": 1619,
           "derivation": "rust_ast"
         },
         {
@@ -479669,7 +479678,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1616,
+              "line": 1619,
               "derivation": "rust_ast"
             },
             {
@@ -538786,7 +538795,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_type_with_name",
-          "line": 1712,
+          "line": 1715,
           "derivation": "rust_ast"
         }
       ],
@@ -579945,7 +579954,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1778,
+          "line": 1784,
           "derivation": "rust_ast"
         }
       ],
@@ -579995,7 +580004,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1778,
+              "line": 1784,
               "derivation": "rust_ast"
             }
           ],
@@ -618780,7 +618789,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1805,
+          "line": 1811,
           "derivation": "rust_ast"
         },
         {
@@ -618842,7 +618851,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1805,
+              "line": 1811,
               "derivation": "rust_ast"
             },
             {
@@ -626651,7 +626660,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1664,
+          "line": 1667,
           "derivation": "rust_ast"
         },
         {
@@ -626707,7 +626716,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1664,
+              "line": 1667,
               "derivation": "rust_ast"
             },
             {
@@ -665034,7 +665043,10 @@
         "status": "available",
         "when": null,
         "on_unavailable": "structured_error",
-        "evidence": []
+        "evidence": [
+          "cfg:cfg (not (target_arch = \"wasm32\"))",
+          "target:cfg (not (target_arch = \"wasm32\"))"
+        ]
       },
       "ownership": {
         "contract_owner": "vibelang-api-manifest",
@@ -665051,7 +665063,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1594,
+          "line": 1596,
           "derivation": "rust_ast"
         },
         {
@@ -665193,10 +665205,16 @@
             "removal_not_before": null
           },
           "availability": {
-            "status": "available",
-            "when": null,
+            "status": "conditional",
+            "when": {
+              "kind": "ref",
+              "capability_id": "v1:capability:14260f922763ae64"
+            },
             "on_unavailable": "structured_error",
-            "evidence": []
+            "evidence": [
+              "cfg:cfg (not (target_arch = \"wasm32\"))",
+              "target:cfg (not (target_arch = \"wasm32\"))"
+            ]
           },
           "ownership": {
             "contract_owner": "vibelang-api-manifest",
@@ -665207,7 +665225,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1594,
+              "line": 1596,
               "derivation": "rust_ast"
             },
             {
@@ -785838,7 +785856,10 @@
         "status": "available",
         "when": null,
         "on_unavailable": "structured_error",
-        "evidence": []
+        "evidence": [
+          "cfg:cfg (not (target_arch = \"wasm32\"))",
+          "target:cfg (not (target_arch = \"wasm32\"))"
+        ]
       },
       "ownership": {
         "contract_owner": "vibelang-api-manifest",
@@ -785861,13 +785882,13 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1741,
+          "line": 1744,
           "derivation": "rust_ast"
         },
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1751,
+          "line": 1756,
           "derivation": "rust_ast"
         },
         {
@@ -785903,10 +785924,16 @@
             "removal_not_before": null
           },
           "availability": {
-            "status": "available",
-            "when": null,
+            "status": "conditional",
+            "when": {
+              "kind": "ref",
+              "capability_id": "v1:capability:14260f922763ae64"
+            },
             "on_unavailable": "structured_error",
-            "evidence": []
+            "evidence": [
+              "cfg:cfg (not (target_arch = \"wasm32\"))",
+              "target:cfg (not (target_arch = \"wasm32\"))"
+            ]
           },
           "ownership": {
             "contract_owner": "vibelang-api-manifest",
@@ -785929,7 +785956,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1751,
+              "line": 1756,
               "derivation": "rust_ast"
             },
             {
@@ -786035,7 +786062,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1741,
+              "line": 1744,
               "derivation": "rust_ast"
             },
             {
@@ -959204,7 +959231,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1638,
+          "line": 1641,
           "derivation": "rust_ast"
         },
         {
@@ -959260,7 +959287,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1638,
+              "line": 1641,
               "derivation": "rust_ast"
             },
             {
@@ -1151982,7 +1152009,10 @@
         "status": "available",
         "when": null,
         "on_unavailable": "structured_error",
-        "evidence": []
+        "evidence": [
+          "cfg:cfg (not (target_arch = \"wasm32\"))",
+          "target:cfg (not (target_arch = \"wasm32\"))"
+        ]
       },
       "ownership": {
         "contract_owner": "vibelang-api-manifest",
@@ -1151999,7 +1152029,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1582,
+          "line": 1584,
           "derivation": "rust_ast"
         },
         {
@@ -1152141,10 +1152171,16 @@
             "removal_not_before": null
           },
           "availability": {
-            "status": "available",
-            "when": null,
+            "status": "conditional",
+            "when": {
+              "kind": "ref",
+              "capability_id": "v1:capability:14260f922763ae64"
+            },
             "on_unavailable": "structured_error",
-            "evidence": []
+            "evidence": [
+              "cfg:cfg (not (target_arch = \"wasm32\"))",
+              "target:cfg (not (target_arch = \"wasm32\"))"
+            ]
           },
           "ownership": {
             "contract_owner": "vibelang-api-manifest",
@@ -1152155,7 +1152191,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1582,
+              "line": 1584,
               "derivation": "rust_ast"
             },
             {
@@ -1160130,7 +1160166,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1713,
+          "line": 1716,
           "derivation": "rust_ast"
         },
         {
@@ -1160216,7 +1160252,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1713,
+              "line": 1716,
               "derivation": "rust_ast"
             },
             {
@@ -1257894,7 +1257930,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1731,
+          "line": 1734,
           "derivation": "rust_ast"
         },
         {
@@ -1257968,7 +1258004,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1731,
+              "line": 1734,
               "derivation": "rust_ast"
             },
             {
@@ -1301917,7 +1301953,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1764,
+          "line": 1770,
           "derivation": "rust_ast"
         },
         {
@@ -1301979,7 +1302015,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1764,
+              "line": 1770,
               "derivation": "rust_ast"
             },
             {
@@ -1357556,7 +1357592,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1785,
+          "line": 1791,
           "derivation": "rust_ast"
         },
         {
@@ -1357618,7 +1357654,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1785,
+              "line": 1791,
               "derivation": "rust_ast"
             },
             {
@@ -1418563,7 +1418599,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1780,
+          "line": 1786,
           "derivation": "rust_ast"
         },
         {
@@ -1418625,7 +1418661,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1780,
+              "line": 1786,
               "derivation": "rust_ast"
             },
             {
@@ -1439143,7 +1439179,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1690,
+          "line": 1693,
           "derivation": "rust_ast"
         },
         {
@@ -1439199,7 +1439235,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1690,
+              "line": 1693,
               "derivation": "rust_ast"
             },
             {
@@ -1484946,7 +1484982,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1672,
+          "line": 1675,
           "derivation": "rust_ast"
         },
         {
@@ -1485002,7 +1485038,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1672,
+              "line": 1675,
               "derivation": "rust_ast"
             },
             {
@@ -1488286,7 +1488322,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1770,
+          "line": 1776,
           "derivation": "rust_ast"
         },
         {
@@ -1488348,7 +1488384,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1770,
+              "line": 1776,
               "derivation": "rust_ast"
             },
             {
@@ -1492991,7 +1493027,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1779,
+          "line": 1785,
           "derivation": "rust_ast"
         }
       ],
@@ -1493041,7 +1493077,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1779,
+              "line": 1785,
               "derivation": "rust_ast"
             }
           ],
@@ -1573010,7 +1573046,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1800,
+          "line": 1806,
           "derivation": "rust_ast"
         },
         {
@@ -1573072,7 +1573108,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1800,
+              "line": 1806,
               "derivation": "rust_ast"
             },
             {
@@ -1666922,7 +1666958,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1769,
+          "line": 1775,
           "derivation": "rust_ast"
         }
       ],
@@ -1666972,7 +1667008,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1769,
+              "line": 1775,
               "derivation": "rust_ast"
             }
           ],
@@ -1733209,7 +1733245,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1684,
+          "line": 1687,
           "derivation": "rust_ast"
         },
         {
@@ -1733265,7 +1733301,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1684,
+              "line": 1687,
               "derivation": "rust_ast"
             },
             {
@@ -1792326,7 +1792362,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1820,
+          "line": 1826,
           "derivation": "rust_ast"
         },
         {
@@ -1792388,7 +1792424,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1820,
+              "line": 1826,
               "derivation": "rust_ast"
             },
             {
@@ -1878287,7 +1878323,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1702,
+          "line": 1705,
           "derivation": "rust_ast"
         },
         {
@@ -1878343,7 +1878379,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1702,
+              "line": 1705,
               "derivation": "rust_ast"
             },
             {
@@ -1914608,7 +1914644,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1606,
+          "line": 1609,
           "derivation": "rust_ast"
         },
         {
@@ -1914664,7 +1914700,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1606,
+              "line": 1609,
               "derivation": "rust_ast"
             },
             {
@@ -1924980,7 +1925016,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_type_with_name",
-          "line": 1710,
+          "line": 1713,
           "derivation": "rust_ast"
         }
       ],
@@ -2071084,7 +2071120,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1790,
+          "line": 1796,
           "derivation": "rust_ast"
         },
         {
@@ -2071146,7 +2071182,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1790,
+              "line": 1796,
               "derivation": "rust_ast"
             },
             {
@@ -2153640,7 +2153676,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1795,
+          "line": 1801,
           "derivation": "rust_ast"
         },
         {
@@ -2153702,7 +2153738,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1795,
+              "line": 1801,
               "derivation": "rust_ast"
             },
             {
@@ -2177134,7 +2177170,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1810,
+          "line": 1816,
           "derivation": "rust_ast"
         },
         {
@@ -2177196,7 +2177232,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1810,
+              "line": 1816,
               "derivation": "rust_ast"
             },
             {
@@ -2193672,7 +2193708,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1728,
+          "line": 1731,
           "derivation": "rust_ast"
         },
         {
@@ -2193800,7 +2193836,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1728,
+              "line": 1731,
               "derivation": "rust_ast"
             },
             {
@@ -2272257,7 +2272293,7 @@
         {
           "path": "crates/vibelang-rhai/src/api/voice.rs",
           "symbol": "install_v2::register_fn",
-          "line": 1736,
+          "line": 1739,
           "derivation": "rust_ast"
         },
         {
@@ -2272319,7 +2272355,7 @@
             {
               "path": "crates/vibelang-rhai/src/api/voice.rs",
               "symbol": "install_v2::register_fn",
-              "line": 1736,
+              "line": 1739,
               "derivation": "rust_ast"
             },
             {
@@ -2321375,6 +2321411,44 @@
       "variants": []
     },
     {
+      "id": "v1:type:66ee6f1cd1a1bd0d",
+      "name": "mechanical wasm function consoleLog",
+      "aliases": [],
+      "stability": {
+        "level": "stable",
+        "since": "0.5.0",
+        "deprecated_since": null,
+        "replacement_id": null,
+        "reason": null,
+        "removal_not_before": null
+      },
+      "availability": {
+        "status": "available",
+        "when": null,
+        "on_unavailable": "structured_error",
+        "evidence": [
+          "mechanically present at accepted M01 lineage"
+        ]
+      },
+      "ownership": {
+        "contract_owner": "vibelang-api-manifest",
+        "implementation_owner": "vibelang-wasm",
+        "consumer_owner": "xtask"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-wasm/src/lib.rs",
+          "symbol": "console_log",
+          "line": null,
+          "derivation": "rust_ast"
+        }
+      ],
+      "test_anchors": [],
+      "kind": "alias",
+      "fields": [],
+      "variants": []
+    },
+    {
       "id": "v1:type:676c6daccd07d731",
       "name": "mechanical wasm method VibelangEngine.new",
       "aliases": [],
@@ -2324008,44 +2324082,6 @@
           "serialized_name": "Exponential"
         }
       ]
-    },
-    {
-      "id": "v1:type:73bac6272a88199a",
-      "name": "mechanical wasm function log",
-      "aliases": [],
-      "stability": {
-        "level": "stable",
-        "since": "0.5.0",
-        "deprecated_since": null,
-        "replacement_id": null,
-        "reason": null,
-        "removal_not_before": null
-      },
-      "availability": {
-        "status": "available",
-        "when": null,
-        "on_unavailable": "structured_error",
-        "evidence": [
-          "mechanically present at accepted M01 lineage"
-        ]
-      },
-      "ownership": {
-        "contract_owner": "vibelang-api-manifest",
-        "implementation_owner": "vibelang-wasm",
-        "consumer_owner": "xtask"
-      },
-      "source_anchors": [
-        {
-          "path": "crates/vibelang-wasm/src/lib.rs",
-          "symbol": "log",
-          "line": null,
-          "derivation": "rust_ast"
-        }
-      ],
-      "test_anchors": [],
-      "kind": "alias",
-      "fields": [],
-      "variants": []
     },
     {
       "id": "v1:type:73c7b9a3ce7abc9e",
@@ -2393060,12 +2393096,12 @@
         "v1:type:575ffe49fe3d7fd1",
         "v1:type:5a513275b9910cd2",
         "v1:type:5c68593746c2965a",
+        "v1:type:66ee6f1cd1a1bd0d",
         "v1:type:676c6daccd07d731",
         "v1:type:67cfa2e13802f07a",
         "v1:type:6ac3a8183bb5ee48",
         "v1:type:6ea4a85cde7d1652",
         "v1:type:72afd919835f212c",
-        "v1:type:73bac6272a88199a",
         "v1:type:7b263fc96b0d8d1e",
         "v1:type:8252e358e634f702",
         "v1:type:83ab10bed03a7977",
@@ -2414833,6 +2414869,7 @@
         "v1:type:63877cc92a749f6a",
         "v1:type:64a82a53ec85985e",
         "v1:type:66e09711beef5988",
+        "v1:type:66ee6f1cd1a1bd0d",
         "v1:type:676c6daccd07d731",
         "v1:type:6787df8fbde9f140",
         "v1:type:67c51f59816f0b61",
@@ -2414867,7 +2414904,6 @@
         "v1:type:72d081cf7b82d591",
         "v1:type:731be925ece2d816",
         "v1:type:732d289aff9d7576",
-        "v1:type:73bac6272a88199a",
         "v1:type:73c7b9a3ce7abc9e",
         "v1:type:75b5e9f32998adb3",
         "v1:type:7651f48f0a4be1b3",
