@@ -1244,7 +1244,7 @@ fn init_rng_if_needed() {
     if RNG_STATE.load(Ordering::Relaxed) == 0 {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let seed = std::time::SystemTime::now()
+            let seed = vibelang_core::compat::system_now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_nanos() as u64)
                 .unwrap_or(12345678);
@@ -1505,7 +1505,7 @@ pub fn freq_to_midi(freq: f64) -> f64 {
 #[cfg(not(target_arch = "wasm32"))]
 /// Get current Unix timestamp in seconds.
 pub fn timestamp() -> f64 {
-    std::time::SystemTime::now()
+    vibelang_core::compat::system_now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
         .unwrap_or(0.0)
@@ -1514,7 +1514,7 @@ pub fn timestamp() -> f64 {
 #[cfg(not(target_arch = "wasm32"))]
 /// Get current Unix timestamp in milliseconds.
 pub fn timestamp_ms() -> i64 {
-    std::time::SystemTime::now()
+    vibelang_core::compat::system_now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
@@ -1522,7 +1522,7 @@ pub fn timestamp_ms() -> i64 {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn timestamp_strict() -> Result<f64, Box<EvalAltResult>> {
-    std::time::SystemTime::now()
+    vibelang_core::compat::system_now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_secs_f64())
         .map_err(|error| {
@@ -1534,7 +1534,7 @@ fn timestamp_strict() -> Result<f64, Box<EvalAltResult>> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn timestamp_ms_strict() -> Result<i64, Box<EvalAltResult>> {
-    let millis = std::time::SystemTime::now()
+    let millis = vibelang_core::compat::system_now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|error| {
             runtime_error(format!(

@@ -22,10 +22,15 @@ serde = { version = "1", features = ["derive"] }
 rhai = { version = "1", features = ["sync"] }
 serde-wasm-bindgen = "0.6"
 console_error_panic_hook = "0.1"
+tracing = "0.1"
 
 # Enable JavaScript random source for WASM
 getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
 getrandom = { version = "0.3", features = ["wasm_js"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# `wasm-bindgen` makes rhai read time from the browser instead of an `env.now` import.
+rhai = { version = "1", features = ["sync", "wasm-bindgen"] }
 
 [dev-dependencies]
 async-trait = "0.1"

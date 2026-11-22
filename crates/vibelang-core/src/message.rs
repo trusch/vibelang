@@ -245,7 +245,7 @@ pub enum VoiceMessage {
         id: VoiceId,
         param: String,
         value: f32,
-        at: Option<std::time::Instant>,
+        at: Option<crate::compat::Instant>,
     },
 }
 

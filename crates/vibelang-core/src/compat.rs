@@ -80,6 +80,19 @@ pub use std::time::{Duration, Instant};
 #[cfg(target_arch = "wasm32")]
 pub use web_time::{Duration, Instant};
 
+/// Wall-clock time. `SystemTime::now()` panics on wasm32-unknown-unknown, so
+/// every wall-clock read goes through here; the browser clock is `Date.now()`.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn system_now() -> std::time::SystemTime {
+    std::time::SystemTime::now()
+}
+
+/// Wall-clock time from the browser's `Date.now()`.
+#[cfg(target_arch = "wasm32")]
+pub fn system_now() -> std::time::SystemTime {
+    std::time::UNIX_EPOCH + std::time::Duration::from_secs_f64(js_sys::Date::now() / 1000.0)
+}
+
 /// Current instant for scheduling decisions whose deadlines are later awaited
 /// on tokio timers (MIDI onsets, gate releases, queued-onset recovery).
 ///

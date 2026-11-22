@@ -2075,7 +2075,7 @@ fn noun_lexical_modules_exports_import_order_and_reload_are_fresh() {
     let dir = std::env::temp_dir().join(format!(
         "noun-modules-{}-{}",
         std::process::id(),
-        SystemTime::now()
+        vibelang_core::compat::system_now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap()
             .as_nanos()
@@ -2609,7 +2609,7 @@ fn noun_group_imported_forward_extensions_are_lexical_and_cached_exports_are_fre
     let dir = std::env::temp_dir().join(format!(
         "noun-group-modules-{}-{}",
         std::process::id(),
-        SystemTime::now()
+        vibelang_core::compat::system_now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap()
             .as_nanos()
@@ -3353,7 +3353,7 @@ fn lifecycle_lexical_imports_seven_kinds_reorder_exports_and_caches_remain_fresh
     let dir = std::env::temp_dir().join(format!(
         "lifecycle-modules-{}-{}",
         std::process::id(),
-        SystemTime::now()
+        vibelang_core::compat::system_now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap()
             .as_nanos()
@@ -3834,7 +3834,7 @@ fn compat_midi_strict_voice_refs_keep_lexical_module_and_adapter_alias_parity() 
     let dir = std::env::temp_dir().join(format!(
         "compat-lexical-{}-{}",
         std::process::id(),
-        SystemTime::now()
+        vibelang_core::compat::system_now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap()
             .as_nanos()
@@ -5878,7 +5878,12 @@ mod scsynth_generation_wire {
             return;
         };
         state.client = Some(peer);
-        state.commands.push(msg.clone());
+        // The audio clock polls `/status` once per second. A poll is not a
+        // backend mutation, and recording it makes wire comparisons depend on
+        // how long a test takes.
+        if msg.addr != "/status" {
+            state.commands.push(msg.clone());
+        }
         let int = |index| match msg.args[index] {
             OscType::Int(n) => n,
             _ => panic!("integer wire argument"),
@@ -6788,7 +6793,7 @@ melody("hook").on(lead).notes("{notes}").velocity(0.5).start_now();
         let path = std::env::temp_dir().join(format!(
             "native-resources-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
+            vibelang_core::compat::system_now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()

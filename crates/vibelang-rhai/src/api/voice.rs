@@ -1578,7 +1578,9 @@ pub(crate) fn install_v2(engine: &mut Engine) {
                     })
                 })
             },
-        )
+        );
+    #[cfg(not(target_arch = "wasm32"))]
+    engine
         .register_fn(
             "on",
             |ctx: rhai::NativeCallContext, handle: VoiceHandle, source: super::sfz::SfzRef| {
@@ -1602,7 +1604,8 @@ pub(crate) fn install_v2(engine: &mut Engine) {
                     })
                 })
             },
-        )
+        );
+    engine
         .register_fn(
             "poly",
             |ctx: rhai::NativeCallContext, handle: VoiceHandle, count: i64| {
@@ -1747,7 +1750,9 @@ pub(crate) fn install_v2(engine: &mut Engine) {
             builder
                 .on_sfz(source)
                 .map_err(|error| v2_error(error, Position::NONE))
-        })
+        });
+    #[cfg(not(target_arch = "wasm32"))]
+    engine
         .register_fn("on", |builder: VoiceBuilder, source: super::sfz::SfzRef| {
             builder
                 .on(source.base().clone())
@@ -1760,7 +1765,8 @@ pub(crate) fn install_v2(engine: &mut Engine) {
                     .on_sfz(source.base().clone())
                     .map_err(|error| v2_error(error, Position::NONE))
             },
-        )
+        );
+    engine
         .register_fn("poly", |builder: VoiceBuilder, voices: i64| {
             builder
                 .poly(voices)

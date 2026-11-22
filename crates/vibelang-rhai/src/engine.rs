@@ -1521,7 +1521,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     fn write_test_project(files: &[(&str, &str)]) -> std::path::PathBuf {
         let mut dir = std::env::temp_dir();
-        let nonce = std::time::SystemTime::now()
+        let nonce = vibelang_core::compat::system_now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();

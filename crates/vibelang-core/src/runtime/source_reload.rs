@@ -294,12 +294,12 @@ impl RuntimeHandle {
                 context,
                 "source_candidate_admission",
                 &error,
-                SystemTime::now(),
+                crate::compat::system_now(),
             );
         }
         let accepted = self
             .ledger
-            .accept(context.attempt_id(), None, SystemTime::now())
+            .accept(context.attempt_id(), None, crate::compat::system_now())
             .map_err(mutation_ledger_error)?;
         if matches!(accepted.state, ReceiptState::Accepted { .. }) {
             store.accepted = Some(ReloadConfiguration {
@@ -310,7 +310,7 @@ impl RuntimeHandle {
             permit.send(ContextualMessage::new(attempt.context.clone(), msg));
         }
         drop(store);
-        publish_mutation_transition(&self.ledger, &attempt.context, &accepted, SystemTime::now());
+        publish_mutation_transition(&self.ledger, &attempt.context, &accepted, crate::compat::system_now());
         Ok(accepted)
     }
 }
@@ -484,13 +484,13 @@ impl<B: Backend> Runtime<B> {
         }
         let planning = self
             .mutation_ledger
-            .begin_planning(context.attempt_id(), planned, SystemTime::now())
+            .begin_planning(context.attempt_id(), planned, crate::compat::system_now())
             .map_err(mutation_ledger_error)?;
         publish_mutation_transition(
             &self.mutation_ledger,
             &context,
             &planning,
-            SystemTime::now(),
+            crate::compat::system_now(),
         );
         if planning.state.is_terminal() {
             return Ok(());
@@ -994,7 +994,7 @@ impl<B: Backend> Runtime<B> {
                     deadline: None,
                     audible_tail_beats: None,
                     audible_tail_seconds: None,
-                    observed_at: SystemTime::now(),
+                    observed_at: crate::compat::system_now(),
                 },
             },
             self.backend.sample_rate(),
@@ -1064,13 +1064,13 @@ impl<B: Backend> Runtime<B> {
                         if let Ok(receipt) =
                             handle
                                 .ledger
-                                .transition(context.attempt_id(), state, SystemTime::now())
+                                .transition(context.attempt_id(), state, crate::compat::system_now())
                         {
                             publish_mutation_transition(
                                 &handle.ledger,
                                 &context,
                                 &receipt,
-                                SystemTime::now(),
+                                crate::compat::system_now(),
                             );
                         }
                     },
@@ -1135,7 +1135,7 @@ impl<B: Backend> Runtime<B> {
             let result = handle.ledger.transition(
                 context.attempt_id(),
                 ReceiptState::Terminal(terminal.clone()),
-                SystemTime::now(),
+                crate::compat::system_now(),
             );
             match result {
                 Ok(receipt) => {
@@ -1158,7 +1158,7 @@ impl<B: Backend> Runtime<B> {
                         &handle.ledger,
                         &context,
                         &receipt,
-                        SystemTime::now(),
+                        crate::compat::system_now(),
                     );
                 }
                 Err(error) => {
@@ -1195,10 +1195,10 @@ fn finish_source_rejection(
                 rollback: RollbackState::NotNeeded,
                 preserved_revision: previous,
             })),
-            SystemTime::now(),
+            crate::compat::system_now(),
         )
         .map_err(mutation_ledger_error)?;
-    publish_mutation_transition(&handle.ledger, context, &receipt, SystemTime::now());
+    publish_mutation_transition(&handle.ledger, context, &receipt, crate::compat::system_now());
     Ok(())
 }
 

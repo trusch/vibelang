@@ -3080,6 +3080,6 @@ pub(crate) fn source_reload_snapshot(
     CapabilitySnapshotAssembler::new().assemble(
         catalog,
         facts,
-        Timestamp::from_system_time(std::time::SystemTime::now()),
+        Timestamp::from_system_time(crate::compat::system_now()),
     )
 }

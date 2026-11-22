@@ -74,3 +74,4 @@ web-time = "1.1"
 gloo-timers = { version = "0.3", features = ["futures"] }
 js-sys = "0.3"
 getrandom = { version = "0.3", features = ["wasm_js"] }
+uuid = { version = "1.0", features = ["js"] }

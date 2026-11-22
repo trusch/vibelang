@@ -17,5 +17,11 @@
   "types": "types/index.d.ts",
   "sideEffects": [
     "./pkg/snippets/*"
-  ]
+  ],
+  "scripts": {
+    "check:types": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.0"
+  }
 }

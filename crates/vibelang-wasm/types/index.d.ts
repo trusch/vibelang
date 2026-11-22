@@ -74,7 +74,7 @@ export class VibelangRuntime {
   static ampToDb(amp: number): number;
 }
 
-export function log(message: string): void;
+export function consoleLog(message: string): void;
 export function version(): string;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;

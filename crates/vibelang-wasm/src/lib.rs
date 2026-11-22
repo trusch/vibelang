@@ -72,6 +72,56 @@ pub fn init_panic_hook() {
 
     // Set a no-op deploy callback since we handle synthdefs manually in WASM
     set_deploy_callback(|_| Ok(()));
+    // Runtime warnings and errors (failed reloads, rejected routes) are only
+    // reported through `tracing`; without a subscriber they would be lost.
+    let _ = tracing::subscriber::set_global_default(console_log::ConsoleSubscriber);
+}
+
+/// Forwards `tracing` warnings and errors to the browser console.
+#[cfg(target_arch = "wasm32")]
+mod console_log {
+    use std::fmt::Write;
+    use tracing::field::{Field, Visit};
+    use tracing::span::{Attributes, Id, Record};
+    use tracing::{Event, Level, Metadata, Subscriber};
+    use wasm_bindgen::JsValue;
+
+    pub struct ConsoleSubscriber;
+
+    struct Line(String);
+
+    impl Visit for Line {
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            if field.name() == "message" {
+                let _ = write!(self.0, "{value:?}");
+            } else {
+                let _ = write!(self.0, " {}={value:?}", field.name());
+            }
+        }
+    }
+
+    impl Subscriber for ConsoleSubscriber {
+        fn enabled(&self, metadata: &Metadata<'_>) -> bool {
+            *metadata.level() <= Level::WARN
+        }
+        fn new_span(&self, _: &Attributes<'_>) -> Id {
+            Id::from_u64(1)
+        }
+        fn record(&self, _: &Id, _: &Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, event: &Event<'_>) {
+            let mut line = Line(format!("[vibelang] {}: ", event.metadata().target()));
+            event.record(&mut line);
+            let text = JsValue::from_str(&line.0);
+            if *event.metadata().level() == Level::ERROR {
+                web_sys::console::error_1(&text);
+            } else {
+                web_sys::console::warn_1(&text);
+            }
+        }
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
 }
 
 /// Result of parsing syntax without evaluating script code or resolving imports.
@@ -454,16 +504,20 @@ impl ScriptDelivery for BrowserDelivery<'_> {
         synthdef_bridge().map(|_| ())
     }
 
+    // Queue the definition on the runtime, as the native CLI does: the runtime
+    // loads it through the backend bridge and records it, so the reload queued
+    // behind it validates against the definitions of this script.
     async fn load_synthdef(&self, name: &str, data: &[u8]) -> Result<(), String> {
-        let (bridge, load) = synthdef_bridge()?;
-        let array = js_sys::Uint8Array::from(data);
-        let promise = load
-            .call2(&bridge, &JsValue::from_str(name), &array)
-            .map_err(js_error_message)?;
-        wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&promise))
+        synthdef_bridge()?;
+        let runtime = self.runtime.ok_or("Runtime not initialized")?;
+        runtime
+            .handle()
+            .send(Message::SynthDef(vibelang_core::SynthDefMessage::Load {
+                name: name.to_string(),
+                data: data.to_vec(),
+            }))
             .await
-            .map_err(js_error_message)?;
-        Ok(())
+            .map_err(|error| error.to_string())
     }
 
     async fn enqueue(&self, state: ScriptState) -> Result<(), String> {
@@ -601,9 +655,10 @@ impl Default for VibelangEngine {
 }
 
 /// Log a message to the browser console.
+// Exported as `consoleLog`: a wasm export named `log` collides with the math library's logarithm.
 #[cfg(target_arch = "wasm32")]
-#[wasm_bindgen]
-pub fn log(message: &str) {
+#[wasm_bindgen(js_name = consoleLog)]
+pub fn console_log(message: &str) {
     web_sys::console::log_1(&JsValue::from_str(message));
 }
 

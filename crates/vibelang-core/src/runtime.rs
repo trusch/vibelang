@@ -272,14 +272,12 @@ struct PendingReload {
     context: MutationContext,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug)]
 enum DeferredMutation {
     Execute(ContextualMessage),
     Complete(DeferredCompletion),
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug)]
 struct DeferredCompletion {
     context: MutationContext,
@@ -1644,7 +1642,7 @@ impl<B: Backend> Runtime<B> {
         action: &str,
         allow_pending_predecessor: bool,
     ) -> Result<()> {
-        let now = SystemTime::now();
+        let now = crate::compat::system_now();
         let planned = vec![PlannedComponent {
             path: component_path.into(),
             action: action.into(),
@@ -1665,14 +1663,14 @@ impl<B: Backend> Runtime<B> {
                 ReceiptState::Committing {
                     phase: CommitPhase::Reconcile,
                 },
-                SystemTime::now(),
+                crate::compat::system_now(),
             )
             .map_err(|error| abandon_unpublished_attempt(&self.mutation_ledger, context, error))?;
         publish_mutation_transition(
             &self.mutation_ledger,
             context,
             &committing,
-            SystemTime::now(),
+            crate::compat::system_now(),
         );
         Ok(())
     }
@@ -1851,7 +1849,7 @@ impl<B: Backend> Runtime<B> {
         planned: Vec<PlannedComponent>,
         staging: bool,
     ) -> Result<()> {
-        let now = SystemTime::now();
+        let now = crate::compat::system_now();
         let total = u32::try_from(planned.len().saturating_sub(RELOAD_PHASE_COMPONENTS.len()))
             .unwrap_or(u32::MAX);
         let planning = self
@@ -1871,13 +1869,13 @@ impl<B: Backend> Runtime<B> {
         };
         let transitioned = self
             .mutation_ledger
-            .transition(context.attempt_id(), state, SystemTime::now())
+            .transition(context.attempt_id(), state, crate::compat::system_now())
             .map_err(|error| abandon_unpublished_attempt(&self.mutation_ledger, context, error))?;
         publish_mutation_transition(
             &self.mutation_ledger,
             context,
             &transitioned,
-            SystemTime::now(),
+            crate::compat::system_now(),
         );
         Ok(())
     }
@@ -1890,14 +1888,14 @@ impl<B: Backend> Runtime<B> {
                 ReceiptState::Committing {
                     phase: CommitPhase::Reconcile,
                 },
-                SystemTime::now(),
+                crate::compat::system_now(),
             )
             .map_err(|error| abandon_unpublished_attempt(&self.mutation_ledger, context, error))?;
         publish_mutation_transition(
             &self.mutation_ledger,
             context,
             &committing,
-            SystemTime::now(),
+            crate::compat::system_now(),
         );
         Ok(())
     }
@@ -2689,9 +2687,9 @@ impl<B: Backend> Runtime<B> {
                     completed,
                     total: completed,
                 },
-                SystemTime::now(),
+                crate::compat::system_now(),
             ) {
-                publish_mutation_transition(&ledger, &context, &staging, SystemTime::now());
+                publish_mutation_transition(&ledger, &context, &staging, crate::compat::system_now());
             }
 
             let msg = ContextualMessage::new(
@@ -6282,7 +6280,7 @@ fn finish_contextual_receipt(
     let state = match failure {
         None => {
             let effective_at = EffectiveAt {
-                observed_at: Timestamp::from_system_time(SystemTime::now()),
+                observed_at: Timestamp::from_system_time(crate::compat::system_now()),
                 musical_beat: None,
                 backend_time_seconds: None,
             };
@@ -6331,7 +6329,7 @@ fn finish_contextual_receipt(
             last_confirmed_revision: previous,
         })),
     };
-    let now = SystemTime::now();
+    let now = crate::compat::system_now();
     let receipt = ledger
         .transition(context.attempt_id(), state, now)
         .map_err(|error| abandon_unpublished_attempt(ledger, context, error))?;
@@ -6369,7 +6367,7 @@ impl Drop for CancelledAttemptGuard {
         if !self.armed {
             return;
         }
-        let now = SystemTime::now();
+        let now = crate::compat::system_now();
         match self.ledger.abandon(
             self.context.attempt_id(),
             "mutation_cancelled",
@@ -6406,7 +6404,7 @@ fn abandon_unpublished_attempt(
         context.attempt_id(),
         error
     );
-    let now = SystemTime::now();
+    let now = crate::compat::system_now();
     match ledger.abandon(
         context.attempt_id(),
         "receipt_publication_failed",
@@ -6428,7 +6426,7 @@ fn finish_reload_receipt(
     context: &MutationContext,
     execution: &ReloadExecution,
 ) -> Result<MutationReceipt> {
-    let now = SystemTime::now();
+    let now = crate::compat::system_now();
     let effective_at = EffectiveAt {
         observed_at: Timestamp::from_system_time(now),
         musical_beat: None,
@@ -6883,7 +6881,7 @@ impl RuntimeHandle {
         reply_sink: MutationReplySink,
         event_sink: MutationEventSink,
     ) -> Result<MutationAttempt> {
-        let now = SystemTime::now();
+        let now = crate::compat::system_now();
         let submitted = self
             .ledger
             .submit(submission, now)
@@ -6956,7 +6954,7 @@ impl RuntimeHandle {
                 last_confirmed_revision: previous,
             }))
         };
-        let now = SystemTime::now();
+        let now = crate::compat::system_now();
         let receipt = self
             .ledger
             .transition_with_diagnostics(
@@ -7076,7 +7074,7 @@ impl RuntimeHandle {
             return self.submit_source_attempt(msg, attempt);
         }
         self.ensure_receipt_bearing(&msg)?;
-        let now = SystemTime::now();
+        let now = crate::compat::system_now();
         let submitted = self
             .ledger
             .submit(submission, now)
@@ -7103,14 +7101,14 @@ impl RuntimeHandle {
                     return self.fail_queue_admission(
                         &context,
                         QueueAdmissionFailure::Full,
-                        SystemTime::now(),
+                        crate::compat::system_now(),
                     );
                 }
                 Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
                     return self.fail_queue_admission(
                         &context,
                         QueueAdmissionFailure::Closed,
-                        SystemTime::now(),
+                        crate::compat::system_now(),
                     );
                 }
             };
@@ -7128,7 +7126,7 @@ impl RuntimeHandle {
                 Err(error) => self.fail_queue_admission(
                     &context,
                     classify_wasm_queue_error(&error),
-                    SystemTime::now(),
+                    crate::compat::system_now(),
                 ),
             }
         }
@@ -7154,7 +7152,7 @@ impl RuntimeHandle {
         }
         self.ensure_receipt_bearing(&msg)?;
         let submission = self.legacy_submission(&msg)?;
-        let now = SystemTime::now();
+        let now = crate::compat::system_now();
         let submitted = self
             .ledger
             .submit(submission, now)
@@ -7179,7 +7177,7 @@ impl RuntimeHandle {
                     &context,
                     "queue_closed",
                     "the runtime mutation queue is closed",
-                    SystemTime::now(),
+                    crate::compat::system_now(),
                 )?;
                 return Err(Error::ChannelClosed);
             }
@@ -7287,7 +7285,7 @@ impl RuntimeHandle {
     /// Read the current mutation status.
     #[must_use]
     pub fn mutation_status(&self) -> crate::mutation::RuntimeMutationStatus {
-        self.ledger.status(SystemTime::now())
+        self.ledger.status(crate::compat::system_now())
     }
 
     /// Request cancellation of a pending mutation attempt.
@@ -7295,7 +7293,7 @@ impl RuntimeHandle {
         &self,
         attempt_id: crate::mutation::AttemptId,
     ) -> crate::mutation::CancelResult {
-        self.ledger.cancel(attempt_id, SystemTime::now())
+        self.ledger.cancel(attempt_id, crate::compat::system_now())
     }
 
     /// Describe mutation receipt, ordering, and confirmation capabilities.
@@ -7311,7 +7309,7 @@ impl RuntimeHandle {
         epoch: crate::mutation::RuntimeEpoch,
         after: Option<crate::mutation::EventSequence>,
     ) -> crate::mutation::EventQueryResult {
-        self.ledger.events_after(epoch, after, SystemTime::now())
+        self.ledger.events_after(epoch, after, crate::compat::system_now())
     }
 
     /// Retained for source compatibility. A partial or failed mutation no
@@ -7433,7 +7431,7 @@ impl RuntimeHandle {
     }
 
     fn accept_after_queue_admission(&self, context: &MutationContext) -> Result<MutationReceipt> {
-        let now = SystemTime::now();
+        let now = crate::compat::system_now();
         let receipt = self
             .ledger
             .accept(context.attempt_id(), None, now)
@@ -18350,7 +18348,7 @@ mod native_tests {
                 .await
                 .unwrap();
             assert!(matches!(
-                handle.ledger.cancel(accepted.attempt_id, SystemTime::now()),
+                handle.ledger.cancel(accepted.attempt_id, crate::compat::system_now()),
                 crate::mutation::CancelResult::Receipt(_)
             ));
             runtime.tick().await;
@@ -18657,7 +18655,7 @@ mod native_tests {
                 let context = attempt.context.clone();
 
                 let error = handle
-                    .fail_queue_admission(&context, failure, SystemTime::now())
+                    .fail_queue_admission(&context, failure, crate::compat::system_now())
                     .unwrap_err();
                 match failure {
                     QueueAdmissionFailure::Full => assert!(matches!(error, Error::ChannelFull)),
@@ -18993,7 +18991,7 @@ mod native_tests {
                         path: lower_path.clone(),
                         action: lower_action.clone(),
                     }],
-                    SystemTime::now(),
+                    crate::compat::system_now(),
                 )
                 .unwrap();
             handle
@@ -19003,7 +19001,7 @@ mod native_tests {
                     ReceiptState::Committing {
                         phase: CommitPhase::Reconcile,
                     },
-                    SystemTime::now(),
+                    crate::compat::system_now(),
                 )
                 .unwrap();
             handle
@@ -19014,7 +19012,7 @@ mod native_tests {
                         path: higher_path.clone(),
                         action: higher_action.clone(),
                     }],
-                    SystemTime::now(),
+                    crate::compat::system_now(),
                 )
                 .unwrap();
             handle
@@ -19024,13 +19022,13 @@ mod native_tests {
                     ReceiptState::Committing {
                         phase: CommitPhase::Reconcile,
                     },
-                    SystemTime::now(),
+                    crate::compat::system_now(),
                 )
                 .unwrap();
 
             let applied = |path: String, action: String| {
                 let effective_at = EffectiveAt {
-                    observed_at: Timestamp::from_system_time(SystemTime::now()),
+                    observed_at: Timestamp::from_system_time(crate::compat::system_now()),
                     musical_beat: None,
                     backend_time_seconds: None,
                 };
@@ -19053,7 +19051,7 @@ mod native_tests {
                 .transition(
                     higher.attempt_id,
                     applied(higher_path, higher_action),
-                    SystemTime::now(),
+                    crate::compat::system_now(),
                 )
                 .unwrap();
             handle
@@ -19061,7 +19059,7 @@ mod native_tests {
                 .transition(
                     lower.attempt_id,
                     applied(lower_path, lower_action),
-                    SystemTime::now(),
+                    crate::compat::system_now(),
                 )
                 .unwrap();
 
@@ -19581,7 +19579,7 @@ mod native_tests {
                 )
             };
             let ack_attempt = wait_for_one_pending(&ack_handle).await;
-            let _ = ack_handle.ledger.cancel(ack_attempt, SystemTime::now());
+            let _ = ack_handle.ledger.cancel(ack_attempt, crate::compat::system_now());
             ack_runtime.tick().await;
             // A barrier whose attempt was cancelled before it ran cannot begin.
             // Since 7cb9cb59 the runtime answers its caller with that refusal
