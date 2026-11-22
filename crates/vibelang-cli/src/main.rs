@@ -712,8 +712,10 @@ enum Commands {
 
         /// Delay all MIDI output by the audio output latency so MIDI and
         /// audio leave the machine aligned: `auto` (measured from the JACK/
-        /// PipeWire playback latency of scsynth's output ports), `off`, or a
-        /// fixed value in milliseconds (e.g. `12.5`)
+        /// PipeWire playback latency of scsynth's output ports, measured once
+        /// before transport starts and then followed), `off` (alias `none`),
+        /// or a fixed value in milliseconds (e.g. `12.5` or `12.5ms`; values
+        /// above 500 ms are clamped to 500 ms with a warning)
         #[arg(long, value_name = "auto|off|MS", default_value = "auto")]
         midi_latency: vibelang_core::MidiLatencySetting,
 
