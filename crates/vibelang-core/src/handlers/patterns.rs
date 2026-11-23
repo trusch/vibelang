@@ -310,16 +310,10 @@ impl<B: Backend> PatternsHandler<B> {
             .get_mut(&id)
             .ok_or(Error::PatternNotFound(id))?;
 
-        let length = pattern.content.length;
+        let grid = crate::clock::grid_start(current_beat, pattern.content.length);
         pattern.playing = true;
-        if length > Beat::ZERO {
-            let phase = current_beat % length;
-            pattern.start_beat = current_beat - phase;
-            pattern.loop_position = phase;
-        } else {
-            pattern.start_beat = current_beat;
-            pattern.loop_position = Beat::ZERO;
-        }
+        pattern.start_beat = grid.anchor;
+        pattern.loop_position = grid.phase;
         pattern.scheduled_until = Some(current_beat);
 
         Ok(())
@@ -347,7 +341,6 @@ impl<B: Backend> PatternsHandler<B> {
     /// The lookahead window only selects which events dispatch this tick;
     /// every deadline is `timebase.beat_to_instant(absolute beat)`.
     pub async fn tick_with_timebase(&self, current_beat: Beat, timebase: &BeatTimebase) {
-
         // Collect triggers while holding lock
         let triggers = {
             let mut state = self.state.write().await;
@@ -1278,7 +1271,8 @@ mod tests {
             pattern_with_steps(&handler, voice_id, &[0.0, 0.25, 0.5, 0.75], 1.0).await;
 
             let epoch = Instant::now();
-            let clock: Arc<dyn AudioClock> = Arc::new(SimulatedAudioClock::new(epoch, 48_000.0, 300.0));
+            let clock: Arc<dyn AudioClock> =
+                Arc::new(SimulatedAudioClock::new(epoch, 48_000.0, 300.0));
             let mapping = TransportMapping {
                 start_beat: 0.0,
                 start_frames: 0.0,
@@ -1312,7 +1306,9 @@ mod tests {
                 assert!((clock.frames_at(*at) - expected).abs() < 1e-3);
             }
             // Host-time spacing is shorter than nominal by the crystal offset.
-            let host = stamps[stamps.len() - 1].duration_since(stamps[0]).as_secs_f64();
+            let host = stamps[stamps.len() - 1]
+                .duration_since(stamps[0])
+                .as_secs_f64();
             let nominal = (stamps.len() - 1) as f64 * 0.125;
             assert!(((nominal - host) / nominal * 1e6 - 300.0).abs() < 1.0);
         }

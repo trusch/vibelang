@@ -45,7 +45,7 @@ mod types;
 pub use callbacks::MidiCallbackManager;
 pub use clock::MidiClockManager;
 #[cfg(not(target_arch = "wasm32"))]
-pub use clock_thread::MidiClockThread;
+pub use clock_thread::{MidiClockThread, QuantizedStartDecision};
 pub use output::{
     direct_output_event, MidiOutputInventory, MidiOutputManager, MidiOutputOpener, MidiOutputPort,
 };
@@ -751,11 +751,37 @@ impl<B: Backend> MidiHandler<B> {
         }
     }
 
-    /// Queue a quantized MIDI Start for a device (sent at next bar boundary).
+    /// Queue a MIDI Start for `device` right before the clock tick on
+    /// `bar_beat` (see [`MidiClockThread::queue_start_at_beat`]). Without a
+    /// running clock thread nothing is queued
+    /// ([`QuantizedStartDecision::NotRunning`]).
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn queue_quantized_start(&self, device: MidiDeviceId) {
-        if let Some(ref thread) = *self.clock_thread.read() {
-            thread.queue_quantized_start(device);
+    pub fn queue_start_at_beat(
+        &self,
+        device: MidiDeviceId,
+        bar_beat: crate::types::Beat,
+        bar_beats: f64,
+        restart: bool,
+    ) -> QuantizedStartDecision {
+        match self.clock_thread.read().as_ref() {
+            Some(thread) => {
+                thread.queue_start_at_beat(device, bar_beat.to_f64(), bar_beats, restart)
+            }
+            None => QuantizedStartDecision::NotRunning,
+        }
+    }
+
+    /// Queue a quantized MIDI Start for a device at the next bar line after
+    /// the current transport position.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn queue_quantized_start(
+        &self,
+        device: MidiDeviceId,
+        restart: bool,
+    ) -> QuantizedStartDecision {
+        match self.clock_thread.read().as_ref() {
+            Some(thread) => thread.queue_quantized_start(device, restart),
+            None => QuantizedStartDecision::NotRunning,
         }
     }
 
@@ -4905,6 +4931,65 @@ mod tests {
             runtime_rx.try_recv().is_err(),
             "voice bend mapping should not enqueue SetParam into the runtime channel"
         );
+    }
+
+    /// `send_start` on a clock-enabled device waits for the next bar line;
+    /// a device without clock output gets Start right away.
+    #[tokio::test]
+    async fn send_start_quantizes_only_clock_devices() {
+        let state = Arc::new(RwLock::new(State::default()));
+        let (runtime_tx, _runtime_rx) = channel(8);
+        let handler = MidiHandler::new(Arc::new(MockBackend::new()), state, runtime_tx);
+        let clocked = MidiDeviceId::new(41);
+        let plain = MidiDeviceId::new(42);
+        let mut receivers = Vec::new();
+        for device in [clocked, plain] {
+            let (tx, rx) = crossbeam_channel::bounded(1024);
+            handler
+                .output_manager
+                .clock_channels
+                .lock()
+                .unwrap()
+                .insert(device, tx);
+            let (otx, _orx) = crossbeam_channel::bounded(16);
+            handler
+                .output_manager
+                .output_channels
+                .lock()
+                .unwrap()
+                .insert(device, otx);
+            receivers.push(rx);
+        }
+        let snapshot = Arc::new(TransportSnapshot::new());
+        handler.start_clock_thread(Arc::clone(&snapshot));
+        handler.enable_clock_output(clocked).await.unwrap();
+        // Playing, 1 beat into a 4/4 bar at 120 BPM: next bar line in 1.5 s.
+        let now = Instant::now();
+        let clock = snapshot.audio_clock();
+        let mapping = crate::clock::TransportMapping {
+            start_beat: 1.0,
+            start_frames: clock.frames_at(now),
+            tempo: 120.0,
+            nominal_rate: clock.nominal_rate(),
+        };
+        snapshot.update_with_mapping(1.0, 120.0, true, mapping);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        while receivers[0].try_recv().is_ok() {}
+        handler.send_start(clocked).await.unwrap();
+        handler.send_start(plain).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let starts = |rx: &crossbeam_channel::Receiver<crate::midi::QueuedMidiEvent>| {
+            rx.try_iter()
+                .filter(|e| matches!(e, crate::midi::QueuedMidiEvent::Start))
+                .count()
+        };
+        assert_eq!(starts(&receivers[1]), 1, "plain device: immediate Start");
+        assert_eq!(
+            starts(&receivers[0]),
+            0,
+            "clock device: waits for the bar line"
+        );
+        handler.stop_clock_thread();
     }
 }
 

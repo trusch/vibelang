@@ -59,6 +59,46 @@ pub struct TransportClock {
     tempo: f64,
 }
 
+/// Where something started at `current_beat` sits on a grid of `period`
+/// beats (the song grid rule shared by reload-started patterns and
+/// bar-quantized MIDI Start).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GridStart {
+    /// Most recent grid line at or before `current_beat`.
+    pub anchor: Beat,
+    /// `current_beat - anchor`.
+    pub phase: Beat,
+    /// First grid line at or after `current_beat`: the first grid line whose
+    /// events still fire when scheduling starts at `current_beat` (the
+    /// scheduling window is inclusive at its start, so a start exactly on a
+    /// grid line plays that line).
+    pub next_boundary: Beat,
+}
+
+/// Song grid rule: position of `current_beat` on a grid of `period` beats
+/// anchored at beat 0. A non-positive period anchors at `current_beat`.
+pub fn grid_start(current_beat: Beat, period: Beat) -> GridStart {
+    if period <= Beat::ZERO {
+        return GridStart {
+            anchor: current_beat,
+            phase: Beat::ZERO,
+            next_boundary: current_beat,
+        };
+    }
+    let phase = current_beat % period;
+    let anchor = current_beat - phase;
+    let next_boundary = if phase == Beat::ZERO {
+        anchor
+    } else {
+        anchor + period
+    };
+    GridStart {
+        anchor,
+        phase,
+        next_boundary,
+    }
+}
+
 /// Linear beat/frame mapping of a running transport, copyable across threads.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TransportMapping {
@@ -119,7 +159,11 @@ enum TimebaseKind {
 impl BeatTimebase {
     /// Deadlines from the transport mapping on `audio_clock`; `now` is the
     /// instant the tick sampled the transport at.
-    pub fn mapped(mapping: TransportMapping, audio_clock: Arc<dyn AudioClock>, now: Instant) -> Self {
+    pub fn mapped(
+        mapping: TransportMapping,
+        audio_clock: Arc<dyn AudioClock>,
+        now: Instant,
+    ) -> Self {
         Self {
             kind: TimebaseKind::Mapped {
                 mapping,
@@ -483,7 +527,11 @@ mod tests {
             let before = clock.frames_to_beat(audio.frames_at(at));
             assert!(audio.observe(48_000.0, 48_000.0 * 1.0003, at));
             let after = clock.frames_to_beat(audio.frames_at(at));
-            assert!((after - before).abs() < 1e-9, "beat jump at {s}s: {}", after - before);
+            assert!(
+                (after - before).abs() < 1e-9,
+                "beat jump at {s}s: {}",
+                after - before
+            );
         }
         // Beats sounding after the last update are spaced by the device
         // rate: the measured ratio has converged to within 1 ppm.
@@ -491,7 +539,10 @@ mod tests {
         assert!((applied - 300.0).abs() < 1.0, "applied {applied}");
         let late = spacing(&clock, 400.0);
         let expected = 0.5 / (1.0 + applied * 1e-6);
-        assert!((late - expected).abs() < 1e-9, "spacing {late} vs {expected}");
+        assert!(
+            (late - expected).abs() < 1e-9,
+            "spacing {late} vs {expected}"
+        );
         assert!(late < 0.5 - 0.5 * 299e-6);
     }
 

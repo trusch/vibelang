@@ -2689,7 +2689,12 @@ impl<B: Backend> Runtime<B> {
                 },
                 crate::compat::system_now(),
             ) {
-                publish_mutation_transition(&ledger, &context, &staging, crate::compat::system_now());
+                publish_mutation_transition(
+                    &ledger,
+                    &context,
+                    &staging,
+                    crate::compat::system_now(),
+                );
             }
 
             let msg = ContextualMessage::new(
@@ -4470,6 +4475,53 @@ impl<B: Backend> Runtime<B> {
                                 );
                                 continue;
                             };
+                            // A device that follows vibelang's clock starts on the
+                            // song bar grid: the same bar line the patterns started
+                            // by this reload begin on (`grid_start` from the same
+                            // `current_beat`). A device already started since its
+                            // last Stop is left running.
+                            let clock_requested =
+                                match new_state.midi_clock_outputs.iter().rev().find(|request| {
+                                    request.endpoint.stable_name == endpoint.stable_name
+                                }) {
+                                    Some(request) => request.enabled,
+                                    None => self.midi.is_clock_output_enabled(device_id).await,
+                                };
+                            #[cfg(not(target_arch = "wasm32"))]
+                            if clock_requested {
+                                let (current_beat, bar_beats) = {
+                                    let state = self.state.read().await;
+                                    (state.current_beat, state.time_sig.beats_per_bar())
+                                };
+                                let bar = crate::clock::grid_start(
+                                    current_beat,
+                                    crate::types::Beat::from_f64(bar_beats),
+                                )
+                                .next_boundary;
+                                match self
+                                    .midi
+                                    .queue_start_at_beat(device_id, bar, bar_beats, false)
+                                {
+                                    crate::handlers::QuantizedStartDecision::Queued => {
+                                        tracing::debug!(
+                                            "Reload: MIDI Start to {:?} queued for the bar line at {:?}",
+                                            device_id,
+                                            bar
+                                        );
+                                        continue;
+                                    }
+                                    crate::handlers::QuantizedStartDecision::AlreadyStarted => {
+                                        tracing::debug!(
+                                            "Reload: MIDI Start to {:?} skipped (already started since its last Stop)",
+                                            device_id
+                                        );
+                                        continue;
+                                    }
+                                    crate::handlers::QuantizedStartDecision::NotRunning => {}
+                                }
+                            }
+                            #[cfg(target_arch = "wasm32")]
+                            let _ = clock_requested;
                             let transport_playing = self.state.read().await.playing;
                             if transport_playing {
                                 tracing::trace!(
@@ -7309,7 +7361,8 @@ impl RuntimeHandle {
         epoch: crate::mutation::RuntimeEpoch,
         after: Option<crate::mutation::EventSequence>,
     ) -> crate::mutation::EventQueryResult {
-        self.ledger.events_after(epoch, after, crate::compat::system_now())
+        self.ledger
+            .events_after(epoch, after, crate::compat::system_now())
     }
 
     /// Retained for source compatibility. A partial or failed mutation no
@@ -7595,10 +7648,17 @@ mod native_tests {
         let now = Instant::now();
         assert!(bound.observe(48_000.0, 48_000.0 * 1.001, now));
         let later = now + std::time::Duration::from_secs(100);
-        let frames = snapshot.audio_clock().frames_at(later) - snapshot.audio_clock().frames_at(now);
-        assert!((frames / (100.0 * 48_000.0) - 1.001).abs() < 1e-9, "{frames}");
+        let frames =
+            snapshot.audio_clock().frames_at(later) - snapshot.audio_clock().frames_at(now);
+        assert!(
+            (frames / (100.0 * 48_000.0) - 1.001).abs() < 1e-9,
+            "{frames}"
+        );
         let frames = transport_clock.frames_at(later) - transport_clock.frames_at(now);
-        assert!((frames / (100.0 * 48_000.0) - 1.001).abs() < 1e-9, "{frames}");
+        assert!(
+            (frames / (100.0 * 48_000.0) - 1.001).abs() < 1e-9,
+            "{frames}"
+        );
     }
 
     /// The runtime tick schedules patterns and melodies on the tick's
@@ -7607,7 +7667,9 @@ mod native_tests {
     #[test]
     fn runtime_tick_schedules_patterns_on_the_transport_timebase() {
         let source = include_str!("runtime.rs");
-        let tick = &source[source.find("async fn tick_internal_with_source_notes_only").unwrap()..];
+        let tick = &source[source
+            .find("async fn tick_internal_with_source_notes_only")
+            .unwrap()..];
         let tick = &tick[..tick.find("\n    }\n").unwrap()];
         let compact: String = tick.split_whitespace().collect();
         assert!(compact.contains("self.patterns.tick_with_timebase(current_beat,&timebase)"));
@@ -18348,7 +18410,9 @@ mod native_tests {
                 .await
                 .unwrap();
             assert!(matches!(
-                handle.ledger.cancel(accepted.attempt_id, crate::compat::system_now()),
+                handle
+                    .ledger
+                    .cancel(accepted.attempt_id, crate::compat::system_now()),
                 crate::mutation::CancelResult::Receipt(_)
             ));
             runtime.tick().await;
@@ -19579,7 +19643,9 @@ mod native_tests {
                 )
             };
             let ack_attempt = wait_for_one_pending(&ack_handle).await;
-            let _ = ack_handle.ledger.cancel(ack_attempt, crate::compat::system_now());
+            let _ = ack_handle
+                .ledger
+                .cancel(ack_attempt, crate::compat::system_now());
             ack_runtime.tick().await;
             // A barrier whose attempt was cancelled before it ran cannot begin.
             // Since 7cb9cb59 the runtime answers its caller with that refusal

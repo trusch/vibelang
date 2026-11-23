@@ -31,7 +31,11 @@ impl<B: Backend> MidiHandler<B> {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(thread) = self.clock_thread.read().as_ref() {
             if thread.queue_control(device, event.clone()) {
-                tracing::debug!("Queued MIDI {:?} for device {} (clock delay line)", event, device.0);
+                tracing::debug!(
+                    "Queued MIDI {:?} for device {} (clock delay line)",
+                    event,
+                    device.0
+                );
                 return Ok(());
             }
         }
@@ -39,7 +43,11 @@ impl<B: Backend> MidiHandler<B> {
             sender.try_send(event.clone().immediate()).map_err(|e| {
                 Error::MidiError(format!("Failed to queue MIDI {:?}: {}", event, e))
             })?;
-            tracing::debug!("Queued MIDI {:?} for device {} (output heap)", event, device.0);
+            tracing::debug!(
+                "Queued MIDI {:?} for device {} (output heap)",
+                event,
+                device.0
+            );
             return Ok(());
         }
         let byte = match event {
@@ -61,7 +69,11 @@ impl<B: Backend> MidiHandler<B> {
             .ok_or_else(|| Error::MidiError(format!("MIDI output {} not open", device.0)))?;
         conn.send(&[byte])
             .map_err(|e| Error::MidiError(format!("Failed to send MIDI {:?}: {}", event, e)))?;
-        tracing::debug!("Sent MIDI {:?} to device {} (direct, undelayed)", event, device.0);
+        tracing::debug!(
+            "Sent MIDI {:?} to device {} (direct, undelayed)",
+            event,
+            device.0
+        );
         Ok(())
     }
 
@@ -653,7 +665,20 @@ impl<B: Backend> Midi for MidiHandler<B> {
             .await
     }
 
+    /// A device whose clock output is enabled starts on the next bar line:
+    /// Start leaves right before the bar-line tick. Other devices get Start
+    /// immediately.
     async fn send_start(&self, device: MidiDeviceId) -> Result<()> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.is_clock_output_enabled(device).await {
+            if let Some(thread) = self.clock_thread.read().as_ref() {
+                if thread.queue_quantized_start(device, true)
+                    != super::QuantizedStartDecision::NotRunning
+                {
+                    return Ok(());
+                }
+            }
+        }
         self.send_transport_message(device, QueuedMidiEvent::Start)
     }
 

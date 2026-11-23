@@ -113,6 +113,8 @@ pub use looper::LooperHandler;
 #[cfg(not(target_arch = "wasm32"))]
 pub use recordings::RecordingsHandler;
 
+#[cfg(all(feature = "midi", not(target_arch = "wasm32")))]
+pub use midi::QuantizedStartDecision;
 #[cfg(feature = "midi")]
 pub(crate) use midi::{
     direct_output_event, open_named_midi_output, preflight_output_event, send_output_event,
