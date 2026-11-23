@@ -4977,6 +4977,7 @@ mod tests {
         while receivers[0].try_recv().is_ok() {}
         handler.send_start(clocked).await.unwrap();
         handler.send_start(plain).await.unwrap();
+        let sent = Instant::now();
         tokio::time::sleep(Duration::from_millis(300)).await;
         let starts = |rx: &crossbeam_channel::Receiver<crate::midi::QueuedMidiEvent>| {
             rx.try_iter()
@@ -4984,10 +4985,29 @@ mod tests {
                 .count()
         };
         assert_eq!(starts(&receivers[1]), 1, "plain device: immediate Start");
-        assert_eq!(
-            starts(&receivers[0]),
-            0,
-            "clock device: waits for the bar line"
+        assert_eq!(starts(&receivers[0]), 0, "clock device: waits for the bar line");
+        // The clock device's Start arrives at the bar line (beat 4), right
+        // before the downbeat tick.
+        let bar_line = now + Duration::from_millis(1500);
+        let mut events = Vec::new();
+        while Instant::now() < bar_line + Duration::from_millis(200) {
+            while let Ok(event) = receivers[0].try_recv() {
+                events.push((Instant::now(), event));
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        let index = events
+            .iter()
+            .position(|(_, e)| matches!(e, crate::midi::QueuedMidiEvent::Start))
+            .unwrap_or_else(|| panic!("Start at the bar line: {events:?}"));
+        let (at, _) = events[index];
+        assert!(at + Duration::from_millis(2) >= bar_line, "Start {:?} before the bar line", bar_line - at);
+        assert!(at <= bar_line + Duration::from_millis(150), "Start {:?} late", at - bar_line);
+        assert!(sent < bar_line);
+        assert!(
+            matches!(events.get(index + 1), Some((_, crate::midi::QueuedMidiEvent::Clock))),
+            "Start followed by the downbeat tick: {:?}",
+            &events[index..]
         );
         handler.stop_clock_thread();
     }

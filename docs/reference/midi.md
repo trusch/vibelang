@@ -160,8 +160,10 @@ Clock ticks are phase-locked to the transport: tick `n` sounds at beat
 
 | Situation | Start sent |
 |---|---|
-| Transport starts (play) | Start to every clock device, followed by the tick on the start position (beat 0 on a cold boot). A start the clock thread observes up to 50 ms late (the pattern lookahead) still emits that tick and the ticks since, none dropped. |
-| `send_start()` on a device with clock output | Start right before the clock tick on the next bar line, so the device sees Start immediately followed by the downbeat tick. |
+| Transport starts (play) | Start to every clock device, followed by the tick on the start position (beat 0 on a cold boot). A start the clock thread observes up to 50 ms late (the pattern lookahead) still emits that tick and the ticks since, none dropped; the Start is timed at the start tick, so with a compensation of at least the lateness Start and the catch-up ticks leave on their grid. Every pending bar-line Start of a clock device is dropped: the transport Start covers it. |
+| Transport stops | Stop to every clock device; every pending bar-line Start is dropped. |
+| `send_start()` on a device with clock output, transport playing | Start right before the clock tick on the next bar line, so the device sees Start immediately followed by the downbeat tick. |
+| `send_start()` on a device with clock output, transport stopped | nothing is sent or queued; the transport Start starts the device when play is pressed. |
 | `enable_clock()` on a device while the transport plays | as `send_start()`: Start on the next bar line. |
 | `send_start()` on a device without clock output | immediately (while the transport is stopped, when applied from a script). |
 
@@ -171,20 +173,31 @@ signature) at or after `current_beat`. A start exactly on a bar line takes that
 bar. Patterns started by a script reload use the same function from the same
 `current_beat` (anchor = previous multiple of the pattern length, scheduling
 window from `current_beat`, inclusive), so an EP-133 following the clock and a
-one-bar pattern started by the same reload begin on the same downbeat. A Start
-queued while the transport is stopped at a bar line (cold boot, beat 0) is
-covered by the transport Start and not sent twice.
+one-bar pattern started by the same reload begin on the same downbeat.
 
-Edge cases: when the bar-line tick has already been emitted but still waits in
-the latency delay line, the Start is inserted in front of it; when it has
-already left (no compensation, reload applied after the bar line sounded), the
-Start moves to the following bar line and a warning is logged.
+A reload queues its bar-line Starts after it has enabled the reload's clock
+outputs. A bar-line Start goes out only to a device that already receives
+clock ticks; otherwise it moves to the next bar line. After a seek, a pending
+Start moves to the first bar line at or after the new position.
+
+Edge cases:
+
+- The bar-line tick has already been emitted but still waits in the latency
+  delay line: the Start is inserted in front of it.
+- The bar-line tick has already left (no compensation, or a reload that took
+  long enough that `current_beat` is behind a bar line that has sounded): the
+  Start moves to the following bar line and a warning names both beats. The
+  device then starts one bar after the patterns of that reload, which play
+  their (late) downbeat on the earlier bar.
 
 Reload rule: a script `send_start()` on a clock device is ignored when that
 device received a Start since its last Stop (transport Stop or `send_stop()`)
 or a Start is already pending, so a hot reload never restarts a running
 device. A direct `MidiMessage::SendStart` (live/HTTP) on a clock device
-restarts it on the next bar line.
+restarts it on the next bar line. The started state is vibelang's view: a
+device that is power-cycled or replugged while the transport plays stays
+"started" until a transport Stop, `send_stop()` or a vibelang restart, so a
+reload does not start it again.
 
 ## Output latency compensation
 

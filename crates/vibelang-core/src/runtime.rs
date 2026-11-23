@@ -4476,49 +4476,15 @@ impl<B: Backend> Runtime<B> {
                                 continue;
                             };
                             // A device that follows vibelang's clock starts on the
-                            // song bar grid: the same bar line the patterns started
-                            // by this reload begin on (`grid_start` from the same
-                            // `current_beat`). A device already started since its
-                            // last Stop is left running.
-                            let clock_requested =
-                                match new_state.midi_clock_outputs.iter().rev().find(|request| {
-                                    request.endpoint.stable_name == endpoint.stable_name
-                                }) {
-                                    Some(request) => request.enabled,
-                                    None => self.midi.is_clock_output_enabled(device_id).await,
-                                };
+                            // song bar grid; that Start is queued after the clock
+                            // outputs of this reload are enabled
+                            // (`queue_reload_bar_starts`), so the device already
+                            // receives ticks when its bar line comes.
+                            let clock_requested = reload_clock_requested(new_state, endpoint)
+                                .unwrap_or(self.midi.is_clock_output_enabled(device_id).await);
                             #[cfg(not(target_arch = "wasm32"))]
-                            if clock_requested {
-                                let (current_beat, bar_beats) = {
-                                    let state = self.state.read().await;
-                                    (state.current_beat, state.time_sig.beats_per_bar())
-                                };
-                                let bar = crate::clock::grid_start(
-                                    current_beat,
-                                    crate::types::Beat::from_f64(bar_beats),
-                                )
-                                .next_boundary;
-                                match self
-                                    .midi
-                                    .queue_start_at_beat(device_id, bar, bar_beats, false)
-                                {
-                                    crate::handlers::QuantizedStartDecision::Queued => {
-                                        tracing::debug!(
-                                            "Reload: MIDI Start to {:?} queued for the bar line at {:?}",
-                                            device_id,
-                                            bar
-                                        );
-                                        continue;
-                                    }
-                                    crate::handlers::QuantizedStartDecision::AlreadyStarted => {
-                                        tracing::debug!(
-                                            "Reload: MIDI Start to {:?} skipped (already started since its last Stop)",
-                                            device_id
-                                        );
-                                        continue;
-                                    }
-                                    crate::handlers::QuantizedStartDecision::NotRunning => {}
-                                }
+                            if clock_requested && self.midi.is_clock_thread_running() {
+                                continue;
                             }
                             #[cfg(target_arch = "wasm32")]
                             let _ = clock_requested;
@@ -6269,10 +6235,72 @@ impl<B: Backend> Runtime<B> {
                 }
             }
 
+            #[cfg(not(target_arch = "wasm32"))]
+            self.queue_reload_bar_starts(new_state).await;
+
             self.midi.mark_script_routes_applied(new_state).await;
         }
         Ok(())
     }
+
+    /// Script `send_start()` on devices that follow vibelang's clock: a
+    /// Start right before the tick on the next song bar line, the same bar
+    /// line patterns started by this reload begin on
+    /// (`crate::clock::grid_start` from the same `current_beat`). Runs after
+    /// the reload's clock outputs are enabled. While the transport is
+    /// stopped nothing is queued (the transport Start starts every clock
+    /// device); a device started since its last Stop keeps running.
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn queue_reload_bar_starts(&mut self, new_state: &reload::ScriptState) {
+        if !self.midi.is_clock_thread_running() {
+            return;
+        }
+        for message in &new_state.midi_output_messages {
+            let MidiOutputMessage::Start { endpoint } = message else {
+                continue;
+            };
+            let Some(device_id) = self
+                .midi_output_endpoints
+                .get(&endpoint.stable_name)
+                .map(|resolved| resolved.id)
+            else {
+                continue;
+            };
+            let clock_requested = reload_clock_requested(new_state, endpoint)
+                .unwrap_or(self.midi.is_clock_output_enabled(device_id).await);
+            if !clock_requested {
+                continue;
+            }
+            let (current_beat, bar_beats) = {
+                let state = self.state.read().await;
+                (state.current_beat, state.time_sig.beats_per_bar())
+            };
+            let bar = crate::clock::grid_start(current_beat, crate::types::Beat::from_f64(bar_beats))
+                .next_boundary;
+            let decision = self
+                .midi
+                .queue_start_at_beat(device_id, bar, bar_beats, false);
+            tracing::debug!(
+                "Reload: MIDI Start to {:?} for the bar line at {:?}: {:?}",
+                device_id,
+                bar,
+                decision
+            );
+        }
+    }
+}
+
+/// The reload's last clock request for `endpoint` (`None` = not mentioned).
+fn reload_clock_requested(
+    new_state: &reload::ScriptState,
+    endpoint: &MidiOutputEndpoint,
+) -> Option<bool> {
+    new_state
+        .midi_clock_outputs
+        .iter()
+        .rev()
+        .find(|request| request.endpoint.stable_name == endpoint.stable_name)
+        .map(|request| request.enabled)
 }
 
 async fn discard_staged_reload_assets<B: Backend>(

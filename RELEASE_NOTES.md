@@ -362,8 +362,9 @@ behaviour); press play or stop once on either side after connecting. See
   next bar line (the same bar reload-started patterns begin on), instead of at
   an arbitrary tick; a transport start always emits the tick on the start
   position first. A reload that re-runs `send_start()` leaves a device that is
-  already running untouched. Devices without clock output still get Start
-  immediately. See
+  already running untouched; while the transport is stopped the transport
+  Start starts every clock device. Devices without clock output still get
+  Start immediately. See
   [docs/reference/midi.md](docs/reference/midi.md#clock-and-transport).
 
 ## Named-Input Processors

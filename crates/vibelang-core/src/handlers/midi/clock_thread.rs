@@ -50,6 +50,30 @@ struct PendingStart {
     tick: i64,
     /// Bar length in ticks (for rolling a missed bar line forward).
     bar_ticks: i64,
+    /// Send even when the device was started since its last Stop
+    /// (explicit live `send_start`); reload Starts never restart.
+    restart: bool,
+}
+
+impl PendingStart {
+    /// Move to the first bar line at or after tick `tick`.
+    fn roll_to(&mut self, tick: i64) {
+        if self.tick < tick {
+            let bars = (tick - self.tick + self.bar_ticks - 1) / self.bar_ticks;
+            self.tick += bars * self.bar_ticks;
+        }
+    }
+
+    /// Re-target to the first bar line at or after tick `tick` on the song
+    /// bar grid (after a seek), with the shared rule.
+    fn retarget(&mut self, tick: i64) {
+        let bar = crate::clock::grid_start(
+            crate::types::Beat::from_f64(tick as f64 / PPQN),
+            crate::types::Beat::from_f64(self.bar_ticks as f64 / PPQN),
+        )
+        .next_boundary;
+        self.tick = (bar.to_f64() * PPQN).round() as i64;
+    }
 }
 
 type PendingStarts = Arc<parking_lot::Mutex<HashMap<MidiDeviceId, PendingStart>>>;
@@ -62,6 +86,9 @@ pub enum QuantizedStartDecision {
     /// The device was already started since its last Stop (or a Start is
     /// already pending): nothing queued, the device keeps running.
     AlreadyStarted,
+    /// The transport is stopped: nothing queued, the transport's own Start
+    /// (followed by the start-position tick) starts every clock device.
+    CoveredByTransportStart,
     /// The clock thread is not running: caller falls back to a direct send.
     NotRunning,
 }
@@ -169,6 +196,13 @@ impl MidiClockThread {
         if !self.is_running() {
             return QuantizedStartDecision::NotRunning;
         }
+        if !self.transport.is_playing() {
+            tracing::debug!(
+                "[MIDI_CLOCK] Start for device {} left to the transport Start (transport stopped)",
+                device.0
+            );
+            return QuantizedStartDecision::CoveredByTransportStart;
+        }
         let mut pending = self.pending_starts.lock();
         if !restart && (pending.contains_key(&device) || self.started.read().contains(&device)) {
             tracing::debug!(
@@ -179,7 +213,14 @@ impl MidiClockThread {
         }
         let tick = (bar_beat * PPQN).round() as i64;
         let bar_ticks = ((bar_beats * PPQN).round() as i64).max(1);
-        pending.insert(device, PendingStart { tick, bar_ticks });
+        pending.insert(
+            device,
+            PendingStart {
+                tick,
+                bar_ticks,
+                restart,
+            },
+        );
         drop(pending);
         tracing::info!(
             "[MIDI_CLOCK] Start for device {} queued for the bar line at beat {}",
@@ -335,6 +376,8 @@ struct SchedulerAction {
     tick_deadline: Option<Instant>,
     /// Index of the emitted clock tick (`clock == true`).
     tick: Option<i64>,
+    /// The transport jumped (seek): the phase was recomputed.
+    rephased: bool,
 }
 
 /// MIDI clock tick scheduler phase-locked to the transport beat grid.
@@ -423,7 +466,10 @@ impl ClockScheduler {
             if previous != mapping && !mapping_continuous(&previous, &mapping) {
                 // Beat discontinuity (seek): new phase, no missed pulses.
                 self.rephase(now, mapping, clock);
-                return SchedulerAction::default();
+                return SchedulerAction {
+                    rephased: true,
+                    ..SchedulerAction::default()
+                };
             }
         }
         self.mapping = Some(mapping);
@@ -476,9 +522,12 @@ impl ClockScheduler {
 
     /// Transport start: the first tick is the one on the start position
     /// (`ceil(start_beat * 24)`), even when the thread observes the start up
-    /// to [`START_CATCH_UP`] late; the ticks since are emitted back to back
-    /// (the delay line usually absorbs them on their grid). Later than that,
-    /// fall back to [`Self::rephase`].
+    /// to [`START_CATCH_UP`] late; the ticks since are emitted at once
+    /// without dropping any. The transport Start is pushed at the start
+    /// tick's deadline, so when the compensation covers the lateness the
+    /// delay line releases Start and the catch-up ticks on their grid;
+    /// otherwise they leave back to back. Later than that, fall back to
+    /// [`Self::rephase`].
     fn rephase_on_start(
         &mut self,
         now: Instant,
@@ -646,12 +695,121 @@ impl ClockDelayLine {
             .map(|(_, target, event, _)| (target, event))
     }
 
+    /// [`Self::pop_due`] plus the clock tick index of a released tick.
+    #[cfg(test)]
+    fn pop_due_with_tick(
+        &mut self,
+        now: Instant,
+    ) -> Option<(DelayTarget, QueuedMidiEvent, Option<i64>)> {
+        if self.queue.front()?.0 > now {
+            return None;
+        }
+        self.queue
+            .pop_front()
+            .map(|(_, target, event, tick)| (target, event, tick))
+    }
+
     fn next_release(&self) -> Option<Instant> {
         self.queue.front().map(|(release, _, _, _)| *release)
     }
 
     fn is_empty(&self) -> bool {
         self.queue.is_empty()
+    }
+}
+
+/// Scheduler + delay line: everything the clock thread decides per wake-up,
+/// without I/O (the thread sends what [`ClockDelayLine::pop_due`] releases).
+#[derive(Debug)]
+struct ClockCore {
+    scheduler: ClockScheduler,
+    delay: ClockDelayLine,
+}
+
+impl ClockCore {
+    fn new() -> Self {
+        Self {
+            scheduler: ClockScheduler::new(Duration::from_micros(LATE_TOLERANCE_US)),
+            delay: ClockDelayLine::default(),
+        }
+    }
+
+    /// One wake-up: poll the scheduler and push the resulting transport
+    /// messages, bar-line Starts, clock tick and direct `control` messages
+    /// into the delay line. `outputs` are the clock-enabled devices.
+    #[allow(clippy::too_many_arguments)]
+    fn step(
+        &mut self,
+        now: Instant,
+        mapping: TransportMapping,
+        clock: &dyn AudioClock,
+        playing: bool,
+        transport_generation: u64,
+        outputs: &[MidiDeviceId],
+        pending_starts: &PendingStarts,
+        started: &RwLock<HashSet<MidiDeviceId>>,
+        control: Vec<(Instant, MidiDeviceId, QueuedMidiEvent)>,
+        target: Duration,
+    ) -> SchedulerAction {
+        let action = self
+            .scheduler
+            .poll(now, mapping, clock, playing, transport_generation);
+        let delay = &mut self.delay;
+        if !playing && delay.is_empty() {
+            delay.track(target, None);
+        }
+        if action.start {
+            // Idle until now: apply the current compensation exactly.
+            if delay.is_empty() {
+                delay.track(target, None);
+            }
+            // Nominal time = the start tick's deadline when that is earlier
+            // than `now` (start observed late), so the catch-up ticks keep
+            // their grid whenever the compensation covers the lateness.
+            let nominal = self
+                .scheduler
+                .next_deadline
+                .map_or(now, |deadline| deadline.min(now));
+            delay.push(nominal, DelayTarget::All, QueuedMidiEvent::Start);
+            started.write().extend(outputs.iter().copied());
+            // The transport Start (followed by the start-position tick)
+            // starts every clock device: no pending Start survives it.
+            pending_starts
+                .lock()
+                .retain(|device, _| !outputs.contains(device));
+        }
+        if action.stop {
+            delay.push(now, DelayTarget::All, QueuedMidiEvent::Stop);
+            started.write().clear();
+            pending_starts.lock().clear();
+        }
+        if action.rephased {
+            if let Some(next) = self.scheduler.next_tick {
+                for pending in pending_starts.lock().values_mut() {
+                    pending.retarget(next);
+                }
+            }
+        }
+        if action.clock {
+            delay.track(target, Some(COMPENSATION_SLEW_PER_TICK));
+            let deadline = action.tick_deadline.unwrap_or(now);
+            let tick = action.tick.unwrap_or_default();
+            push_tick_with_due_starts(delay, pending_starts, started, outputs, deadline, tick);
+        }
+        for (observed, device, event) in control {
+            match event {
+                QueuedMidiEvent::Start | QueuedMidiEvent::Continue => {
+                    started.write().insert(device);
+                }
+                QueuedMidiEvent::Stop => {
+                    started.write().remove(&device);
+                    pending_starts.lock().remove(&device);
+                }
+                _ => {}
+            }
+            delay.push(observed, DelayTarget::Device(device), event);
+        }
+        action
     }
 }
 
@@ -667,14 +825,13 @@ fn run_clock_thread(
     control: ControlQueue,
 ) {
     tracing::info!("[MIDI_CLOCK] Thread started with beat-grid scheduler");
-    let mut delay = ClockDelayLine::default();
-    delay.track(latency.compensation(), None);
-    latency.publish_applied(delay.applied());
+    let mut core = ClockCore::new();
+    core.delay.track(latency.compensation(), None);
+    latency.publish_applied(core.delay.applied());
     // The output threads use the published (slewed) value while this guard
     // lives, so scheduled notes and clock ticks shift together.
     let _publisher = latency.register_clock_publisher();
 
-    let mut scheduler = ClockScheduler::new(Duration::from_micros(LATE_TOLERANCE_US));
     let mut cached_outputs = Vec::new();
     let mut cached_device_generation = u64::MAX;
 
@@ -688,69 +845,34 @@ fn run_clock_thread(
             cached_device_generation = current_device_generation;
         }
 
-        let action = scheduler.poll(
+        let devices: Vec<MidiDeviceId> =
+            cached_outputs.iter().map(|output| output.device).collect();
+        let action = core.step(
             now,
             mapping,
             transport.audio_clock().as_ref(),
             playing,
             transport_generation,
+            &devices,
+            &pending_starts,
+            &started,
+            std::mem::take(&mut *control.lock()),
+            latency.compensation(),
         );
-
-        let target = latency.compensation();
-        if !playing && delay.is_empty() {
-            delay.track(target, None);
-        }
         if action.start {
-            // Idle until now: apply the current compensation exactly.
-            if delay.is_empty() {
-                delay.track(target, None);
-            }
-            delay.push(now, DelayTarget::All, QueuedMidiEvent::Start);
-            started
-                .write()
-                .extend(cached_outputs.iter().map(|output| output.device));
-            // The transport Start (followed by the start-position tick)
-            // covers every pending Start on or before that tick.
-            if let Some(first) = scheduler.next_tick {
-                pending_starts.lock().retain(|device, pending| {
-                    !(pending.tick <= first
-                        && cached_outputs.iter().any(|output| output.device == *device))
-                });
-            }
             tracing::debug!("[MIDI_CLOCK] Transport started at beat {}", beat);
         }
         if action.stop {
-            delay.push(now, DelayTarget::All, QueuedMidiEvent::Stop);
-            started.write().clear();
             tracing::debug!("[MIDI_CLOCK] Transport stopped");
         }
         if action.dropped_ticks > 0 {
             tracing::warn!(
                 "[MIDI_CLOCK] Dropped {} late clock tick(s), total dropped={}",
                 action.dropped_ticks,
-                scheduler.total_dropped_ticks
+                core.scheduler.total_dropped_ticks
             );
         }
-        if action.clock {
-            delay.track(target, Some(COMPENSATION_SLEW_PER_TICK));
-            let deadline = action.tick_deadline.unwrap_or(now);
-            let tick = action.tick.unwrap_or_default();
-            push_tick_with_due_starts(&mut delay, &pending_starts, &started, deadline, tick);
-        }
-
-        for (observed, device, event) in std::mem::take(&mut *control.lock()) {
-            match event {
-                QueuedMidiEvent::Start | QueuedMidiEvent::Continue => {
-                    started.write().insert(device);
-                }
-                QueuedMidiEvent::Stop => {
-                    started.write().remove(&device);
-                    pending_starts.lock().remove(&device);
-                }
-                _ => {}
-            }
-            delay.push(observed, DelayTarget::Device(device), event);
-        }
+        let delay = &mut core.delay;
         latency.publish_applied(delay.applied());
 
         let release_now = Instant::now();
@@ -773,8 +895,8 @@ fn run_clock_thread(
         }
 
         let after = Instant::now();
-        let mut sleep_for = scheduler.sleep_duration(after);
-        if let Some(release) = delay.next_release() {
+        let mut sleep_for = core.scheduler.sleep_duration(after);
+        if let Some(release) = core.delay.next_release() {
             sleep_for = sleep_for.min(release.saturating_duration_since(after));
         }
         if sleep_for.is_zero() {
@@ -860,10 +982,11 @@ fn push_tick_with_due_starts(
     delay: &mut ClockDelayLine,
     pending_starts: &PendingStarts,
     started: &RwLock<HashSet<MidiDeviceId>>,
+    outputs: &[MidiDeviceId],
     deadline: Instant,
     tick: i64,
 ) {
-    for device in take_due_starts(pending_starts, started, delay, tick) {
+    for device in take_due_starts(pending_starts, started, outputs, delay, tick) {
         delay.push(
             deadline,
             DelayTarget::Device(device),
@@ -880,13 +1003,20 @@ fn push_tick_with_due_starts(
 }
 
 /// Devices whose pending Start belongs right before clock tick `tick`
-/// (about to be pushed). A pending Start whose bar-line tick was already
-/// pushed is inserted before that tick while it still waits in the delay
-/// line; once that tick has left, the Start rolls forward to the next bar
-/// line (a warning: the reload applied after its bar line had sounded).
+/// (about to be pushed).
+///
+/// - A device already started since its last Stop is skipped (entry
+///   dropped) unless the Start was an explicit restart.
+/// - A device that does not receive clock ticks yet (not in `outputs`)
+///   keeps its entry, rolled to the next bar line: it must see Start
+///   immediately followed by a downbeat tick.
+/// - A Start whose bar-line tick was already pushed is inserted before that
+///   tick while it still waits in the delay line; once that tick has left,
+///   the Start rolls forward to the next bar line with a warning.
 fn take_due_starts(
     pending_starts: &PendingStarts,
     started: &RwLock<HashSet<MidiDeviceId>>,
+    outputs: &[MidiDeviceId],
     delay: &mut ClockDelayLine,
     tick: i64,
 ) -> Vec<MidiDeviceId> {
@@ -896,8 +1026,31 @@ fn take_due_starts(
     }
     let mut due = Vec::new();
     pending.retain(|device, start| {
+        if start.tick > tick {
+            return true;
+        }
+        if !start.restart && started.read().contains(device) {
+            tracing::debug!(
+                "[MIDI_CLOCK] Pending Start for device {} dropped: already started",
+                device.0
+            );
+            return false;
+        }
+        if !outputs.contains(device) {
+            start.roll_to(tick + 1);
+            tracing::debug!(
+                "[MIDI_CLOCK] Device {} has no clock output yet; Start moves to beat {}",
+                device.0,
+                start.tick as f64 / PPQN
+            );
+            return true;
+        }
         if start.tick < tick {
-            if delay.insert_before_tick(start.tick, DelayTarget::Device(*device), QueuedMidiEvent::Start) {
+            if delay.insert_before_tick(
+                start.tick,
+                DelayTarget::Device(*device),
+                QueuedMidiEvent::Start,
+            ) {
                 started.write().insert(*device);
                 tracing::info!(
                     "[MIDI_CLOCK] Start for device {} on the bar line at beat {} (from the delay line)",
@@ -907,10 +1060,11 @@ fn take_due_starts(
                 return false;
             }
             let missed = start.tick;
-            let bars = (tick - start.tick + start.bar_ticks - 1) / start.bar_ticks;
-            start.tick += bars * start.bar_ticks;
+            start.roll_to(tick);
             tracing::warn!(
-                "[MIDI_CLOCK] Bar line at beat {} already sent to device {}; Start moves to beat {}",
+                "[MIDI_CLOCK] Bar line at beat {} had already been sent when the Start for device {} \
+                 was queued (reload applied after that bar line sounded); the device starts one or \
+                 more bars later, at beat {}, than patterns started by the same reload",
                 missed as f64 / PPQN,
                 device.0,
                 start.tick as f64 / PPQN
@@ -1040,47 +1194,137 @@ mod tests {
         assert_eq!(popped, 500);
     }
 
-    /// Simulated clock thread for bar-quantized Starts: drives the scheduler
-    /// and the delay line exactly like `run_clock_thread` (tick path through
-    /// `push_tick_with_due_starts`) on an injected audio clock, and returns
-    /// every released (event, tick index) for `device` in order.
+    /// Clock thread on a simulated audio clock: a real (not spawned)
+    /// [`MidiClockThread`] makes the queue decisions
+    /// ([`MidiClockThread::queue_start_at_beat`]), and every wake-up runs the
+    /// thread's own [`ClockCore::step`] on its shared state, reading the
+    /// transport snapshot like `run_clock_thread`. Released events for the
+    /// device are recorded in order with the clock tick index.
     struct BarSim {
-        clock: SimulatedAudioClock,
-        mapping: TransportMapping,
-        scheduler: ClockScheduler,
-        delay: ClockDelayLine,
-        pending: PendingStarts,
-        started: RwLock<HashSet<MidiDeviceId>>,
+        thread: MidiClockThread,
+        clock: Arc<SimulatedAudioClock>,
+        epoch: Instant,
+        tempo: f64,
+        core: ClockCore,
+        outputs: Vec<MidiDeviceId>,
+        device: MidiDeviceId,
+        now: Instant,
+        comp: Duration,
+        /// (event, tick index for Clock) released to the device.
         out: Vec<(QueuedMidiEvent, Option<i64>)>,
     }
 
+    const DEV: MidiDeviceId = MidiDeviceId::new(5);
+
     impl BarSim {
+        /// Stopped at beat 0, `DEV` clock-enabled, 4/4 unless changed.
         fn new(tempo: f64, comp: Duration) -> Self {
-            let (start, clock) = sim(150.0);
-            let mapping = mapping_at(tempo);
-            let mut scheduler = ClockScheduler::new(Duration::from_micros(LATE_TOLERANCE_US));
-            assert!(scheduler.poll(start, mapping, &clock, true, 1).start);
-            let mut delay = ClockDelayLine::default();
-            delay.track(comp, None);
-            Self {
+            let (epoch, clock) = sim(150.0);
+            let clock = Arc::new(clock);
+            let transport = Arc::new(TransportSnapshot::with_audio_clock(clock.clone()));
+            let thread = MidiClockThread::new(transport, clock_channels());
+            thread.running.store(true, Ordering::SeqCst);
+            let mut core = ClockCore::new();
+            core.delay.track(comp, None);
+            let mut sim = Self {
+                thread,
                 clock,
-                mapping,
-                scheduler,
-                delay,
-                pending: Arc::new(parking_lot::Mutex::new(HashMap::new())),
-                started: RwLock::new(HashSet::new()),
+                epoch,
+                tempo,
+                core,
+                outputs: vec![DEV],
+                device: DEV,
+                now: epoch,
+                comp,
                 out: Vec::new(),
-            }
+            };
+            sim.now = epoch;
+            sim
         }
 
-        fn beat_at(&self, at: Instant) -> crate::types::Beat {
-            crate::types::Beat::from_f64(self.mapping.frames_to_beat(self.clock.frames_at(at)))
+        fn transport(&self) -> &TransportSnapshot {
+            &self.thread.transport
         }
 
-        /// Run the thread loop until `until`, waking at every deadline.
+        /// Transport start at `beat` at the current instant.
+        fn play_from(&mut self, beat: f64) {
+            let mapping = TransportMapping {
+                start_beat: beat,
+                start_frames: self.clock.frames_at(self.now),
+                tempo: self.tempo,
+                nominal_rate: RATE,
+            };
+            self.transport()
+                .update_with_mapping(beat, self.tempo, true, mapping);
+            self.step(self.now);
+        }
+
+        fn stop(&mut self) {
+            let beat = self.beat_now().to_f64();
+            let (mapping, _) = self.transport().read_mapping();
+            let held = TransportMapping {
+                start_beat: beat,
+                ..mapping
+            };
+            self.transport()
+                .update_with_mapping(beat, self.tempo, false, held);
+            self.step(self.now);
+        }
+
+        fn seek(&mut self, beat: f64) {
+            let mapping = TransportMapping {
+                start_beat: beat,
+                start_frames: self.clock.frames_at(self.now),
+                tempo: self.tempo,
+                nominal_rate: RATE,
+            };
+            self.transport().signal_seek();
+            self.transport()
+                .update_with_mapping(beat, self.tempo, true, mapping);
+            self.step(self.now);
+        }
+
+        /// Move the held position while stopped.
+        fn seek_stopped(&mut self, beat: f64) {
+            let (mapping, _) = self.transport().read_mapping();
+            let held = TransportMapping {
+                start_beat: beat,
+                ..mapping
+            };
+            self.transport().signal_seek();
+            self.transport()
+                .update_with_mapping(beat, self.tempo, false, held);
+            self.step(self.now);
+        }
+
+        /// Transport plays from 0 with `DEV` on the clock; `forget_start`
+        /// later makes `DEV` a device that was never started.
+        fn play_fresh(&mut self) {
+            self.play_from(0.0);
+        }
+
+        /// `DEV` lost its Start (as if it had joined later): clear its
+        /// started flag and the events recorded so far.
+        fn forget_start(&mut self) {
+            self.thread.started.write().remove(&DEV);
+            self.out.clear();
+        }
+
+        fn beat_now(&self) -> crate::types::Beat {
+            crate::types::Beat::from_f64(self.transport().instant_to_beat(self.now))
+        }
+
+        fn at_ms(&self, ms: f64) -> Instant {
+            self.epoch + Duration::from_secs_f64(ms / 1000.0)
+        }
+
+        /// Run wake-ups (at every deadline and release) up to `until`.
         fn run_until(&mut self, until: Instant) {
             loop {
-                let wake = match (self.scheduler.next_deadline, self.delay.next_release()) {
+                let wake = match (
+                    self.core.scheduler.next_deadline,
+                    self.core.delay.next_release(),
+                ) {
                     (Some(a), Some(b)) => a.min(b),
                     (Some(a), None) => a,
                     (None, Some(b)) => b,
@@ -1089,76 +1333,85 @@ mod tests {
                 if wake > until {
                     break;
                 }
-                self.step(wake);
+                self.step(wake.max(self.now));
             }
+            self.now = self.now.max(until);
         }
 
         fn step(&mut self, now: Instant) {
-            let action = self.scheduler.poll(now, self.mapping, &self.clock, true, 1);
-            if action.clock {
-                push_tick_with_due_starts(
-                    &mut self.delay,
-                    &self.pending,
-                    &self.started,
-                    action.tick_deadline.unwrap(),
-                    action.tick.unwrap(),
-                );
-            }
-            while let Some((target, event)) = self.delay.pop_due(now) {
-                let tick = matches!(event, QueuedMidiEvent::Clock).then(|| {
-                    self.out
-                        .iter()
-                        .filter(|(e, _)| matches!(e, QueuedMidiEvent::Clock))
-                        .count() as i64
-                });
-                let _ = target;
+            self.now = now;
+            let (_, playing, generation, mapping) = self.transport().read_with_mapping();
+            let comp = self.comp;
+            self.core.step(
+                now,
+                mapping,
+                self.clock.as_ref(),
+                playing,
+                generation,
+                &self.outputs,
+                &self.thread.pending_starts,
+                &self.thread.started,
+                Vec::new(),
+                comp,
+            );
+            while let Some((target, event, tick)) = self.core.delay.pop_due_with_tick(now) {
+                let to_device = match target {
+                    DelayTarget::All => self.outputs.contains(&self.device),
+                    DelayTarget::Device(d) => d == self.device,
+                };
+                if !to_device {
+                    continue;
+                }
                 self.out.push((event, tick));
             }
         }
 
-        /// Queue a Start at the next bar line after `current_beat` with the
-        /// shared grid rule, like the reload does.
-        fn queue(
+        /// Reload `send_start()` at the current instant: shared grid rule
+        /// from the current beat, through the thread's real decision.
+        fn reload_start(&self, bar_beats: f64) -> QuantizedStartDecision {
+            self.queue_from(self.beat_now(), bar_beats)
+        }
+
+        fn queue_from(
             &self,
-            device: MidiDeviceId,
             current_beat: crate::types::Beat,
             bar_beats: f64,
-            restart: bool,
-        ) -> bool {
+        ) -> QuantizedStartDecision {
             let bar =
                 crate::clock::grid_start(current_beat, crate::types::Beat::from_f64(bar_beats))
                     .next_boundary;
-            let mut pending = self.pending.lock();
-            if !restart && (pending.contains_key(&device) || self.started.read().contains(&device))
-            {
-                return false;
-            }
-            pending.insert(
-                device,
-                PendingStart {
-                    tick: (bar.to_f64() * PPQN).round() as i64,
-                    bar_ticks: (bar_beats * PPQN).round() as i64,
-                },
-            );
-            true
+            self.thread
+                .queue_start_at_beat(self.device, bar.to_f64(), bar_beats, false)
         }
 
-        /// Index of the tick released right after the (single) Start.
-        fn tick_after_start(&self) -> Option<i64> {
-            let starts: Vec<_> = self
-                .out
+        /// Tick indices that immediately follow each Start, in order.
+        fn starts(&self) -> Vec<Option<i64>> {
+            self.out
                 .iter()
                 .enumerate()
                 .filter(|(_, (e, _))| matches!(e, QueuedMidiEvent::Start))
-                .collect();
-            assert!(starts.len() <= 1, "one Start, got {}", starts.len());
-            let (index, _) = starts.first()?;
-            let (event, tick) = &self.out[index + 1];
-            assert!(
-                matches!(event, QueuedMidiEvent::Clock),
-                "Start immediately followed by a tick"
-            );
-            *tick
+                .map(|(i, _)| {
+                    self.out[i + 1..]
+                        .iter()
+                        .find(|(e, _)| !matches!(e, QueuedMidiEvent::Start))
+                        .and_then(|(e, t)| {
+                            matches!(e, QueuedMidiEvent::Clock).then_some(*t).flatten()
+                        })
+                })
+                .collect()
+        }
+
+        /// The event right after the last Start must be a clock tick.
+        fn assert_start_then_tick(&self) {
+            for (i, (e, _)) in self.out.iter().enumerate() {
+                if matches!(e, QueuedMidiEvent::Start) {
+                    assert!(
+                        matches!(self.out.get(i + 1), Some((QueuedMidiEvent::Clock, _))),
+                        "Start immediately followed by a tick: {:?}",
+                        &self.out[i..(i + 3).min(self.out.len())]
+                    );
+                }
+            }
         }
     }
 
@@ -1184,38 +1437,47 @@ mod tests {
         hits.first().expect("downbeat within one bar").1.to_f64()
     }
 
+    fn ticks(beat: f64) -> i64 {
+        (beat * PPQN).round() as i64
+    }
+
     #[test]
     fn send_start_at_arbitrary_times_lands_start_and_first_tick_on_the_next_bar() {
-        let device = MidiDeviceId::new(5);
-        for (tempo, bar_beats, comp_ms) in [(120.0, 4.0, 29), (97.0, 3.0, 6), (174.0, 4.0, 12)] {
-            // Send times in ms after the transport start, including right
-            // before, on and right after bar lines.
+        // 4/4, 3/4, 6/8 (3 quarter beats), 1/8 (0.5 beats).
+        for (tempo, sig, comp_ms) in [
+            (120.0, (4, 4), 29),
+            (97.0, (3, 4), 6),
+            (174.0, (6, 8), 12),
+            (140.0, (1, 8), 20),
+        ] {
+            let bar_beats = crate::types::TimeSignature::new(sig.0, sig.1).beats_per_bar();
             let bar_ms = bar_beats * 60_000.0 / tempo;
-            let mut offsets = vec![1.0, 333.0, 777.7, 1234.5];
+            let mut offsets = vec![1.0, 0.37 * bar_ms, 1.61 * bar_ms];
             for k in 1..4 {
                 let line = k as f64 * bar_ms;
                 offsets.extend([line - 0.3, line, line + 0.3, line + 1.7]);
             }
             for offset in offsets {
                 let mut sim = BarSim::new(tempo, Duration::from_millis(comp_ms));
-                let start = sim.clock.instant_at(0.0);
-                let at = start + Duration::from_secs_f64(offset / 1000.0);
-                sim.run_until(at);
-                let current_beat = sim.beat_at(at);
-                assert!(sim.queue(device, current_beat, bar_beats, false));
-                sim.run_until(at + Duration::from_secs_f64(2.5 * bar_ms / 1000.0));
+                sim.play_fresh();
+                sim.run_until(sim.at_ms(offset));
+                sim.forget_start();
+                let current_beat = sim.beat_now();
+                assert_eq!(sim.reload_start(bar_beats), QuantizedStartDecision::Queued);
+                sim.run_until(sim.at_ms(offset + 2.5 * bar_ms));
                 let bar =
                     crate::clock::grid_start(current_beat, crate::types::Beat::from_f64(bar_beats))
                         .next_boundary
                         .to_f64();
-                let tick = sim.tick_after_start().unwrap_or_else(|| {
-                    panic!("no Start at {offset} ms ({tempo} BPM, {bar_beats}/bar)")
-                });
+                // (A transport Start still in the delay line when the device
+                // was reset is released later; it precedes tick 0.)
+                let starts: Vec<_> = sim.starts().into_iter().filter(|t| *t != Some(0)).collect();
                 assert_eq!(
-                    tick,
-                    (bar * PPQN).round() as i64,
-                    "Start at {offset} ms: downbeat tick on bar beat {bar}"
+                    starts,
+                    vec![Some(ticks(bar))],
+                    "Start at {offset} ms ({tempo} BPM, {sig:?}): downbeat tick on bar beat {bar}"
                 );
+                sim.assert_start_then_tick();
                 assert_eq!(bar % bar_beats, 0.0);
                 // A pattern started by the same reload begins on the same bar.
                 assert_eq!(pattern_first_downbeat(current_beat, bar_beats), bar);
@@ -1227,15 +1489,15 @@ mod tests {
     fn bar_line_tick_still_in_the_delay_line_gets_the_start_in_front() {
         // Reload applied 1 ms after the bar line from a stale beat: the bar
         // tick was pushed but is still waiting out the 29 ms compensation.
-        let device = MidiDeviceId::new(5);
         let mut sim = BarSim::new(120.0, Duration::from_millis(29));
-        let start = sim.clock.instant_at(0.0);
-        let bar_line = start + Duration::from_secs(2);
-        sim.run_until(bar_line + Duration::from_millis(1));
+        sim.play_fresh();
+        sim.run_until(sim.at_ms(2001.0));
+        sim.forget_start();
         let stale = crate::types::Beat::from_f64(3.99);
-        assert!(sim.queue(device, stale, 4.0, false));
-        sim.run_until(bar_line + Duration::from_secs(1));
-        assert_eq!(sim.tick_after_start(), Some(4 * 24));
+        assert_eq!(sim.queue_from(stale, 4.0), QuantizedStartDecision::Queued);
+        sim.run_until(sim.at_ms(3000.0));
+        assert_eq!(sim.starts(), vec![Some(ticks(4.0))]);
+        sim.assert_start_then_tick();
         assert_eq!(pattern_first_downbeat(stale, 4.0), 4.0);
     }
 
@@ -1243,37 +1505,233 @@ mod tests {
     fn missed_bar_line_rolls_the_start_to_the_next_bar() {
         // No compensation: the bar tick left already, so the Start moves on
         // to the next bar line instead of landing mid-bar.
-        let device = MidiDeviceId::new(5);
         let mut sim = BarSim::new(120.0, Duration::ZERO);
-        let start = sim.clock.instant_at(0.0);
-        sim.run_until(start + Duration::from_millis(2001));
-        assert!(sim.queue(device, crate::types::Beat::from_f64(3.99), 4.0, false));
-        sim.run_until(start + Duration::from_secs(5));
-        assert_eq!(sim.tick_after_start(), Some(8 * 24));
+        sim.play_fresh();
+        sim.run_until(sim.at_ms(2001.0));
+        sim.forget_start();
+        assert_eq!(
+            sim.queue_from(crate::types::Beat::from_f64(3.99), 4.0),
+            QuantizedStartDecision::Queued
+        );
+        sim.run_until(sim.at_ms(5000.0));
+        assert_eq!(sim.starts(), vec![Some(ticks(8.0))]);
     }
 
     #[test]
     fn reload_while_running_does_not_resend_start() {
-        let device = MidiDeviceId::new(5);
         let mut sim = BarSim::new(120.0, Duration::from_millis(10));
-        let start = sim.clock.instant_at(0.0);
-        sim.run_until(start + Duration::from_millis(500));
-        assert!(sim.queue(
-            device,
-            sim.beat_at(start + Duration::from_millis(500)),
-            4.0,
-            false
-        ));
-        // Second reload before the bar line: Start already pending.
-        assert!(!sim.queue(device, crate::types::Beat::from_f64(1.5), 4.0, false));
-        sim.run_until(start + Duration::from_secs(3));
-        assert_eq!(sim.tick_after_start(), Some(4 * 24));
-        // Reloads after the device started: ignored, no second Start.
-        for beat in [6.0, 8.0, 9.3] {
-            assert!(!sim.queue(device, crate::types::Beat::from_f64(beat), 4.0, false));
+        sim.play_from(0.0);
+        sim.run_until(sim.at_ms(500.0));
+        // Started by the transport Start: every reload is ignored.
+        assert_eq!(sim.starts(), vec![Some(0)]);
+        for at in [500.0, 1999.9, 2000.0, 4700.0] {
+            sim.run_until(sim.at_ms(at));
+            assert_eq!(
+                sim.reload_start(4.0),
+                QuantizedStartDecision::AlreadyStarted
+            );
         }
-        sim.run_until(start + Duration::from_secs(8));
-        assert_eq!(sim.tick_after_start(), Some(4 * 24));
+        sim.run_until(sim.at_ms(8000.0));
+        assert_eq!(sim.starts(), vec![Some(0)]);
+    }
+
+    #[test]
+    fn second_reload_before_the_bar_does_not_queue_twice() {
+        let mut sim = BarSim::new(120.0, Duration::from_millis(10));
+        sim.play_fresh();
+        sim.run_until(sim.at_ms(500.0));
+        sim.forget_start();
+        assert_eq!(sim.reload_start(4.0), QuantizedStartDecision::Queued);
+        sim.run_until(sim.at_ms(1500.0));
+        assert_eq!(
+            sim.reload_start(4.0),
+            QuantizedStartDecision::AlreadyStarted
+        );
+        sim.run_until(sim.at_ms(6000.0));
+        assert_eq!(sim.starts(), vec![Some(ticks(4.0))]);
+    }
+
+    #[test]
+    fn transport_start_covers_pending_starts_of_clock_devices() {
+        // Pending Start for bar 40 (queued while playing at 37.3), transport
+        // stops, rewinds to 0 and plays: only the transport Start, no second
+        // Start at beat 40 (the device must not restart mid-song).
+        let mut sim = BarSim::new(240.0, Duration::from_millis(5));
+        sim.outputs.clear();
+        sim.play_from(37.3);
+        sim.outputs.push(DEV);
+        sim.run_until(sim.at_ms(10.0));
+        assert_eq!(sim.reload_start(4.0), QuantizedStartDecision::Queued);
+        // Stop before the bar line fires.
+        sim.run_until(sim.at_ms(200.0));
+        sim.stop();
+        assert!(
+            sim.thread.pending_starts.lock().is_empty(),
+            "Stop drops pending Starts"
+        );
+        // Reload while stopped: left to the transport Start.
+        assert_eq!(
+            sim.reload_start(4.0),
+            QuantizedStartDecision::CoveredByTransportStart
+        );
+        sim.run_until(sim.at_ms(300.0));
+        sim.out.clear();
+        sim.now = sim.at_ms(300.0);
+        sim.seek_stopped(0.0);
+        sim.play_from(0.0);
+        sim.run_until(sim.at_ms(300.0 + 15_000.0));
+        assert_eq!(sim.starts(), vec![Some(0)], "only the transport Start");
+        sim.assert_start_then_tick();
+    }
+
+    #[test]
+    fn transport_start_drops_pending_entry_even_behind_its_first_tick() {
+        // Pending Start for bar 4 surviving into a start from a negative
+        // (Link) beat, i.e. behind the first tick: covered by the transport
+        // Start and dropped by it, never sent again.
+        let mut sim = BarSim::new(120.0, Duration::from_millis(5));
+        sim.thread.pending_starts.lock().insert(
+            DEV,
+            PendingStart {
+                tick: 96,
+                bar_ticks: 96,
+                restart: false,
+            },
+        );
+        sim.play_from(-1.5);
+        assert!(
+            sim.thread.pending_starts.lock().is_empty(),
+            "dropped by the transport Start itself"
+        );
+        sim.run_until(sim.at_ms(4000.0));
+        assert_eq!(sim.starts().len(), 1, "{:?}", sim.starts());
+    }
+
+    #[test]
+    fn pending_reload_start_is_skipped_for_a_device_started_meanwhile() {
+        // A direct Start/Continue reached the device after the reload queued
+        // its bar-line Start: the reload Start must not restart it.
+        let mut sim = BarSim::new(120.0, Duration::from_millis(5));
+        sim.play_fresh();
+        sim.run_until(sim.at_ms(500.0));
+        sim.forget_start();
+        assert_eq!(sim.reload_start(4.0), QuantizedStartDecision::Queued);
+        sim.thread.started.write().insert(DEV);
+        sim.run_until(sim.at_ms(6000.0));
+        assert!(sim.starts().is_empty(), "{:?}", sim.starts());
+        assert!(sim.thread.pending_starts.lock().is_empty());
+    }
+
+    #[test]
+    fn stop_before_a_queued_bar_line_cancels_the_start() {
+        let mut sim = BarSim::new(120.0, Duration::from_millis(5));
+        sim.play_fresh();
+        sim.run_until(sim.at_ms(1950.0)); // beat 3.9
+        sim.forget_start();
+        assert_eq!(sim.reload_start(4.0), QuantizedStartDecision::Queued);
+        sim.run_until(sim.at_ms(1990.0));
+        sim.stop();
+        sim.outputs.clear(); // device dropped its clock before the next run
+        sim.run_until(sim.at_ms(2100.0));
+        sim.play_from(0.0);
+        sim.run_until(sim.at_ms(9000.0));
+        assert!(sim.starts().is_empty(), "{:?}", sim.starts());
+    }
+
+    #[test]
+    fn seek_after_a_queued_start_retargets_to_the_next_bar_after_the_seek() {
+        let mut sim = BarSim::new(120.0, Duration::from_millis(5));
+        sim.play_fresh();
+        sim.run_until(sim.at_ms(18_650.0)); // beat 37.3 -> bar 40
+        sim.forget_start();
+        assert_eq!(sim.reload_start(4.0), QuantizedStartDecision::Queued);
+        sim.run_until(sim.at_ms(18_700.0));
+        sim.seek(1.0); // jump back: next bar line is 4, not 40
+        let seek_at = sim.now;
+        sim.run_until(seek_at + Duration::from_secs(25));
+        assert_eq!(sim.starts(), vec![Some(ticks(4.0))]);
+    }
+
+    #[test]
+    fn start_waits_for_a_device_without_clock_ticks_yet() {
+        // Start queued before the device joins the clock outputs: it must
+        // not go out on a bar line the device gets no tick for.
+        let mut sim = BarSim::new(120.0, Duration::from_millis(5));
+        sim.outputs.clear();
+        sim.play_from(0.0);
+        sim.run_until(sim.at_ms(1000.0));
+        assert_eq!(sim.reload_start(4.0), QuantizedStartDecision::Queued);
+        sim.run_until(sim.at_ms(2500.0)); // bar 4 passes without clock output
+        assert!(sim.starts().is_empty());
+        sim.outputs.push(DEV);
+        sim.run_until(sim.at_ms(6000.0));
+        assert_eq!(sim.starts(), vec![Some(ticks(8.0))]);
+        sim.assert_start_then_tick();
+    }
+
+    #[test]
+    fn late_observed_transport_start_keeps_catch_up_ticks_on_their_grid() {
+        // Start observed 40 ms late at 200 BPM with 50 ms compensation:
+        // Start and the catch-up ticks leave on the shifted grid.
+        let comp = Duration::from_millis(50);
+        let mut sim = BarSim::new(200.0, comp);
+        let mapping = TransportMapping {
+            start_beat: 0.0,
+            start_frames: sim.clock.frames_at(sim.epoch),
+            tempo: 200.0,
+            nominal_rate: RATE,
+        };
+        sim.transport()
+            .update_with_mapping(0.0, 200.0, true, mapping);
+        let observed = sim.epoch + Duration::from_millis(40);
+        sim.core.step(
+            observed,
+            mapping,
+            sim.clock.as_ref(),
+            true,
+            sim.transport().read_with_mapping().2,
+            &sim.outputs,
+            &sim.thread.pending_starts,
+            &sim.thread.started,
+            Vec::new(),
+            comp,
+        );
+        let mut releases = Vec::new();
+        for _ in 0..8 {
+            let wake = sim.core.scheduler.next_deadline.unwrap().max(observed);
+            sim.core.step(
+                wake,
+                mapping,
+                sim.clock.as_ref(),
+                true,
+                sim.transport().read_with_mapping().2,
+                &sim.outputs,
+                &sim.thread.pending_starts,
+                &sim.thread.started,
+                Vec::new(),
+                comp,
+            );
+        }
+        let mut index = 0;
+        for (release, _, event, _) in sim.core.delay.queue.iter() {
+            if matches!(event, QueuedMidiEvent::Clock) {
+                releases.push((index, *release));
+                index += 1;
+            } else {
+                assert_eq!(
+                    *release,
+                    tick_deadline(&mapping, sim.clock.as_ref(), 0) + comp
+                );
+            }
+        }
+        assert_eq!(releases.len(), 8);
+        for (tick, release) in releases {
+            assert_eq!(
+                release,
+                tick_deadline(&mapping, sim.clock.as_ref(), tick) + comp,
+                "tick {tick} keeps its grid"
+            );
+        }
     }
 
     #[test]
@@ -1404,11 +1862,11 @@ mod tests {
     fn live_clock_quantized_start_is_delayed_like_the_ticks() {
         let comp = leaked_comp(40);
         let live = live_clock(comp);
-        // Queued while stopped at beat 0 (cold boot): the transport Start
-        // followed by the beat-0 tick covers it, no second Start.
+        // Requested while stopped (cold boot): nothing queued, the
+        // transport Start followed by the beat-0 tick starts the device.
         assert_eq!(
             live.thread.queue_quantized_start(live.device, false),
-            QuantizedStartDecision::Queued
+            QuantizedStartDecision::CoveredByTransportStart
         );
         let start = play(&live.transport);
         // Feed the beat position like the runtime tick loop does.
