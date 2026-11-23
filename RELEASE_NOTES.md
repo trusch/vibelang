@@ -357,6 +357,14 @@ behaviour); press play or stop once on either side after connecting. See
   fixes it in milliseconds (max 500). Missing measurements keep the last
   value (0 ms after 60 s); without JACK/PipeWire the compensation is 0 ms. See
   [docs/reference/midi.md](docs/reference/midi.md#output-latency-compensation).
+- **Clock-following devices start on the bar grid** - `send_start()` on a
+  device with `enable_clock()` sends Start right before the clock tick on the
+  next bar line (the same bar reload-started patterns begin on), instead of at
+  an arbitrary tick; a transport start always emits the tick on the start
+  position first. A reload that re-runs `send_start()` leaves a device that is
+  already running untouched. Devices without clock output still get Start
+  immediately. See
+  [docs/reference/midi.md](docs/reference/midi.md#clock-and-transport).
 
 ## Named-Input Processors
 

@@ -155,6 +155,37 @@ error. `send_start()`, `send_stop()`, and `send_continue()` return Unit or an
 error. These operations require a strictly resolved output endpoint and error
 on unknown/ambiguous names.
 
+Clock ticks are phase-locked to the transport: tick `n` sounds at beat
+`n / 24`. A device that follows vibelang's clock starts on the song bar grid:
+
+| Situation | Start sent |
+|---|---|
+| Transport starts (play) | Start to every clock device, followed by the tick on the start position (beat 0 on a cold boot). A start the clock thread observes up to 50 ms late (the pattern lookahead) still emits that tick and the ticks since, none dropped. |
+| `send_start()` on a device with clock output | Start right before the clock tick on the next bar line, so the device sees Start immediately followed by the downbeat tick. |
+| `enable_clock()` on a device while the transport plays | as `send_start()`: Start on the next bar line. |
+| `send_start()` on a device without clock output | immediately (while the transport is stopped, when applied from a script). |
+
+The next bar line is `crate::clock::grid_start(current_beat, bar).next_boundary`:
+the first multiple of the bar length (quarter-note beats per bar from the time
+signature) at or after `current_beat`. A start exactly on a bar line takes that
+bar. Patterns started by a script reload use the same function from the same
+`current_beat` (anchor = previous multiple of the pattern length, scheduling
+window from `current_beat`, inclusive), so an EP-133 following the clock and a
+one-bar pattern started by the same reload begin on the same downbeat. A Start
+queued while the transport is stopped at a bar line (cold boot, beat 0) is
+covered by the transport Start and not sent twice.
+
+Edge cases: when the bar-line tick has already been emitted but still waits in
+the latency delay line, the Start is inserted in front of it; when it has
+already left (no compensation, reload applied after the bar line sounded), the
+Start moves to the following bar line and a warning is logged.
+
+Reload rule: a script `send_start()` on a clock device is ignored when that
+device received a Start since its last Stop (transport Stop or `send_stop()`)
+or a Start is already pending, so a hot reload never restarts a running
+device. A direct `MidiMessage::SendStart` (live/HTTP) on a clock device
+restarts it on the next bar line.
+
 ## Output latency compensation
 
 All scheduled MIDI output (pattern, melody and looper notes/CC, MIDI clock
@@ -192,7 +223,8 @@ What is delayed:
 
 - scheduled notes/CC/pitch bend from patterns, melodies and loopers;
 - MIDI clock ticks, the transport Start/Stop sent on play/stop, and
-  quantized Starts (through the clock thread's delay line, in order);
+  bar-line Starts (through the clock thread's delay line, in order; a
+  bar-line Start leaves together with its downbeat tick);
 - `send_start`/`send_stop`/`send_continue` on a device: through the clock
   thread's delay line when it runs and the device has clock output (so a
   Stop leaves after every tick already queued), otherwise through the
