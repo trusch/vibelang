@@ -521,8 +521,8 @@ mod tests {
         };
         assert!((spacing(&clock, 10.0) - 0.5).abs() < 1e-9);
 
-        // scsynth reports +300 ppm once a second for two minutes, mid-run.
-        for s in 30..150u64 {
+        // scsynth reports +300 ppm once a second for seven minutes, mid-run.
+        for s in 30..450u64 {
             let at = epoch + Duration::from_secs(s);
             let before = clock.frames_to_beat(audio.frames_at(at));
             assert!(audio.observe(48_000.0, 48_000.0 * 1.0003, at));
@@ -537,7 +537,7 @@ mod tests {
         // rate: the measured ratio has converged to within 1 ppm.
         let applied = audio.applied_ppm();
         assert!((applied - 300.0).abs() < 1.0, "applied {applied}");
-        let late = spacing(&clock, 400.0);
+        let late = spacing(&clock, 1_000.0);
         let expected = 0.5 / (1.0 + applied * 1e-6);
         assert!(
             (late - expected).abs() < 1e-9,

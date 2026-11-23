@@ -7673,18 +7673,22 @@ mod native_tests {
 
         // Behavioural: a measured rate on the bound clock is what the
         // snapshot's deadlines follow.
-        let now = Instant::now();
-        assert!(bound.observe(48_000.0, 48_000.0 * 1.001, now));
+        let start = Instant::now();
+        let mut now = start;
+        for s in 0..600u64 {
+            now = start + std::time::Duration::from_secs(s);
+            assert!(bound.observe(48_000.0, 48_000.0 * 1.0003, now));
+        }
         let later = now + std::time::Duration::from_secs(100);
         let frames =
             snapshot.audio_clock().frames_at(later) - snapshot.audio_clock().frames_at(now);
         assert!(
-            (frames / (100.0 * 48_000.0) - 1.001).abs() < 1e-9,
+            (frames / (100.0 * 48_000.0) - 1.0003).abs() < 1e-8,
             "{frames}"
         );
         let frames = transport_clock.frames_at(later) - transport_clock.frames_at(now);
         assert!(
-            (frames / (100.0 * 48_000.0) - 1.001).abs() < 1e-9,
+            (frames / (100.0 * 48_000.0) - 1.0003).abs() < 1e-8,
             "{frames}"
         );
     }

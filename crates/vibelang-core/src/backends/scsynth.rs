@@ -6778,12 +6778,19 @@ mod tests {
 
         let polls = status_polls.load(Ordering::Relaxed) - polls_before_bind;
         assert!((2..=4).contains(&polls), "~1 s poll interval, got {polls} polls");
-        let ppm = clock.applied_ppm();
-        assert!((ppm - 300.0).abs() < 1.0, "startup mean at +300 ppm, got {ppm}");
+        assert!(clock.measurements() >= 2, "replies reach the bound clock");
+        // Warm-up: the first measurements do not move the rate.
+        assert_eq!(clock.rate(), clock.nominal_rate());
+        // Feed the rest of the warm-up so the revert below is observable.
+        let now = Instant::now();
+        for s in 0..400u64 {
+            clock.observe(48_000.0, 48_000.0 * 1.0003, now + Duration::from_secs(s));
+        }
         assert!(clock.rate() > clock.nominal_rate());
 
         drop(backend);
         assert_eq!(clock.rate(), 48_000.0, "dropped backend reverts to nominal");
+        assert_eq!(clock.measurements(), 0);
         stop.store(true, Ordering::Relaxed);
         server_thread.join().expect("server thread join");
     }
