@@ -220,6 +220,11 @@ pub struct Runtime<B: Backend> {
     /// A failed spawn may have left a tentative active node in the voice handler.
     /// Clear it through the handler before retrying a script's continuous voice.
     failed_running_voices: std::collections::HashSet<VoiceId>,
+
+    /// Voices the last applied script declared with `.run()`. Only these may be
+    /// stopped for "`.run()` was removed"; voices sounding from a pattern, melody
+    /// or MIDI note are left alone by a reload.
+    script_running_voices: std::collections::HashSet<VoiceId>,
     deferred_mutations: std::collections::VecDeque<DeferredMutation>,
 
     // =========================================================================
@@ -591,6 +596,7 @@ impl<B: Backend> Runtime<B> {
             param_routes_need_retry: false,
             group_links_need_retry: false,
             failed_running_voices: std::collections::HashSet::new(),
+            script_running_voices: std::collections::HashSet::new(),
             deferred_mutations: std::collections::VecDeque::new(),
         }
     }
@@ -3140,6 +3146,7 @@ impl<B: Backend> Runtime<B> {
             && !self.param_routes_need_retry
             && !self.group_links_need_retry
             && self.failed_running_voices.is_empty()
+            && self.script_running_voices == new_state.running_voices
         {
             // Still refresh the script-config snapshots: a clean diff means
             // the live state already matches the script (possibly via the
@@ -3584,8 +3591,10 @@ impl<B: Backend> Runtime<B> {
             voices,
             effects,
             synthdef_hashes,
+            running_voices,
             ..
         } = new_state;
+        self.script_running_voices = running_voices;
 
         let mut script_group_params = std::collections::HashMap::with_capacity(groups.len());
         let mut script_group_effects = std::collections::HashMap::with_capacity(groups.len());
@@ -6044,16 +6053,19 @@ impl<B: Backend> Runtime<B> {
         &mut self,
         new_state: &reload::ScriptState,
     ) -> Result<()> {
-        // First, stop voices that were running but are no longer in running_voices
-        // This handles the case where .run() is removed from a voice
+        // First, stop voices whose `.run()` was removed since the last applied
+        // script. Sounding nodes alone do not qualify: they may belong to a
+        // pattern, melody or MIDI note, which must keep playing across a reload.
         let voices_to_stop: Vec<crate::types::VoiceId> = {
             let state = self.state.read().await;
             state
                 .voices
                 .iter()
                 .filter(|(id, v)| {
-                    // Voice has active nodes (was running) but is not in new running_voices
-                    !v.active_nodes.is_empty() && !new_state.running_voices.contains(id)
+                    !v.active_nodes.is_empty()
+                        && !new_state.running_voices.contains(id)
+                        && (self.script_running_voices.contains(id)
+                            || self.failed_running_voices.contains(id))
                 })
                 .map(|(id, _)| *id)
                 .collect()
@@ -12849,6 +12861,123 @@ mod native_tests {
         assert!(
             matches!(alive_line_nodes.as_slice(), [(def, _)] if def == "line_in"),
             "only the replacement running voice should remain alive"
+        );
+    }
+
+    /// One voice per way of sounding: `pulse` is triggered (as a pattern step or a
+    /// pad would), `gate` is continuous through `.run()`.
+    async fn runtime_with_triggered_and_running_voice() -> (
+        Runtime<RecordingBackend>,
+        crate::reload::ScriptState,
+        VoiceId,
+        VoiceId,
+    ) {
+        use crate::message::ReloadMessage;
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::VoiceConfig;
+        use crate::types::GroupId;
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        for name in ["pulse_synth", "gate_synth", "other_synth"] {
+            register_voice_synthdef(
+                &runtime,
+                name,
+                vec![vibelang_dsp::OutputPort {
+                    name: "out".to_string(),
+                    channels: 2,
+                    rate: vibelang_dsp::PortRate::Ar,
+                }],
+            )
+            .await;
+        }
+        let (group, pulse, gate) = (GroupId::new(1), VoiceId::new(1), VoiceId::new(2));
+        let mut script = ScriptState::new();
+        script.add_group(group, GroupConfig::default());
+        script.add_voice(pulse, VoiceConfig::new("pulse", "pulse_synth", group));
+        script.add_voice(gate, VoiceConfig::new("gate", "gate_synth", group));
+        script.running_voices.insert(gate);
+        runtime
+            .send(
+                ReloadMessage::Apply {
+                    state: script.clone(),
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
+        runtime.tick().await;
+        runtime
+            .voices
+            .trigger(pulse, &ParamMap::new())
+            .await
+            .unwrap();
+        (runtime, script, pulse, gate)
+    }
+
+    fn alive_node(runtime: &Runtime<RecordingBackend>, def: &str) -> Option<NodeId> {
+        runtime
+            .backend
+            .alive_synths()
+            .into_iter()
+            .find_map(|(name, node)| (name == def).then_some(node))
+    }
+
+    #[tokio::test]
+    async fn reload_with_changes_elsewhere_keeps_triggered_and_running_voices() {
+        use crate::message::ReloadMessage;
+        use crate::traits::VoiceConfig;
+        use crate::types::GroupId;
+
+        let (mut runtime, mut script, pulse, gate) =
+            runtime_with_triggered_and_running_voice().await;
+        let pulse_node = alive_node(&runtime, "pulse_synth").expect("pulse sounds");
+        let gate_node = alive_node(&runtime, "gate_synth").expect("gate sounds");
+        runtime.backend.free_node_log.lock().unwrap().clear();
+
+        // An unrelated voice appears, so the reload takes the apply path.
+        script.add_voice(
+            VoiceId::new(3),
+            VoiceConfig::new("other", "other_synth", GroupId::new(1)),
+        );
+        runtime
+            .send(ReloadMessage::Apply { state: script }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let frees = runtime.backend.free_node_log.lock().unwrap().clone();
+        assert!(
+            !frees.contains(&pulse_node) && !frees.contains(&gate_node),
+            "untouched voices must not be freed; frees: {frees:?}"
+        );
+        let state = runtime.state.read().await;
+        assert!(state.voices[&pulse].active_nodes.contains(&pulse_node));
+        assert!(state.voices[&gate].active_nodes.contains(&gate_node));
+    }
+
+    #[tokio::test]
+    async fn reload_removing_run_stops_only_that_voice() {
+        use crate::message::ReloadMessage;
+
+        let (mut runtime, mut script, pulse, gate) =
+            runtime_with_triggered_and_running_voice().await;
+
+        // Nothing but the `.run()` is removed.
+        script.running_voices.remove(&gate);
+        runtime
+            .send(ReloadMessage::Apply { state: script }.into())
+            .await
+            .unwrap();
+        runtime.tick().await;
+
+        let state = runtime.state.read().await;
+        assert!(
+            state.voices[&gate].active_nodes.is_empty(),
+            "a voice without its .run() must stop"
+        );
+        assert!(
+            !state.voices[&pulse].active_nodes.is_empty(),
+            "a triggered voice must keep sounding"
         );
     }
 
