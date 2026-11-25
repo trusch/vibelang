@@ -87,11 +87,15 @@ fn _looper_audio_graph(p, in_chans, nch) {
     let read_pos = wrap_ar(loop_start + play_phase, 0.0, frames);
 
     // --- one writer: ring while armed, overdub/no-op at the play head ----
-    let arm = 1.0 - has_loop;
     let dub = clip_kr(p.overdub, 0.0, 1.0) * has_loop * play_gate;
     let fb = clip_kr(p.feedback, 0.0, 1.0);
     let keep = fb * dub + (1.0 - dub);
-    let write_pos_sel = write_pos * arm + read_pos * has_loop;
+    // A hard audio-rate switch from the ring to the loop: a control-rate
+    // factor ramps over one block, so the write index would sweep from the
+    // ring head to the play head when a take closes and scatter 64 samples
+    // across the loop.
+    let on_loop = clip((k2a_ar(has_loop) - 0.5) * 1000000.0, 0.0, 1.0);
+    let write_pos_sel = write_pos * (1.0 - on_loop) + read_pos * on_loop;
 
     let existing_raw = buf_rd_ar(nch, p.bufnum, read_pos, 1.0, 1.0);
     let existing = if nch > 1 { channels(existing_raw, nch) } else { [existing_raw] };
@@ -107,7 +111,7 @@ fn _looper_audio_graph(p, in_chans, nch) {
     for i in 0..nch {
         let ex = existing[i];
         let sig = in_chans[i];
-        write_vals.push(sig * arm + (ex * keep + sig * dub) * has_loop);
+        write_vals.push(sig * (1.0 - on_loop) + (ex * keep + sig * dub) * on_loop);
         outs.push(ex * seam * gain);
     }
     let _w = if nch > 1 {
