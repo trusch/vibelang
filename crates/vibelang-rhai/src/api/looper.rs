@@ -159,6 +159,8 @@ pub struct LooperBuilder {
     stereo: Option<bool>,
     /// Auto mode (audio): onset level in dBFS.
     threshold_db: f64,
+    /// `.threshold(..)` was called: with MIDI bindings, sound starts takes too.
+    threshold_set: bool,
     /// Auto mode (audio): silence level in dBFS.
     silence_threshold_db: f64,
     /// Auto mode (audio, free length): pre-roll before the onset.
@@ -178,6 +180,7 @@ impl LooperBuilder {
             feedback: 1.0,
             stereo: None,
             threshold_db: -40.0,
+            threshold_set: false,
             silence_threshold_db: -50.0,
             lookback_secs: 0.1,
         }
@@ -330,8 +333,11 @@ impl LooperBuilder {
     }
 
     /// Auto mode, audio: input level in dBFS above which a take starts.
+    /// With MIDI buttons bound, calling this lets sound start the take as
+    /// well; a cleared looper is armed again.
     /// Default: -40 dBFS.
     pub fn threshold(mut self, db: f64) -> Self {
+        self.threshold_set = true;
         self.threshold_db = db.min(0.0);
         if self.silence_threshold_db >= self.threshold_db {
             self.silence_threshold_db = self.threshold_db - 10.0;
@@ -410,6 +416,12 @@ impl LooperBuilder {
             LooperControl::Auto {
                 silence_bars: self.silence_bars,
                 lookback_secs: self.lookback_secs,
+            }
+        } else if self.threshold_set && matches!(source, Source::Voice { .. } | Source::Group(_)) {
+            LooperControl::AutoMidi {
+                silence_bars: self.silence_bars,
+                lookback_secs: self.lookback_secs,
+                bindings: self.bindings.clone(),
             }
         } else {
             LooperControl::Midi {

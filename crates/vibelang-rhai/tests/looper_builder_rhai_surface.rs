@@ -396,6 +396,26 @@ fn audio_looper_to_voice_is_an_error_and_redeclaring_replaces() {
 }
 
 #[test]
+fn audio_looper_threshold_with_buttons_keeps_both() {
+    let state = execute(
+        r#"
+        let pads = midi_device("vibelang-test-pads");
+        let src = voice("src").synth("test_synth").apply();
+        looper("both").source(src).bars(8).threshold(-35).clear(pads.button(40)).apply();
+        looper("buttons").source(src).clear(pads.button(41)).apply();
+        "#,
+    );
+    let LooperControl::AutoMidi { bindings, .. } = &looper_named(&state, "both").control else {
+        panic!("a threshold plus buttons starts on sound and keeps the buttons");
+    };
+    assert_eq!(bindings.len(), 1);
+    assert!(matches!(
+        looper_named(&state, "buttons").control,
+        LooperControl::Midi { .. }
+    ));
+}
+
+#[test]
 fn audio_looper_auto_mode_records_thresholds_and_lookback() {
     let state = execute(
         r#"

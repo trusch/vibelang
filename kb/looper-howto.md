@@ -12,6 +12,8 @@ Control is either **auto** (hands-free: the first note or the first sound
 starts a take, `silence` bars of quiet or a fixed `.bars(n)` close it —
 the classic `midi_device(..).looper()` behaviour, now for audio too) or
 **MIDI buttons**: a single footswitch, or one button per action.
+An audio looper with buttons *and* an explicit `.threshold(db)` does both: sound
+starts a take while it is idle, the buttons control it, and clearing re-arms it.
 
 Audio loopers work in every native build. MIDI sources and button bindings
 (`.source(midi_device(..))`, `.control(...)`, `.record(...)`, ...) need the

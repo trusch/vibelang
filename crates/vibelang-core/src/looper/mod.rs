@@ -240,7 +240,7 @@ impl LooperInstance {
                 config.length,
                 match config.control {
                     LooperControl::Auto { silence_bars, .. } => Some(silence_bars),
-                    LooperControl::Midi { .. } => None,
+                    LooperControl::Midi { .. } | LooperControl::AutoMidi { .. } => None,
                 },
             )),
             LooperSource::Audio {
@@ -255,6 +255,11 @@ impl LooperInstance {
                     LooperControl::Auto {
                         silence_bars,
                         lookback_secs,
+                    }
+                    | LooperControl::AutoMidi {
+                        silence_bars,
+                        lookback_secs,
+                        ..
                     } => Some(AutoDetect {
                         silence_bars,
                         lookback_secs,
@@ -484,10 +489,7 @@ impl LooperInstance {
 }
 
 fn bindings(config: &LooperConfig) -> &[LooperBinding] {
-    match &config.control {
-        LooperControl::Midi { bindings } => bindings,
-        LooperControl::Auto { .. } => &[],
-    }
+    config.control.bindings()
 }
 
 // =============================================================================
@@ -1018,10 +1020,7 @@ fn teardown_actions(instance: &mut LooperInstance) -> Vec<LooperAction> {
 
 fn validate_config(config: &LooperConfig) {
     if !config.is_audio() {
-        let LooperControl::Midi { bindings } = &config.control else {
-            return;
-        };
-        for binding in bindings {
+        for binding in bindings(config) {
             if binding.action.is_continuous() {
                 tracing::warn!(
                     "Looper {:?}: {:?} binding is ignored for MIDI-source loopers",

@@ -949,6 +949,23 @@ pub enum LooperControl {
     },
     /// Explicit MIDI buttons (footswitch or one button per action).
     Midi { bindings: Vec<LooperBinding> },
+    /// Audio loopers: the first sound starts a take as in `Auto`, and MIDI
+    /// buttons control the looper as in `Midi` (clearing re-arms it).
+    AutoMidi {
+        silence_bars: f64,
+        lookback_secs: f64,
+        bindings: Vec<LooperBinding>,
+    },
+}
+
+impl LooperControl {
+    /// MIDI buttons and knobs bound to the looper.
+    pub fn bindings(&self) -> &[LooperBinding] {
+        match self {
+            Self::Auto { .. } => &[],
+            Self::Midi { bindings } | Self::AutoMidi { bindings, .. } => bindings,
+        }
+    }
 }
 
 /// How the loop length is decided.
@@ -1057,11 +1074,9 @@ impl LooperConfig {
         if let LooperSource::Midi { device_id, .. } = &self.source {
             devices.push(*device_id);
         }
-        if let LooperControl::Midi { bindings } = &self.control {
-            for binding in bindings {
-                if !devices.contains(&binding.device_id) {
-                    devices.push(binding.device_id);
-                }
+        for binding in self.control.bindings() {
+            if !devices.contains(&binding.device_id) {
+                devices.push(binding.device_id);
             }
         }
         devices

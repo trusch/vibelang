@@ -1453,6 +1453,42 @@ fn audio_auto(
 }
 
 #[test]
+fn audio_auto_with_buttons_records_fixed_bars_on_sound_and_rearms_on_clear() {
+    let clear = button(9, 40, LooperControlAction::Clear);
+    let mut config = audio_config("bass", 5, Vec::new(), LoopLength::Bars(8));
+    config.control = LooperControl::AutoMidi {
+        silence_bars: 1.0,
+        lookback_secs: 0.1,
+        bindings: vec![clear],
+    };
+    let (id, voice, pads) = (config.id, VoiceId::new(5), MidiDeviceId::new(9));
+    assert_eq!(config.midi_devices(), vec![pads]);
+    let mut manager = LooperManager::new();
+    manager.reconcile(&[config]);
+
+    // Sound just after beat 4 records beats 4..36, through silence.
+    let onset = param_sets(&manager.handle_audio_activity(voice, true, &clk(4.2)));
+    assert!(onset
+        .iter()
+        .any(|(p, v, at)| p == PARAM_REC && *v == 0.0 && *at == Some(36.0)));
+    manager.handle_audio_activity(voice, false, &clk(6.0));
+    manager.tick(&clk(20.0));
+    assert_eq!(manager.phase(id), Some(LooperPhase::Recording));
+    manager.tick(&clk(36.1));
+    assert_eq!(manager.phase(id), Some(LooperPhase::Playing));
+
+    // Playing along does not start over; clear re-arms.
+    assert!(manager
+        .handle_audio_activity(voice, true, &clk(40.0))
+        .is_empty());
+    manager.handle_audio_activity(voice, false, &clk(41.0));
+    tap(&mut manager, pads, 40, &clk(42.0));
+    assert_eq!(manager.phase(id), Some(LooperPhase::Idle));
+    manager.handle_audio_activity(voice, true, &clk(48.1));
+    assert_eq!(manager.phase(id), Some(LooperPhase::Recording));
+}
+
+#[test]
 fn audio_auto_onset_starts_take_on_nearest_bar_and_silence_closes_it() {
     let config = audio_auto("auto", 5, LoopLength::BarQuantized, 1.0, 0.1);
     let id = config.id;
