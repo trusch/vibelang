@@ -225,6 +225,10 @@ pub struct Runtime<B: Backend> {
     /// stopped for "`.run()` was removed"; voices sounding from a pattern, melody
     /// or MIDI note are left alone by a reload.
     script_running_voices: std::collections::HashSet<VoiceId>,
+
+    /// Patterns and melodies wait for the first Transport Start, see
+    /// [`Self::hold_until_transport_start`].
+    hold_until_transport_start: bool,
     deferred_mutations: std::collections::VecDeque<DeferredMutation>,
 
     // =========================================================================
@@ -597,6 +601,7 @@ impl<B: Backend> Runtime<B> {
             group_links_need_retry: false,
             failed_running_voices: std::collections::HashSet::new(),
             script_running_voices: std::collections::HashSet::new(),
+            hold_until_transport_start: false,
             deferred_mutations: std::collections::VecDeque::new(),
         }
     }
@@ -883,13 +888,18 @@ impl<B: Backend> Runtime<B> {
         // (buffers displaced by in-place content reloads or unloads).
         self.tick_buffer_retirements().await;
 
-        // Tick schedulers (patterns and melodies now use updated fade values)
-        self.patterns
-            .tick_with_timebase(current_beat, &timebase)
-            .await;
-        self.melodies
-            .tick_with_timebase(current_beat, &timebase)
-            .await;
+        // Tick schedulers (patterns and melodies now use updated fade values).
+        if playing {
+            self.hold_until_transport_start = false;
+        }
+        if !self.hold_until_transport_start {
+            self.patterns
+                .tick_with_timebase(current_beat, &timebase)
+                .await;
+            self.melodies
+                .tick_with_timebase(current_beat, &timebase)
+                .await;
+        }
 
         // Tick recordings (start/stop based on beat position) - native only
         #[cfg(not(target_arch = "wasm32"))]
@@ -1195,6 +1205,15 @@ impl<B: Backend> Runtime<B> {
             Confirmation::RuntimeCommit,
         )?;
         Ok(())
+    }
+
+    /// Dispatch no pattern or melody before the first Transport Start.
+    ///
+    /// Without it a script loaded while the transport is still stopped plays
+    /// its first lookahead window at load, ahead of everything that starts
+    /// with the transport (MIDI Start, clock).
+    pub fn hold_until_transport_start(&mut self) {
+        self.hold_until_transport_start = true;
     }
 
     /// Dispatch exactly one operation; its local acknowledgement precedes the separate backend barrier.
@@ -12862,6 +12881,58 @@ mod native_tests {
             matches!(alive_line_nodes.as_slice(), [(def, _)] if def == "line_in"),
             "only the replacement running voice should remain alive"
         );
+    }
+
+    #[tokio::test]
+    async fn pattern_loaded_before_transport_start_waits_for_it() {
+        use crate::message::{ReloadMessage, TransportMessage};
+        use crate::reload::{GroupConfig, ScriptState};
+        use crate::traits::{PatternConfig, Step, VoiceConfig};
+        use crate::types::{Beat, GroupId, PatternId};
+
+        let mut runtime = Runtime::new(RecordingBackend::new());
+        runtime.hold_until_transport_start();
+        register_voice_synthdef(
+            &runtime,
+            "step_synth",
+            vec![vibelang_dsp::OutputPort {
+                name: "out".to_string(),
+                channels: 2,
+                rate: vibelang_dsp::PortRate::Ar,
+            }],
+        )
+        .await;
+        let (group, voice, pattern) = (GroupId::new(1), VoiceId::new(1), PatternId::new(1));
+        let mut script = ScriptState::new();
+        script.add_group(group, GroupConfig::default());
+        script.add_voice(voice, VoiceConfig::new("v", "step_synth", group));
+        let mut config = PatternConfig::new("p", voice, Beat::from_f64(4.0));
+        config.steps.push(Step::new(Beat::ZERO));
+        script.add_pattern(pattern, config);
+        script.playing_patterns.insert(pattern);
+        runtime
+            .send(ReloadMessage::Apply { state: script }.into())
+            .await
+            .unwrap();
+        for _ in 0..5 {
+            runtime.tick().await;
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+        let steps = |runtime: &Runtime<RecordingBackend>| {
+            runtime
+                .backend
+                .synths()
+                .iter()
+                .filter(|synth| synth.def == "step_synth")
+                .count()
+        };
+        assert_eq!(steps(&runtime), 0, "nothing plays before Transport Start");
+
+        runtime.send(TransportMessage::Start.into()).await.unwrap();
+        for _ in 0..5 {
+            runtime.tick().await;
+        }
+        assert_eq!(steps(&runtime), 1, "the step on beat 0 plays with the Start");
     }
 
     /// One voice per way of sounding: `pulse` is triggered (as a pattern step or a

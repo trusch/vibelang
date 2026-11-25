@@ -71,7 +71,7 @@ notify = "6"
 rosc = "0.11"
 
 # Signal handling
-ctrlc = "3.4"
+ctrlc = { version = "3.4", features = ["termination"] }
 
 # Render command
 tempfile = "3.10"

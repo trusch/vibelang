@@ -719,6 +719,13 @@ enum Commands {
         #[arg(long, value_name = "auto|off|MS", default_value = "auto")]
         midi_latency: vibelang_core::MidiLatencySetting,
 
+        /// Wait up to SECS before transport starts for scsynth's outputs to be
+        /// wired to hardware by an external patcher (with `--no-jack-connect`)
+        /// and for the measured output latency to settle, so audio and MIDI
+        /// devices start on the same beat. Needs `--midi-latency auto`.
+        #[arg(long, value_name = "SECS", default_value_t = 0.0)]
+        wait_outputs: f64,
+
         /// Disable all script extensions (filesystem, exec, networking)
         #[arg(long)]
         #[cfg_attr(not(feature = "extensions"), arg(hide = true))]
@@ -802,6 +809,7 @@ async fn main() -> Result<()> {
             output_channels: None,
             profile: None,
             midi_latency: vibelang_core::MidiLatencySetting::Auto,
+            wait_outputs: 0.0,
             no_extensions: false,
             no_fs: false,
             no_exec: false,
@@ -838,6 +846,7 @@ async fn main() -> Result<()> {
             output_channels,
             profile,
             midi_latency,
+            wait_outputs,
             no_extensions,
             no_fs,
             no_exec,
@@ -871,6 +880,7 @@ async fn main() -> Result<()> {
                 output_channels,
                 profile,
                 midi_latency,
+                wait_outputs,
                 ext_config,
             )
             .await
@@ -921,6 +931,7 @@ async fn run_simple_mode(
     requested_output_channels: Option<u32>,
     profile_path: Option<PathBuf>,
     midi_latency: vibelang_core::MidiLatencySetting,
+    wait_outputs: f64,
     ext_config: ExtensionSettings,
 ) -> Result<()> {
     // Initialize logging - uses RUST_LOG env var.
@@ -1000,7 +1011,7 @@ async fn run_simple_mode(
     let running = Arc::new(AtomicBool::new(true));
     let r = running.clone();
     ctrlc::set_handler(move || {
-        info!("Received Ctrl+C, shutting down...");
+        info!("Received Ctrl+C or termination signal, shutting down...");
         r.store(false, Ordering::SeqCst);
     })?;
 
@@ -1115,6 +1126,8 @@ async fn run_simple_mode(
     // the audio bus allocator starts past the hardware I/O block instead of
     // colliding with hardware input buses on setups with >16 hardware buses.
     let mut runtime = Runtime::new_with_audio_config(backend, output_channels, input_channels);
+    // The script is loaded before the transport starts: its beat 0 waits for it.
+    runtime.hold_until_transport_start();
     let handle = runtime.handle();
     // Kept past the runtime move so every reload can ask the server whether
     // the graph it just built is whole (see `settle_and_report`).
@@ -1407,9 +1420,10 @@ async fn run_simple_mode(
     }
 
     // Spawn runtime task
-    let runtime_running = running.clone();
+    // It outlives the shutdown signal (aborted at the end) so that the final
+    // Transport Stop is still processed and sent to MIDI devices.
     let runtime_task = tokio::spawn(async move {
-        while runtime_running.load(Ordering::SeqCst) {
+        loop {
             runtime.tick().await;
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
@@ -1548,6 +1562,10 @@ async fn run_simple_mode(
         anyhow::bail!("Initial load graph could not be confirmed");
     }
     info!("State applied");
+
+    if midi_latency == vibelang_core::MidiLatencySetting::Auto && wait_outputs > 0.0 {
+        wait_for_outputs(wait_outputs, &running).await;
+    }
 
     // Start transport
     let start_terminal =
@@ -1730,12 +1748,77 @@ async fn run_simple_mode(
             .await?;
     require_applied(stop_terminal)?;
     info!("Transport stopped");
+    // The MIDI Stop leaves through the output latency delay line.
+    tokio::time::sleep(
+        vibelang_core::MidiLatencyCompensation::global().compensation() + Duration::from_millis(100),
+    )
+    .await;
 
     // Wait for runtime task
     runtime_task.abort();
 
     info!("Goodbye!");
     Ok(())
+}
+
+/// Wait until the measured output latency is there (the outputs are wired to
+/// hardware) and has not changed for a while, at most `secs` seconds.
+async fn wait_for_outputs(secs: f64, running: &AtomicBool) {
+    let started = std::time::Instant::now();
+    let mut gate = OutputGate::default();
+    while running.load(Ordering::SeqCst) {
+        let waited = started.elapsed();
+        let latency = vibelang_core::MidiLatencyCompensation::global().measured();
+        if gate.settled(latency, waited) {
+            info!(
+                "Outputs wired after {:.1} s, output latency {:.2} ms",
+                waited.as_secs_f64(),
+                latency.as_secs_f64() * 1e3
+            );
+            return;
+        }
+        if waited.as_secs_f64() >= secs {
+            warn!("Outputs not wired or not settled after {secs} s; starting anyway");
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Decides when the measured output latency counts as settled.
+#[derive(Default)]
+struct OutputGate {
+    latency: Duration,
+    since: Duration,
+}
+
+impl OutputGate {
+    const SETTLE: Duration = Duration::from_millis(1500);
+
+    fn settled(&mut self, latency: Duration, now: Duration) -> bool {
+        if latency != self.latency {
+            self.latency = latency;
+            self.since = now;
+        }
+        !latency.is_zero() && now.saturating_sub(self.since) >= Self::SETTLE
+    }
+}
+
+#[cfg(test)]
+mod output_gate_tests {
+    use super::*;
+
+    #[test]
+    fn waits_for_a_latency_that_stays_unchanged() {
+        let ms = Duration::from_millis;
+        let mut gate = OutputGate::default();
+        assert!(!gate.settled(Duration::ZERO, ms(0)));
+        assert!(!gate.settled(Duration::ZERO, ms(5000)), "nothing wired yet");
+        assert!(!gate.settled(ms(20), ms(5100)));
+        assert!(!gate.settled(ms(39), ms(6500)), "changed while more links appear");
+        assert!(!gate.settled(ms(39), ms(7999)));
+        assert!(gate.settled(ms(39), ms(8000)));
+    }
 }
 
 /// Whether the graph the server just built is whole — every synth the script

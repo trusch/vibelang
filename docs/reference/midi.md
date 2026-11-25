@@ -199,6 +199,15 @@ device that is power-cycled or replugged while the transport plays stays
 "started" until a transport Stop, `send_stop()` or a vibelang restart, so a
 reload does not start it again.
 
+## Starting and stopping together
+
+With an external patcher (`--no-jack-connect`) the outputs may be wired after
+the script has loaded. `vibe run --wait-outputs SECS` holds Transport Start
+until the measured output latency is non-zero and unchanged for 1.5 s (at most
+SECS), so the Start of MIDI devices and the first audio leave aligned. On
+Ctrl+C, SIGTERM or SIGHUP the transport stops and the MIDI Stop is sent before
+the process ends.
+
 ## Output latency compensation
 
 All scheduled MIDI output (pattern, melody and looper notes/CC, MIDI clock
