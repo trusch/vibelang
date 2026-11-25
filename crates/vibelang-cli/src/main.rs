@@ -1630,14 +1630,22 @@ async fn run_simple_mode(
                         let receipt = pending.attempt.receipt().clone();
                         Ok(pending.into_tracked(&handle_clone, receipt))
                     } else {
-                        match execute_script(
-                            &handle_clone,
-                            &file_clone,
-                            &include_paths_clone,
-                            &ext_config_clone,
-                            &mut pending,
-                            &reload_buffer_ids,
-                        ) {
+                        // Evaluation is synchronous and can take seconds (a URL
+                        // sample downloading, a script calling exec). Run on
+                        // a plain worker, the runtime task can sit behind it in
+                        // this worker's queue and the music stops until it
+                        // returns; block_in_place hands the queue to another
+                        // thread first.
+                        match tokio::task::block_in_place(|| {
+                            execute_script(
+                                &handle_clone,
+                                &file_clone,
+                                &include_paths_clone,
+                                &ext_config_clone,
+                                &mut pending,
+                                &reload_buffer_ids,
+                            )
+                        }) {
                             Ok(output) => {
                                 if let Err(error) =
                                     if matches!(&output.state, ReloadMessage::ApplyCandidate { .. })
