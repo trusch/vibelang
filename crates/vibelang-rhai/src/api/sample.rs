@@ -310,14 +310,30 @@ impl SampleHandle {
 
 /// Load a sample from a file or URL.
 ///
-/// On native platforms, the path is resolved relative to the current script file.
+/// A local path is resolved relative to the script file. An `http://` or
+/// `https://` URL is downloaded once into `.vibe-assets/` next to the root
+/// script (unpacking a `.zip`, converting formats the audio server cannot
+/// read) and is a local file from then on; see [`super::assets`].
 /// On WASM, the path is used as-is (typically a URL or identifier).
-pub fn sample(id: String, path: String) -> SampleHandle {
+pub fn sample(id: String, path: String) -> Result<SampleHandle, Box<rhai::EvalAltResult>> {
     let sample_id = context::get_or_create_sample_id(&id);
 
-    // Resolve path relative to current script file (native only)
     #[cfg(not(target_arch = "wasm32"))]
-    let resolved_path = if let Some(current_file) = context::get_current_file() {
+    let resolved_path = if super::assets::is_url(&path) {
+        let fail = |reason: String| -> Box<rhai::EvalAltResult> {
+            format!("sample(\"{id}\"): {reason}").into()
+        };
+        if !context::url_samples_allowed() {
+            return Err(fail(format!(
+                "{path} is a URL, and network access is off here (--no-net, or an API evaluation)"
+            )));
+        }
+        let root = context::get_current_file().ok_or_else(|| {
+            fail("a URL sample needs a script file to put .vibe-assets next to".to_string())
+        })?;
+        super::assets::resolve_sample_url(&path, &root).map_err(fail)?
+    } else if let Some(current_file) = context::get_current_file() {
+        // Resolve path relative to current script file (native only)
         if let Some(parent) = current_file.parent() {
             let p = parent.join(&path);
             if p.exists() {
@@ -346,7 +362,7 @@ pub fn sample(id: String, path: String) -> SampleHandle {
         state.samples.insert(sample_id, config);
     });
 
-    SampleHandle::new(id, resolved_path)
+    Ok(SampleHandle::new(id, resolved_path))
 }
 
 /// Register sample API with the Rhai engine.

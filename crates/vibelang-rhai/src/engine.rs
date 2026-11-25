@@ -1101,6 +1101,7 @@ impl ScriptEngine {
         context::init_context_with_buffers(self.buffer_ids.clone());
         context::set_current_file(Some(path.to_path_buf()));
         context::set_import_paths(self.import_paths.clone());
+        context::set_url_samples_allowed(self.url_samples_allowed());
 
         // Execute script
         let result = self.engine.run_ast(&ast).map_err(Error::from);
@@ -1228,6 +1229,7 @@ impl ScriptEngine {
         context::init_context_with_buffers(self.buffer_ids.clone());
         context::set_current_file(Some(path.to_path_buf()));
         context::set_import_paths(self.import_paths.clone());
+        context::set_url_samples_allowed(self.url_samples_allowed());
 
         let result = self.engine.run_ast(&ast).map_err(Error::from);
 
@@ -1368,6 +1370,21 @@ impl ScriptEngine {
             crate::extensions::register_extensions_v2(&mut v2.engine, config);
         }
         self.extension_config = Some(config.clone());
+    }
+
+    /// URL samples download from the network, so they follow the network
+    /// extension: off without it, and off for engines that never enabled it.
+    fn url_samples_allowed(&self) -> bool {
+        #[cfg(feature = "ext-net")]
+        {
+            self.extension_config
+                .as_ref()
+                .is_some_and(|config| config.networking)
+        }
+        #[cfg(not(feature = "ext-net"))]
+        {
+            false
+        }
     }
 
     /// Register all available extensions.

@@ -304,10 +304,10 @@ fade("drums_out").on_group("drums").param("amp")
     {
       name: 'sample',
       signature: 'sample(id, path) -> SampleHandle',
-      description: 'Load an audio sample from file. Returns a handle that can be used with voices for playback.',
+      description: 'Load an audio sample from a file or an http(s) URL. A URL is downloaded once into .vibe-assets/ next to the root script (zip archives are unpacked, url#path/in/archive picks a file). Returns a handle that can be used with voices for playback.',
       params: [
         { name: 'id', type: 'String', description: 'Unique identifier for this sample' },
-        { name: 'path', type: 'String', description: 'Path to audio file (wav, flac, ogg, mp3, etc.)' }
+        { name: 'path', type: 'String', description: 'Path or URL of an audio file (wav, aiff, flac, ogg; other formats are converted for URLs)' }
       ],
       example: `let kick = sample("kick", "samples/kick.wav");
 let loop = sample("break", "samples/amen_break.wav");

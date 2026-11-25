@@ -13,6 +13,8 @@ set_tempo(100);
 // ------------------------------------------------------------
 // sample(id, path) loads an audio file into a buffer.
 // The path is resolved relative to THIS script file.
+// It can also be an http(s) URL: the file is downloaded once into
+// .vibe-assets/ next to the script and used from there afterwards.
 // (assets/pluck_a3.wav is a short pluck recorded at A3.)
 
 let pluck = sample("pluck", "assets/pluck_a3.wav")

@@ -112,6 +112,9 @@ struct ScriptContext {
     /// Current script file path.
     current_file: Option<PathBuf>,
 
+    /// Whether `sample()` may download URLs (the network extension is on).
+    url_samples: bool,
+
     /// Monotonic body contribution ordinal for this script execution.
     next_body_contribution_ordinal: u64,
 
@@ -164,6 +167,7 @@ impl Default for ScriptContext {
             buffer_ids: BufferAllocator::default(),
             group_stack: Vec::new(),
             current_file: None,
+            url_samples: false,
             next_body_contribution_ordinal: 0,
             active_body_contributions: Vec::new(),
             import_paths: Vec::new(),
@@ -408,6 +412,20 @@ pub fn end_body_contribution(id: u64) {
             }
         }
     });
+}
+
+/// Allow or forbid `sample()` to download URLs in this evaluation.
+pub fn set_url_samples_allowed(allowed: bool) {
+    CONTEXT.with(|ctx| {
+        if let Some(c) = ctx.borrow_mut().as_mut() {
+            c.url_samples = allowed;
+        }
+    });
+}
+
+/// Whether `sample()` may download URLs in this evaluation.
+pub fn url_samples_allowed() -> bool {
+    CONTEXT.with(|ctx| ctx.borrow().as_ref().is_some_and(|c| c.url_samples))
 }
 
 /// Set import paths.

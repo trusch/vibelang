@@ -529,4 +529,41 @@ mod tests {
         assert_eq!(extension(&converted), "wav");
         assert_eq!(&std::fs::read(&converted).unwrap()[..4], b"RIFF");
     }
+
+    #[test]
+    fn a_url_sample_is_a_script_error_without_network_access() {
+        // No extension config: this is what HTTP /eval and --no-net give.
+        let mut engine = crate::ScriptEngine::new();
+        let error = engine
+            .execute(r#"sample("kick", "https://example.org/kick.wav");"#)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("network access is off"), "{error}");
+    }
+
+    #[cfg(feature = "ext-net")]
+    #[test]
+    fn a_url_sample_resolves_through_the_script_api_and_registers_a_local_path() {
+        if !have("curl") {
+            return;
+        }
+        let (base, hits) = serve(wav());
+        let (dir, root) = project();
+        std::fs::write(
+            &root,
+            format!(r#"let kick = sample("kick", "{base}/kick.wav");"#),
+        )
+        .unwrap();
+        let mut engine = crate::ScriptEngine::new();
+        engine.register_all_extensions();
+        let state = engine.execute_file(&root).unwrap();
+        let sample = state.samples.values().next().unwrap();
+        assert!(sample.path.starts_with(dir.path().join(ASSET_DIR)));
+        assert!(sample.path.is_file());
+        assert!(sample.mtime.is_some(), "treated like any local sample");
+
+        // A second evaluation is a pure asset-directory lookup.
+        engine.execute_file(&root).unwrap();
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+    }
 }

@@ -203,6 +203,29 @@ See [looper how-to](kb/looper-howto.md).
 
 ### Samples, MIDI and SFZ
 
+`sample(name, path)` accepts an `http://` or `https://` URL. The file is
+downloaded once into `.vibe-assets/` next to the root script, with a progress
+bar, and is an ordinary local sample from then on; later runs and reloads find
+it in that directory and do not touch the network. A project of several
+`.vibe` files shares the one directory, which belongs in `.gitignore`.
+
+```rhai
+let kick  = sample("kick", "https://example.org/drums/kick.wav");
+let snare = sample("snare", "https://example.org/kit.zip#kit/snare.wav");
+```
+
+A `.zip` is unpacked; `#path/in/archive` picks the file, and an archive with a
+single audio file needs no `#`. Formats the audio server cannot read (mp3, m4a
+and others) are converted to WAV. Downloading, unpacking and converting use
+`curl`, `unzip` and `ffmpeg`, which must be installed for the cases that need
+them. URL samples follow the network extension: `--no-net`,
+`--no-extensions` and HTTP `/eval` refuse them with a script error. SFZ
+instruments still need local paths.
+
+A reload that takes long to evaluate, for example while a sample downloads,
+no longer risks stalling playback: the watcher evaluates the script off the
+scheduler's worker thread.
+
 `SampleHandle.bufnum` and `.buffer_id` now raise a language error instead of
 returning placeholder zero. Replace raw sample-buffer wiring with a logical
 handle: `let s = sample("hit", "hit.wav"); voice("hit").on(s);`.

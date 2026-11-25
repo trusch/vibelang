@@ -10,6 +10,8 @@ pub mod helpers;
 pub mod melody;
 pub mod pattern;
 pub mod route;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod assets;
 pub mod sample;
 pub mod sequence;
 pub mod voice;

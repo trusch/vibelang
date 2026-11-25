@@ -300,6 +300,10 @@ const V1_INTENTIONAL_CHANGES: &[(&str, &str, &str)] = &[(
     "body(_: GroupHandle, _: Fn) -> GroupHandle",
     "body(_: GroupHandle, _: Fn) -> core::result::Result<vibelang_rhai::api::group::GroupHandle,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
     "1c946903: GroupHandle::body propagates closure errors as a script error instead of swallowing them",
+), (
+    "sample(_: string, _: string) -> SampleHandle",
+    "sample(_: string, _: string) -> core::result::Result<vibelang_rhai::api::sample::SampleHandle,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
+    "0.5.0: sample() accepts http(s) URLs; a failed download or a URL without network access is a script error",
 )];
 
 // Intentional v1 API additions since the reconciliation authority: one new overload each,
@@ -330,10 +334,14 @@ fn native_authority(root: &Path) -> Result<NativeAuthority, String> {
     let mut authority = reviewed_native_authority(root)?;
     authority
         .metadata_edits
-        .extend(V1_INTENTIONAL_CHANGES.iter().map(|(before, after, _reason)| MetadataEdit {
-            before: Some((*before).into()),
-            after: Some((*after).into()),
-        }));
+        .extend(
+            V1_INTENTIONAL_CHANGES
+                .iter()
+                .map(|(before, after, _reason)| MetadataEdit {
+                    before: Some((*before).into()),
+                    after: Some((*after).into()),
+                }),
+        );
     for (surface, kind, name, receiver, signature, _reason) in V1_INTENTIONAL_ADDITIONS {
         authority.current_entry_keys.push((
             (*surface).into(),
