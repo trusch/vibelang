@@ -6291,6 +6291,7 @@ impl<B: Backend> Runtime<B> {
 }
 
 /// The reload's last clock request for `endpoint` (`None` = not mentioned).
+#[cfg(feature = "midi")]
 fn reload_clock_requested(
     new_state: &reload::ScriptState,
     endpoint: &MidiOutputEndpoint,

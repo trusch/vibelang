@@ -206,7 +206,10 @@ fn record_buf_ar_encodes_fixed_inputs_first_and_signal_last() {
         .expect("encoded RecordBuf missing");
     assert_eq!(raw.inputs.len(), 9);
     assert_eq!(raw.inputs[0].0, -1, "bufnum constant comes first");
-    assert_ne!(raw.inputs[8].0, -1, "the signal is a UGen output, not a constant");
+    assert_ne!(
+        raw.inputs[8].0, -1,
+        "the signal is a UGen output, not a constant"
+    );
 }
 
 #[test]
