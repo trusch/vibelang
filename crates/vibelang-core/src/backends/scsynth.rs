@@ -1292,7 +1292,9 @@ impl ScsynthBackend {
         let recv_socket = socket;
 
         thread::spawn(move || {
-            let mut buf = [0u8; 8192];
+            // Largest UDP payload: a `/g_queryTree.reply` grows with every node
+            // and is cut off (and then undecodable) by a smaller buffer.
+            let mut buf = vec![0u8; 65_536];
             let mut last_status_poll: Option<Instant> = None;
 
             while running.load(Ordering::Relaxed) {
