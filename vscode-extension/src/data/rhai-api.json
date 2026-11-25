@@ -18336,8 +18336,8 @@
       }
     ],
     "receiver": null,
-    "return_type": "SampleHandle",
-    "signature": "sample(_: string, _: string) -> SampleHandle"
+    "return_type": "core::result::Result<vibelang_rhai::api::sample::SampleHandle,alloc::boxed::Box<rhai::types::error::EvalAltResult>>",
+    "signature": "sample(_: string, _: string) -> core::result::Result<vibelang_rhai::api::sample::SampleHandle,alloc::boxed::Box<rhai::types::error::EvalAltResult>>"
   },
   {
     "argument_count": 2,

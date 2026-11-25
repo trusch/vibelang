@@ -2,6 +2,6 @@
   "schema": "vibelang-current-projection-provenance",
   "schema_version": 1,
   "artifact": "api/public-api-manifest-current-v1.json",
-  "artifact_sha256": "0b6b282b91c7d426d3842edc47e789541a8d5bc767a28bd605843fb4f19d6289",
+  "artifact_sha256": "d9a1fafa14bcd2f490772d4ca3bb4fd0040b3e87a66167ebbdb8672098f932da",
   "authority_sha256": "9eb12e39730d480055809f163f1f953309fefd08bb6fc4fb7b5a985f1b5f72d5"
 }

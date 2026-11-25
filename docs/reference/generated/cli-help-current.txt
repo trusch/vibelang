@@ -62,6 +62,8 @@ Options:
           Number of output channels (default: 2)
       --profile <FILE>
           Startup profile with explicit audio links and readiness requirements
+      --midi-latency <auto|off|MS>
+          Delay all MIDI output by the audio output latency so MIDI and audio leave the machine aligned: `auto` (measured from the JACK/ PipeWire playback latency of scsynth's output ports, measured once before transport starts and then followed), `off` (alias `none`), or a fixed value in milliseconds (e.g. `12.5` or `12.5ms`; values above 500 ms are clamped to 500 ms with a warning) [default: auto]
       --no-extensions
           Disable all script extensions (filesystem, exec, networking)
       --no-fs
