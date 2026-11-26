@@ -225,10 +225,13 @@ export function createVibelangLoader({
     // Free all nodes in scsynth to ensure clean state
     if (supersonicBridge && supersonicBridge.isSupersonicReady && supersonicBridge.isSupersonicReady()) {
       try {
-        // Send /g_freeAll to free all nodes in the default group (group 1)
-        // This is more thorough than panic() which only sets gate=0
+        // The runtime creates its groups, links and voices in the root group
+        // (0) and numbers them from 1000 again after a reset. Anything left
+        // behind collides with the next runtime's node IDs and it stays
+        // silent, so clear the root group, as the native CLI does on startup.
+        // (SuperSonic rejects /clearSched; the transport is already stopped.)
         console.log('[VibeLang] Freeing all synths in scsynth...');
-        await getBridge().sendOsc('/g_freeAll', [1]);
+        await getBridge().sendOsc('/g_freeAll', [0]);
       } catch (e) {
         console.warn('[VibeLang] Could not free all nodes:', e);
       }

@@ -72,6 +72,12 @@
   font-weight: 400;
   font-style: normal;
   font-variant: normal;
+  /* The textarea is one text run; the highlight layer is split into spans.
+     Ligatures, kerning and synthesized styles can differ between the two,
+     and then the caret no longer sits on the character it edits. */
+  font-variant-ligatures: none;
+  font-kerning: none;
+  font-synthesis: none;
   font-stretch: normal;
   line-height: 21px;
   letter-spacing: 0px;
@@ -121,7 +127,10 @@
 }
 
 /* Syntax highlighting colors */
-.hl-comment { color: #6c7086; font-style: italic; }
+/* No italic: the textarea underneath is upright, and an italic face from a
+   different fallback font has different character widths. */
+.hl-comment { color: #6c7086; }
+.code-editor-highlight .hl-comment { font-style: normal; }
 .hl-string { color: #a6e3a1; }
 .hl-number { color: #fab387; }
 .hl-keyword { color: #cba6f7; }
