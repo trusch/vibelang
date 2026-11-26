@@ -716,9 +716,12 @@ fn build_manifest_from_metadata(
         .cloned()
         .collect::<BTreeSet<_>>();
     if actual_keys != expected_keys {
-        return Err(
-            "current entry keys differ from exact source-reviewed overload inventory".into(),
-        );
+        return Err(format!(
+            "current entry keys differ from exact source-reviewed overload inventory; \
+             not in the inventory: {:?}; missing from the build: {:?}",
+            actual_keys.difference(&expected_keys).collect::<Vec<_>>(),
+            expected_keys.difference(&actual_keys).collect::<Vec<_>>(),
+        ));
     }
     let type_entries = rhai_type_entries(&metadata, &source_index);
     validate_type_declaration_coverage(&type_entries, &source_index)?;

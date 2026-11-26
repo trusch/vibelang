@@ -1,7 +1,7 @@
 {
   "schema": "https://vibelang.org/schemas/public-api-coverage/v2",
   "schema_version": 2,
-  "contract_digest": "ab4b9f7d415ac91e5ded532ea01727ff260c151f3e32d639c968eaa47e675802",
+  "contract_digest": "a9b67fd17089cac6f02d4487403b6a376b19903ddd50a414c8f807c8f8674a77",
   "totals": {
     "entries": 5467,
     "overloads": 15172,
@@ -21968,7 +21968,7 @@
       "id": "v1:source:4b966f3e60059f65",
       "path": "crates/vibelang-wasm/types/index.d.ts",
       "kind": "mechanical_declaration",
-      "node_count": 31,
+      "node_count": 32,
       "node_ids": [
         "v1:type:00ca2c83ebe53f21",
         "v1:type:09d3a892d308d1ab",
@@ -21989,6 +21989,7 @@
         "v1:type:8d746711f4d86df0",
         "v1:type:975aa6a117cc4140",
         "v1:type:aaf3326808c61c62",
+        "v1:type:ab7fb9264731b27e",
         "v1:type:ae70ab546d6efd55",
         "v1:type:ba868c0fc5fd71ba",
         "v1:type:bdba9d76f77637fc",
@@ -22002,7 +22003,7 @@
         "v1:type:efa06f581b69cc55",
         "v1:type:fda85161007560a5"
       ],
-      "node_ids_sha256": "f2d17aeb8b71a40a1f9e1621c8767afe943342c263cca04629a3903cc2b34ccb"
+      "node_ids_sha256": "1b27b1136a1978f4c78571a8821ed1953f52d71fe857ce1f8f088c47c1e28136"
     },
     {
       "id": "v1:source:4c0762627c9636c1",
@@ -23733,10 +23734,11 @@
       "id": "v1:source:4e4adc1785981701",
       "path": "crates/vibelang-wasm/src/lib.rs",
       "kind": "mechanical_declaration",
-      "node_count": 29,
+      "node_count": 31,
       "node_ids": [
         "v1:type:028ac6532244dab3",
         "v1:type:0a948083ebddaad8",
+        "v1:type:100bf3396cd5b60d",
         "v1:type:1a944a60fe5b803f",
         "v1:type:1c1ec95bf6a20e48",
         "v1:type:22ee8efb26123f38",
@@ -23754,6 +23756,7 @@
         "v1:type:89f7400090e10c7c",
         "v1:type:96eca8c21f16ab3d",
         "v1:type:98a1aa73aa319bef",
+        "v1:type:9f2a8bb3607c7aad",
         "v1:type:a929966177be2444",
         "v1:type:b5e5bad3825f97b2",
         "v1:type:b80bb8630be2f851",
@@ -23765,7 +23768,7 @@
         "v1:type:f54b27fc6fc36660",
         "v1:type:febe854bfee00143"
       ],
-      "node_ids_sha256": "bb99bc1970f435a64b7404f4c8c60ec18fabd4b9a4f2d32da74efbe6ef57d111"
+      "node_ids_sha256": "ff3f8cdb27dc136c3a4171a826e5e6d2c381e56456f87b70daa2ace60d0c7abf"
     },
     {
       "id": "v1:source:4e8f471e32210442",
@@ -40528,7 +40531,7 @@
       "id": "v1:source:c11cc0974ae47f91",
       "path": "crates/vibelang-cli/src/main.rs",
       "kind": "mechanical_declaration",
-      "node_count": 36,
+      "node_count": 37,
       "node_ids": [
         "v1:type:14b68a0de588e346",
         "v1:type:1891747ca3bf2b03",
@@ -40561,13 +40564,14 @@
         "v1:type:c03be9a4ad0b08ba",
         "v1:type:c2cdf701441e29e0",
         "v1:type:c37dbaca64f909db",
+        "v1:type:dd4dc3c73c16f618",
         "v1:type:df7d10166ef616e6",
         "v1:type:ef521aade6e38f30",
         "v1:type:f54bdb03b3452ba3",
         "v1:type:f617f353334105ca",
         "v1:type:f972d764c5113aaa"
       ],
-      "node_ids_sha256": "0bdc84ef61b28883746627d5996c1ff4c626ec1ed99631fdea8a3f77184f8cdc"
+      "node_ids_sha256": "c20e63149dbfbe8311dfd76d3a2543e50dc32eae5eb987be42db3493c4e55aae"
     },
     {
       "id": "v1:source:c1dd63bb10f2c459",
@@ -46376,8 +46380,8 @@
       "projection_paths": [
         "crates/vibelang-wasm/types/index.d.ts"
       ],
-      "included_count": 59,
-      "eligible_count": 60,
+      "included_count": 62,
+      "eligible_count": 63,
       "accepted_denominator": 51,
       "denominator_baseline_owner": "vibelang-wasm",
       "denominator_baseline_revision": "128dbc2381476a39d999f1f61dacae4448c6b669",
@@ -46390,8 +46394,8 @@
       "projection_paths": [
         "api/public-api-manifest-v1.json"
       ],
-      "included_count": 22138,
-      "eligible_count": 22138,
+      "included_count": 22142,
+      "eligible_count": 22142,
       "accepted_denominator": 13001,
       "denominator_baseline_owner": "xtask",
       "denominator_baseline_revision": "128dbc2381476a39d999f1f61dacae4448c6b669",
@@ -46404,8 +46408,8 @@
       "projection_paths": [
         "docs/reference/generated/cli-help.txt"
       ],
-      "included_count": 36,
-      "eligible_count": 36,
+      "included_count": 37,
+      "eligible_count": 37,
       "accepted_denominator": 33,
       "denominator_baseline_owner": "vibelang-cli",
       "denominator_baseline_revision": "128dbc2381476a39d999f1f61dacae4448c6b669",

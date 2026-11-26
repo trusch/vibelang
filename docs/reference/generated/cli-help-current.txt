@@ -64,6 +64,8 @@ Options:
           Startup profile with explicit audio links and readiness requirements
       --midi-latency <auto|off|MS>
           Delay all MIDI output by the audio output latency so MIDI and audio leave the machine aligned: `auto` (measured from the JACK/ PipeWire playback latency of scsynth's output ports, measured once before transport starts and then followed), `off` (alias `none`), or a fixed value in milliseconds (e.g. `12.5` or `12.5ms`; values above 500 ms are clamped to 500 ms with a warning) [default: auto]
+      --wait-outputs <SECS>
+          Wait up to SECS before transport starts for scsynth's outputs to be wired to hardware by an external patcher (with `--no-jack-connect`) and for the measured output latency to settle, so audio and MIDI devices start on the same beat. Needs `--midi-latency auto` [default: 0]
       --no-extensions
           Disable all script extensions (filesystem, exec, networking)
       --no-fs

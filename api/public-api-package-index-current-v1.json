@@ -1,7 +1,7 @@
 {
   "schema": "https://vibelang.org/schemas/public-api-package-index/v1",
   "schema_version": 1,
-  "contract_digest": "ab4b9f7d415ac91e5ded532ea01727ff260c151f3e32d639c968eaa47e675802",
+  "contract_digest": "a9b67fd17089cac6f02d4487403b6a376b19903ddd50a414c8f807c8f8674a77",
   "files": [
     {
       "path": "Cargo.lock",
@@ -24,8 +24,8 @@
     {
       "path": "crates/vibelang-cli/Cargo.toml",
       "kind": "cargo_manifest",
-      "bytes": 2731,
-      "sha256": "929ab17cc02878b0ccb2d8daaebc74b8d3a1fa80e6da76c455d7ea56f6f5a6a1"
+      "bytes": 2773,
+      "sha256": "da9e12fd29ead50bb393788a9e3d439b72783ca2a42f8bf57b357542bd4ab1a7"
     },
     {
       "path": "crates/vibelang-core/Cargo.toml",
@@ -102,8 +102,8 @@
     {
       "path": "landing-page/package.json",
       "kind": "node_manifest",
-      "bytes": 1088,
-      "sha256": "b41d304a9daa40cad351fb1299abf7aeebee69814539e1e06360ad25f35114ef"
+      "bytes": 1167,
+      "sha256": "d5f7d86f5d4dedf5aad5e2d543abc3cceb0ab274c0dbb3a0296e8821c666d646"
     },
     {
       "path": "landing-page/src/audio/package.json",

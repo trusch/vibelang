@@ -160,6 +160,8 @@ pub struct LooperBuilder {
     /// Auto mode (audio): onset level in dBFS.
     threshold_db: f64,
     /// `.threshold(..)` was called: with MIDI bindings, sound starts takes too.
+    /// Bookkeeping, not a script-visible property.
+    #[rhai_type(skip)]
     threshold_set: bool,
     /// Auto mode (audio): silence level in dBFS.
     silence_threshold_db: f64,
