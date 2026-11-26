@@ -13,6 +13,7 @@ export interface VibelangResult {
   patterns: number;
   melodies: number;
   tempo: number;
+  summary: Record<string, string>;
 }
 
 export interface VibelangSyntaxResult {
@@ -47,6 +48,7 @@ export class VibelangEngine {
   free(): void;
   [Symbol.dispose](): void;
   constructor();
+  executeProject(files: Record<string, string>, entry: string): VibelangResult;
   execute(script: string): VibelangResult;
   getSynthdefs(): VibelangCompiledSynthdef[];
   static getSystemSynthdefs(): VibelangCompiledSynthdef[];
@@ -63,6 +65,7 @@ export class VibelangRuntime {
   init(): Promise<void>;
   static checkSyntax(script: string): VibelangSyntaxResult;
   execute(script: string): Promise<VibelangResult>;
+  executeProject(files: Record<string, string>, entry: string): Promise<VibelangResult>;
   tick(): Promise<void>;
   start(): Promise<void>;
   stop(): Promise<void>;

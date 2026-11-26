@@ -87,6 +87,13 @@ async function smoke(): Promise<void> {
   void counts;
   void tempo;
 
+  const project: VibelangResult = await runtime.executeProject(
+    { "main.vibe": 'import "parts/drums.vibe" as drums;', "parts/drums.vibe": "" },
+    "main.vibe",
+  );
+  const kick: string | undefined = project.summary["voice:kick"];
+  void kick;
+
   await runtime.tick();
   await runtime.start();
   await runtime.stop();
@@ -116,6 +123,8 @@ async function smoke(): Promise<void> {
   const engine = new VibelangEngine();
   const legacyResult: VibelangResult = engine.execute("set_tempo(120);");
   void legacyResult;
+  const legacyProject: VibelangResult = engine.executeProject({ "main.vibe": "set_tempo(120);" }, "main.vibe");
+  void legacyProject;
   const legacySds: VibelangCompiledSynthdef[] = engine.getSynthdefs();
   void legacySds;
   const legacySys: VibelangCompiledSynthdef[] = VibelangEngine.getSystemSynthdefs();

@@ -8358,6 +8358,7 @@ mod tests {
                 ("type_member", "VibelangResult.patterns"),
                 ("type_member", "VibelangResult.melodies"),
                 ("type_member", "VibelangResult.tempo"),
+                ("type_member", "VibelangResult.summary"),
                 ("type_member", "VibelangSyntaxResult.success"),
                 ("type_member", "VibelangSyntaxResult.error"),
                 ("type_member", "VibelangCompiledSynthdef.name"),

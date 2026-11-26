@@ -834,7 +834,14 @@ fn parse_wasm_signature(
             syn::Pat::Ident(ident) => ident.ident.to_string(),
             _ => "value".into(),
         };
-        parameters.push((name, rust_type_to_ts(&argument.ty)));
+        // Project files cross the boundary as a JsValue; the accepted shape
+        // is a path-to-source object.
+        let ty = if name == "files" {
+            "Record<string, string>".into()
+        } else {
+            rust_type_to_ts(&argument.ty)
+        };
+        parameters.push((name, ty));
     }
     let return_type = match &signature.output {
         ReturnType::Default => "void".into(),
@@ -924,6 +931,7 @@ fn rust_type_to_ts(ty: &Type) -> String {
                 "f32" | "f64" | "i8" | "i16" | "i32" | "i64" | "isize" | "u8" | "u16" | "u32"
                 | "u64" | "usize" => "number".into(),
                 "JsValue" => "unknown".into(),
+                "BTreeMap" => "Record<string, string>".into(),
                 "DeliveryStatus" => "'not_requested' | 'queued' | 'failed'".into(),
                 "ApplicationStatus" => "'not_requested' | 'pending'".into(),
                 "ExecutionFailure" => "VibelangExecutionFailure".into(),
@@ -964,7 +972,7 @@ fn first_type_argument(segment: &syn::PathSegment) -> Option<&Type> {
 fn wasm_method_return(_class: &str, method: &WasmMethod) -> String {
     match method.name.as_str() {
         "checkSyntax" => "VibelangSyntaxResult".into(),
-        "execute" => "VibelangResult".into(),
+        "execute" | "executeProject" => "VibelangResult".into(),
         "getReceipt" => "VibelangMutationReceipt".into(),
         "getSynthdefs" | "getSystemSynthdefs" => "VibelangCompiledSynthdef[]".into(),
         _ => method.return_type.clone(),

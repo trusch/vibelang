@@ -185,6 +185,138 @@ pub struct ExecutionResult {
     pub melodies: usize,
     /// Tempo in BPM.
     pub tempo: f64,
+    /// One canonical line per named thing in the evaluated script, keyed
+    /// `kind:name` (`pattern:pulse`, `voice:kick`, `group:band/music`, ...).
+    /// Two scripts that declare a thing identically produce the same line, so
+    /// a lesson check can compare a learner's project with a solution.
+    pub summary: std::collections::BTreeMap<String, String>,
+}
+
+/// Parameters in name order: `HashMap` iteration order differs between runs.
+fn canonical_params(params: &vibelang_core::types::ParamMap) -> String {
+    let mut pairs: Vec<_> = params.iter().collect();
+    pairs.sort_by(|a, b| a.0.cmp(b.0));
+    pairs
+        .iter()
+        .map(|(name, value)| format!("{name}={value}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn summarize(state: &ScriptState) -> std::collections::BTreeMap<String, String> {
+    let mut summary = std::collections::BTreeMap::new();
+    let group_name = |id| {
+        state
+            .groups
+            .get(&id)
+            .map(|group| group.name.clone())
+            .unwrap_or_default()
+    };
+    let voice_name = |id: Option<vibelang_core::types::VoiceId>| {
+        id.and_then(|id| state.voices.get(&id))
+            .map(|voice| voice.name.clone())
+            .unwrap_or_default()
+    };
+    summary.insert("tempo".into(), format!("{}", state.tempo));
+    for group in state.groups.values() {
+        summary.insert(
+            format!("group:{}", group.name),
+            format!(
+                "parent={} params=[{}] effects={} muted={}",
+                group.parent.map(group_name).unwrap_or_default(),
+                canonical_params(&group.params),
+                group.effects.len(),
+                group.muted
+            ),
+        );
+    }
+    for voice in state.voices.values() {
+        summary.insert(
+            format!("voice:{}", voice.name),
+            format!(
+                "synth={} group={} poly={} params=[{}]",
+                voice.synthdef,
+                group_name(voice.group),
+                voice.polyphony,
+                canonical_params(&voice.params)
+            ),
+        );
+    }
+    for pattern in state.patterns.values() {
+        let steps: Vec<String> = pattern
+            .steps
+            .iter()
+            .map(|step| format!("{}({})", step.beat.to_f64(), canonical_params(&step.params)))
+            .collect();
+        summary.insert(
+            format!("pattern:{}", pattern.name),
+            format!(
+                "voice={} length={} swing={} steps=[{}]",
+                voice_name(pattern.voice),
+                pattern.length.to_f64(),
+                pattern.swing,
+                steps.join(" ")
+            ),
+        );
+    }
+    for melody in state.melodies.values() {
+        let notes: Vec<String> = melody
+            .notes
+            .iter()
+            .map(|note| {
+                format!(
+                    "{}:{}x{}@{}",
+                    note.beat.to_f64(),
+                    note.note,
+                    note.duration.to_f64(),
+                    note.velocity
+                )
+            })
+            .collect();
+        summary.insert(
+            format!("melody:{}", melody.name),
+            format!(
+                "voice={} length={} swing={} notes=[{}]",
+                voice_name(melody.voice),
+                melody.length.to_f64(),
+                melody.swing,
+                notes.join(" ")
+            ),
+        );
+    }
+    for effect in state.effects.values() {
+        summary.insert(
+            format!("effect:{}", effect.name),
+            format!(
+                "synth={} group={} params=[{}]",
+                effect.synthdef,
+                group_name(effect.group),
+                canonical_params(&effect.params)
+            ),
+        );
+    }
+    for sequence in state.sequences.values() {
+        summary.insert(
+            format!("sequence:{}", sequence.name),
+            format!("length={} clips={:?}", sequence.length.to_f64(), sequence.clips),
+        );
+    }
+    // Fades carry no name of their own; target and parameter identify them.
+    for fade in state
+        .fades
+        .values()
+        .chain(&state.pending_fades)
+        .chain(&state.pending_fades_quantized)
+    {
+        summary.insert(
+            format!("fade:{:?}.{}", fade.target, fade.param),
+            format!(
+                "from={:?} to={} duration={:?} curve={:?}",
+                fade.from, fade.to, fade.duration, fade.curve
+            ),
+        );
+    }
+    summary
 }
 
 impl ExecutionResult {
@@ -200,6 +332,7 @@ impl ExecutionResult {
             patterns: 0,
             melodies: 0,
             tempo: 120.0,
+            summary: Default::default(),
         }
     }
 
@@ -215,6 +348,7 @@ impl ExecutionResult {
             patterns: state.patterns.len(),
             melodies: state.melodies.len(),
             tempo: state.tempo,
+            summary: summarize(state),
         }
     }
 
@@ -363,10 +497,31 @@ impl VibelangRuntime {
     /// Delivery failure can occur after some definitions were sent; no rollback is promised.
     #[wasm_bindgen]
     pub async fn execute(&mut self, script: &str) -> JsValue {
+        // A single script has no project files to import from.
+        vibelang_rhai::set_project_files(Default::default());
         let delivery = BrowserDelivery {
             runtime: self.runtime.as_ref(),
         };
         let result = execute_script(&mut self.script_engine, script, &delivery).await;
+        result_to_js(&result)
+    }
+
+    /// Evaluate a project of several files and enqueue its state.
+    ///
+    /// `files` maps a path relative to the project root to its source, for
+    /// example `{"main.vibe": "...", "parts/drums.vibe": "..."}`; `entry`
+    /// names the file to run. Imports between project files resolve relative
+    /// to the importing file; `stdlib/...` imports work as in `execute`.
+    #[wasm_bindgen(js_name = executeProject)]
+    pub async fn execute_project(&mut self, files: JsValue, entry: &str) -> JsValue {
+        let script = match load_project(files, entry) {
+            Ok(script) => script,
+            Err(error) => return result_to_js(&ExecutionResult::evaluation_failed(error)),
+        };
+        let delivery = BrowserDelivery {
+            runtime: self.runtime.as_ref(),
+        };
+        let result = execute_script(&mut self.script_engine, &script, &delivery).await;
         result_to_js(&result)
     }
 
@@ -483,10 +638,28 @@ impl Default for VibelangRuntime {
     }
 }
 
+/// Install `files` as the in-memory project and return the entry's source.
+#[cfg(target_arch = "wasm32")]
+fn load_project(files: JsValue, entry: &str) -> Result<String, String> {
+    let files: std::collections::HashMap<String, String> = serde_wasm_bindgen::from_value(files)
+        .map_err(|error| format!("project files must map paths to source text: {error}"))?;
+    let script = files
+        .get(entry)
+        .cloned()
+        .ok_or_else(|| format!("project has no file `{entry}`"))?;
+    vibelang_rhai::set_project_files(files);
+    Ok(script)
+}
+
 #[cfg(target_arch = "wasm32")]
 fn result_to_js(result: &impl Serialize) -> JsValue {
     result
-        .serialize(&serde_wasm_bindgen::Serializer::new().serialize_missing_as_null(true))
+        .serialize(
+            &serde_wasm_bindgen::Serializer::new()
+                .serialize_missing_as_null(true)
+                // `summary` reads as a plain object, not a Map.
+                .serialize_maps_as_objects(true),
+        )
         .expect("script result is serializable")
 }
 
@@ -591,21 +764,20 @@ impl VibelangEngine {
         }
     }
 
+    /// Evaluate a multi-file project without touching audio; see
+    /// [`VibelangRuntime::execute_project`] for the `files` shape.
+    #[wasm_bindgen(js_name = executeProject)]
+    pub fn execute_project(&mut self, files: JsValue, entry: &str) -> JsValue {
+        match load_project(files, entry) {
+            Ok(script) => self.evaluate(&script),
+            Err(error) => result_to_js(&ExecutionResult::evaluation_failed(error)),
+        }
+    }
+
     #[wasm_bindgen]
     pub fn execute(&mut self, script: &str) -> JsValue {
-        let result = self.engine.execute(script);
-        let execution_result = match result {
-            Ok(state) => {
-                let result = ExecutionResult::evaluated(&state);
-                self.last_state = Some(state);
-                result
-            }
-            Err(e) => {
-                self.last_state = None;
-                ExecutionResult::evaluation_failed(e.to_string())
-            }
-        };
-        result_to_js(&execution_result)
+        vibelang_rhai::set_project_files(Default::default());
+        self.evaluate(script)
     }
 
     #[wasm_bindgen(js_name = getSynthdefs)]
@@ -644,6 +816,25 @@ impl VibelangEngine {
     #[wasm_bindgen(js_name = ampToDb)]
     pub fn amp_to_db(amp: f64) -> f64 {
         VibelangRuntime::amp_to_db(amp)
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl VibelangEngine {
+    fn evaluate(&mut self, script: &str) -> JsValue {
+        let result = self.engine.execute(script);
+        let execution_result = match result {
+            Ok(state) => {
+                let result = ExecutionResult::evaluated(&state);
+                self.last_state = Some(state);
+                result
+            }
+            Err(e) => {
+                self.last_state = None;
+                ExecutionResult::evaluation_failed(e.to_string())
+            }
+        };
+        result_to_js(&execution_result)
     }
 }
 

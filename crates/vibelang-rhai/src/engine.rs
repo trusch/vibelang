@@ -88,6 +88,36 @@ impl VersionedFileModuleResolver {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+impl VersionedFileModuleResolver {
+    /// The existing file an import names, as an absolute path.
+    ///
+    /// Rhai records the string it is asked to resolve as the module's source,
+    /// and a module's own relative imports are looked up next to that source.
+    /// Given the import as written (`parts/drums.vibe`), `../instruments.vibe`
+    /// inside it would only resolve when the process runs in the project
+    /// directory; given the file, it resolves wherever the script is run from.
+    fn module_file(&self, source: Option<&str>, path: &str) -> Option<String> {
+        let source_dir = source.and_then(|source| Path::new(source).parent());
+        let file = self.inner.get_file_path(path, source_dir).canonicalize().ok()?;
+        Some(file.to_string_lossy().into_owned())
+    }
+}
+
+/// Report a failing module under the import as written, not its resolved file.
+#[cfg(not(target_arch = "wasm32"))]
+fn relabel<T>(
+    result: std::result::Result<T, Box<rhai::EvalAltResult>>,
+    path: &str,
+) -> std::result::Result<T, Box<rhai::EvalAltResult>> {
+    result.map_err(|error| match *error {
+        rhai::EvalAltResult::ErrorInModule(_, inner, pos) => {
+            Box::new(rhai::EvalAltResult::ErrorInModule(path.into(), inner, pos))
+        }
+        other => Box::new(other),
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 impl rhai::module_resolvers::ModuleResolver for VersionedFileModuleResolver {
     fn resolve(
         &self,
@@ -112,7 +142,10 @@ impl rhai::module_resolvers::ModuleResolver for VersionedFileModuleResolver {
             return Ok(module);
         }
         self.validate(source, path, pos)?;
-        self.inner.resolve(engine, source, path, pos)
+        match self.module_file(source, path) {
+            Some(file) => relabel(self.inner.resolve(engine, source, &file, pos), path),
+            None => self.inner.resolve(engine, source, path, pos),
+        }
     }
 
     fn resolve_raw(
@@ -139,7 +172,10 @@ impl rhai::module_resolvers::ModuleResolver for VersionedFileModuleResolver {
             return Ok(module);
         }
         self.validate(global.source(), path, pos)?;
-        self.inner.resolve_raw(engine, global, scope, path, pos)
+        match self.module_file(global.source(), path) {
+            Some(file) => relabel(self.inner.resolve_raw(engine, global, scope, &file, pos), path),
+            None => self.inner.resolve_raw(engine, global, scope, path, pos),
+        }
     }
 
     fn resolve_ast(
@@ -163,13 +199,73 @@ impl rhai::module_resolvers::ModuleResolver for VersionedFileModuleResolver {
 // In-memory module resolver for WASM
 // ============================================================================
 
+/// Where an import inside an in-memory project points.
+///
+/// `importer` is the project file doing the import (`None` for the entry
+/// script); `path` is the import string. The result is a normalized path
+/// relative to the project root, or `None` when the import leaves the project
+/// (`..` above the root) or names the standard library.
+#[cfg(any(target_arch = "wasm32", test))]
+fn project_import_path(importer: Option<&str>, path: &str) -> Option<String> {
+    if path.starts_with("stdlib/") {
+        return None;
+    }
+    let mut parts: Vec<&str> = match (path.strip_prefix('/'), importer) {
+        (Some(_), _) | (None, None) => Vec::new(),
+        (None, Some(importer)) => {
+            let mut dir: Vec<&str> = importer.split('/').collect();
+            dir.pop();
+            dir
+        }
+    };
+    for part in path.trim_start_matches('/').split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            name => parts.push(name),
+        }
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let mut joined = parts.join("/");
+    if !joined.ends_with(".vibe") {
+        joined.push_str(".vibe");
+    }
+    Some(joined)
+}
+
 #[cfg(target_arch = "wasm32")]
 mod wasm_resolver {
     use crate::version::{select_import_language, LanguageVersion};
     use rhai::module_resolvers::ModuleResolver;
     use rhai::{Engine, Module, Position, Scope, AST};
+    use std::cell::RefCell;
     use std::collections::HashMap;
     use std::sync::Arc;
+
+    thread_local! {
+        /// Files of the project being evaluated: path relative to the
+        /// project root -> source. Imports look here before the stdlib.
+        static PROJECT_FILES: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+    }
+
+    /// Replace the in-memory project. An empty map means a single script.
+    pub fn set_project_files(files: HashMap<String, String>) {
+        PROJECT_FILES.with(|project| *project.borrow_mut() = files);
+    }
+
+    fn project_file(importer: Option<&str>, path: &str) -> Option<(String, String)> {
+        let key = super::project_import_path(importer, path)?;
+        PROJECT_FILES.with(|project| {
+            project
+                .borrow()
+                .get(&key)
+                .map(|source| (key.clone(), source.clone()))
+        })
+    }
 
     /// In-memory module resolver for WASM.
     ///
@@ -228,10 +324,21 @@ mod wasm_resolver {
         fn resolve(
             &self,
             engine: &Engine,
-            _source: Option<&str>,
+            source: Option<&str>,
             path: &str,
             pos: Position,
         ) -> Result<rhai::Shared<Module>, Box<rhai::EvalAltResult>> {
+            if let Some((key, text)) = project_file(source, path) {
+                let in_module = |error: Box<rhai::EvalAltResult>| {
+                    Box::new(rhai::EvalAltResult::ErrorInModule(key.clone(), error, pos))
+                };
+                let mut ast = engine.compile(&text).map_err(|e| in_module(e.into()))?;
+                // The source name is what nested relative imports resolve against.
+                ast.set_source(key.clone());
+                let module =
+                    Module::eval_ast_as_new(Scope::new(), &ast, engine).map_err(in_module)?;
+                return Ok(rhai::Shared::new(module));
+            }
             let normalized = self.normalize_path(path);
 
             // Look up the module source
@@ -283,10 +390,23 @@ mod wasm_resolver {
         fn resolve_ast(
             &self,
             engine: &Engine,
-            _source: Option<&str>,
+            source: Option<&str>,
             path: &str,
             pos: Position,
         ) -> Option<Result<AST, Box<rhai::EvalAltResult>>> {
+            if let Some((key, text)) = project_file(source, path) {
+                return Some(
+                    engine
+                        .compile(&text)
+                        .map(|mut ast| {
+                            ast.set_source(key.clone());
+                            ast
+                        })
+                        .map_err(|e| {
+                            Box::new(rhai::EvalAltResult::ErrorInModule(key, e.into(), pos))
+                        }),
+                );
+            }
             let normalized = self.normalize_path(path);
 
             // Look up the module source
@@ -324,7 +444,38 @@ mod wasm_resolver {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use wasm_resolver::InMemoryModuleResolver;
+pub use wasm_resolver::{set_project_files, InMemoryModuleResolver};
+
+#[cfg(test)]
+mod project_import_tests {
+    use super::project_import_path as resolve;
+
+    #[test]
+    fn imports_resolve_relative_to_the_importing_project_file() {
+        assert_eq!(resolve(None, "instruments.vibe").as_deref(), Some("instruments.vibe"));
+        assert_eq!(resolve(None, "parts/drums").as_deref(), Some("parts/drums.vibe"));
+        assert_eq!(
+            resolve(Some("parts/drums.vibe"), "../instruments.vibe").as_deref(),
+            Some("instruments.vibe")
+        );
+        assert_eq!(
+            resolve(Some("parts/drums.vibe"), "fills.vibe").as_deref(),
+            Some("parts/fills.vibe")
+        );
+        assert_eq!(
+            resolve(Some("parts/drums.vibe"), "/instruments.vibe").as_deref(),
+            Some("instruments.vibe")
+        );
+    }
+
+    #[test]
+    fn stdlib_and_paths_above_the_project_root_are_not_project_files() {
+        assert_eq!(resolve(None, "stdlib/drums/kicks/kick_909.vibe"), None);
+        assert_eq!(resolve(None, "../outside.vibe"), None);
+        assert_eq!(resolve(Some("parts/drums.vibe"), "../../outside.vibe"), None);
+        assert_eq!(resolve(None, "."), None);
+    }
+}
 
 /// Canonical runtime outcome carrier for one evaluated v1 Rhai script.
 ///
