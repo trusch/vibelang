@@ -274,7 +274,7 @@ export const tips = [
   // ============================================================
   {
     type: 'shortcut',
-    text: 'Ctrl+Enter runs your code. Ctrl+. stops playback.',
+    text: 'Ctrl+S (or Ctrl+Enter) applies your code. Ctrl+. stops playback.',
     icon: 'keyboard'
   },
   {

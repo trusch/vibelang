@@ -588,7 +588,7 @@ function CodeEditor({
           </span>
         )}
         <span className="status-item status-hint">
-          Ctrl+Enter: Run | Ctrl+Space: Autocomplete
+          Ctrl+S: Apply | Ctrl+Space: Autocomplete
         </span>
       </div>
     </div>

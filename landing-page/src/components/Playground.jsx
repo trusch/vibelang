@@ -262,6 +262,15 @@ function Playground({ theme, onToggleTheme }) {
         e.preventDefault();
         handleCompile();
       }
+      // Ctrl/Cmd+S applies the current code, like saving a file does for the
+      // CLI. Always swallow it so the browser's "save page" dialog never
+      // opens; ignore key repeat and presses while a run is in flight.
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (!e.repeat && !isLoading && !isRunning) {
+          handleRun();
+        }
+      }
       if (e.key === 'Escape') {
         setShowShortcuts(false);
         setShowTemplates(false);
@@ -270,7 +279,7 @@ function Playground({ theme, onToggleTheme }) {
 
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [script]);
+  }, [script, isLoading, isRunning]);
 
   const addLog = useCallback((type, message) => {
     setLogs(prev => [...prev.slice(-50), { type, message, time: Date.now() }]);
@@ -594,7 +603,7 @@ function Playground({ theme, onToggleTheme }) {
                     className={`transport-btn play-btn ${isPlaying ? 'playing' : ''}`}
                     onClick={isPlaying ? handleStop : handleRun}
                     disabled={isLoading || isRunning}
-                    title={isPlaying ? 'Stop (Ctrl+.)' : 'Play (Ctrl+Enter)'}
+                    title={isPlaying ? 'Stop (Ctrl+.)' : 'Play (Ctrl+Enter or Ctrl+S)'}
                   >
                     {isRunning ? (
                       <div className="spinner" />
@@ -613,7 +622,7 @@ function Playground({ theme, onToggleTheme }) {
                     className={`transport-btn reload-btn ${!isPlaying ? 'disabled' : ''}`}
                     onClick={handleRun}
                     disabled={isLoading || isRunning || !isPlaying}
-                    title="Reload script (Ctrl+Enter)"
+                    title="Apply changes (Ctrl+S or Ctrl+Enter)"
                   >
                     {isRunning && isPlaying ? (
                       <div className="spinner small" />

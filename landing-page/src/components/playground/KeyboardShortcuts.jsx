@@ -7,6 +7,7 @@ const shortcuts = [
     items: [
       { keys: ['Ctrl', 'B'], description: 'Compile (check syntax)' },
       { keys: ['Ctrl', 'Enter'], description: 'Run / Reload script' },
+      { keys: ['Ctrl', 'S'], description: 'Apply changes (same as Run)' },
       { keys: ['Ctrl', '.'], description: 'Stop playback' },
     ]
   },
