@@ -1,0 +1,37 @@
+{
+  "id": "values",
+  "title": "Name a useful value",
+  "summary": "Predict a level change and use Check to find mistakes.",
+  "minutes": 5,
+  "sections": [
+    [
+      "Predict",
+      "Will changing kick_level move a kick in time?"
+    ],
+    [
+      "Code",
+      "let gives a value a name you can reuse. gain(kick_level) reads it, so one edit changes the level wherever the name is used."
+    ],
+    [
+      "Music",
+      "Level and rhythm are independent controls: the kick gets louder, but neither the tempo nor the spacing changes."
+    ],
+    [
+      "Try",
+      "Debugging practice: remove the semicolon after the let line and press Check. Read the error and its line number, then put the semicolon back."
+    ]
+  ],
+  "exercise": {
+    "prompt": "Change kick_level from 0.4 to 0.8. Predict the result, then Check and Run.",
+    "hints": [
+      "Edit the number beside let, then find where gain uses the name.",
+      "Only the kick level changes; tempo and spacing stay the same."
+    ],
+    "check": [
+      {
+        "same": "voice:kick",
+        "what": "the kick voice"
+      }
+    ]
+  }
+}

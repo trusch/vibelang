@@ -1,0 +1,12 @@
+import "../instruments.vibe" as instruments;
+
+// One root per bar: C, A, F, G. The rest and the tie from the motif stay.
+fn play(band) {
+    let bass = voice("bass").group(band).synth(instruments::bass).gain(0.32);
+    melody("bassline").on(bass).notes(
+        "C2 . G2 - | " +
+        "A1 . E2 - | " +
+        "F2 . C3 - | " +
+        "G1 . D2 C3"
+    ).start();
+}

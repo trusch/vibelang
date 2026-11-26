@@ -1,0 +1,37 @@
+{
+  "id": "track",
+  "title": "A complete 32-bar track",
+  "summary": "Arrange intro, development, contrast, return and ending.",
+  "minutes": 12,
+  "sections": [
+    [
+      "Listen",
+      "One 32-bar track: intro in bars 1-4, development 5-12, contrast 13-20, return 21-28, ending 29-32. Then it starts over."
+    ],
+    [
+      "Predict",
+      "At bar 13 the drums thin out, the harmony changes to F-G-Am-Am and a lower answer replaces the hook. What do you expect at bar 21?"
+    ],
+    [
+      "Code",
+      "Every part file now has make() instead of play(): it returns its patterns and melodies as named, dormant parts (apply() registers without starting). The sequence places them with clip(from..to, part), and bars(n) converts bars to beats. Starting each part itself would make it play all the time."
+    ],
+    [
+      "Music",
+      "Contrast changes rhythm and harmony together, while the same kit, bass sound, chords, arpeggio and hook connect the sections. A filter fade opens during the last four contrast bars to prepare the return, and the ending fades the music bus to silence after one bar of home notes."
+    ]
+  ],
+  "exercise": {
+    "prompt": "Move return_hook from bars(24) to bars(20) so the hook comes back together with the full groove.",
+    "hints": [
+      "The return section begins at bars(20), which is bar 21.",
+      "Only the number inside bars(...) on the return_hook line changes."
+    ],
+    "check": [
+      {
+        "same": "sequence:song",
+        "what": "the song sequence"
+      }
+    ]
+  }
+}

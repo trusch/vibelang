@@ -1,0 +1,20 @@
+import "instruments.vibe" as instruments;
+import "parts/drums.vibe" as drums;
+import "parts/bass.vibe" as bass;
+import "parts/lead.vibe" as lead;
+import "parts/harmony.vibe" as harmony;
+
+set_tempo(instruments::tempo);
+
+let band_level = 0.65;
+
+group("band").gain(band_level);
+
+drums::play("band");
+bass::play("band");
+
+let third = "E4";
+lead::play("band", third);
+
+let last_chord = ["G3", "B3", "D4"];
+harmony::play("band", last_chord);

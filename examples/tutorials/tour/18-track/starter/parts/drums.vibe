@@ -1,0 +1,18 @@
+import "../instruments.vibe" as instruments;
+
+// The drum kit as dormant parts: apply() registers a pattern without
+// starting it, so the sequence in main.vibe decides when each one plays.
+fn make(band) {
+    let kick = voice("kick").group(band).synth(instruments::kick).gain(0.8);
+    let clap = voice("clap").group(band).synth(instruments::clap).gain(0.4);
+    let hat = voice("hat").group(band).synth(instruments::hat).gain(0.24);
+
+    #{
+        pulse: pattern("pulse").on(kick).step("X... x... X... x.x.").apply(),
+        backbeat: pattern("backbeat").on(clap).step(".... x... .... x...").apply(),
+        hats: pattern("hats").on(hat).step("xxxxxxxx").swing(0.5).apply(),
+        // Thinner versions for the intro and the contrast section.
+        half_pulse: pattern("half_pulse").on(kick).step("X....... x.......").apply(),
+        quiet_hats: pattern("quiet_hats").on(hat).step("x... x... x... x...").apply(),
+    }
+}

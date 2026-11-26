@@ -1,0 +1,20 @@
+import "instruments.vibe" as instruments;
+
+set_tempo(instruments::tempo);
+
+let kick_level = 0.8;
+let band_level = 0.65;
+
+// One group for the whole band: its gain scales every voice routed to it.
+group("band").gain(band_level);
+
+let kick = voice("kick").group("band").synth(instruments::kick).gain(kick_level);
+let clap = voice("clap").group("band").synth(instruments::clap).gain(0.4);
+let hat = voice("hat").group("band").synth(instruments::hat).gain(0.24);
+
+pattern("pulse").on(kick).step("X... x... X... x.x.").start();
+pattern("backbeat").on(clap).step(".... x... .... x...").start();
+pattern("hats").on(hat).step("xxxxxxxx").swing(0.5).start();
+
+let bass = voice("bass").group("band").synth(instruments::bass).gain(0.32);
+melody("bassline").on(bass).notes("C2 . G2 -").start();

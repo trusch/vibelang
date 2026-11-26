@@ -1,0 +1,28 @@
+import "../instruments.vibe" as instruments;
+
+fn make(band, third, brightness, attack, release) {
+    let lead = voice("lead").group(band).synth(instruments::lead).gain(0.1);
+    // Only our own synth has these controls; the stdlib leads ignore them.
+    if instruments::lead == "course_tone" {
+        lead = lead.set_param("cutoff", brightness)
+            .set_param("attack", attack)
+            .set_param("release", release);
+    }
+    #{
+        hook: melody("hook").on(lead).notes(
+            "C4 . " + third + " G4 | " +
+            "C4 . " + third + " G4 | " +
+            "C4 . G4 - | " +
+            "C4 D4 " + third + " C5"
+        ).apply(),
+        // A lower answer for the contrast section.
+        answer: melody("answer").on(lead).notes(
+            "A3 . C4 - | " +
+            "G3 . B3 - | " +
+            "A3 . E4 - | " +
+            "A3 . C4 -"
+        ).apply(),
+        // A falling C chord to end on.
+        home: melody("home_hook").on(lead).notes("C5 G4 E4 C4").apply(),
+    }
+}

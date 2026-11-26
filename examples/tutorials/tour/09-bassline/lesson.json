@@ -1,0 +1,33 @@
+{
+  "id": "bassline",
+  "title": "First bass, shared level",
+  "summary": "Give the groove low notes and one shared level control.",
+  "minutes": 5,
+  "sections": [
+    [
+      "Predict",
+      "What changes when four low Cs end on a G instead?"
+    ],
+    [
+      "Code",
+      "A melody gives a voice pitches as well as times; the note text reads like a step text. group(\"band\") is a bus: every voice with .group(\"band\") plays through it, and its gain scales them all at once."
+    ],
+    [
+      "Music",
+      "G2 is seven semitones above C2, a fifth. Voice gains balance the parts against each other; the band gain moves the whole mix. Try a smaller band_level, then restore 0.65."
+    ]
+  ],
+  "exercise": {
+    "prompt": "Change the fourth bass note from C2 to G2. Keep the group and the drum parts.",
+    "hints": [
+      "Four note names divide this bar into four quarter notes.",
+      "C2 C2 C2 G2 ends on a different pitch but keeps the same rhythm."
+    ],
+    "check": [
+      {
+        "same": "melody:bassline",
+        "what": "the bassline"
+      }
+    ]
+  }
+}

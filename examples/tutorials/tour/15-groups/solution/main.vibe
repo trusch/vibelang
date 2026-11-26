@@ -1,0 +1,25 @@
+import "instruments.vibe" as instruments;
+import "parts/drums.vibe" as drums;
+import "parts/bass.vibe" as bass;
+import "parts/lead.vibe" as lead;
+import "parts/harmony.vibe" as harmony;
+
+set_tempo(instruments::tempo);
+
+let band_level = 0.65;
+let music_level = 0.75;
+
+// Two buses inside the band: a path with a slash makes a child group, and a
+// child plays into its parent.
+group("band").gain(band_level);
+group("band/drums").gain(0.9);
+group("band/music").gain(music_level);
+
+drums::play("band/drums");
+bass::play("band/music");
+
+let third = "E4";
+lead::play("band/music", third, instruments::brightness, instruments::attack, instruments::release);
+
+let last_chord = ["B3", "D4", "G4"];
+harmony::play("band/music", last_chord);

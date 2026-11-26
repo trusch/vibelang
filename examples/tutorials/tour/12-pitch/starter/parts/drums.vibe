@@ -1,0 +1,12 @@
+import "../instruments.vibe" as instruments;
+
+// The whole drum kit. `band` is the path of the group it plays into.
+fn play(band) {
+    let kick = voice("kick").group(band).synth(instruments::kick).gain(0.8);
+    let clap = voice("clap").group(band).synth(instruments::clap).gain(0.4);
+    let hat = voice("hat").group(band).synth(instruments::hat).gain(0.24);
+
+    pattern("pulse").on(kick).step("X... x... X... x.x.").start();
+    pattern("backbeat").on(clap).step(".... x... .... x...").start();
+    pattern("hats").on(hat).step("xxxxxxxx").swing(0.5).start();
+}

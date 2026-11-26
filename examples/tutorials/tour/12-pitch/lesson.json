@@ -1,0 +1,41 @@
+{
+  "id": "pitch",
+  "title": "Intervals in our hook",
+  "summary": "Compare two thirds and hear what one semitone does.",
+  "minutes": 8,
+  "sections": [
+    [
+      "Listen",
+      "A new hook plays over the four-bar bass and the kit."
+    ],
+    [
+      "Predict",
+      "How will C4 to E4 sound compared with C4 to Eb4?"
+    ],
+    [
+      "Music",
+      "An interval is the distance between two pitches, counted in semitones (adjacent piano keys). C4 to Eb4 is 3 semitones, a minor third. C4 to E4 is 4, a major third. C4 to G4 is 7, a fifth; C4 to C5 is 12, an octave. Neither third has a fixed mood: describe what you hear in this groove."
+    ],
+    [
+      "Code",
+      "main.vibe passes third into lead::play, and parts/lead.vibe uses it three times in the hook. Passing a value to a function changes the part without copying it."
+    ],
+    [
+      "Try",
+      "Afterwards, open parts/lead.vibe and try D4 as the second-to-last note of the last bar."
+    ]
+  ],
+  "exercise": {
+    "prompt": "Change third from \"Eb4\" to \"E4\" in main.vibe. Keep rhythm, sound and levels.",
+    "hints": [
+      "C4 to Eb4 is 3 semitones; C4 to E4 is 4.",
+      "Only the quoted note name after let third changes."
+    ],
+    "check": [
+      {
+        "same": "melody:hook",
+        "what": "the hook melody"
+      }
+    ]
+  }
+}

@@ -1,0 +1,24 @@
+import "../instruments.vibe" as instruments;
+
+// One sustained voice of the chord: its own pad voice and melody.
+fn line(band, name, score) {
+    let tone = voice(name).group(band).synth(instruments::pad).gain(0.06);
+    melody(name).on(tone).notes(score).start();
+}
+
+// Three lines sounding together make a triad per bar: C, Am, F, then
+// `last_chord`. Read down a column to see one chord.
+fn play(band, last_chord) {
+    line(band, "chord_low",  "C4 - - - | C4 - - - | C4 - - - | " + last_chord[0] + " - - -");
+    line(band, "chord_mid",  "E4 - - - | E4 - - - | F4 - - - | " + last_chord[1] + " - - -");
+    line(band, "chord_high", "G4 - - - | A4 - - - | A4 - - - | " + last_chord[2] + " - - -");
+
+    // The same chord tones, one at a time.
+    let arp = voice("arp").group(band).synth("lead_saw").gain(0.05);
+    melody("arpeggio").on(arp).notes(
+        "C4 E4 G4 E4 | " +
+        "C4 E4 A4 E4 | " +
+        "C4 F4 A4 F4 | " +
+        "B3 D4 G4 D4"
+    ).start();
+}

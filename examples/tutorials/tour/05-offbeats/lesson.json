@@ -1,0 +1,37 @@
+{
+  "id": "offbeats",
+  "title": "A kick between the beats",
+  "summary": "Use an empty cell to add one anticipating kick.",
+  "minutes": 5,
+  "sections": [
+    [
+      "Listen",
+      "Count 1-e-and-a, 2-e-and-a, 3-e-and-a, 4-e-and-a: four cells per beat."
+    ],
+    [
+      "Predict",
+      "What will one extra kick on \"4-and\" do to the pull back to beat 1?"
+    ],
+    [
+      "Code",
+      "A dot occupies a cell without triggering a sound, so replacing a dot with x adds a hit without moving the others."
+    ],
+    [
+      "Music",
+      "An offbeat sits between the counted beats. The steady quarter pulse stays underneath the new hit; check that you can still count it."
+    ]
+  ],
+  "exercise": {
+    "prompt": "Change the third cell of the last beat to x. Keep all other cells.",
+    "hints": [
+      "In x... the four cells are the beat, \"e\", \"and\", \"a\".",
+      "The last group becomes x.x. so the new hit is on 4-and."
+    ],
+    "check": [
+      {
+        "same": "pattern:pulse",
+        "what": "the pulse pattern"
+      }
+    ]
+  }
+}

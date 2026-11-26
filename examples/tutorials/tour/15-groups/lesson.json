@@ -1,0 +1,37 @@
+{
+  "id": "groups",
+  "title": "Balance our buses",
+  "summary": "Balance the drums against the pitched parts with two group gains.",
+  "minutes": 8,
+  "sections": [
+    [
+      "Listen",
+      "The same song, now mixed through two buses."
+    ],
+    [
+      "Predict",
+      "Which parts get quieter when music_level falls, and which stay the same?"
+    ],
+    [
+      "Code",
+      "group(\"band/drums\") and group(\"band/music\") are children of band: the slash in the name nests them, and a child plays into its parent. The drums are routed to the first, bass, hook, chords and arpeggio to the second."
+    ],
+    [
+      "Music",
+      "Gains multiply along the way: music 0.75 times band 0.65 is about 0.49 before the individual voice levels. Balance the pitched layers against the kick, and prefer lowering one bus over raising the other."
+    ]
+  ],
+  "exercise": {
+    "prompt": "Change music_level from 1.0 to 0.75. Keep the kit, band and note levels.",
+    "hints": [
+      "Every pitched part plays into band/music; every drum into band/drums.",
+      "Only the number after let music_level changes."
+    ],
+    "check": [
+      {
+        "same": "group:music",
+        "what": "the music group"
+      }
+    ]
+  }
+}

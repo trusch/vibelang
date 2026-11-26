@@ -1,0 +1,12 @@
+import "../instruments.vibe" as instruments;
+
+// The hook. `third` is the note above C4 that gives it its colour.
+fn play(band, third) {
+    let lead = voice("lead").group(band).synth(instruments::lead).gain(0.1);
+    melody("hook").on(lead).notes(
+        "C4 . " + third + " G4 | " +
+        "C4 . " + third + " G4 | " +
+        "C4 . G4 - | " +
+        "C4 D4 " + third + " C5"
+    ).start();
+}

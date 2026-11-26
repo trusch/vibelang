@@ -1,0 +1,37 @@
+{
+  "id": "layers",
+  "title": "A backbeat and a hat",
+  "summary": "Keep the kick while a clap answers on two and four.",
+  "minutes": 5,
+  "sections": [
+    [
+      "Listen",
+      "The kick now has a hat and a clap beside it."
+    ],
+    [
+      "Predict",
+      "After the clap on beat 2, where is the answer missing?"
+    ],
+    [
+      "Code",
+      "Each named pattern drives its own named voice, so the three parts can be edited independently. The clap and hat sounds were added to instruments.vibe."
+    ],
+    [
+      "Music",
+      "Claps on 2 and 4 are a backbeat. The closed hat marks the eighth notes and is kept quieter than the kick."
+    ]
+  ],
+  "exercise": {
+    "prompt": "Add the missing clap on beat 4. Keep the kick and hat parts.",
+    "hints": [
+      "The clap text has sixteen cells, like the kick.",
+      ".... x... .... x... puts claps on beats 2 and 4."
+    ],
+    "check": [
+      {
+        "same": "pattern:backbeat",
+        "what": "the backbeat pattern"
+      }
+    ]
+  }
+}

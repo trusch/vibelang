@@ -1,0 +1,37 @@
+{
+  "id": "fades",
+  "title": "Let the music emerge",
+  "summary": "Compare a one-bar and a four-bar entrance over steady drums.",
+  "minutes": 8,
+  "sections": [
+    [
+      "Listen",
+      "Run the starter: the pitched parts fade in over one bar while the drums play from the start."
+    ],
+    [
+      "Predict",
+      "How will a four-bar entrance feel compared with a one-bar one?"
+    ],
+    [
+      "Code",
+      "A fade moves one parameter over time. on(...) takes the thing to move, here the music group; param names the parameter, from and to give the values and over the length in beats. start() runs it once."
+    ],
+    [
+      "Music",
+      "Four beats are a bar, sixteen beats four bars. The fade is linear: the gain changes by the same amount every beat, which is not the same as equal steps in loudness. Stop and Run again to hear a fresh entrance."
+    ]
+  ],
+  "exercise": {
+    "prompt": "Change only rise_beats from 4.0 to 16.0 in main.vibe.",
+    "hints": [
+      "over counts beats, not seconds.",
+      "The music group rises from 0 to music_level; the drum group stays where it is."
+    ],
+    "check": [
+      {
+        "same_prefix": "fade:",
+        "what": "the entrance fade"
+      }
+    ]
+  }
+}

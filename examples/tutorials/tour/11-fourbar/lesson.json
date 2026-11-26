@@ -1,0 +1,37 @@
+{
+  "id": "fourbar",
+  "title": "Four bars, one small change",
+  "summary": "Reuse every part and mark the end of a four-bar section.",
+  "minutes": 5,
+  "sections": [
+    [
+      "Listen",
+      "Count four bars of the familiar bass idea."
+    ],
+    [
+      "Predict",
+      "What does a C3 on the very last beat do to the way the loop turns around?"
+    ],
+    [
+      "Code",
+      "| separates bars and + joins strings across lines. The drum kit moved to parts/drums.vibe: that file defines play(band), and main.vibe calls it once. A function lets you reuse a whole part; open the file to read it."
+    ],
+    [
+      "Music",
+      "Three identical bars make the change in the fourth one audible. This is a section, not yet a track: pitch, harmony and sound come next."
+    ]
+  ],
+  "exercise": {
+    "prompt": "In the fourth bass bar only, replace the final - with C3.",
+    "hints": [
+      "The | separators make four bars; the last line is the fourth bar.",
+      "C2 . G2 C3 gives the last beat a new attack an octave above C2."
+    ],
+    "check": [
+      {
+        "same": "melody:bassline",
+        "what": "the bassline"
+      }
+    ]
+  }
+}

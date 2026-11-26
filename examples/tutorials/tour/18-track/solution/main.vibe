@@ -1,0 +1,87 @@
+import "instruments.vibe" as instruments;
+import "parts/drums.vibe" as drums;
+import "parts/bass.vibe" as bass;
+import "parts/lead.vibe" as lead;
+import "parts/harmony.vibe" as harmony;
+import "stdlib/effects/filters/moog_filter.vibe";
+import "stdlib/effects/delays/delay.vibe";
+import "stdlib/effects/reverbs/reverb.vibe";
+
+set_tempo(instruments::tempo);
+
+let band_level = 0.65;
+let music_level = 0.75;
+let echo_mix = 0.18;
+let beat_seconds = 60.0 / instruments::tempo;
+
+group("band").gain(band_level);
+group("band/drums").gain(0.9);
+group("band/music").gain(music_level).body(|| {
+    fx("colour").synth("moog_filter")
+        .param("cutoff", 6000.0).param("resonance", 0.2).apply();
+    fx("echo").synth("delay")
+        .param("time", beat_seconds * 0.75).param("feedback", 0.25).param("mix", echo_mix).apply();
+    fx("room").synth("reverb")
+        .param("room", 0.35).param("damp", 0.6).param("mix", 0.12).apply();
+});
+
+// Every part is made but none is started: the sequence below places them.
+let kit = drums::make("band/drums");
+let low = bass::make("band/music");
+let hook = lead::make("band/music", "E4",
+    instruments::brightness, instruments::attack, instruments::release);
+let chords = harmony::make("band/music", ["B3", "D4", "G4"]);
+
+// Three fades, also dormant until the sequence reaches them.
+let entrance = fade("entrance").on(group("band/music")).param("amp")
+    .from(0.0).to(music_level).over_bars(4).apply();
+let open = fade("open").on(fx("colour")).param("cutoff")
+    .from(900.0).to(6000.0).over_bars(4).apply();
+let ending = fade("ending").on(group("band/music")).param("amp")
+    .from(music_level).to(0.0).over_bars(3).apply();
+
+// The bar where the hook comes back in the return section.
+let return_hook = bars(20);
+
+// bars(n) is the beat where bar n+1 begins; a clip plays from its first
+// position up to, but not including, its second.
+sequence("song").loop_bars(32)
+    // Intro, bars 1-4: thin drums, bass, music fading in.
+    .clip(bars(0)..bars(4), kit.half_pulse)
+    .clip(bars(0)..bars(4), kit.quiet_hats)
+    .clip(bars(0)..bars(12), low.roots)
+    .clip(bars(0)..bars(4), entrance)
+    // Development, bars 5-12: full kit and chords, the hook from bar 9.
+    .clip(bars(4)..bars(12), kit.pulse)
+    .clip(bars(4)..bars(12), kit.backbeat)
+    .clip(bars(4)..bars(12), kit.hats)
+    .clip(bars(4)..bars(12), chords.low)
+    .clip(bars(4)..bars(12), chords.mid)
+    .clip(bars(4)..bars(12), chords.high)
+    .clip(bars(4)..bars(12), chords.arp)
+    .clip(bars(8)..bars(12), hook.hook)
+    // Contrast, bars 13-20: thin drums, new harmony, a lower answer.
+    .clip(bars(12)..bars(20), kit.half_pulse)
+    .clip(bars(12)..bars(20), kit.quiet_hats)
+    .clip(bars(12)..bars(20), low.contrast)
+    .clip(bars(12)..bars(20), chords.contrast_low)
+    .clip(bars(12)..bars(20), chords.contrast_mid)
+    .clip(bars(12)..bars(20), chords.contrast_high)
+    .clip(bars(16)..bars(20), chords.other_arp)
+    .clip(bars(16)..bars(20), hook.answer)
+    .clip(bars(16)..bars(20), open)
+    // Return, bars 21-28: everything from the development comes back.
+    .clip(bars(20)..bars(28), kit.pulse)
+    .clip(bars(20)..bars(28), kit.backbeat)
+    .clip(bars(20)..bars(28), kit.hats)
+    .clip(bars(20)..bars(28), low.roots)
+    .clip(bars(20)..bars(28), chords.low)
+    .clip(bars(20)..bars(28), chords.mid)
+    .clip(bars(20)..bars(28), chords.high)
+    .clip(bars(20)..bars(28), chords.arp)
+    .clip(return_hook..bars(28), hook.hook)
+    // Ending, bars 29-32: one bar of home notes, a fade, a bar of silence.
+    .clip(bars(28)..bars(29), low.home)
+    .clip(bars(28)..bars(29), hook.home)
+    .clip(bars(28)..bars(31), ending)
+    .start();

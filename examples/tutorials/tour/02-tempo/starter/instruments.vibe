@@ -1,0 +1,8 @@
+// The sounds this project uses. Every other file reads these names,
+// so swapping an instrument is a one-line change here.
+
+import "stdlib/drums/kicks/kick_909.vibe";
+
+export let kick = "kick_909";
+
+export let tempo = 110;

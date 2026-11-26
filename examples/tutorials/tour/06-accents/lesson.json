@@ -1,0 +1,33 @@
+{
+  "id": "accents",
+  "title": "Give the pulse an accent",
+  "summary": "Make beats one and three stand out.",
+  "minutes": 5,
+  "sections": [
+    [
+      "Predict",
+      "Can the emphasis change without moving any hit?"
+    ],
+    [
+      "Code",
+      "Step characters carry loudness as well as timing: X is a full hit, x is 0.7 of it and o is 0.3. The voice gain then scales all of them."
+    ],
+    [
+      "Music",
+      "Accents shape the bar while the pulse stays steady. Louder is not automatically better; compare with the solution and keep what you like."
+    ]
+  ],
+  "exercise": {
+    "prompt": "Use a capital X on beats 1 and 3. Keep the small offbeat kick.",
+    "hints": [
+      "Capital X is a full-level hit; x is a softer one.",
+      "X... x... X... x.x. changes the emphasis without moving a hit."
+    ],
+    "check": [
+      {
+        "same": "pattern:pulse",
+        "what": "the pulse pattern"
+      }
+    ]
+  }
+}

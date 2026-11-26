@@ -1,0 +1,41 @@
+{
+  "id": "effects",
+  "title": "Space around the hook",
+  "summary": "Add filter colour, a beat-related echo and a room to the music bus.",
+  "minutes": 8,
+  "sections": [
+    [
+      "Listen",
+      "Run the starter first: filter and room are on, the echo is silent."
+    ],
+    [
+      "Predict",
+      "An echo three quarters of a beat long: will its repeats land on the kicks or between them?"
+    ],
+    [
+      "Code",
+      "An effect is declared with fx(...) inside the body of the group that owns it, and effects run in the order they are written. The music bus is processed; the drum bus has no body and stays dry."
+    ],
+    [
+      "Music",
+      "mix blends the dry and the processed signal. beat_seconds * 0.75 is a dotted eighth note, 0.375 seconds at 120 BPM, so the repeats fall between the kicks. Dry/wet changes space and can change level: choose by listening."
+    ],
+    [
+      "Try",
+      "For another comparison, set the room mix to 0 and back to 0.12."
+    ]
+  ],
+  "exercise": {
+    "prompt": "Change only echo_mix from 0.0 to 0.18 in main.vibe.",
+    "hints": [
+      "A dotted eighth is 0.75 of a beat.",
+      "mix blends dry and processed sound; a low value keeps the hook clear."
+    ],
+    "check": [
+      {
+        "same": "effect:echo",
+        "what": "the echo effect"
+      }
+    ]
+  }
+}

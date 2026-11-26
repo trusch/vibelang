@@ -1,0 +1,67 @@
+{
+  "id": "one-evolving-groove",
+  "title": "A tour of VibeLang: one evolving groove",
+  "summary": "Eighteen short lessons that grow a single kick into a 32-bar track.",
+  "chapters": [
+    {
+      "id": "sound",
+      "title": "First sound",
+      "lessons": [
+        "01-pulse",
+        "02-tempo",
+        "03-values"
+      ]
+    },
+    {
+      "id": "rhythm",
+      "title": "Develop the groove",
+      "lessons": [
+        "04-grid",
+        "05-offbeats",
+        "06-accents",
+        "07-layers",
+        "08-swing"
+      ]
+    },
+    {
+      "id": "melody",
+      "title": "A tonal bassline",
+      "lessons": [
+        "09-bassline",
+        "10-motif",
+        "11-fourbar",
+        "12-pitch",
+        "13-harmony",
+        "14-timbre"
+      ]
+    },
+    {
+      "id": "mix",
+      "title": "Mix with groups",
+      "lessons": [
+        "15-groups"
+      ]
+    },
+    {
+      "id": "space",
+      "title": "Shape space with effects",
+      "lessons": [
+        "16-effects"
+      ]
+    },
+    {
+      "id": "motion",
+      "title": "Automation with fades",
+      "lessons": [
+        "17-fades"
+      ]
+    },
+    {
+      "id": "arrangement",
+      "title": "Finish the track",
+      "lessons": [
+        "18-track"
+      ]
+    }
+  ]
+}

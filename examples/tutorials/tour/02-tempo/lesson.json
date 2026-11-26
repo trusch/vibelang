@@ -1,0 +1,37 @@
+{
+  "id": "tempo",
+  "title": "Tempo and level",
+  "summary": "Keep the pulse and change its pace.",
+  "minutes": 5,
+  "sections": [
+    [
+      "Listen",
+      "Count four beats at the current tempo."
+    ],
+    [
+      "Predict",
+      "How will the same pulse feel at 120 instead of 110?"
+    ],
+    [
+      "Code",
+      "main.vibe reads instruments::tempo every time you run it, so the number lives in one place. gain(0.8) is a separate control: a level multiplier that does not change the timing."
+    ],
+    [
+      "Music",
+      "Tempo is counted in beats per minute. At 120 BPM there are exactly two beats per second."
+    ]
+  ],
+  "exercise": {
+    "prompt": "In instruments.vibe, change tempo from 110 to 120. Keep the gain and every hit as they are.",
+    "hints": [
+      "Open the instruments.vibe tab; the exported tempo is the number main.vibe reads.",
+      "120 beats per minute is two beats per second."
+    ],
+    "check": [
+      {
+        "same": "tempo",
+        "what": "the tempo"
+      }
+    ]
+  }
+}

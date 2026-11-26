@@ -1,0 +1,15 @@
+import "instruments.vibe" as instruments;
+
+set_tempo(instruments::tempo);
+
+let kick_level = 0.8;
+
+let kick = voice("kick").synth(instruments::kick).gain(kick_level);
+
+pattern("pulse").on(kick).step("X... x... X... x.x.").start();
+
+let clap = voice("clap").synth(instruments::clap).gain(0.4);
+let hat = voice("hat").synth(instruments::hat).gain(0.24);
+
+pattern("backbeat").on(clap).step(".... x... .... x...").start();
+pattern("hats").on(hat).step("xxxxxxxx").swing(0.0).start();

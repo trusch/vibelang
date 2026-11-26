@@ -1,0 +1,37 @@
+{
+  "id": "motif",
+  "title": "A motif can breathe",
+  "summary": "Use a rest and a tie to shape the bass phrase.",
+  "minutes": 5,
+  "sections": [
+    [
+      "Listen",
+      "Count C, rest, G, G before you edit the last note."
+    ],
+    [
+      "Predict",
+      "How many attacks will you hear when the last G2 becomes a dash?"
+    ],
+    [
+      "Code",
+      "In a melody a dot is a rest and a dash extends the note before it. A dash cannot start a phrase or extend a rest."
+    ],
+    [
+      "Music",
+      "A motif is a short idea you can repeat and vary. Silence and sustain are part of it: C2 . G2 - has two attacks, a rest on beat 2 and a G that lasts two beats."
+    ]
+  ],
+  "exercise": {
+    "prompt": "Replace the last G2 with - so the previous G2 continues. Keep the dot.",
+    "hints": [
+      "The dot is a rest; a dash extends the note before it.",
+      "C2 . G2 - rests on beat 2 and holds G2 through beats 3 and 4."
+    ],
+    "check": [
+      {
+        "same": "melody:bassline",
+        "what": "the bassline"
+      }
+    ]
+  }
+}

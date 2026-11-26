@@ -1,0 +1,38 @@
+{
+  "id": "grid",
+  "title": "Cells inside a bar",
+  "summary": "Write the same pulse on a finer grid.",
+  "minutes": 5,
+  "sections": [
+    [
+      "Predict",
+      "Will a bar written with 4 cells sound different when it is written with 16?"
+    ],
+    [
+      "Code",
+      "The step text is a string: text inside double quotes. Spaces in it take no time; dots do."
+    ],
+    [
+      "Music",
+      "The cells of a bar share its four beats equally. Four cells are quarter notes; sixteen cells are sixteenth notes, four per beat. The kicks stay where they are, but now there is room between them for finer edits."
+    ]
+  ],
+  "exercise": {
+    "prompt": "Replace xxxx with x... x... x... x... and predict whether the pulse changes.",
+    "hints": [
+      "Spaces are only visual separators; the other characters divide the four beats equally.",
+      "Both versions hit on beats 1, 2, 3 and 4. The second has room for finer edits."
+    ],
+    "check": [
+      {
+        "same": "pattern:pulse",
+        "what": "the pulse pattern"
+      },
+      {
+        "source": "main.vibe",
+        "includes": "x... x... x... x...",
+        "what": "the pulse is written on the 16-cell grid"
+      }
+    ]
+  }
+}

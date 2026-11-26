@@ -1,0 +1,37 @@
+{
+  "id": "pulse",
+  "title": "A pulse for our groove",
+  "summary": "Hear two kicks become a pulse on every beat.",
+  "minutes": 5,
+  "sections": [
+    [
+      "Listen",
+      "Press Run and count 1, 2, 3, 4 along with the kicks and the gaps between them."
+    ],
+    [
+      "Predict",
+      "Will four evenly spaced kicks feel more regular than two?"
+    ],
+    [
+      "Code",
+      "voice(\"kick\") names a sound and pattern(\"pulse\") names its timing. on(kick) connects the two and start() plays the pattern. The kick itself comes from instruments.vibe, the second file tab."
+    ],
+    [
+      "Music",
+      "A bar here has four beats. The step text is a bar: every character is one cell, x is a hit and a dot is silence. Spaces only group the cells for the eye."
+    ]
+  ],
+  "exercise": {
+    "prompt": "Change the step text so the kick sounds on all four beats. Keep the instrument and the tempo.",
+    "hints": [
+      "Each group of four characters is one beat of this 16-cell bar; x triggers the kick.",
+      "Use x... four times to hear beats 1, 2, 3 and 4."
+    ],
+    "check": [
+      {
+        "same": "pattern:pulse",
+        "what": "the pulse pattern"
+      }
+    ]
+  }
+}

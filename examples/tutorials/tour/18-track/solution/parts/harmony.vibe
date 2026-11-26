@@ -1,0 +1,40 @@
+import "../instruments.vibe" as instruments;
+
+// One chord voice with two scores: the main progression and the contrast.
+fn line(band, name, score, other) {
+    let tone = voice(name).group(band).synth(instruments::pad).gain(0.06);
+    #{
+        main: melody(name).on(tone).notes(score).apply(),
+        contrast: melody("contrast_" + name).on(tone).notes(other).apply(),
+    }
+}
+
+fn make(band, last_chord) {
+    let low = line(band, "chord_low",
+        "C4 - - - | C4 - - - | C4 - - - | " + last_chord[0] + " - - -",
+        "C4 - - - | B3 - - - | C4 - - - | C4 - - -");
+    let mid = line(band, "chord_mid",
+        "E4 - - - | E4 - - - | F4 - - - | " + last_chord[1] + " - - -",
+        "F4 - - - | D4 - - - | E4 - - - | E4 - - -");
+    let high = line(band, "chord_high",
+        "G4 - - - | A4 - - - | A4 - - - | " + last_chord[2] + " - - -",
+        "A4 - - - | G4 - - - | A4 - - - | A4 - - -");
+
+    let arp = voice("arp").group(band).synth("lead_saw").gain(0.05);
+    #{
+        low: low.main, mid: mid.main, high: high.main,
+        contrast_low: low.contrast, contrast_mid: mid.contrast, contrast_high: high.contrast,
+        arp: melody("arpeggio").on(arp).notes(
+            "C4 E4 G4 E4 | " +
+            "C4 E4 A4 E4 | " +
+            "C4 F4 A4 F4 | " +
+            "B3 D4 G4 D4"
+        ).apply(),
+        other_arp: melody("other_arp").on(arp).notes(
+            "C4 F4 A4 F4 | " +
+            "B3 D4 G4 D4 | " +
+            "C4 E4 A4 E4 | " +
+            "C4 E4 A4 E4"
+        ).apply(),
+    }
+}

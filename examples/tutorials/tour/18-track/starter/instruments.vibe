@@ -1,0 +1,38 @@
+// The sounds this project uses. Every other file reads these names,
+// so swapping an instrument is a one-line change here.
+
+import "stdlib/drums/kicks/kick_909.vibe";
+import "stdlib/drums/claps/clap_808.vibe";
+import "stdlib/drums/hihats/hihat_909_closed.vibe";
+import "stdlib/bass/genre/bass_house.vibe";
+import "stdlib/leads/synth/lead_saw.vibe";
+import "stdlib/pads/ambient/pad_warm.vibe";
+
+export let kick = "kick_909";
+export let clap = "clap_808";
+export let hat = "hihat_909_closed";
+export let bass = "bass_house";
+export let lead = "course_tone";
+export let pad = "pad_warm";
+
+export let tempo = 120;
+
+// Controls of the hook sound defined below.
+export let brightness = 2600.0;   // low-pass cutoff in Hz
+export let attack = 0.02;         // seconds until a note is at full level
+export let release = 0.12;        // seconds a note takes to fade after it ends
+
+// A simple synth of our own: a saw wave through a low-pass filter,
+// shaped by an attack/sustain/release envelope. You can use its
+// controls without reading the body.
+define_synthdef("course_tone")
+    .param("freq", 440.0)
+    .param("amp", 0.5)
+    .param("gate", 1.0)
+    .param("cutoff", 900.0)
+    .param("attack", 0.02)
+    .param("release", 0.12)
+    .body(|freq, amp, gate, cutoff, attack, release| {
+        let env = envelope().asr(attack, 1.0, release).gate(gate).cleanup_on_finish().build();
+        lpf_ar(saw_ar(freq), cutoff) * env * amp
+    });

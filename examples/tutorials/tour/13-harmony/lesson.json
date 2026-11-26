@@ -1,0 +1,49 @@
+{
+  "id": "harmony",
+  "title": "Chords that move together",
+  "summary": "Add a root progression, close triads and an arpeggio.",
+  "minutes": 8,
+  "sections": [
+    [
+      "Listen",
+      "The bass now changes its root every bar: C, A, F, G. Above it three pad voices hold chords."
+    ],
+    [
+      "Music",
+      "A triad is a root, a third and a fifth. C-E-G has a major third; A-C-E a minor third. Both use only notes of the C major scale."
+    ],
+    [
+      "Predict",
+      "Does changing the order of a chord's notes change which notes it contains?"
+    ],
+    [
+      "Code",
+      "last_chord is an array: three note names in square brackets. [0], [1] and [2] pick them out in parts/harmony.vibe, where the line function builds one pad voice and melody per chord note."
+    ],
+    [
+      "Music",
+      "G-B-D and B-D-G are the same chord in a different order, called an inversion. The second keeps every upper voice close to where it was in the bar before; that close movement is called voice leading. The arpeggio plays the same chord tones one at a time."
+    ]
+  ],
+  "exercise": {
+    "prompt": "Change last_chord from [\"G3\", \"B3\", \"D4\"] to [\"B3\", \"D4\", \"G4\"]. Keep the quotes and commas.",
+    "hints": [
+      "G B D and B D G contain the same three notes.",
+      "After C4 F4 A4, the voicing B3 D4 G4 moves every upper voice by a step or less."
+    ],
+    "check": [
+      {
+        "same": "melody:chord_low",
+        "what": "the low chord voice"
+      },
+      {
+        "same": "melody:chord_mid",
+        "what": "the middle chord voice"
+      },
+      {
+        "same": "melody:chord_high",
+        "what": "the high chord voice"
+      }
+    ]
+  }
+}

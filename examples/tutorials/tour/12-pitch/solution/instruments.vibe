@@ -1,0 +1,16 @@
+// The sounds this project uses. Every other file reads these names,
+// so swapping an instrument is a one-line change here.
+
+import "stdlib/drums/kicks/kick_909.vibe";
+import "stdlib/drums/claps/clap_808.vibe";
+import "stdlib/drums/hihats/hihat_909_closed.vibe";
+import "stdlib/bass/genre/bass_house.vibe";
+import "stdlib/leads/synth/lead_saw.vibe";
+
+export let kick = "kick_909";
+export let clap = "clap_808";
+export let hat = "hihat_909_closed";
+export let bass = "bass_house";
+export let lead = "lead_saw";
+
+export let tempo = 120;

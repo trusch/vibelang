@@ -1,0 +1,9 @@
+import "instruments.vibe" as instruments;
+
+set_tempo(instruments::tempo);
+
+let kick_level = 0.8;
+
+let kick = voice("kick").synth(instruments::kick).gain(kick_level);
+
+pattern("pulse").on(kick).step("x... x... x... x.x.").start();

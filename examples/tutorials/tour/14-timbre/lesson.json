@@ -1,0 +1,41 @@
+{
+  "id": "timbre",
+  "title": "Shape the hook sound",
+  "summary": "Compare brightness and note envelopes at fixed notes.",
+  "minutes": 8,
+  "sections": [
+    [
+      "Listen",
+      "Same notes, new sound: the hook now uses course_tone, a small synth defined at the bottom of instruments.vibe."
+    ],
+    [
+      "Predict",
+      "Will a higher cutoff change which notes the hook plays?"
+    ],
+    [
+      "Music",
+      "Timbre is the character of a sound at a given pitch and level. The cutoff of a low-pass filter sets its brightness in Hz: higher lets more of the upper harmonics through, which can also sound louder."
+    ],
+    [
+      "Code",
+      "instruments.vibe exports brightness, attack and release; parts/lead.vibe passes them to the voice with set_param. You can use these controls without reading the synth body."
+    ],
+    [
+      "Try",
+      "After the exercise, compare attack 0.02 with 0.2 and release 0.12 with 0.5, one change at a time. The envelope shapes how a note begins and ends; it does not move the notes."
+    ]
+  ],
+  "exercise": {
+    "prompt": "In instruments.vibe, change brightness from 900.0 to 2600.0.",
+    "hints": [
+      "brightness is the low-pass cutoff of course_tone, in Hz.",
+      "Keep the notes and the levels; only the number after brightness changes."
+    ],
+    "check": [
+      {
+        "same": "voice:lead",
+        "what": "the lead voice"
+      }
+    ]
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "id": "swing",
+  "title": "Let the hats lean",
+  "summary": "Delay every second hat while the kick stays steady.",
+  "minutes": 5,
+  "sections": [
+    [
+      "Listen",
+      "Count the straight kick under eight even hat hits."
+    ],
+    [
+      "Predict",
+      "Which hats will move when swing becomes 0.5?"
+    ],
+    [
+      "Code",
+      "swing is a setting of a pattern, from 0 to 1. It delays every second cell; at 0.5 that is a quarter of a cell."
+    ],
+    [
+      "Music",
+      "The long-short hat spacing leans against the steady kick. The hats are written with eight cells here on purpose: on a 16-cell x.x. grid every second cell is a rest, so swing would have nothing to move."
+    ]
+  ],
+  "exercise": {
+    "prompt": "Change only the swing of the hats from 0.0 to 0.5.",
+    "hints": [
+      "The hat text has eight cells, so each cell is half a beat.",
+      "Every second hat moves later; kick and clap stay where they are."
+    ],
+    "check": [
+      {
+        "same": "pattern:hats",
+        "what": "the hats pattern"
+      }
+    ]
+  }
+}

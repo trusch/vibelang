@@ -1,0 +1,22 @@
+import "instruments.vibe" as instruments;
+import "parts/drums.vibe" as drums;
+import "parts/lead.vibe" as lead;
+
+set_tempo(instruments::tempo);
+
+let band_level = 0.65;
+group("band").gain(band_level);
+
+// The kit now lives in parts/drums.vibe; one call plays all of it.
+drums::play("band");
+
+let bass = voice("bass").group("band").synth(instruments::bass).gain(0.32);
+melody("bassline").on(bass).notes(
+    "C2 . G2 - | " +
+    "C2 . G2 - | " +
+    "C2 . G2 - | " +
+    "C2 . G2 C3"
+).start();
+
+let third = "E4";
+lead::play("band", third);
