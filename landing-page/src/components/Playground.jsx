@@ -3,6 +3,9 @@ import './Playground.css';
 import CodeEditor from './playground/CodeEditor';
 import StdlibExplorer from './playground/StdlibExplorer';
 import TutorialPanel from './playground/TutorialPanel';
+import TourPanel from './playground/TourPanel';
+import { tour } from '../data/tour';
+import { tourHref, lessonFromHash, loadProgress, saveProgress, lessonFiles, unmetChecks } from '../audio/tour';
 import TipsWidget from './playground/TipsWidget';
 import KeyboardShortcuts from './playground/KeyboardShortcuts';
 import { useSoundPreview } from '../hooks/useSoundPreview';
@@ -155,6 +158,12 @@ group("Keys").body(|| {
   }
 ];
 
+// Entry file of a lesson project
+const ENTRY = 'main.vibe';
+
+// Entry file first, then the rest by name
+const fileOrder = (files) => Object.keys(files).sort((a, b) => (b === ENTRY) - (a === ENTRY) || a.localeCompare(b));
+
 // Side panel tabs
 const SIDE_TABS = [
   { id: 'stdlib', label: 'Sounds', icon: 'music' },
@@ -188,7 +197,32 @@ function Playground({ theme, onToggleTheme }) {
   // Tutorial tracking
   const [currentTutorial, setCurrentTutorial] = useState(null);
 
+  // Tour: the open lesson is part of the URL (#/playground/tour/<id>), so
+  // lessons can be linked and the back button works. While a lesson is open
+  // the editor shows the lesson's project instead of `script`.
+  const [progress, setProgress] = useState(loadProgress);
+  const [lessonId, setLessonId] = useState(() => lessonFromHash(window.location.hash, tour));
+  const [learnerFiles, setLearnerFiles] = useState(() => (lessonId ? lessonFiles(tour.lessons[lessonId], progress) : {}));
+  const [activeFile, setActiveFile] = useState(ENTRY);
+  const [showSolution, setShowSolution] = useState(false);
+  const [checkResult, setCheckResult] = useState(null);
+  const [isChecking, setIsChecking] = useState(false);
+  const [learnView, setLearnView] = useState('tour');
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
+
+  const lesson = lessonId ? tour.lessons[lessonId] : null;
+  const projectFiles = lesson ? (showSolution ? lesson.solution : learnerFiles) : null;
+  const editorValue = projectFiles ? (projectFiles[activeFile] ?? '') : script;
+
   const vibelangRef = useRef(null);
+  const consoleRef = useRef(null);
+
+  // Keep the newest console line in view.
+  useEffect(() => {
+    const el = consoleRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [logs]);
 
   // Sound preview hook
   const { isPlaying: isPreviewPlaying, currentPreview, previewSynthdef, stopPreview } = useSoundPreview(vibelangRef);
@@ -279,7 +313,33 @@ function Playground({ theme, onToggleTheme }) {
 
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [script, isLoading, isRunning]);
+  }, [script, isLoading, isRunning, projectFiles]);
+
+  useEffect(() => saveProgress(progress), [progress]);
+
+  // Follow the URL: open the lesson it names, or leave the tour.
+  useEffect(() => {
+    const followHash = () => {
+      const id = lessonFromHash(window.location.hash, tour);
+      setLessonId((current) => {
+        if (id !== current) {
+          setLearnerFiles(id ? lessonFiles(tour.lessons[id], progressRef.current) : {});
+          setActiveFile(ENTRY);
+          setShowSolution(false);
+          setCheckResult(null);
+          resetEngine();
+        }
+        return id;
+      });
+      if (id) {
+        setSidePanel('tutorials');
+        setLearnView('tour');
+        setSidePanelCollapsed(false);
+      }
+    };
+    window.addEventListener('hashchange', followHash);
+    return () => window.removeEventListener('hashchange', followHash);
+  }, []);
 
   const addLog = useCallback((type, message) => {
     setLogs(prev => [...prev.slice(-50), { type, message, time: Date.now() }]);
@@ -303,7 +363,10 @@ function Playground({ theme, onToggleTheme }) {
         await vibelangRef.current.initVibelang({ enableAudio: false });
       }
 
-      const result = await vibelangRef.current.compileScript(script);
+      // A lesson is a project: its imports only resolve when it is evaluated as one.
+      const result = projectFiles
+        ? vibelangRef.current.evaluateProject(projectFiles, ENTRY)
+        : await vibelangRef.current.compileScript(script);
 
       if (result.success) {
         setCompileStatus('success');
@@ -341,7 +404,9 @@ function Playground({ theme, onToggleTheme }) {
         setAudioEnabled(initResult.audioEnabled);
       }
 
-      const result = await vibelangRef.current.executeScript(script);
+      const result = projectFiles
+        ? await vibelangRef.current.executeScript(projectFiles[ENTRY], { files: projectFiles, entry: ENTRY })
+        : await vibelangRef.current.executeScript(script);
 
       if (result.success) {
         setStats(result.stats);
@@ -378,10 +443,10 @@ function Playground({ theme, onToggleTheme }) {
     }
   };
 
-  const handleInsertCode = useCallback((code) => {
-    setScript(prev => code + '\n' + prev);
+  const handleInsertCode = (code) => {
+    handleEdit(code + '\n' + editorValue);
     addLog('info', 'Code inserted');
-  }, []);
+  };
 
   const handlePreview = useCallback((synthdef) => {
     if (isPreviewPlaying && currentPreview === synthdef.name) {
@@ -391,22 +456,96 @@ function Playground({ theme, onToggleTheme }) {
     }
   }, [isPreviewPlaying, currentPreview, previewSynthdef, stopPreview]);
 
-  const handleLoadTutorial = useCallback(async (tutorial) => {
-    // Reset the audio engine completely when switching tutorials
-    // This ensures no state leaks between tutorials
-    if (vibelangRef.current) {
-      try {
-        addLog('info', 'Resetting audio engine...');
-        await vibelangRef.current.resetRuntime();
-        setIsPlaying(false);
-        setStats(null);
-        setCompileStatus(null);
-        setError(null);
-        setAudioEnabled(false);
-      } catch (err) {
-        console.warn('Error resetting runtime:', err);
-      }
+  // Reset the audio engine completely, so nothing leaks from one tutorial,
+  // template or lesson into the next.
+  const resetEngine = async () => {
+    if (!vibelangRef.current) return;
+    try {
+      await vibelangRef.current.resetRuntime();
+      setIsPlaying(false);
+      setStats(null);
+      setCompileStatus(null);
+      setError(null);
+      setAudioEnabled(false);
+    } catch (err) {
+      console.warn('Error resetting runtime:', err);
     }
+  };
+
+  // Back to the single-file editor, without a history entry.
+  const leaveLesson = () => {
+    setLessonId(null);
+    window.history.replaceState(null, '', '#/playground');
+  };
+
+  const openLesson = useCallback((id) => {
+    window.location.hash = id ? tourHref(id) : '#/playground';
+  }, []);
+
+  const handleEdit = useCallback((text) => {
+    if (!lessonId) {
+      setScript(text);
+      return;
+    }
+    if (showSolution) return;
+    const lessonNow = tour.lessons[lessonId];
+    setCheckResult(null);
+    setLearnerFiles((files) => {
+      const next = { ...files, [activeFile]: text };
+      // Only edited projects are kept as drafts, so untouched lessons follow the starter.
+      const edited = Object.keys(next).some((name) => next[name] !== lessonNow.starter[name]);
+      setProgress((saved) => {
+        const drafts = { ...saved.drafts };
+        if (edited) drafts[lessonId] = next; else delete drafts[lessonId];
+        return { ...saved, drafts };
+      });
+      return next;
+    });
+  }, [lessonId, showSolution, activeFile]);
+
+  const handleCheck = async () => {
+    if (!vibelangRef.current || !lesson) return;
+    setIsChecking(true);
+    try {
+      if (!vibelangRef.current.isReady()) {
+        await vibelangRef.current.initVibelang({ enableAudio: false });
+      }
+      const learner = vibelangRef.current.evaluateProject(learnerFiles, ENTRY);
+      if (!learner.success) {
+        setCheckResult({ ok: false, error: learner.error });
+        return;
+      }
+      const solution = vibelangRef.current.evaluateProject(lesson.solution, ENTRY);
+      const unmet = unmetChecks(lesson.exercise.check, learner.summary, solution.summary, learnerFiles);
+      if (unmet.length > 0) {
+        setCheckResult({ ok: false, unmet });
+        return;
+      }
+      setCheckResult({ ok: true });
+      setProgress((saved) => (saved.done.includes(lesson.id) ? saved : { ...saved, done: [...saved.done, lesson.id] }));
+      addLog('success', `Lesson ${lesson.number} solved: ${lesson.title}`);
+    } catch (err) {
+      setCheckResult({ ok: false, error: err?.message || String(err) });
+    } finally {
+      setIsChecking(false);
+    }
+  };
+
+  const handleResetLesson = () => {
+    if (!lesson) return;
+    setLearnerFiles({ ...lesson.starter });
+    setCheckResult(null);
+    setProgress((saved) => {
+      const drafts = { ...saved.drafts };
+      delete drafts[lesson.id];
+      return { ...saved, drafts };
+    });
+  };
+
+  const handleLoadTutorial = useCallback(async (tutorial) => {
+    addLog('info', 'Resetting audio engine...');
+    await resetEngine();
+    leaveLesson();
 
     setScript(tutorial.code);
     setCurrentTutorial(tutorial.id);
@@ -414,20 +553,9 @@ function Playground({ theme, onToggleTheme }) {
   }, [addLog]);
 
   const handleSelectTemplate = useCallback(async (template) => {
-    // Reset the audio engine completely when switching templates
-    if (vibelangRef.current) {
-      try {
-        addLog('info', 'Resetting audio engine...');
-        await vibelangRef.current.resetRuntime();
-        setIsPlaying(false);
-        setStats(null);
-        setCompileStatus(null);
-        setError(null);
-        setAudioEnabled(false);
-      } catch (err) {
-        console.warn('Error resetting runtime:', err);
-      }
-    }
+    addLog('info', 'Resetting audio engine...');
+    await resetEngine();
+    leaveLesson();
 
     setScript(template.script);
     setShowTemplates(false);
@@ -649,12 +777,28 @@ function Playground({ theme, onToggleTheme }) {
               </div>
             </div>
 
+            {projectFiles && (
+              <div className="file-tabs">
+                {fileOrder(projectFiles).map((name) => (
+                  <button
+                    key={name}
+                    className={`file-tab ${name === activeFile ? 'active' : ''}`}
+                    onClick={() => setActiveFile(name)}
+                  >
+                    {name}
+                  </button>
+                ))}
+                {showSolution && <span className="file-tabs-note">Solution (read-only)</span>}
+              </div>
+            )}
+
             <div className="editor-container">
               <CodeEditor
-                value={script}
-                onChange={setScript}
+                value={editorValue}
+                onChange={handleEdit}
                 onRun={handleRun}
                 onStop={handleStop}
+                readOnly={Boolean(lesson && showSolution)}
               />
             </div>
           </div>
@@ -678,7 +822,7 @@ function Playground({ theme, onToggleTheme }) {
               </div>
             </div>
 
-            <div className="console">
+            <div className="console" ref={consoleRef}>
               {error && (
                 <div className="console-error">
                   <span className="error-icon">!</span>
@@ -700,7 +844,7 @@ function Playground({ theme, onToggleTheme }) {
 
         {/* Side panel */}
         {!sidePanelCollapsed ? (
-          <div className="side-panel">
+          <div className={`side-panel ${lesson && sidePanel === 'tutorials' ? 'side-panel-lesson' : ''}`}>
             <button
               className="panel-toggle collapse-btn"
               onClick={() => setSidePanelCollapsed(true)}
@@ -720,11 +864,35 @@ function Playground({ theme, onToggleTheme }) {
               />
             )}
 
-            {sidePanel === 'tutorials' && (
-              <TutorialPanel
-                onLoadTutorial={handleLoadTutorial}
-                currentTutorial={currentTutorial}
+            {sidePanel === 'tutorials' && learnView === 'tour' && (
+              <TourPanel
+                tour={tour}
+                lessonId={lessonId}
+                done={progress.done}
+                checkResult={checkResult}
+                showingSolution={showSolution}
+                isChecking={isChecking}
+                onOpen={openLesson}
+                onCheck={handleCheck}
+                onToggleSolution={() => {
+                  setShowSolution((shown) => !shown);
+                  if (!(activeFile in (showSolution ? learnerFiles : lesson.solution))) setActiveFile(ENTRY);
+                }}
+                onReset={handleResetLesson}
+                onShowExamples={() => setLearnView('examples')}
               />
+            )}
+
+            {sidePanel === 'tutorials' && learnView === 'examples' && (
+              <div className="learn-examples">
+                <button className="tour-link-btn learn-examples-back" onClick={() => setLearnView('tour')}>
+                  Tour of VibeLang
+                </button>
+                <TutorialPanel
+                  onLoadTutorial={handleLoadTutorial}
+                  currentTutorial={currentTutorial}
+                />
+              </div>
             )}
           </div>
         ) : (

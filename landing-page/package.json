@@ -6,7 +6,8 @@
   "scripts": {
     "generate-docs": "node scripts/generate-docs.js",
     "generate-tutorials": "node scripts/generate-tutorials.js",
-    "generate": "npm run generate-docs && npm run generate-tutorials",
+    "generate-tour": "node scripts/generate-tour.js",
+    "generate": "npm run generate-docs && npm run generate-tutorials && npm run generate-tour",
     "build:wasm": "cd .. && wasm-pack build crates/vibelang-wasm --target web --out-dir ../landing-page/src/wasm",
     "start": "npm run generate && parcel",
     "build": "npm run generate && npm run build:wasm && parcel build",

@@ -23,7 +23,7 @@ function App() {
     if (typeof window !== 'undefined') {
       const hash = window.location.hash;
       if (hash === '#/docs') return 'docs';
-      if (hash === '#/playground') return 'playground';
+      if (hash.startsWith('#/playground')) return 'playground';
       return 'home';
     }
     return 'home';
@@ -46,7 +46,7 @@ function App() {
       const hash = window.location.hash;
       if (hash === '#/docs') {
         setCurrentPage('docs');
-      } else if (hash === '#/playground') {
+      } else if (hash.startsWith('#/playground')) {
         setCurrentPage('playground');
       } else {
         setCurrentPage('home');

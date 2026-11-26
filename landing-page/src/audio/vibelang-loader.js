@@ -122,9 +122,11 @@ export function createVibelangLoader({
    * - The diff mechanism handles updating entities seamlessly
    *
    * @param {string} script - The VibeLang script to execute
+   * @param {{files: Object<string,string>, entry?: string}} [project] - Run a
+   *   multi-file project instead: files maps project-relative paths to source.
    * @returns {Promise<ExecutionResult>}
    */
-  async function executeScript(script) {
+  async function executeScript(script, project) {
     if (!isInitialized) {
       throw new Error('VibeLang not initialized. Call initVibelang() first.');
     }
@@ -146,7 +148,9 @@ export function createVibelangLoader({
     let result;
     try {
       await supersonicBridge.resumeAudio();
-      result = await vibelangRuntime.execute(script);
+      result = project
+        ? await vibelangRuntime.executeProject(project.files, project.entry || 'main.vibe')
+        : await vibelangRuntime.execute(script);
     } catch (error) {
       return failure(error);
     }
@@ -180,6 +184,32 @@ export function createVibelangLoader({
       stats: scriptStats(result),
       audioEnabled
     };
+  }
+
+  /**
+   * Evaluate a multi-file project without touching audio.
+   *
+   * Returns the evaluation outcome and a summary with one canonical line per
+   * named thing in the project (`pattern:pulse`, `voice:kick`, ...). Two
+   * projects that declare a thing identically have the same line for it,
+   * which is what lesson checks compare.
+   *
+   * @param {Object<string,string>} files
+   * @param {string} [entry]
+   * @returns {{success: boolean, error: string|null, summary: Object<string,string>}}
+   */
+  function evaluateProject(files, entry = 'main.vibe') {
+    if (!isInitialized) {
+      throw new Error('VibeLang not initialized. Call initVibelang() first.');
+    }
+    const engine = new vibelangWasm.VibelangEngine();
+    try {
+      const result = engine.executeProject(files, entry);
+      const summary = result.summary instanceof Map ? Object.fromEntries(result.summary) : (result.summary || {});
+      return { success: result.success === true, error: result.error || null, summary };
+    } finally {
+      engine.free();
+    }
   }
 
   /**
@@ -353,10 +383,10 @@ export function createVibelangLoader({
     };
   }
 
-  return { initVibelang, compileScript, executeScript, stopAll, resetRuntime,
+  return { initVibelang, compileScript, executeScript, evaluateProject, stopAll, resetRuntime,
     parseNote, dbToAmp, ampToDb, getVersion, isReady, isAudioEnabled, isPlaybackActive };
 }
 
-export const { initVibelang, compileScript, executeScript, stopAll, resetRuntime,
+export const { initVibelang, compileScript, executeScript, evaluateProject, stopAll, resetRuntime,
   parseNote, dbToAmp, ampToDb, getVersion, isReady, isAudioEnabled, isPlaybackActive
 } = createVibelangLoader();

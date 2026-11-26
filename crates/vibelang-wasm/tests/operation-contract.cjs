@@ -60,7 +60,7 @@ async function main(config) {
         createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
         useState(initial) {
             const i = stateIndex++;
-            if (!(i in states)) states[i] = initial;
+            if (!(i in states)) states[i] = typeof initial === 'function' ? initial() : initial;
             return [states[i], value => { states[i] = typeof value === 'function' ? value(states[i]) : value; }];
         },
         useRef(initial) {
@@ -82,6 +82,9 @@ async function main(config) {
     };
     const listeners = new Map();
     global.window = {
+        // The plain playground route: no tour lesson is open.
+        location: { hash: '#/playground' },
+        history: { replaceState() {} },
         addEventListener: (event, callback) => listeners.set(event, callback),
         removeEventListener: (event, callback) => { if (listeners.get(event) === callback) listeners.delete(event); },
     };
@@ -92,6 +95,17 @@ async function main(config) {
         if (name === 'react') return react;
         if (name.endsWith('.css')) return {};
         if (name === '../audio/vibelang-loader') return loader;
+        if (name === '../data/tour') return { tour: { lessons: {}, order: [], chapters: [] } };
+        if (name === '../audio/tour') {
+            return {
+                tourHref: id => '#/playground/tour/' + id,
+                lessonFromHash: () => null,
+                loadProgress: () => ({ done: [], drafts: {} }),
+                saveProgress() {},
+                lessonFiles: () => ({}),
+                unmetChecks: () => [],
+            };
+        }
         if (name === '../hooks/useSoundPreview') return { useSoundPreview: () => ({ isPlaying: false, stopPreview() {} }) };
         if (name.startsWith('./playground/')) {
             if (!leaves.has(name)) leaves.set(name, function Leaf() {});
