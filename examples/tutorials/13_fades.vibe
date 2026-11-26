@@ -20,8 +20,9 @@ group("Synth").body(|| {
                "A3[gate=0.8] A3[gate=0.8] A3[gate=0.8] A3[gate=0.8]")
         .apply(); // publishes Melody without starting it independently
 
-    // Add a filter effect with low initial cutoff
-    fx("filter")
+    // Add a filter effect with low initial cutoff. Keep the handle: the
+    // fades below point at it.
+    let filter = fx("filter")
         .synth("moog_filter")
         .param("cutoff", 200.)
         .param("resonance", 2.0)
@@ -34,7 +35,7 @@ group("Synth").body(|| {
     // Open the filter with an ease-in curve (slow start, fast end)
     // This sounds more dramatic than linear!
     let filter_open = fade("filter_open")
-        .on_effect("filter")
+        .on(filter)
         .param("cutoff")
         .from(200.)
         .to(4000.0)
@@ -45,7 +46,7 @@ group("Synth").body(|| {
     // Close the filter with ease-out (fast start, slow end)
     // Perfect for fade-outs - starts moving quickly, then settles
     let filter_close = fade("filter_close")
-        .on_effect("filter")
+        .on(filter)
         .param("cutoff")
         .from(4000.0)
         .to(200.)
@@ -102,9 +103,12 @@ group("Synth").body(|| {
 // ============================================================
 // FADE TARGETS:
 //
-// .on_voice(voice)       - Fade a voice parameter
-// .on_group("GroupName") - Fade a group parameter
-// .on_effect("fx_name")  - Fade an effect parameter
+// .on(handle) takes whatever you want to move:
+//   .on(lead)             - a voice parameter
+//   .on(filter)           - an effect parameter
+//   .on(group("Synth"))   - a group parameter
+// By name instead of by handle: .on_voice("lead"), .on_effect("filter"),
+// .on_group("Synth").
 //
 // TRY THIS:
 // - Change "ease_in" to "cubic_in" for more drama

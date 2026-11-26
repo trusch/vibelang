@@ -447,9 +447,11 @@ impl Fade {
         self
     }
 
-    /// Generic target method that accepts various handle types.
+    /// Set the fade's target from a handle, like `on()` everywhere else.
     ///
-    /// Accepts Voice, Fx, or falls back to treating Dynamic as a string (group name).
+    /// Accepts a voice, an effect or a group handle. A plain string names a
+    /// group. `on_voice`, `on_effect` and `on_group` remain for targeting by
+    /// name.
     pub fn on_dynamic(mut self, target: rhai::Dynamic) -> Self {
         if let Some(mut voice) = target.clone().try_cast::<Voice>() {
             voice.resolve_name();
@@ -458,10 +460,21 @@ impl Fade {
         } else if let Some(fx) = target.clone().try_cast::<Fx>() {
             self.target_type = FadeTargetType::Effect;
             self.target_name = fx.id.clone();
+        } else if let Some(group) = target.clone().try_cast::<super::group::GroupHandle>() {
+            self.target_type = FadeTargetType::Group;
+            self.target_name = group.path;
         } else if let Some(name) = target.clone().try_cast::<String>() {
             // Default to group for string names
             self.target_type = FadeTargetType::Group;
             self.target_name = name;
+        } else {
+            // Never silently keep the previous target: the fade would then
+            // move something the script did not name.
+            tracing::warn!(
+                "fade('{}').on(): expected a voice, effect or group handle, got {}; target unchanged",
+                self.name,
+                target.type_name()
+            );
         }
         self
     }
@@ -4678,5 +4691,28 @@ mod tests {
         assert_eq!(seq.length.beats(), 8.0);
         assert_eq!(fresh_seq.length.beats(), 16.0);
         context::clear_context();
+    }
+}
+
+#[cfg(test)]
+mod fade_on_tests {
+    use super::*;
+    use crate::api::group::GroupHandle;
+
+    #[test]
+    fn on_takes_a_group_handle_and_targets_its_full_path() {
+        let fade = Fade::new("duck".into())
+            .on_dynamic(Dynamic::from(GroupHandle::new("band/drums".into())));
+        assert_eq!(fade.target_type, FadeTargetType::Group);
+        assert_eq!(fade.target_name, "band/drums");
+    }
+
+    #[test]
+    fn on_with_something_that_is_not_a_handle_keeps_the_previous_target() {
+        let fade = Fade::new("duck".into())
+            .on_group("drums".into())
+            .on_dynamic(Dynamic::from(42_i64));
+        assert_eq!(fade.target_type, FadeTargetType::Group);
+        assert_eq!(fade.target_name, "drums");
     }
 }

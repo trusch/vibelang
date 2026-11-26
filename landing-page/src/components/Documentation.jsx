@@ -295,8 +295,8 @@ group("drums").body(|| {
       params: [
         { name: 'name', type: 'String', description: 'Unique fade name' }
       ],
-      example: `// Fade the drums out over one bar
-fade("drums_out").on_group("drums").param("amp")
+      example: `// .on(handle) takes a voice, an effect or a group
+fade("drums_out").on(group("drums")).param("amp")
     .from(1.0).to(0.0).over_bars(1).start();`
     }
   ],
