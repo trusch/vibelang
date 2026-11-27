@@ -6266,7 +6266,7 @@ impl<B: Backend> Runtime<B> {
                 }
             }
 
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), feature = "midi"))]
             self.queue_reload_bar_starts(new_state).await;
 
             self.midi.mark_script_routes_applied(new_state).await;
@@ -6281,7 +6281,7 @@ impl<B: Backend> Runtime<B> {
     /// the reload's clock outputs are enabled. While the transport is
     /// stopped nothing is queued (the transport Start starts every clock
     /// device); a device started since its last Stop keeps running.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), feature = "midi"))]
     async fn queue_reload_bar_starts(&mut self, new_state: &reload::ScriptState) {
         if !self.midi.is_clock_thread_running() {
             return;
