@@ -3004,7 +3004,7 @@ pub(crate) fn source_reload_snapshot(
     let (catalog, matrix, digest) = if let Some(template) = TEMPLATE.get() {
         template
     } else {
-        let source = vibelang_api_manifest::EFFECTIVE_METADATA_JSON;
+        let source = vibelang_api_manifest::CAPABILITY_METADATA_JSON;
         let metadata: ConventionsMetadata = serde_json::from_str(source)
             .map_err(|e| CapabilityError::InvalidMetadata(e.to_string()))?;
         let catalog = CapabilityCatalog::from_conventions(&metadata)?;
@@ -3049,11 +3049,8 @@ pub(crate) fn source_reload_snapshot(
                 )?;
             }
         }
-        let digest = format!(
-            "sha256:{}",
-            vibelang_api_manifest::canonical::canonical_sha256_hex(&metadata)
-                .map_err(|e| CapabilityError::CanonicalJson(e.to_string()))?
-        );
+        // The snapshot names the complete catalogue, not the embedded part of it.
+        let digest = format!("sha256:{}", vibelang_api_manifest::EFFECTIVE_METADATA_SHA256);
         TEMPLATE.get_or_init(|| (catalog, matrix, digest))
     };
     let subject = CapabilitySubject::new(

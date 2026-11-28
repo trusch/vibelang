@@ -790,8 +790,11 @@ impl ScriptEngine {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub fn for_runtime(handle: &RuntimeHandle) -> Result<Self> {
-        let raw_manifest =
-            ContractDigest::from_bytes(vibelang_api_manifest::INSTALLED_V2_MANIFEST_BYTES);
+        let raw_manifest = ContractDigest::parse(format!(
+            "sha256:{}",
+            vibelang_api_manifest::INSTALLED_V2_MANIFEST_SHA256
+        ))
+        .expect("the installed manifest digest is a SHA-256 hex string");
         let config = V2EngineConfig::new(raw_manifest, handle.mutation_status().runtime_epoch);
         let identity = handle
             .source_evaluation_identity(LanguageContract::v2(config.authoring_contract_digest()))
