@@ -395,6 +395,7 @@ fn audio_looper_to_voice_is_an_error_and_redeclaring_replaces() {
     assert_eq!(state.loopers[0].length, LoopLength::Bars(4));
 }
 
+#[cfg(feature = "midi")]
 #[test]
 fn audio_looper_threshold_with_buttons_keeps_both() {
     let state = execute(
