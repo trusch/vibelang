@@ -71,10 +71,10 @@ pub fn register_raw_fn<T: Variant + Clone>(
 
 ### 1.5 Real-world impact (corroborates the ticket)
 
-`crates/vibelang-std/stdlib/instruments/spectral/spectraphon_dual.vibe:40-79` is sitting *exactly* at 10 params, with a comment block enumerating what was folded away to fit:
+`crates/vibelang-std/stdlib/instruments/spectral/spectral_analyzer_osc_dual.vibe:40-79` is sitting *exactly* at 10 params, with a comment block enumerating what was folded away to fit:
 
 ```
-Parameter folding (Rhai 10-arg body cap; spectraphon_side.vibe hits the same wall):
+Parameter folding (Rhai 10-arg body cap; spectral_analyzer_osc_side.vibe hits the same wall):
 - mode_a / mode_b dropped — both sides fixed at SAO with the Story A 1/k saw default.
 - array_idx_a / array_idx_b dropped — implicit Array 0.
 - partials, slide, focus shared between sides.
@@ -207,7 +207,7 @@ Same problems as §2.3 — fork tax for a finite ceiling. HOA UGens with 30+ inp
 - **Backwards compatible.** Every existing synthdef and every existing UGen registration keeps compiling unchanged. New code opts into the new path.
 - **Localised blast radius.** Two files change: `crates/vibelang-dsp/src/builder.rs` (add `body_map`, ditto for FX/modulator) and `crates/vibelang-dsp/build.rs` (codegen branch at >20 inputs). No reconciler changes, no LSP-breaking changes, no Cargo lock churn.
 - **Compile-time neutral.** No O(N²) macro blow-up.
-- **Future-proof.** HOA UGens, Maths/Marbles recreations, OteyPiano (24), spectraphon-style dual instruments all unblocked under one consistent rule.
+- **Future-proof.** HOA UGens, dual function generator/random sampler recreations, OteyPiano (24), spectral_analyzer_osc-style dual instruments all unblocked under one consistent rule.
 
 **What we explicitly reject:**
 
@@ -220,13 +220,13 @@ Same problems as §2.3 — fork tax for a finite ceiling. HOA UGens with 30+ inp
 
 **Phase 2 — Map body for synthdef/FX/modulator (3 SP).** Add `body_map(closure: FnPtr)` alongside `body` in `crates/vibelang-dsp/src/api.rs`. In `builder.rs`, the implementation builds a Rhai `Map<String, Dynamic>` from `param_nodes` and dispatches via the existing 1-arg `closure.call` arm. Mirror for FX and modulator builders.
 
-**Phase 3 — Stdlib pilot (2 SP).** Migrate `spectraphon_dual.vibe` to `body_map`, restoring the folded-away params (`mode_a`, `mode_b`, `array_idx_a`, `array_idx_b`, per-side `partials`/`slide`/`focus`). Migrate `spectraphon_side.vibe`. These two are the canonical proof points and immediately deliver the user-visible win.
+**Phase 3 — Stdlib pilot (2 SP).** Migrate `spectral_analyzer_osc_dual.vibe` to `body_map`, restoring the folded-away params (`mode_a`, `mode_b`, `array_idx_a`, `array_idx_b`, per-side `partials`/`slide`/`focus`). Migrate `spectral_analyzer_osc_side.vibe`. These two are the canonical proof points and immediately deliver the user-visible win.
 
 **Phase 4 — UGen codegen hybrid (3 SP).** Extend `crates/vibelang-dsp/build.rs` to emit `register_raw_fn` for any UGen whose input count exceeds 20. Manual type-unpacking template generated once, applied per high-arity UGen. Add OteyPiano (24 inputs) to the manifest as the proof point.
 
 **Phase 5 — LSP completion for map params (2 SP).** The LSP already has the per-synthdef param list. Wire it into completion for `body_map` closures: typing `p.` inside a `body_map` body offers the synthdef's declared params. Closes the ergonomic gap vs positional.
 
-**Phase 6 — HOA / Eurorack expansion (open-ended).** Implement Maths, Marbles, and the deferred HOA UGens against the new ceiling-free API.
+**Phase 6 — HOA / Eurorack expansion (open-ended).** Implement dual function generator, random sampler, and the deferred HOA UGens against the new ceiling-free API.
 
 ### 4.2 Migration story for existing 100+ synthdefs
 
@@ -240,7 +240,7 @@ Stdlib migration is opportunistic, not flag-day.
 ### 4.3 Tests / guardrails
 
 - **Builder unit tests** in `crates/vibelang-dsp/src/builder.rs`: add round-trip tests for `body_map` at arities 1, 5, 11, 20, 50.
-- **Stdlib regression test**: existing `spectraphon_dual` IR before migration vs after migration — assert GraphIR equivalence on the shared params.
+- **Stdlib regression test**: existing `spectral_analyzer_osc_dual` IR before migration vs after migration — assert GraphIR equivalence on the shared params.
 - **UGen codegen test**: synthesise a fake 24-input UGen in a test manifest, assert generated code uses `register_raw_fn` and round-trips through a Rhai eval.
 - **Reload regression**: hot-reload a `body_map` synthdef with new param values; assert reconciler emits parameter-update patches (not full rebuild).
 
@@ -265,8 +265,8 @@ Each is sized 1-3 SP per the standing convention.
 2. **`vibelang-dsp/codegen-raw-fn-fallback`** (3 SP)
    Branch in `build.rs:323-402`: emit `register_raw_fn` for UGen functions whose input count exceeds 20. Generate manual `FnCallArgs` unpacking template. Test fixture: synthetic 24-input UGen. Add OteyPiano manifest entry.
 
-3. **`vibelang-std/spectraphon-dual-restore-folded-params`** (2 SP)
-   Migrate `spectraphon_dual.vibe` and `spectraphon_side.vibe` to `body_map`. Restore `mode_a`/`mode_b`, `array_idx_a`/`array_idx_b`, per-side `partials`/`slide`/`focus`. Update preset banks if any reference positional args.
+3. **`vibelang-std/spectral_analyzer_osc-dual-restore-folded-params`** (2 SP)
+   Migrate `spectral_analyzer_osc_dual.vibe` and `spectral_analyzer_osc_side.vibe` to `body_map`. Restore `mode_a`/`mode_b`, `array_idx_a`/`array_idx_b`, per-side `partials`/`slide`/`focus`. Update preset banks if any reference positional args.
 
 4. **`vibelang-lsp/body-map-param-completion`** (2 SP)
    Inside a `body_map` closure body, completion on `p.` offers the enclosing synthdef's declared params. Reuse existing per-synthdef param table.
@@ -277,8 +277,8 @@ Each is sized 1-3 SP per the standing convention.
 6. **`vibelang-std/otey-piano-ugen`** (3 SP)
    Land the OteyPiano (24-input) UGen against the new raw-fn fallback path. Proves the codegen branch end-to-end.
 
-7. **`vibelang-std/maths-marbles-recreation`** (5 SP, story → split into tasks)
-   Mutable Instruments Maths and Marbles Eurorack module recreations as synthdefs against `body_map`. Proves the synthdef path end-to-end on real hardware-modeled modules.
+7. **`vibelang-std/dual_function_generator-random_sampler-recreation`** (5 SP, story → split into tasks)
+   dual function generator and random sampler Eurorack module recreations as synthdefs against `body_map`. Proves the synthdef path end-to-end on real hardware-modeled modules.
 
 8. **`vibelang-dsp/reload-bodymap-regression-test`** (1 SP)
    Hot-reload regression test: change a `body_map` synthdef's param values, assert reconciler emits parameter-update patches not a full rebuild.

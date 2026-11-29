@@ -1,0 +1,105 @@
+// Granular sampler Sound-On-Sound decay — feedback-style loop blur.
+//
+// On hardware, Sound-On-Sound feeds the recorded loop back into the Reel
+// at each pass with a configurable feedback level (the SOS combo pot):
+// at unity feedback the loop persists indefinitely; below unity each
+// pass attenuates, producing the classic tape-style decay.
+//
+// The current granular_sampler synthdef includes an SOS recorder, but this example
+// layers a `dub_delay` feedback path onto the output as a controllable,
+// non-destructive preview of the audible decay shape. The feedback value
+// controls the preview decay (dub_delay maps it to CombC decay time):
+//
+//      feedback = 0.0   →  no repeats        (full CCW, "live only")
+//      feedback = 0.7   →  several decaying repeats
+//      feedback = 0.95  →  longer decay
+//
+// To use the actual SOS recorder instead, raise the synthdef's `sos` param
+// above 0.001 and route a mono source into its named "sos" audio input.
+//
+// Generate 384000 mono frames of gated pink noise (8 s at 48 kHz).
+// The fill gate opens for 0.16 s every 2 s, giving each of the four
+// equal splices a short hit followed by space for the delay tail.
+// These helpers use allocate_buffer's shared session ledger. Playback starts
+// while the Reel fills; durations above assume a 48 kHz backend. The bake
+// runs again on each evaluation; set bake_default=false after the first fill
+// to retain scratch content across edits with the same name/frames/channels.
+// File-backed SampleHandle attachment to custom buffer params is unsupported;
+// its raw bufnum/buffer_id getters reject during script evaluation.
+
+import "stdlib/instruments/sampler/granular_sampler.vibe" as sampler;
+import "stdlib/effects/delays/dub_delay.vibe";
+import "stdlib/effects/reverbs/hall_reverb.vibe";
+import "stdlib/cv/lfo/lfo_square.vibe";
+
+set_tempo(96);
+
+// One note tied across the whole clip keeps a single granular sampler instance
+// sounding. A bare `notes("C3")` lasts one bar and would restart the synth,
+// and with it the playhead, on every bar.
+fn held(bars) {
+    let text = "C3 - - -";
+    for bar in 1..bars {
+        text += " | - - - -";
+    }
+    text
+}
+
+let reel = sampler::reel("sos_reel", 384000, 1);
+// With splices_buf=0, the helper uses this count for even division.
+reel.splices = [0.0, 0.25, 0.5, 0.75];
+let bake_default = true;
+if bake_default {
+    let fill_cv = voice("sos_fill_gate")
+        .synth("lfo_square")
+        .set_param("rate", 0.5)
+        .set_param("lo", 0.0)
+        .set_param("hi", 1.0)
+        .set_param("width", 0.08)
+        .run();
+    let fill = sampler::reel_fill_preset(reel, 3)
+        .set_param("freq", 110.0)
+        .set_param("amp", 0.5)
+        .run();
+    fill_cv.output("out").to_param(fill, "amp");
+}
+
+let sos = group("SOS").body(|| {
+    // Unity playback (cube root of 0.5 ≈ 0.7937), short splice so each
+    // cycle hits the delay line at a predictable interval.
+    let v = voice("sos_src")
+        .synth("granular_sampler")
+        .set_param("organize", 0.0)
+        .set_param("vari_speed", 0.7937)
+        .set_param("slide", 0.0)
+        .set_param("amp", 0.5)
+        .gain(db(3));
+
+    sampler::reel_attach(v, reel);
+
+    melody("sos_hold").on(v).notes(held(16)).apply();
+
+    // Stand-in feedback path: the dub_delay's `feedback` parameter is
+    // a decay-time control, providing an SOS-style preview rather than
+    // writing back to the Reel. `time` matches the nominal 2 s splice
+    // length at 48 kHz; other backend rates change the splice duration.
+    fx("sos_loop")
+        .synth("dub_delay")
+        .param("time", 2.0)
+        .param("feedback", 0.78)        // ~ SOS pot at 2 o'clock
+        .param("cutoff", 3500.0)        // tape-style top-end roll-off
+        .param("mix", 0.65)
+        .param("level", 1.0).apply();
+
+    fx("sos_room")
+        .synth("hall_reverb")
+        .param("size", 0.6)
+        .param("decay", 0.55)
+        .param("damping", 0.45)
+        .param("mix", 0.25).apply();
+});
+
+sequence("sos_main")
+    .loop_bars(16)
+    .clip(bars(0)..bars(16), melody("sos_hold"))
+    .start();

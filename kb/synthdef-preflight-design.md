@@ -366,7 +366,7 @@ Failed to load 3 SynthDefs into scsynth.
 
 The SuperCollider server rejected these definitions:
 
-  - spectraphon_dual
+  - spectral_analyzer_osc_dual
     missing UGen: Changed
     scsynth: exception in GraphDef_Recv: UGen 'Changed' not installed.
 

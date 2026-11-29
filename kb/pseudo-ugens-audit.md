@@ -101,7 +101,7 @@ separate manifest cleanup or plugin/source verification.
 | `HOAmbiPanner1`, `HOAmbiPanner2`, `HOAmbiPanner3`, `HOAmbiPanner4`, `HOAmbiPanner5` | `sc_hoa.json` | No installed class source and no binary registrations. | Suspected non-installed HOALibrary wrapper family, manual verification needed. |
 | `ITU5001`, `ITU5002` | `sc_hoa.json` | No installed class source and no binary registrations. | Suspected sclang decoder helper or stale SC-HOA wrapper, manual verification needed. |
 | `LinkTempo`, `LinkPhase`, `LinkJump` | `link.json` | No installed class source and no binary registrations. | Requires separate Ableton Link plugin/source verification; absent on this install. |
-| `MiBraids`, `MiClouds`, `MiElements`, `MiGrids`, `MiMu`, `MiOmi`, `MiPlaits`, `MiRings`, `MiRipples`, `MiTides`, `MiVerb`, `MiWarps` | `mi_ugens.json` | No installed class source and no `Mi*.so` plugin binaries on this system. | Missing Mutable Instruments plugin family, not pseudo-confirmed from installed sources. |
+| `MiBraids`, `MiClouds`, `MiElements`, `MiGrids`, `MiMu`, `MiOmi`, `MiPlaits`, `MiRings`, `MiRipples`, `MiTides`, `MiVerb`, `MiWarps` | `mi_ugens.json` | No installed class source and no `Mi*.so` plugin binaries on this system. | Missing mi-UGens plugin family, not pseudo-confirmed from installed sources. |
 | `VBAPSpeaker`, `VBAPSpeakerArray` | `sc3_vbap.json` | `/usr/share/SuperCollider/Extensions/SC3plugins/VBAPUGens/vbap.sc` defines speaker configuration classes, not UGens. | Data/helper classes, not server UGens. |
 | `envelope` | `envelopes.json` | No upstream SC UGen class. Manifest description says it is a fluent envelope builder. | vibelang DSL helper, not a server UGen. |
 

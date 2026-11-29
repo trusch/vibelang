@@ -2,8 +2,8 @@
 
 **Status:** research / proposal
 **Ticket:** `research-voice-multi-output-cv-routing-architecture`
-**Driver:** gateway feature for the eurorack-recreation hotlist (Spectraphon, Maths, Marbles,
-Wogglebug, Tides, Stages, Cold Mac, Frames, EOSG triggers).
+**Driver:** gateway feature for the eurorack-recreation hotlist (spectral analyzer oscillator, dual function generator, random sampler,
+chaos random generator, slope generator, segment generator, keyframe mixer, EOSG triggers).
 
 ---
 
@@ -70,12 +70,12 @@ Wogglebug, Tides, Stages, Cold Mac, Frames, EOSG triggers).
 
 ### 2.1 (a) Multi-channel audio output per voice
 
-A synthdef declares `N` audio output channels (e.g. Spectraphon-side = 4: sine, sub_cv, odd,
+A synthdef declares `N` audio output channels (e.g. Spectral analyzer oscillator-side = 4: sine, sub_cv, odd,
 even). Each output channel is independently routable: into an fx chain, into another group,
 into the main bus, or into nothing.
 
 Use cases:
-- **Spectraphon side** → 4 outs (sine / sub_cv / odd / even); user wants reverb only on the
+- **spectral analyzer oscillator side** → 4 outs (sine / sub_cv / odd / even); user wants reverb only on the
   even-harmonic out, sub_cv → CV destination, sine + odd → main.
 - **Drum bus splits** — kick → its own compressor sidechain.
 - **Stereo→quad** synthdefs for surround experiments.
@@ -87,10 +87,10 @@ parameters**. This is the scsynth `Out.kr` path. Already used internally by modu
 new ask is to expose it as a first-class voice/synthdef capability.
 
 Use cases:
-- **Maths/Tides/Stages** as voices that output CV envelopes used to modulate a second voice's
+- **dual function generator/slope generator/segment generator** as voices that output CV envelopes used to modulate a second voice's
   filter cutoff.
-- **Marbles/Wogglebug** clock/random voices feeding rate / pitch on N other voices.
-- **Spectraphon's sub_cv channel** is fundamentally a CV output — same mechanism.
+- **random sampler/chaos random generator** clock/random voices feeding rate / pitch on N other voices.
+- **spectral analyzer oscillator's sub_cv channel** is fundamentally a CV output — same mechanism.
 - **EOSG triggers** — gate-rate signal triggers a sample-playback voice's note_on.
 
 The two features share most of the architecture. CV is "audio at kr, mapped not summed."
@@ -122,7 +122,7 @@ The synthdef declares **named ports** (`out_sine`, `out_odd`, ...). The runtime 
 as routing endpoints. Internally same as Option A, but the API is name-based, not index-based.
 
 - **Pros:** Self-documenting. Ports survive synthdef edits even if the order changes — the
-  reload reconciler can match by name. Maps to the spectraphon-synthdef-plan.md vocabulary.
+  reload reconciler can match by name.
 - **Cons:** Slightly more synthdef metadata; small risk of name collisions. Still needs all
   the per-voice bus allocation work from Option A.
 - **Effort:** medium-high; a thin name-resolution layer on top of Option A.
@@ -137,7 +137,7 @@ ports that can be sequenced with notes / patterns.
 - **Pros:** Solves (b) without touching audio path. Tiny diff. The modern
   equivalent is `target.param(name).modulate_by(source, port)`.
 - **Cons:** Solves only **half** the ticket. Still no multi-channel audio. Forces the
-  Spectraphon model to split into "audio synthdef + sibling CV synthdef," which fights the
+  spectral analyzer oscillator model to split into "audio synthdef + sibling CV synthdef," which fights the
   hardware module's natural shape.
 - **Effort:** low.
 
@@ -211,7 +211,7 @@ the hardware shape is the whole point.
 - Port-name diffing across synthdef reloads: keep the bus when the port name survives, free
   on rename or delete. CV connections keyed by `(source_voice, port_name) → (target_voice,
   param)`, surviving synthdef recompiles as long as port names match.
-- Per-port mute/solo, `tap()` for a probe/scope, examples for spectraphon split routing.
+- Per-port mute/solo, `tap()` for a probe/scope, examples for spectral_analyzer_osc split routing.
 
 ---
 
@@ -223,7 +223,7 @@ Synthdefs are Rust today; the port set is declared in the synthdef descriptor (w
 struct lives in `vibelang-std/synthdefs/`):
 
 ```rust
-SynthDef::new("spectraphon_side")
+SynthDef::new("spectral_analyzer_osc_side")
     .port("sine",    Rate::Ar, 1)
     .port("sub_cv",  Rate::Kr, 1)
     .port("odd",     Rate::Ar, 2)
@@ -237,7 +237,7 @@ Legacy synthdefs that don't call `.port()` keep the implicit `{ "out", Ar, 2 }` 
 
 ```rhai
 let speak = voice("speak")
-    .synth("spectraphon_side")
+    .synth("spectral_analyzer_osc_side")
     .group("leads");
 
 // audio routing — fan-out to different fx chains
@@ -251,7 +251,7 @@ let bass = voice("bass").synth("acid_303").group("bass");
 speak.route("sub_cv").cv_to(bass, "cutoff");
 
 // shorthand index form for one-off cases / when names are awkward
-maths.route(0).cv_to(bass, "amp");
+dual_function_generator.route(0).cv_to(bass, "amp");
 ```
 
 `route(name)` returns a `RouteHandle` builder. Terminal verbs:
@@ -309,7 +309,7 @@ Three categories of change to plan for:
 
 ### 6.5 Allocation
 - Per-voice port count is bounded (small), so we can pre-allocate at synth creation. Worst
-  case is the spectraphon (4 ar ports + 1 kr) per voice — a handful of buses. Fine for
+  case is the spectral_analyzer_osc (4 ar ports + 1 kr) per voice — a handful of buses. Fine for
   hundreds of voices.
 
 ---
@@ -331,7 +331,7 @@ Three categories of change to plan for:
 | 9 | CV routing: `cv_to(target, param)` reusing `map_param_to_bus` | `vibelang-rhai/src/api/voice.rs`, `handlers/voices.rs:847–860` | 2 |
 | 10 | Reload reconciler — port diff (add/remove/rename) + warnings | `vibelang-core/src/reload/` | 3 |
 | 11 | Convert `Modulator` to be sugar over a single-kr-port voice (or document keeping it parallel) | `handlers/modulators.rs`, `vibelang-rhai/src/api/modulator.rs` | 2 |
-| 12 | Examples: spectraphon split routing, maths→bass cutoff, marbles→pitch | `examples/` | 2 |
+| 12 | Examples: spectral_analyzer_osc split routing, dual_function_generator→bass cutoff, random_sampler→pitch | `examples/` | 2 |
 | 13 | Docs: kb update, CLAUDE.md routing section, GETTING_STARTED snippet | `kb/`, `CLAUDE.md`, `GETTING_STARTED.md` | 1 |
 | 14 | Tests: route reload survives port-set unchanged; warns on port removal; CV route reflects in target param | `tests/` | 3 |
 

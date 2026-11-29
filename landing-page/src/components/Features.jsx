@@ -47,8 +47,8 @@ const features = [
   },
   {
     icon: '=|',
-    title: 'Eurorack Recreations',
-    description: 'Full modular systems rebuilt in code, shipped as example projects: Mutable Instruments, Verbos, 4ms, Erica Synths, Intellijel, and a Make Noise resynthesizer.',
+    title: 'Eurorack-style Racks',
+    description: 'Full modular systems rebuilt in code, shipped as example projects: ambient, techno, west-coast, performance, macro-oscillator and spectral resynthesis racks.',
     tag: 'Modular'
   },
   {

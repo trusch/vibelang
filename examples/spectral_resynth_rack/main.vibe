@@ -1,0 +1,252 @@
+// Spectral resynth rack demo — single-synthdef spectral analyzer oscillator patch.
+//
+// The `spectral_analyzer_osc` stdlib synthdef includes the analyzer and the 64-partial
+// additive bank. This patch uses one sustained spectral analyzer oscillator voice in SAO
+// playback (mode = 2.0); its sine, sub, odd, and even outputs provide the
+// stereo source material.
+//
+// Granular sampler records spectral analyzer oscillator's sine output into a scratch Reel through
+// its SOS input and granulates it. Its audio output is muted in this patch.
+//
+// CV: Phase-locked clock clocks cartesian sequencer/dual function generator, chaos random generator roams, all of them shape
+// Spectral analyzer oscillator, granular sampler, crossfade pan mixer, stereo peak filter, dual low-pass gate and color delay params via scaled
+// kr-to-param routes.
+
+import "stdlib/instruments/sampler/granular_sampler.vibe" as sampler;
+import "stdlib/instruments/eurorack/phase_locked_clock.vibe";
+import "stdlib/instruments/eurorack/cartesian_sequencer.vibe";
+import "stdlib/instruments/eurorack/dual_function_generator.vibe";
+import "stdlib/instruments/eurorack/chaos_random_generator.vibe";
+import "stdlib/processors/mixers/crossfade_pan_mixer.vibe";
+import "stdlib/processors/filters/stereo_peak_filter.vibe";
+import "stdlib/processors/dynamics/dual_lowpass_gate.vibe";
+import "stdlib/processors/delays/color_delay.vibe";
+import "stdlib/instruments/spectral/spectral_analyzer_osc.vibe";
+import "stdlib/theory/core.vibe" as theory;
+
+set_tempo(96);
+
+group("rack").body(|| { });
+group("rack").gain(db(-1));
+
+// The granular sampler Reel is a four-second mono scratch buffer. It starts empty
+// and is recorded from spectral analyzer oscillator's sine output through the SOS input below.
+// (A file sample cannot be attached to granular sampler: its Reel must be mono and
+// writable, and file-sample buffer numbers are not readable from a script.)
+let morph_reel = sampler::reel("resynth_morph_reel", 192000, 1);
+
+// ----- CV chain -----
+
+let phase_locked_clock = voice("clk")
+    .synth("phase_locked_clock")
+    .group("rack")
+    .set_param("bpm", get_tempo())
+    .set_param("width", 0.05)
+    .set_param("mult1", 1.0)
+    .set_param("mult2", 0.5)
+    .set_param("mult3", 2.0)
+    .set_param("mult4", 0.25)
+    .set_param("mult5", 0.125)
+    .set_param("mult6", 3.0)
+    .set_param("shift2", 2.0)
+    .set_param("shift4", 4.0);
+
+// Cartesian sequencer's `cv` output is always scale-snapped via `scale_mask`. The helper
+// below builds the bitmask from a list of note names — C natural minor here.
+let cartesian_sequencer = voice("seq")
+    .synth("cartesian_sequencer")
+    .group("rack")
+    .set_param("scale_mask", theory::scale_mask_from_notes(["C", "D", "Eb", "F", "G", "Ab", "Bb"]))
+    .set_param("mode", 1.0)
+    .set_param("memory", 0.18)
+    .set_param("note00", 60.0).set_param("note01", 64.0)
+    .set_param("note02", 67.0).set_param("note03", 72.0)
+    .set_param("note10", 62.0).set_param("note11", 65.0)
+    .set_param("note12", 69.0).set_param("note13", 74.0)
+    .set_param("note20", 55.0).set_param("note21", 60.0)
+    .set_param("note22", 67.0).set_param("note23", 76.0)
+    .set_param("note30", 57.0).set_param("note31", 62.0)
+    .set_param("note32", 69.0).set_param("note33", 79.0);
+
+let dual_function_generator = voice("env")
+    .synth("dual_function_generator")
+    .group("rack")
+    .set_param("rise1", 0.004).set_param("fall1", 0.28)
+    .set_param("shape1", 0.72).set_param("cycle1", 0.0)
+    .set_param("rise4", 0.018).set_param("fall4", 0.82)
+    .set_param("shape4", 0.42).set_param("cycle4", 0.0)
+    .set_param("ch2", 0.32).set_param("ch2_scale", 0.85)
+    .set_param("ch3", -0.18).set_param("ch3_scale", 0.35);
+
+let wobble = voice("wog")
+    .synth("chaos_random_generator")
+    .group("rack")
+    .set_param("rate", 1.9)
+    .set_param("depth_v", 4.5)
+    .set_param("chaos", 0.62)
+    .set_param("heart", 0.82)
+    .set_param("bipolar", 1.0);
+
+phase_locked_clock.output("ch1").to_param(cartesian_sequencer, "clock_x");
+phase_locked_clock.output("ch2").to_param(cartesian_sequencer, "clock_y");
+phase_locked_clock.output("ch3").to_param(dual_function_generator, "trig1");
+phase_locked_clock.output("ch4").to_param(dual_function_generator, "trig4");
+
+// ----- spectral analyzer oscillator: SAO playback -----
+//
+// With no Array buffer patched, SAO mode uses the synthdef's 1/k fallback
+// spectrum. Cartesian sequencer/dual function generator/chaos random generator drive pitch, articulation, and brightness.
+
+let spec = voice("spectral_analyzer_osc_voice")
+    .synth("spectral_analyzer_osc")
+    .group("rack")
+    .set_param("freq", 261.63)
+    .set_param("partials", 0.66)
+    .set_param("slide", 0.46)
+    .set_param("focus", 0.54)
+    .set_param("amp", 0.42)
+    .set_param("mode", 2.0)
+    .gain(db(-24));
+
+// Cartesian sequencer's `cv` is 1V/oct centred on MIDI 60. Routed straight into
+// Spectral analyzer oscillator's `v_oct` it transposes the C4 base exponentially —
+// no magic-number scaling needed.
+cartesian_sequencer.output("cv").to_param(spec, "v_oct");
+wobble.output("stepped").to_param(spec, "partials").scale(0.34).offset(0.58);
+dual_function_generator.output("ch1").to_param(spec, "slide").scale(0.44).offset(0.32);
+dual_function_generator.output("ch4").to_param(spec, "focus").scale(0.48).offset(0.28);
+dual_function_generator.output("ch1").to_param(spec, "amp").scale(0.55).offset(0.20);
+
+// ----- granular sampler SOS/granular leg -----
+
+let morph = voice("morph")
+    .synth("granular_sampler")
+    .group("rack")
+    .set_param("organize", 0.0)
+    .set_param("sos", 0.5)
+    .set_param("vari_speed", 0.7937)
+    .set_param("slide", 0.0)
+    .set_param("gene_size", 0.10)
+    .set_param("morph", 0.38)
+    .set_param("amp", 1.0)
+    .set_param("auto_level", 0.0);
+
+sampler::reel_attach(morph, morph_reel);
+
+morph.input("sos").from(spec, "sine");
+
+cartesian_sequencer.output("cv").to_param(morph, "organize").scale(0.16).offset(0.22);
+wobble.output("smooth").to_param(morph, "slide").scale(0.38).offset(0.22);
+dual_function_generator.output("ch1").to_param(morph, "gene_size").scale(0.42).offset(0.18);
+dual_function_generator.output("ch4").to_param(morph, "morph").scale(0.32).offset(0.52);
+phase_locked_clock.output("ch5").to_param(morph, "clk");
+
+// ----- crossfade pan mixer granular/spectral blend -----
+
+let pan_mixer = voice("blend")
+    .synth("crossfade_pan_mixer")
+    .group("rack")
+    .set_param("ch1_gain", 1.0)
+    .set_param("ch2_gain", 1.6)
+    .set_param("aux_gain", 0.0)
+    .set_param("ch1_fade", 0.38)
+    .set_param("ch2_fade", 0.56)
+    .set_param("ch1_pan", -0.6)
+    .set_param("ch2_pan", 0.6)
+    .set_param("level", 1.0);
+pan_mixer.input("ch1_a").from(spec, "odd");
+pan_mixer.input("ch1_b").from(spec, "sub");
+pan_mixer.input("ch2_a").from(spec, "even");
+pan_mixer.input("ch2_b").from(morph, "left");
+
+wobble.output("smooth").to_param(pan_mixer, "ch1_fade").scale(0.35).offset(0.34);
+dual_function_generator.output("ch1").to_param(pan_mixer, "ch2_fade").scale(0.45).offset(0.42);
+
+
+
+// ----- stereo peak filter filter -----
+
+let stereo_peak_filter = voice("filt")
+    .synth("stereo_peak_filter")
+    .group("rack")
+    .set_param("cutoff", 1700.0)
+    .set_param("q", 0.34)
+    .set_param("radiate", 0.42)
+    .set_param("smile", 0.62)
+    .set_param("frown", -0.22)
+    .set_param("mode", 0.0)
+    .set_param("input_gain", 0.86)
+    .set_param("mix", 0.88)
+    .set_param("level", 2.0);
+stereo_peak_filter.input("in").from(pan_mixer, "out");
+
+wobble.output("smooth").to_param(stereo_peak_filter, "cutoff").scale(3600.0).offset(1200.0);
+dual_function_generator.output("ch1").to_param(stereo_peak_filter, "q").scale(0.46).offset(0.20);
+cartesian_sequencer.output("x_gate").to_param(stereo_peak_filter, "radiate").scale(0.58).offset(0.18);
+
+// ----- dual low-pass gate low-pass gate: Dual function generator opens it on every clock -----
+
+let dual_lowpass_gate = voice("vca")
+    .synth("dual_lowpass_gate")
+    .group("rack")
+    .set_param("ctrl1", 0.02)
+    .set_param("ctrl2", 0.01)
+    .set_param("strike_level", 0.0)
+    .set_param("strike_decay", 0.36)
+    .set_param("ch1_gain", 0.9)
+    .set_param("ch2_gain", 0.4)
+    .set_param("aux_gain", 0.0)
+    .set_param("level", 1.6);
+dual_lowpass_gate.input("ch1").from(stereo_peak_filter, "out");
+dual_lowpass_gate.input("ch2").from(pan_mixer, "out");
+
+dual_function_generator.output("ch1").to_param(dual_lowpass_gate, "ctrl1").scale(1.0).offset(0.02);
+dual_function_generator.output("ch4").to_param(dual_lowpass_gate, "ctrl2").scale(0.76).offset(0.01);
+
+// ----- color delay delay with audible halos -----
+
+let echo = voice("echo")
+    .synth("color_delay")
+    .group("rack")
+    .set_param("time", 0.40)
+    .set_param("zone", 0.0)
+    .set_param("repeats", 0.7)
+    .set_param("skew", 0.75)
+    .set_param("color", -0.18)
+    .set_param("halo", 0.6)
+    .set_param("halftime", 0.0)
+    .set_param("mix", 0.45)
+    .set_param("level", 1.6);
+echo.input("in").from(dual_lowpass_gate, "out");
+echo.output("out").to_current_group();
+
+// A port that is patched into another module still feeds the group mix by
+// default. Only the end of the chain should be audible, so every tap in
+// between is muted; the cables stay connected.
+spec.outputs(["sine", "sub", "odd", "even"]).mute();
+morph.outputs(["left", "right", "eosg"]).mute();
+pan_mixer.output("out").mute();
+stereo_peak_filter.output("out").mute();
+dual_lowpass_gate.output("out").mute();
+
+cartesian_sequencer.output("y_gate").to_param(echo, "skew").scale(0.44).offset(0.12);
+wobble.output("smooth").to_param(echo, "color").scale(0.44).offset(-0.20);
+phase_locked_clock.output("ch6").to_param(echo, "repeats").scale(0.06).offset(0.66);
+
+// ----- Run -----
+
+// Spectral analyzer oscillator pitch and articulation come from the cartesian_sequencer/dual_function_generator CV chain
+// (kr-to-param routes above). It runs as a sustained instance, NOT per-note
+// `/s_new` spawns. Do not layer a `melody(...).on(spec)` on top — it would
+// clobber the run() instance.
+
+phase_locked_clock.run();
+cartesian_sequencer.run();
+dual_function_generator.run();
+wobble.run();
+morph.run();
+spec.run();
+pan_mixer.run();
+stereo_peak_filter.run();
+dual_lowpass_gate.run();
+echo.run();

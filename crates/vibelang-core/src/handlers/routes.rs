@@ -2394,7 +2394,7 @@ mod tests {
                 ports: vec![port("L", 1), port("R", 1)],
                 routed: &["L", "R"],
             },
-            // N>2 ports (spectraphon side): only the first two get defaults.
+            // N>2 ports (spectral_analyzer_osc side): only the first two get defaults.
             Row {
                 name: "four_ports_only_first_two",
                 group: 2,

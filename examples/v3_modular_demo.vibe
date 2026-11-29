@@ -23,7 +23,7 @@
 //                                      │     ┌── env.ch4 (kr) ──.modulate_by(env, "ch4").scale(60).offset(0)
 //                                      │     │
 //   ┌───────────────────────┐     ┌────┴─────┴────┐
-//   │ env (maths)           │     │ bass (tb303)  │ ── melody → main_mix
+//   │ env (dual_function_generator)           │     │ bass (tb303)  │ ── melody → main_mix
 //   │ ch1, ch4, eor1 (kr)   │     │ cutoff, freq  │
 //   └───────────────────────┘     └───────────────┘
 //                                          ▲
@@ -44,13 +44,13 @@
 //                                                                bass.amp
 //
 // What you should hear: an acid bass note with the cutoff sweeping at
-// the maths-channel-1 cycle rate (~2 Hz), pitch drifting gently with
+// the dual_function_generator-channel-1 cycle rate (~2 Hz), pitch drifting gently with
 // channel 4, resonance pulsing on each EOR (end-of-rise) gate, kick
 // hits at 4/sec landing on both the dry mix and a long parallel reverb
 // tail, and the bass amplitude tremolo'd by an audio-rate LFO routed
 // through .to_param_audio.
 
-import "stdlib/instruments/eurorack/maths.vibe";
+import "stdlib/instruments/eurorack/dual_function_generator.vibe";
 import "stdlib/synths/tb303.vibe";
 import "stdlib/effects/reverbs/reverb.vibe";
 
@@ -139,7 +139,7 @@ group("verb_send").body(|| {
 });
 
 // ============================================================
-// Voice 1: maths envelope (kr CV source for features 1)
+// Voice 1: dual_function_generator envelope (kr CV source for features 1)
 // ============================================================
 //
 // cycle1=1 free-runs ch1 at `1 / (rise1 + fall1)` ≈ 2 Hz.
@@ -148,7 +148,7 @@ group("verb_send").body(|| {
 // patch a slow opening sweep that resolves into the steady-state
 // 2 Hz wobble.
 let env = voice("env")
-    .synth("maths")
+    .synth("dual_function_generator")
     .group("ctrl")
     .set_param("rise1", 0.10)
     .set_param("fall1", 0.40)
@@ -175,7 +175,7 @@ let bass = voice("bass")
 
 // ---- Feature 1a: SET form (.to_param) with attenuverter shaping ----
 //
-// Maths ch1 envelope peaks ≈ 1.0. .scale(3000.0).offset(500.0) maps
+// Dual function generator ch1 envelope peaks ≈ 1.0. .scale(3000.0).offset(500.0) maps
 // it onto a 500..3500 Hz cutoff sweep. Mechanically: A1.a moved every
 // SET route through `param_kr_modulate_1` (a one-source summer with
 // baseline=0); A1.b's `.scale` / `.offset` write into that summer's
@@ -202,7 +202,7 @@ bass.param("freq")
 
 // ---- Feature 1c: BEND form, third source into a third param ----
 //
-// ch4 already drives freq via .modulate_by; eor1 (the maths
+// ch4 already drives freq via .modulate_by; eor1 (the dual_function_generator
 // end-of-rise gate, peaks ≈ 0.5 audio = +5V) drives resonance via
 // another .modulate_by on a different target param. .scale(0.4)
 // maps the 0..0.5 gate height into 0..0.2 resonance bumps that ride
@@ -274,7 +274,7 @@ kick.output("out")
 // Run continuous voices + bass melody
 // ============================================================
 
-// Maths, the audio LFO, the trigger sequencer, and the kick are all
+// Dual function generator, the audio LFO, the trigger sequencer, and the kick are all
 // always-on voices — no note pattern, just continuously emitting
 // their respective signals. .run() marks them for auto-spawn at
 // startup and across reloads.

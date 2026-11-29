@@ -47,7 +47,7 @@ Memory is approximate per synth instance at 32-bit float samples.
 
 | Synthdef / FX | File | LocalBufs | Samples | Approx memory | Recommendation |
 |---|---|---:|---:|---:|---|
-| `dld` | `processors/delays/dld.vibe` | 2 | 768000 | 2.9 MiB | Keep demand, but use persistent server buffers or raise RT memory if many instances are expected; first fix missing `MaxLocalBufs(2)`. |
+| `dual_clocked_delay` | `processors/delays/dual_clocked_delay.vibe` | 2 | 768000 | 2.9 MiB | Keep demand, but use persistent server buffers or raise RT memory if many instances are expected; first fix missing `MaxLocalBufs(2)`. |
 | `beat_repeater` | `effects/glitch/beat_repeater.vibe` | 2 | 192000 | 750 KiB | OK for one instance; prefer persistent buffers if stacked heavily; needs `MaxLocalBufs(2)`. |
 | `density_grain` | `effects/granular/density_grain.vibe` | 2 | 192000 | 750 KiB | Same as above; also see TGrains budget. |
 | `granular_freeze` | `effects/granular/granular_freeze.vibe` | 2 | 192000 | 750 KiB | Same as above; also see TGrains budget. |
@@ -61,7 +61,7 @@ Memory is approximate per synth instance at 32-bit float samples.
 | `stutter_repeat` | `effects/glitch/stutter_repeat.vibe` | 2 | 96000 | 375 KiB | Needs `MaxLocalBufs(2)`; size is moderate. |
 | `spectral_compressor` | `effects/spectral/spectral_compressor.vibe` | 4 | 8192 | 32 KiB | Needs `MaxLocalBufs(4)`; otherwise safe. |
 | `spectral_morph` | `effects/spectral/spectral_morph.vibe` | 4 | 8192 | 32 KiB | Needs `MaxLocalBufs(4)`; otherwise safe. |
-| `spectraphon_dual` | `instruments/spectral/spectraphon_dual.vibe` | 3 | 4097 | 16 KiB | Plausible resynthesizer rack offender; needs `MaxLocalBufs(3)`. |
+| `spectral_analyzer_osc_dual` | `instruments/spectral/spectral_analyzer_osc_dual.vibe` | 3 | 4097 | 16 KiB | Plausible spectral resynth rack offender; needs `MaxLocalBufs(3)`. |
 | `reverb_infinite` | `effects/reverbs/reverb_infinite.vibe` | 2 | 4096 | 16 KiB | Needs `MaxLocalBufs(2)`. |
 | `reverb_shimmer_pro` | `effects/reverbs/reverb_shimmer_pro.vibe` | 2 | 4096 | 16 KiB | Needs `MaxLocalBufs(2)`. |
 | `spectral_blur` | `effects/spectral/spectral_blur.vibe` | 2 | 4096 | 16 KiB | Needs `MaxLocalBufs(2)`. |
@@ -73,8 +73,8 @@ Memory is approximate per synth instance at 32-bit float samples.
 | `spectral_phase_shift` | `effects/spectral/spectral_phase_shift.vibe` | 2 | 4096 | 16 KiB | Needs `MaxLocalBufs(2)`. |
 | `spectral_scrambler` | `effects/spectral/spectral_scrambler.vibe` | 2 | 4096 | 16 KiB | Needs `MaxLocalBufs(2)`. |
 | `vocoder_pv` | `effects/spectral/vocoder_pv.vibe` | 2 | 4096 | 16 KiB | Needs `MaxLocalBufs(2)`. |
-| `spectraphon_side` | `instruments/spectral/spectraphon_side.vibe` | 2 | 2049 | 8 KiB | Needs `MaxLocalBufs(2)`. |
-| `morphagene` | `instruments/sampler/morphagene.vibe` | 1 | 1 | 4 B | Plausible `ClearBuf` offender: it calls `clear_buf_ir` on this LocalBuf. Needs `MaxLocalBufs(1)` or removal of the LocalBuf feedback cell. |
+| `spectral_analyzer_osc_side` | `instruments/spectral/spectral_analyzer_osc_side.vibe` | 2 | 2049 | 8 KiB | Needs `MaxLocalBufs(2)`. |
+| `granular_sampler` | `instruments/sampler/granular_sampler.vibe` | 1 | 1 | 4 B | Plausible `ClearBuf` offender: it calls `clear_buf_ir` on this LocalBuf. Needs `MaxLocalBufs(1)` or removal of the LocalBuf feedback cell. |
 
 ### LocalBuf Mitigation
 
@@ -86,7 +86,7 @@ required value changes whenever LocalBuf calls are added or removed.
 
 Raising `-b` does not fix this warning. Raising `-m` can be useful only after
 `MaxLocalBufs` is declared, for synthdefs with large local memories such as
-`dld` or stacked 96k-frame granular/glitch effects.
+`dual_clocked_delay` or stacked 96k-frame granular/glitch effects.
 
 ## Grain Demand By Synthdef
 
@@ -103,7 +103,7 @@ The stdlib TGrains effects instantiate two TGrains UGens, one for each side.
 
 | Synthdef / FX | Grain helper | Trigger rate | Grain duration | Peak active grains | Limit | Recommendation |
 |---|---|---:|---:|---:|---:|---|
-| `morphagene` | 1 x `grain_buf_ar(..., maxGrains=64)` | autonomous `min(factor / gene_dur, 4000)` or external CLK | `gene_dur` in `[50us, splice_len]` | Nominal autonomous demand <= 4; external CLK demand is `clk_hz * gene_dur` | 64 explicit | Planned autonomous path should not exceed 64. If `Too many grains!` appears here, suspect trigger storm/noisy CLK or a non-edge trigger signal; harden trigger shaping or raise explicit maxGrains only after measuring. |
+| `granular_sampler` | 1 x `grain_buf_ar(..., maxGrains=64)` | autonomous `min(factor / gene_dur, 4000)` or external CLK | `gene_dur` in `[50us, splice_len]` | Nominal autonomous demand <= 4; external CLK demand is `clk_hz * gene_dur` | 64 explicit | Planned autonomous path should not exceed 64. If `Too many grains!` appears here, suspect trigger storm/noisy CLK or a non-edge trigger signal; harden trigger shaping or raise explicit maxGrains only after measuring. |
 | `density_grain` | 2 x `t_grains_ar` | `density_min..density_max`, defaults 5..60 | default 0.1, documented 0.01..0.5 | default peak 6 each; documented peak 30 each | 64 fixed | Under limit. Clamp density/grain_size product if allowing user values outside docs. |
 | `granular_freeze` | 2 x `t_grains_ar` | `density`, default 30, documented 1..100 | default 0.15, documented 0.01..0.5 | default 4.5 each; documented peak 50 each | 64 fixed | Under limit but close at max settings. Clamp `density * grain_size <= 48` for margin. |
 | `granular_processor` | 2 x `t_grains_ar` | `density`, default 30, documented 1..100 | default 0.1, documented 0.01..0.5 | default 3 each; documented peak 50 each | 64 fixed | Same as `granular_freeze`. |
@@ -115,24 +115,24 @@ Other granularly named stdlib processors do not hit the SC GrainBuf/TGrains
 budget directly:
 
 - `warp1_processor` uses `warp1_ar`, two calls, each with `overlaps=4`.
-- `clouds_processor` uses six `mi_clouds_ar` calls because it precomputes high
+- `granular_texture_processor` uses six `mi_clouds_ar` calls because it precomputes high
   and lo-fi variants for L/R/mono before selecting. This is likely CPU-heavy,
   but it is not the SC `Too many grains!` warning path.
-- `beads` uses one `mi_clouds_ar` call.
+- `seeded_grain_processor` uses one `mi_clouds_ar` call.
 - `pitch_shift_ar` users rely on PitchShift internals, not GrainBuf/TGrains.
 - `bass_granular`, `lead_granular`, and `texture_granular` are oscillator/noise
   textures, not SC granular buffer UGens.
 
-## Resynthesizer Rack Diagnosis
+## Spectral resynth rack Rack Diagnosis
 
 The observed rack warnings are most plausibly:
 
-- `spectraphon_dual`: three LocalBufs and no declared MaxLocalBufs. It can
+- `spectral_analyzer_osc_dual`: three LocalBufs and no declared MaxLocalBufs. It can
   print `LocalBuf tried to allocate too many local buffers` even though its
   sample memory is tiny.
-- `morphagene`: one 1-frame LocalBuf, immediately passed to `clear_buf_ir`.
+- `granular_sampler`: one 1-frame LocalBuf, immediately passed to `clear_buf_ir`.
   If LocalBuf returns `-1`, `ClearBuf` prints `ClearBuf: no valid buffer`.
-- `morphagene` is the only rack synthdef using `grain_buf_ar`; its nominal
+- `granular_sampler` is the only rack synthdef using `grain_buf_ar`; its nominal
   autonomous overlap is <= 4 against `maxGrains=64`, so `Too many grains!`
   points to trigger-shaping failure or noisy external clock rather than normal
   Morph/Gene-Size settings.
@@ -143,7 +143,7 @@ Recommended order:
    `max_local_bufs_ir(n)` to each offender as a stopgap.
 2. For large LocalBuf users, consider replacing per-instance LocalBuf delay
    memory with script/server buffers when the effect is expected to be stacked.
-3. Harden Morphagene's grain trigger input before raising `maxGrains`: clamp
+3. Harden granular sampler's grain trigger input before raising `maxGrains`: clamp
    external clock rate, convert to one-sample/one-control pulse, and consider
    a minimum inter-trigger interval.
 4. Only raise scsynth `-m` after LocalBuf accounting is fixed and runtime memory

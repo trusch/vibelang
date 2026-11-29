@@ -147,7 +147,7 @@ The 67 manifest files split cleanly into SC-core-aligned packs and community/sc3
 | atk_foa.json | 27 | atk-sc3 first-order ambisonic |
 | sc3_berlach.json | 19 | Berlach (Berlin School) |
 | sc3_stk.json | 17 | STK physical modelling |
-| mi_ugens.json | 12 | mi-UGens (Mutable Instruments ports) |
+| mi_ugens.json | 12 | mi-UGens (third-party macro-oscillator/texture ports) |
 | sc3_scmir.json | 9 | SCMIR feature extractors |
 | sc3_deind.json | 8 | Deind synthesis |
 | sc3_bat.json | 7 | BatUGens |
@@ -195,7 +195,7 @@ These are tracked separately from this audit; see follow-on tickets in the `vibe
 The remaining 60 vibelang entries that aren't in either canonical list split as:
 
 - **Class-library / DSL composites** (16): `BHiPass4`, `BLowPass4`, `Changed`, `envelope`, `ExpExp`, `ExpLin`, `LinLin`, `Mix`, `PMOsc`, `SelectX`, `Silence`, `SoundIn`, `Splay`, `SplayAz`, `TWChoose`, `Tilt`/`Tumble`/`Rotate` (atk-foa transforms surfaced as primitives).
-- **mi-UGens** (12): `MiBraids`, `MiClouds`, `MiElements`, `MiGrids`, `MiMu`, `MiOmi`, `MiPlaits`, `MiRings`, `MiRipples`, `MiTides`, `MiVerb`, `MiWarps` — Mutable Instruments ports, separate plugin pack.
+- **mi-UGens** (12): `MiBraids`, `MiClouds`, `MiElements`, `MiGrids`, `MiMu`, `MiOmi`, `MiPlaits`, `MiRings`, `MiRipples`, `MiTides`, `MiVerb`, `MiWarps` — third-party macro-oscillator/texture ports, separate plugin pack.
 - **JoshUGens-aliased**: `JPverb`, `JPverbRaw`, `Greyhole`, `GreyholeRaw`, `FaustGreyholeRaw` (different binding names than the sc3 source).
 - **PV sub-namespace**: `PV_DiffMags`, `PV_MagExp`, `PV_MagLog`, `PV_MagMulAdd` (vibelang-only convenience PV ops).
 - **Misc**: `AtsFile`, `CQ_Diff`, `FFTCentroid`/`FFTFlux`/`FFTFluxPos`/`FFTPower`/`FFTSubbandFlux`/`FFTDiffMags`, `MembraneCircle`, `MembraneHexagon`, `NLFiltC/L/N`, `OnsetsDS`, `PanX2D`, `PulseDPW`, `RMAFoodChainL`, `RosslerResL`, `Streson`, `VBAPSpeaker`, `VBAPSpeakerArray`.

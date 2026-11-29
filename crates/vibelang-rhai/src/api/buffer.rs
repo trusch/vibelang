@@ -2,7 +2,7 @@
 //!
 //! Top-level audio-rate buffers that survive hot-reload. Use this when a
 //! synthdef needs persistent scratch memory whose contents must outlive
-//! synthdef recompiles — e.g. spectraphon's 65,536-float Array of stored
+//! synthdef recompiles — e.g. spectral_analyzer_osc's 65,536-float Array of stored
 //! magnitudes captured in SAM mode.
 //!
 //! ## Example
@@ -14,7 +14,7 @@
 //! let arr = allocate_buffer("spec_arrays", 65536, 1);
 //!
 //! voice("spec")
-//!     .synth("spectraphon")
+//!     .synth("spectral_analyzer_osc")
 //!     .set_param("array_buf", arr.bufnum);
 //! ```
 //!

@@ -54,20 +54,20 @@ repeated for 0.5.0 (R5-4):
 
 | Rack | Peak dBFS | RMS dBFS | Status |
 |------|----------:|---------:|--------|
-| `4ms_ambient` | -3.79 | -17.81 | in band |
+| `ambient_rack` | -3.79 | -17.81 | in band |
 | `dnb` | -3.97 | -16.39 | in band |
-| `intellijel_perform` | -9.05 | -12.06 | in band |
+| `performance_rack` | -9.05 | -12.06 | in band |
 | `lofi` | -6.27 | -17.10 | in band |
 | `minimal_techno` | -6.49 | -15.89 | in band |
-| `resynthesizer` | -4.07 | -17.45 | in band |
-| `verbos_westcoast` | -6.89 | -11.86 | in band |
+| `spectral_resynth_rack` | -4.07 | -17.45 | in band |
+| `westcoast_rack` | -6.89 | -11.86 | in band |
 
 Known limitations:
 
-- `mutable_rack`: the old zero-param-route-finalizer claim is superseded by
+- `macro_rack`: the old zero-param-route-finalizer claim is superseded by
   production callers in `runtime.rs`; limiter/transient behaviour has not been
   re-measured.
-- `erica_techno`: gain-bypass/final-output routing changes landed (`c4dc659`,
+- `techno_rack`: gain-bypass/final-output routing changes landed (`c4dc659`,
   `ad9d095`, `ef0a27e`); current final limited output routes through
   `output_trim.to_main()`. The old narrow Rust fix request is superseded;
   the result has not been re-measured.
@@ -155,7 +155,7 @@ hashing + shared-port reconcile, de-click package, sample/SFZ buffer swaps). Kno
 
 Second perf/quality pass over the audio path, reload system, and startup.
 Historical July results recorded `cargo test` (1027 core/dsp/sfz tests green)
-and resynthesizer smoke (`examples/resynthesizer/smoke.sh` PASS). Those counts
+and spectral resynth rack smoke (`examples/spectral_resynth_rack/smoke.sh` PASS). Those counts
 date from July and were not repeated for 0.5.0.
 
 - [x] **PS2-1** 50 ms `thread::sleep` per synthdef deploy removed

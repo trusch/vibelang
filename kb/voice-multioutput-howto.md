@@ -37,8 +37,8 @@ input jacks. Declare inputs with `.input(...)`, read them in `body_map` as
 `source.output("port").to_input(target, "name")`. Widths must match;
 repatching a target input replaces its cable, without public input fan-in.
 
-Worked example: `examples/spectraphon_multiout.vibe` (committed at
-`2f03112`) wires the four ports of `spectraphon` (`sine`, `sub`,
+Worked example: `examples/spectral_analyzer_osc_multiout.vibe` (committed at
+`2f03112`) wires the four ports of `spectral_analyzer_osc` (`sine`, `sub`,
 `odd`, `even`) into different destinations — clean fundamental and
 sub-CV to main, odd partials to a dry mix group, even partials through
 a dedicated reverb group.
@@ -84,7 +84,7 @@ Rules:
   LFOs, S&H pulses) — the port's bus rate matches scsynth's `/n_map`
   semantics for parameter mapping (see §3c). Mixed-rate synthdefs are
   allowed — declare ar ports for audio and kr ports for CV in the same
-  builder. Spectraphon-style synths with audio outs *and* a kr CV tap
+  builder. Eurorack-style synths with audio outs *and* a kr CV tap
   work out of the box.
 * **Names are unique within a synthdef** across rates. Empty names and
   duplicates are rejected at synthdef-load time.
@@ -166,7 +166,7 @@ port, one for the FX-bound port → sub-group). See §3b.
 
 ```rhai
 let v = voice("spec")
-    .synth("spectraphon")
+    .synth("spectral_analyzer_osc")
     .group("leads");
 
 v.output("sine").to_main();                 // dry fundamental → main
@@ -216,7 +216,7 @@ auto-mixes up into its parent group, so the FX'd signal sums back into
 the main path without any extra wiring.
 
 ```rhai
-import "stdlib/instruments/spectral/spectraphon.vibe";
+import "stdlib/instruments/spectral/spectral_analyzer_osc.vibe";
 import "stdlib/effects/reverbs/reverb.vibe";
 import "stdlib/effects/delays/delay.vibe";
 // Full canonical names: leads and leads/evens_fx (no implicit main/).
@@ -225,7 +225,7 @@ let evens_fx = group("leads/evens_fx").body(|| {
     fx("wet_verb").synth("reverb").param("mix", 0.5).apply();
     fx("wet_delay").synth("delay").param("time", 0.25).apply();
 });
-let v = voice("spec").synth("spectraphon").group("leads");
+let v = voice("spec").synth("spectral_analyzer_osc").group("leads");
 v.output("even").to(evens_fx);    // wet → leads/evens_fx → leads
 v.output("odd").to(leads);        // dry → leads
 ```
@@ -260,7 +260,7 @@ direction and intent:
   SET.** Read as "this port drives that param." Single source per
   param; later `.to_param` calls into the same `(target, param)`
   replace earlier ones (`/n_map` binds one bus). Use this when the
-  source is the natural subject — e.g. a Maths channel "sets" a bass
+  source is the natural subject — e.g. a dual function generator channel "sets" a bass
   cutoff.
 * **`target.param("param").modulate_by(source, "port")` — target-first
   BEND.** Read as "this param is bent by these sources." Multi-source
@@ -299,7 +299,7 @@ Common rules:
 
 ```rhai
 let env = voice("env")
-    .synth("maths")               // declares kr ports ch1..ch4
+    .synth("dual_function_generator")               // declares kr ports ch1..ch4
     .group("ctrl")                // logical container; nothing audible
     .set_param("rise1", 0.05)
     .set_param("fall1", 0.45)
@@ -313,7 +313,7 @@ let bass = voice("bass")
 env.output("ch1").to_param(bass, "cutoff");   // ch1 kr → bass.cutoff
 ```
 
-See `examples/maths_to_param.vibe` for the full v2 smoke test
+See `examples/function_generator_to_param.vibe` for the full v2 smoke test
 (committed at `c56241c`).
 
 * **Fan-out across multiple targets is allowed.** One source kr port
@@ -774,13 +774,13 @@ then remove the old input.
 
 ---
 
-## 7. Worked example — `examples/spectraphon_multiout.vibe`
+## 7. Worked example — `examples/spectral_analyzer_osc_multiout.vibe`
 
 The committed multi-output proof-of-life is the canonical reference for
 the v1 surface:
 
 ```rhai
-import "stdlib/instruments/spectral/spectraphon.vibe";
+import "stdlib/instruments/spectral/spectral_analyzer_osc.vibe";
 import "stdlib/effects/reverbs/reverb_jpverb.vibe";
 
 set_tempo(72);
@@ -797,7 +797,7 @@ define_group("fx_evens", || {
 });
 
 let v = voice("spec")
-    .synth("spectraphon")
+    .synth("spectral_analyzer_osc")
     .group("leads")
     .set_param("partials", 0.85)
     // ... params ...
@@ -827,21 +827,21 @@ This pattern generalises: any synthdef that exposes multiple ports can
 mix per-port FX, dry/wet splits, and bus-bypassing destinations from a
 single voice instance.
 
-### 7a. v2 worked example — `examples/maths_to_param.vibe`
+### 7a. v2 worked example — `examples/function_generator_to_param.vibe`
 
-The v2 CV-to-param smoke test wires the Maths channel-1 kr envelope
+The v2 CV-to-param smoke test wires the dual function generator channel-1 kr envelope
 into a tb303 voice's filter cutoff via `/n_map` — no audio bus crosses
 voice boundaries:
 
 ```rhai
-import "stdlib/instruments/eurorack/maths.vibe";
+import "stdlib/instruments/eurorack/dual_function_generator.vibe";
 import "stdlib/synths/tb303.vibe";
 
 define_group("ctrl", || { });
 define_group("bass", || { });
 
 let m = voice("env")
-    .synth("maths")
+    .synth("dual_function_generator")
     .group("ctrl")
     .set_param("rise1", 0.05)
     .set_param("fall1", 0.45)
@@ -859,11 +859,11 @@ m.output("ch1").to_param(bass, "cutoff");
 Topology:
 
 ```
-env (maths)  ch1 (kr)  ──/n_map──►  bass.cutoff
+env (dual_function_generator)  ch1 (kr)  ──/n_map──►  bass.cutoff
 bass (tb303_bass)  ─group("bass")─► main
 ```
 
-The `ctrl` group is a logical container — Maths' kr ports drive params
+The `ctrl` group is a logical container — the dual function generator's kr ports drive params
 via `/n_map`, so nothing audible flows through it. See the example file
 for the long-form explanation, including the kr-unit-to-Hz scaling
 caveat (the per-route multiplier the v2 example calls "deferred to v3"
@@ -896,7 +896,7 @@ kick.output("out").to(group("main_mix")).to(group("verb_send"));
 Topology highlights:
 
 ```
-env (maths)  ch1   ──.to_param + scale/offset──► bass.cutoff   (SET — summer slot 1)
+env (dual_function_generator)  ch1   ──.to_param + scale/offset──► bass.cutoff   (SET — summer slot 1)
              ch4   ──.modulate_by + scale──────► bass.freq     (BEND — distinct param)
              eor1  ──.modulate_by + scale──────► bass.resonance(BEND — distinct param)
 
@@ -977,17 +977,17 @@ non-crossed bullets are deferred non-features.
   (Options A–E, phased rollout, hot-reload safety analysis).
 * `kb/voice-multi-output-v2-plan.md` — v2 design doc (kr ports,
   `to_param`, per-port FX, modulator-as-sugar).
-* `examples/spectraphon_multiout.vibe` — v1 multi-output proof-of-life
+* `examples/spectral_analyzer_osc_multiout.vibe` — v1 multi-output proof-of-life
   (audio routing, dry/wet split via groups).
-* `examples/maths_to_param.vibe` — v2 CV-to-param smoke test
-  (Maths kr envelope → tb303 cutoff via `/n_map`).
+* `examples/function_generator_to_param.vibe` — v2 CV-to-param smoke test
+  (dual function generator kr envelope → tb303 cutoff via `/n_map`).
 * `examples/v3_modular_demo.vibe` — v3 integration demo exercising all
   four v3 features (`.scale` / `.offset`, `.to_param_audio`,
   `.output_tr` + `.to_trigger`, multi-target `.to(...)`) in a single
   patch.
-* `crates/vibelang-std/stdlib/instruments/spectral/spectraphon.vibe`
+* `crates/vibelang-std/stdlib/instruments/spectral/spectral_analyzer_osc.vibe`
   — multi-port spectral synthdef (ar).
-* `crates/vibelang-std/stdlib/instruments/eurorack/maths.vibe`
+* `crates/vibelang-std/stdlib/instruments/eurorack/dual_function_generator.vibe`
   — multi-port CV synthdef with kr ports `ch1..ch4`.
 * `crates/vibelang-rhai/src/api/route.rs` — `RouteHandle` /
   `MultiRouteHandle` Rhai surface (`.to`, `.to_main`,
@@ -1012,5 +1012,5 @@ non-crossed bullets are deferred non-features.
   `param_kr_modulate_<n>` (1..=8 source summer with per-slot scale +
   offset), `a2k_adapter_1` (ar→kr coercion), and
   `port_tr_to_param_link_1` (1:1 Tr forwarder).
-* `kb/spectraphon-howto.md` — Spectraphon user manual; the multi-output
+* `kb/spectral-analyzer-osc-howto.md` — spectral analyzer oscillator user manual; the multi-output
   example links back into routing here.

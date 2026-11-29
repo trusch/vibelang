@@ -156,7 +156,7 @@ function emacs(root) {
 
 function inventory(root) {
   const read = p => fs.readFileSync(path.join(root, p), 'utf8');
-  const active = ['README.md', 'GETTING_STARTED.md', 'RELEASE_NOTES.md', 'emacs/README.md', 'kb/voice-multioutput-howto.md', 'kb/looper-howto.md', 'kb/morphagene-howto.md', 'kb/morphagene-reel-howto.md'];
+  const active = ['README.md', 'GETTING_STARTED.md', 'RELEASE_NOTES.md', 'emacs/README.md', 'kb/voice-multioutput-howto.md', 'kb/looper-howto.md', 'kb/granular-sampler-howto.md', 'kb/granular-sampler-reel-howto.md'];
   for (const file of active) for (const match of read(file).matchAll(/\[[^\]]*\]\(([^\s)]+)\)/g)) {
     const href = match[1];
     if (/^(?:[a-z]+:|#)/i.test(href)) continue;

@@ -1130,10 +1130,10 @@ async fn tutorial22_file_handles_materialize_and_raw_sample_getters_still_reject
 }
 
 #[tokio::test]
-async fn corrected_morphagene_whole_example_uses_one_shared_scratch_buffer_and_modulation() {
+async fn corrected_granular_sampler_whole_example_uses_one_shared_scratch_buffer_and_modulation() {
     let _serial = SERIAL.lock().await;
     let mut f = Fixture::new().await;
-    let script = source("examples/morphagene_loop.vibe");
+    let script = source("examples/granular_sampler_loop.vibe");
     let state = f.evaluate(&script);
     assert!(state.samples.is_empty());
     assert_eq!(state.buffers.len(), 1);
@@ -1145,7 +1145,7 @@ async fn corrected_morphagene_whole_example_uses_one_shared_scratch_buffer_and_m
     );
     let morph = voice(&state, "morph");
     let cv = voice(&state, "vs_lfo");
-    let fill = voice(&state, "morphagene_reel_fill_morph_reel");
+    let fill = voice(&state, "granular_sampler_reel_fill_morph_reel");
     assert_eq!(state.voices[&morph].params["bufnum"], buffer.raw() as f32);
     assert_eq!(state.voices[&fill].params["bufnum"], buffer.raw() as f32);
     assert_eq!(
@@ -1162,12 +1162,12 @@ async fn corrected_morphagene_whole_example_uses_one_shared_scratch_buffer_and_m
         .calls()
         .iter()
         .any(|c| matches!(c, Call::Alloc(id, 48000, 1) if *id == buffer)));
-    assert_eq!(f.synths("morphagene_reel_fill").len(), 1);
+    assert_eq!(f.synths("granular_sampler_reel_fill").len(), 1);
     assert_eq!(f.synths("lfo_sine").len(), 1);
     assert_eq!(f.synths("hall_reverb").len(), 1);
     f.play(0.0).await;
     assert!(f
-        .synths("morphagene")
+        .synths("granular_sampler")
         .iter()
         .any(|(_, p, _)| p["bufnum"] == buffer.raw() as f32));
     f.backend.clear();
@@ -1180,13 +1180,13 @@ async fn corrected_morphagene_whole_example_uses_one_shared_scratch_buffer_and_m
         .calls()
         .iter()
         .any(|c| matches!(c, Call::Alloc(..))
-            || matches!(c, Call::Synth(name, ..) if name == "morphagene_reel_fill")));
+            || matches!(c, Call::Synth(name, ..) if name == "granular_sampler_reel_fill")));
 }
 
 #[tokio::test]
-async fn morphagene_loop_effect_requires_explicit_apply_and_uses_its_group_bus() {
+async fn granular_sampler_loop_effect_requires_explicit_apply_and_uses_its_group_bus() {
     let _serial = SERIAL.lock().await;
-    let script = source("examples/morphagene_loop.vibe");
+    let script = source("examples/granular_sampler_loop.vibe");
     let terminal = ".param(\"mix\", 0.35)\n        .apply();";
     assert_eq!(script.matches(terminal).count(), 1);
     // Reconstruct the R10 chain from the exact shipped file as a negative.

@@ -12649,7 +12649,7 @@ mod native_tests {
         let backend = RecordingBackend::new();
         let mut runtime = Runtime::new(backend);
 
-        let synthdef_name = "spectraphon_lite";
+        let synthdef_name = "spectral_analyzer_osc_lite";
         register_voice_synthdef(
             &runtime,
             synthdef_name,

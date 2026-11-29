@@ -555,7 +555,7 @@ Rate and edge cases:
 
 Source: `/usr/share/SuperCollider/Extensions/SC3plugins/DEINDUGens/JPverb.sc`
 
-The stdlib matrix surfaced `j_pverb_ar` in `erica_black_hole_dsp`.
+The stdlib matrix surfaced `j_pverb_ar` in `multi_effect_dsp`.
 `JPverb` is a convenience wrapper; the installed server UGen name is
 `JPverbRaw`.
 

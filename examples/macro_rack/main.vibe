@@ -1,0 +1,297 @@
+// WIP: Known issue (see REVIEW_TODO.md) — Mi UGen transient peaks still
+// need a rack-local output limiter or soft clipper; output may clip.
+//
+// Macro rack performance patch.
+//
+// Signal chain:
+//   random sampler clocks macro oscillator engine 2 and sends x1 pitch CV into modal resonator model 0.
+//   macro oscillator OUT excites modal resonator, whose odd/even banks feed seeded grain processor as a stereo pair.
+//   segment generator, slope generator, and keyframe mixer animate harmonics, grain position/density,
+//   modal resonator brightness, and seeded grain processor density/size while slope generator supplies the final
+//   finite audio-rate return.
+
+import "stdlib/instruments/eurorack/macro_oscillator.vibe";
+import "stdlib/instruments/eurorack/modal_resonator.vibe";
+import "stdlib/instruments/eurorack/seeded_grain_processor.vibe";
+import "stdlib/instruments/eurorack/random_sampler.vibe";
+import "stdlib/instruments/eurorack/segment_generator.vibe";
+import "stdlib/instruments/eurorack/slope_generator.vibe";
+import "stdlib/instruments/eurorack/keyframe_mixer.vibe";
+
+set_tempo(72);
+
+define_synthdef("mutable_dc", |builder| {
+    builder
+        .output("out")
+        .param("level", 1.0)
+        .body(|level| {
+            [dc_ar(level)]
+        })
+});
+
+define_synthdef("mutable_stereo_tap", |builder| {
+    builder
+        .input("in", 2)
+        .output("left")
+        .output("right")
+        .param("left_gain", 1.0)
+        .param("right_gain", 1.0)
+        .body_map(|p| {
+            [
+                p.inputs["in"][0] * p.left_gain,
+                p.inputs["in"][1] * p.right_gain,
+            ]
+        })
+});
+
+group("ctrl").body(|| { });
+group("macro_oscillator_bus").body(|| { });
+group("modal_resonator_bus").body(|| { });
+group("seeded_grain_processor_bus").body(|| { });
+group("mutable_tail").body(|| { });
+
+group("ctrl").gain(0.0);
+group("macro_oscillator_bus").gain(0.0);
+group("modal_resonator_bus").gain(0.0);
+group("seeded_grain_processor_bus").gain(0.0);
+group("mutable_tail").gain(db(-8));
+
+let random_sampler = voice("random_sampler_source")
+    .synth("random_sampler")
+    .group("ctrl")
+    .set_param("clock", 0.42)
+    .set_param("t_model", 1.0)
+    .set_param("t_rate", 0.78)
+    .set_param("bias_t", 0.62)
+    .set_param("spread_t", 0.52)
+    .set_param("t_bias", 0.64)
+    .set_param("t_jitter", 0.28)
+    .set_param("deja_vu_t", 0.72)
+    .set_param("length_t", 11.0)
+    .set_param("bias_x", 0.46)
+    .set_param("spread_x", 0.42)
+    .set_param("x_bias", 0.53)
+    .set_param("x_spread", 0.46)
+    .set_param("x_scale", 3.0)
+    .set_param("x_steps", 0.4)
+    .set_param("deja_vu_x", 0.58)
+    .set_param("length_x", 8.0)
+    .set_param("quant_steps", 12.0)
+    .gain(db(-18));
+
+let segment_generator = voice("segment_generator_harmonics")
+    .synth("segment_generator")
+    .group("ctrl")
+    .set_param("scale", 1.0)
+    .set_param("seg_1_type", 0.0)
+    .set_param("seg_1_loop", 1.0)
+    .set_param("seg_1_primary", 0.74)
+    .set_param("seg_1_secondary", 0.18)
+    .set_param("seg_2_type", 1.0)
+    .set_param("seg_2_primary", 0.28)
+    .set_param("seg_2_secondary", 0.55)
+    .set_param("seg_2_group_with_prev", 1.0)
+    .set_param("seg_3_type", 0.0)
+    .set_param("seg_3_loop", 1.0)
+    .set_param("seg_3_primary", 0.38)
+    .set_param("seg_3_secondary", 0.82)
+    .set_param("seg_3_group_with_prev", 1.0)
+    .set_param("seg_4_type", 3.0)
+    .set_param("seg_4_loop", 1.0)
+    .set_param("seg_4_primary", 0.21)
+    .set_param("seg_4_secondary", 0.64)
+    .set_param("seg_4_group_with_prev", 0.0)
+    .set_param("seg_5_type", 2.0)
+    .set_param("seg_5_primary", 0.78)
+    .set_param("seg_5_secondary", 0.32)
+    .set_param("seg_5_gate", 1.0)
+    .set_param("seg_5_group_with_prev", 1.0)
+    .set_param("seg_6_type", 0.0)
+    .set_param("seg_6_loop", 1.0)
+    .set_param("seg_6_primary", 0.58)
+    .set_param("seg_6_secondary", 0.45)
+    .set_param("seg_6_group_with_prev", 0.0);
+
+let slope_generator = voice("slope_generator_grain_slopes")
+    .synth("slope_generator")
+    .group("ctrl")
+    .set_param("freq", 110.0)
+    .set_param("shape", 0.58)
+    .set_param("slope", 0.72)
+    .set_param("smoothness", 0.36)
+    .set_param("shift", 0.63)
+    .set_param("ramp_mode", 2.0)
+    .set_param("output_mode", 2.0)
+    .set_param("range", 0.0)
+    .gain(db(-3));
+
+let frame_dc_1 = voice("keyframe_mixer_level_1")
+    .synth("mutable_dc")
+    .group("ctrl")
+    .set_param("level", 1.0);
+let frame_dc_2 = voice("keyframe_mixer_level_2")
+    .synth("mutable_dc")
+    .group("ctrl")
+    .set_param("level", 1.0);
+let frame_dc_3 = voice("keyframe_mixer_level_3")
+    .synth("mutable_dc")
+    .group("ctrl")
+    .set_param("level", 1.0);
+let frame_dc_4 = voice("keyframe_mixer_level_4")
+    .synth("mutable_dc")
+    .group("ctrl")
+    .set_param("level", 1.0);
+
+let keyframe_mixer = voice("keyframe_mixer_morpher")
+    .synth("keyframe_mixer")
+    .group("ctrl")
+    .set_param("frame", 0.15)
+    .set_param("frame_cv_amt", 0.85)
+    .set_param("level_1", 1.0)
+    .set_param("easing_1", 1.0)
+    .set_param("kf_1_1", 0.0)
+    .set_param("kf_1_2", 0.0)
+    .set_param("kf_1_3", 0.2)
+    .set_param("kf_1_4", 0.2)
+    .set_param("kf_1_5", 0.4)
+    .set_param("kf_1_6", 0.4)
+    .set_param("kf_1_7", 0.6)
+    .set_param("kf_1_8", 0.0)
+    .set_param("level_2", 1.0)
+    .set_param("easing_2", 4.0)
+    .set_param("kf_2_1", 0.30)
+    .set_param("kf_2_2", 0.46)
+    .set_param("kf_2_3", 0.62)
+    .set_param("kf_2_4", 0.78)
+    .set_param("kf_2_5", 0.54)
+    .set_param("kf_2_6", 0.36)
+    .set_param("kf_2_7", 0.72)
+    .set_param("kf_2_8", 0.42)
+    .set_param("level_3", 1.0)
+    .set_param("easing_3", 1.0)
+    .set_param("kf_3_1", 0.18)
+    .set_param("kf_3_2", 0.34)
+    .set_param("kf_3_3", 0.62)
+    .set_param("kf_3_4", 0.88)
+    .set_param("kf_3_5", 0.48)
+    .set_param("kf_3_6", 0.70)
+    .set_param("kf_3_7", 0.38)
+    .set_param("kf_3_8", 0.56)
+    .set_param("level_4", 1.0)
+    .set_param("easing_4", 4.0)
+    .set_param("kf_4_1", 0.34)
+    .set_param("kf_4_2", 0.48)
+    .set_param("kf_4_3", 0.68)
+    .set_param("kf_4_4", 0.92)
+    .set_param("kf_4_5", 0.76)
+    .set_param("kf_4_6", 0.56)
+    .set_param("kf_4_7", 0.82)
+    .set_param("kf_4_8", 0.62);
+
+keyframe_mixer.input("in1").from(frame_dc_1);
+keyframe_mixer.input("in2").from(frame_dc_2);
+keyframe_mixer.input("in3").from(frame_dc_3);
+keyframe_mixer.input("in4").from(frame_dc_4);
+frame_dc_1.output("out").mute();
+frame_dc_2.output("out").mute();
+frame_dc_3.output("out").mute();
+frame_dc_4.output("out").mute();
+keyframe_mixer.outputs(["out1", "out2", "out3", "out4", "mix"]).mute();
+
+let macro_oscillator_voice = voice("macro_oscillator_string_voice")
+    .synth("macro_oscillator")
+    .group("macro_oscillator_bus")
+    .set_param("pitch", 48.0)
+    .set_param("engine", 2.0)
+    .set_param("harmonics", 0.42)
+    .set_param("timbre", 0.58)
+    .set_param("morph", 0.36)
+    .set_param("level", 0.82)
+    .set_param("decay", 0.72)
+    .set_param("lpg_colour", 0.38)
+    .gain(db(-9));
+
+let modal_resonator = voice("modal_resonator_modal_body")
+    .synth("modal_resonator")
+    .group("modal_resonator_bus")
+    .set_param("pit", 48.0)
+    .set_param("model", 0.0)
+    .set_param("structure", 0.58)
+    .set_param("brightness", 0.46)
+    .set_param("damping", 0.64)
+    .set_param("position", 0.35)
+    .set_param("polyphony", 3.0)
+    .set_param("internal_exciter", 0.0)
+    .set_param("gain", 0.72);
+modal_resonator.input("in").from(macro_oscillator_voice);
+
+let seeded_grain_processor = voice("seeded_grain_processor_texture")
+    .synth("seeded_grain_processor")
+    .group("seeded_grain_processor_bus")
+    .set_param("time", 0.44)
+    .set_param("pitch", -5.0)
+    .set_param("size", 0.56)
+    .set_param("shape", 0.62)
+    .set_param("density", 0.48)
+    .set_param("seed_mode", 1.0)
+    .set_param("quality", 1.0)
+    .set_param("freeze", 0.0)
+    .set_param("feedback", 0.26)
+    .set_param("dry_wet", 0.78)
+    .set_param("space", 0.44)
+    .set_param("spread_time", 0.18)
+    .set_param("spread_pitch", 0.28)
+    .set_param("spread_size", 0.20)
+    .gain(db(-4));
+seeded_grain_processor.input("in").from(group("modal_resonator_bus"));
+
+let seeded_grain_processor_tap = voice("seeded_grain_processor_to_granular_texture_processor")
+    .synth("mutable_stereo_tap")
+    .group("mutable_tail")
+    .set_param("left_gain", 0.88)
+    .set_param("right_gain", 0.88);
+seeded_grain_processor_tap.input("in").from(group("seeded_grain_processor_bus"));
+seeded_grain_processor_tap.outputs(["left", "right"]).mute();
+
+random_sampler.output("t1").to_param_audio(macro_oscillator_voice, "trigger").scale(2.0).offset(0.0);
+random_sampler.output("t1").to_param_audio(modal_resonator, "trigger").scale(2.0).offset(0.0);
+random_sampler.output("t2").to_param_audio(segment_generator, "clock").scale(2.0).offset(0.0);
+random_sampler.output("t3").to_param_audio(seeded_grain_processor, "seed").scale(2.0).offset(0.0);
+random_sampler.output("x1").to_param_audio(modal_resonator, "pit").scale(18.0).offset(48.0);
+random_sampler.output("x2").to_param_audio(macro_oscillator_voice, "morph").scale(0.18).offset(0.34);
+random_sampler.output("x3").to_param_audio(slope_generator, "trigger").scale(2.0).offset(0.0);
+
+segment_generator.output("group1").to_param(macro_oscillator_voice, "harmonics").scale(0.34).offset(0.24);
+segment_generator.output("seg4").to_param(macro_oscillator_voice, "timbre").scale(0.30).offset(0.42);
+segment_generator.output("eor").to_param(modal_resonator, "position").scale(0.50).offset(0.22);
+
+slope_generator.output("slope").to_param_audio(seeded_grain_processor, "size").scale(0.30).offset(0.42);
+slope_generator.output("shape").to_param_audio(seeded_grain_processor, "time").scale(0.36).offset(0.32);
+slope_generator.output("high").to_param_audio(keyframe_mixer, "frame_cv").scale(0.50).offset(0.50);
+slope_generator.outputs(["low", "slope", "shape", "high"]).to(group("mutable_tail"));
+
+keyframe_mixer.output("out1").to_param(macro_oscillator_voice, "engine").scale(5.0).offset(2.0);
+keyframe_mixer.output("out2").to_param(modal_resonator, "brightness").scale(0.56).offset(0.18);
+keyframe_mixer.output("out3").to_param(seeded_grain_processor, "density").scale(0.38).offset(0.24);
+keyframe_mixer.output("out4").mute();
+keyframe_mixer.output("mix").mute();
+
+macro_oscillator_voice.output("out").mute();
+macro_oscillator_voice.output("aux").mute();
+modal_resonator.output("odd").to(group("modal_resonator_bus"));
+modal_resonator.output("even").to(group("modal_resonator_bus"));
+modal_resonator.output("sum").mute();
+seeded_grain_processor.outputs(["left", "right"]).to(group("seeded_grain_processor_bus"));
+
+random_sampler.run();
+segment_generator.run();
+slope_generator.run();
+frame_dc_1.run();
+frame_dc_2.run();
+frame_dc_3.run();
+frame_dc_4.run();
+keyframe_mixer.run();
+macro_oscillator_voice.run();
+modal_resonator.run();
+seeded_grain_processor.run();
+seeded_grain_processor_tap.run();

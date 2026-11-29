@@ -1,0 +1,234 @@
+// Ambient rack performance patch.
+//
+// Signal chain:
+//   quad clock divider at 60 BPM clocks two clock-synced envelope envelopes and the dual clocked delay ping estimator.
+//   Stereo pink-noise grains feed multiband resonator for scale-locked spectral resonance.
+//   multiband resonator odd/even resonator banks drive the two dual clocked delay looping-delay channels.
+//   dual clocked delay time-locked echoes run through phaser_8stage as the phaser stage.
+//   JPverb adds the final long ambient tail, while PEGs rotate/morph/feedback.
+
+import "stdlib/instruments/eurorack/quad_clock_divider.vibe";
+import "stdlib/instruments/eurorack/clock_synced_envelope.vibe";
+import "stdlib/processors/filters/multiband_resonator.vibe";
+import "stdlib/processors/delays/dual_clocked_delay.vibe";
+import "stdlib/effects/dynamics/limiter.vibe";
+import "stdlib/effects/modulation/phaser_8stage.vibe";
+import "stdlib/effects/reverbs/reverb_jpverb.vibe";
+
+set_tempo(60);
+
+define_synthdef("fourms_pink_grains", |builder| {
+    builder
+        .param("amp", 0.22)
+        .param("dust_rate", 2.2)
+        .param("tone", 1400.0)
+        .param("spread", 0.35)
+        .body_map(|p| {
+            let bed_l = pink_noise_ar();
+            let bed_r = delay_c_ar(pink_noise_ar(), 0.08, 0.031);
+            let grain_env = decay2_ar(dust_ar(p.dust_rate), 0.05, 1.8);
+            let grains = bpf_ar(pink_noise_ar() * grain_env, clip_kr(p.tone, 120.0, 9000.0), 0.18);
+            let width = clip_kr(p.spread, 0.0, 1.0);
+            let left = softclip((bed_l * 0.45 + grains * (1.0 - width * 0.35)) * p.amp);
+            let right = softclip((bed_r * 0.45 + delay_c_ar(grains, 0.12, 0.047) * (0.65 + width * 0.35)) * p.amp);
+            [left, right]
+        })
+});
+
+define_synthdef("fourms_bus_tap_mono", |builder| {
+    builder
+        .input("in", 2)
+        .output("out")
+        .param("balance", 0.0)
+        .param("level", 1.0)
+        .body_map(|p| {
+            let bal = clip(p.balance, -1.0, 1.0);
+            let left_gain = (1.0 - bal) * 0.5;
+            let right_gain = (1.0 + bal) * 0.5;
+            let mono = p.inputs["in"][0] * left_gain + p.inputs["in"][1] * right_gain;
+            [softclip(mono * p.level)]
+        })
+});
+
+define_synthdef("fourms_clock_rate_meter", |builder| {
+    builder
+        .output_kr("hz")
+        .param("ping", 0.0)
+        .param("fallback_hz", 1.0)
+        .body_map(|p| {
+            let measured = latch_kr(timer_kr(p.ping), p.ping);
+            let valid = in_range_kr(measured, 0.02, 120.0);
+            let period = measured * valid + (1.0 / p.fallback_hz) * (1.0 - valid);
+            [clip_kr(1.0 / period.max(0.02), 0.05, 64.0)]
+        })
+});
+
+group("ctrl").body(|| { });
+group("source_monitor").body(|| { });
+group("resonator_odd").body(|| { });
+group("resonator_even").body(|| { });
+group("resonator_taps").body(|| { });
+group("phaseur_tail").body(|| {
+    fx("phaseur_stand_in")
+        .synth("phaser_8stage")
+        .param("rate", 0.045)
+        .param("depth", 0.0011)
+        .param("feedback", 0.62)
+        .param("mix", 0.46)
+        .param("level", 1.04)
+        .apply();
+
+    fx("final_jpverb_tail")
+        .synth("reverb_jpverb")
+        .param("time", 12.0)
+        .param("damp", 0.38)
+        .param("size", 2.2)
+        .param("mix", 0.42)
+        .param("level", 1.02)
+        .apply();
+
+    fx("final_peak_guard")
+        .synth("limiter")
+        .param("ceiling", 0.048)
+        .param("lookahead", 0.01)
+        .param("mix", 1.0)
+        .param("level", 1.0)
+        .apply();
+});
+
+group("ctrl").gain(0.0);
+group("source_monitor").gain(0.0);
+group("resonator_odd").gain(0.0);
+group("resonator_even").gain(0.0);
+group("resonator_taps").gain(0.0);
+group("phaseur_tail").gain(db(23.1));
+
+let quad_clock_divider = voice("quad_clock_divider_master")
+    .synth("quad_clock_divider")
+    .group("ctrl")
+    .modulator_only()
+    .set_param("bpm", 60.0)
+    .set_param("div_mult_1", -2.0)
+    .set_param("div_mult_2", -4.0)
+    .set_param("div_mult_3", -8.0)
+    .set_param("div_mult_4", -16.0)
+    .set_param("pulse_width", 0.14);
+
+let clock_synced_envelope_a = voice("clock_synced_envelope_a")
+    .synth("clock_synced_envelope")
+    .group("ctrl")
+    .modulator_only()
+    .set_param("div_mult_a", 2.0)
+    .set_param("skew_a", 0.32)
+    .set_param("curve_a", 0.55)
+    .set_param("scale_a", 1.0);
+
+let clock_synced_envelope_b = voice("clock_synced_envelope_b")
+    .synth("clock_synced_envelope")
+    .group("ctrl")
+    .modulator_only()
+    .set_param("div_mult_a", 3.0)
+    .set_param("skew_a", 0.68)
+    .set_param("curve_a", -0.35)
+    .set_param("scale_a", 0.86);
+
+let dual_clocked_delay_ping = voice("dual_clocked_delay_ping_from_quad_clock_divider")
+    .synth("fourms_clock_rate_meter")
+    .group("ctrl")
+    .modulator_only()
+    .set_param("fallback_hz", 1.0);
+
+quad_clock_divider.output("ch1").to_param(clock_synced_envelope_a, "ping_a");
+quad_clock_divider.output("ch2").to_param(clock_synced_envelope_b, "ping_a");
+quad_clock_divider.output("tap").to_param(dual_clocked_delay_ping, "ping");
+quad_clock_divider.outputs(["ch3", "ch4"]).mute();
+
+let source = voice("pink_granular_source")
+    .synth("fourms_pink_grains")
+    .group("phaseur_tail")
+    .set_param("amp", 0.40)
+    .set_param("dust_rate", 1.7)
+    .set_param("tone", 1150.0)
+    .set_param("spread", 0.78);
+source.output("out").to(group("phaseur_tail"));
+
+let resonator = voice("multiband_resonator_spectral_bank")
+    .synth("multiband_resonator")
+    .group("source_monitor")
+    .set_param("freq_root", 82.41)
+    .set_param("scale", 3.0)
+    .set_param("rotate", 1.0)
+    .set_param("spread", 2.0)
+    .set_param("morph", 0.42)
+    .set_param("q", 0.88)
+    .set_param("two_pass", 1.0)
+    .set_param("slew", 0.45)
+    .set_param("amp", 1.28)
+    .set_param("level1", 0.90)
+    .set_param("level2", 0.70)
+    .set_param("level3", 1.0)
+    .set_param("level4", 0.62)
+    .set_param("level5", 0.86)
+    .set_param("level6", 0.64)
+    .set_param("level7", 0.94)
+    .set_param("level8", 0.68);
+resonator.input("in").from(source);
+resonator.output("odd").to(group("resonator_odd"));
+resonator.output("even").to(group("resonator_even"));
+resonator.outputs(["mix", "band1", "band2", "band3", "band4", "band5", "band6", "band7", "band8"]).mute();
+resonator.outputs(["env1", "env2", "env3", "env4", "env5", "env6", "env7", "env8"]).mute();
+
+let odd_tap = voice("resonator_odd_to_dual_clocked_delay_a")
+    .synth("fourms_bus_tap_mono")
+    .group("resonator_taps")
+    .set_param("balance", -0.35)
+    .set_param("level", 1.18);
+odd_tap.input("in").from(group("resonator_odd"));
+odd_tap.output("out").mute();
+
+let even_tap = voice("resonator_even_to_dual_clocked_delay_b")
+    .synth("fourms_bus_tap_mono")
+    .group("resonator_taps")
+    .set_param("balance", 0.35)
+    .set_param("level", 1.18);
+even_tap.input("in").from(group("resonator_even"));
+even_tap.output("out").mute();
+
+let dual_clocked_delay = voice("dual_clocked_delay_time_locked_echoes")
+    .synth("dual_clocked_delay")
+    .group("phaseur_tail")
+    .set_param("ping_hz", 1.0)
+    .set_param("ping_lock", 1.0)
+    .set_param("cft_ms", 140.0)
+    .set_param("time_a", 4.0)
+    .set_param("time_b", 5.0)
+    .set_param("feedback_a", 0.62)
+    .set_param("feedback_b", 0.68)
+    .set_param("delay_feed_a", 0.34)
+    .set_param("delay_feed_b", 0.28)
+    .set_param("mix_a", 0.58)
+    .set_param("mix_b", 0.62);
+dual_clocked_delay.input("in_a").from(odd_tap);
+dual_clocked_delay.input("in_b").from(even_tap);
+dual_clocked_delay.input("return_a").disconnect();
+dual_clocked_delay.input("return_b").disconnect();
+dual_clocked_delay.outputs(["out_a", "out_b"]).to_current_group();
+dual_clocked_delay.outputs(["send_a", "send_b", "clock", "loop_a", "loop_b"]).mute();
+
+dual_clocked_delay.param("ping_hz").modulate_by(dual_clocked_delay_ping, "hz");
+clock_synced_envelope_a.output("env_a").to_param(resonator, "rotate").scale(7.0).offset(0.0);
+clock_synced_envelope_b.output("env_a").to_param(resonator, "morph").scale(0.62).offset(0.20);
+clock_synced_envelope_a.output("env_a").to_param(dual_clocked_delay, "feedback_a").scale(0.34).offset(0.46);
+clock_synced_envelope_b.output("env_a").to_param(dual_clocked_delay, "feedback_b").scale(0.28).offset(0.52);
+clock_synced_envelope_a.outputs(["env_b", "env5_a", "env5_b", "or", "eor_a", "eof_a", "half_r_a", "eor_b", "eof_b", "half_r_b"]).mute();
+clock_synced_envelope_b.outputs(["env_b", "env5_a", "env5_b", "or", "eor_a", "eof_a", "half_r_a", "eor_b", "eof_b", "half_r_b"]).mute();
+
+quad_clock_divider.run();
+clock_synced_envelope_a.run();
+clock_synced_envelope_b.run();
+dual_clocked_delay_ping.run();
+source.run();
+resonator.run();
+odd_tap.run();
+even_tap.run();
+dual_clocked_delay.run();

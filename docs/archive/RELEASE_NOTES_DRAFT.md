@@ -17,17 +17,17 @@ material, not the final tagged release notes.
   custom synthdefs can declare mono/stereo audio inputs and scripts can patch
   them from voices, groups, current group audio, or silence.
 - The standard library has expanded toward modular/rack workflows, including
-  Make Noise ReSynthesizer-inspired modules and patch examples, Erica,
-  Mutable, Verbos, and Intellijel-inspired performance patches, and additional
+  Eurorack-style modules and patch examples, several rack-style
+  performance patches, and additional
   named-input stereo processors.
-- The ReSynthesizer demo now articulates with real stereo motion end-to-end
-  (Rene-driven pitch, envelope-gated Spectraphon, mimeophon feedback halo, X-PAN
+- The spectral resynth rack demo now articulates with real stereo motion end-to-end
+  (cartesian sequencer-driven pitch, envelope-gated spectral analyzer oscillator, color_delay feedback halo, crossfade pan mixer
   stereo spread), not the previous drone.
 - Synthdef reliability improved for live scsynth use through preflight
   rejection handling, pseudo-UGen/operator lowering, cleaned UGen manifests,
   automatic `MaxLocalBufs` insertion for `LocalBuf` graphs, and a corrected
   BufWr UGen codegen that finally updates server buffers from running synths.
-- ReSynthesizer now has a bounded scsynth smoke harness that checks the patch
+- Spectral resynth rack now has a bounded scsynth smoke harness that checks the patch
   reaches transport startup without known server/runtime regression output.
 
 ## Breaking Changes
@@ -71,17 +71,17 @@ material, not the final tagged release notes.
   and silent sources. A stereo input named `in` can default to the parent group
   pre-fader bus for inline processor workflows.
 - **Expanded modular stdlib catalogue**: recent additions include
-  ReSynthesizer core modules (`spectraphon`, `morphagene`, MATHS, TEMPI,
-  Rene, Wogglebug, PrssPnt, CV Bus, X-PAN, QPAS, DXG, Mimeophon), Erica Techno
-  System modules, Mutable/Verbos/Intellijel rack modules, and related
+  spectral resynth rack core modules (`spectral_analyzer_osc`, `granular_sampler`, dual function generator, phase-locked clock,
+  cartesian sequencer, chaos random generator, pressure pads, CV router, crossfade pan mixer, stereo peak filter, dual low-pass gate, color delay), Techno
+  System modules, further Eurorack-style rack modules, and related
   performance examples under `examples/`.
 - **Pseudo-UGen compatibility**: priority/operator pseudo UGens now lower into
   supported graph forms, reducing common "UGen not installed" failures when
   importing sclang-derived synthdefs.
 - **Synthdef preflight**: scsynth synthdef load failures are surfaced before
   the runtime commits unusable synthdef state.
-- **Release smoke coverage for ReSynthesizer**:
-  `examples/resynthesizer/smoke.sh` runs a bounded release-binary check with a
+- **Release smoke coverage for spectral resynth rack**:
+  `examples/spectral_resynth_rack/smoke.sh` runs a bounded release-binary check with a
   temporary `XDG_DATA_HOME`, avoiding stale embedded stdlib caches.
 
 ## Fixes / Stability Work
@@ -101,19 +101,19 @@ material, not the final tagged release notes.
   zombie state.
 - **BufWr UGen codegen**: BufWr's input ordering and num_outputs encoding
   were wrong; running synths could not write to server buffers. With the
-  codegen fix, Spectraphon's inline SAM analyzer populates `mag_buf` for real
+  codegen fix, spectral analyzer oscillator's inline SAM analyzer populates `mag_buf` for real
   and buffer-bake flows actually capture audio.
-- **Spectraphon SAM gain normalization**: Spectraphon's partial-bank sum is
+- **spectral analyzer oscillator SAM gain normalization**: Spectral analyzer oscillator's partial-bank sum is
   now unit-spectrum normalized at read time so analyzer-driven partial banks do
   not saturate the output bus.
-- **TEMPI gate generator**: replaces a narrow phase-window comparator
+- **phase-locked clock gate generator**: replaces a narrow phase-window comparator
   (unreliable at kr sample rate) with wrap-edge detection, so clock pulses
   fire reliably regardless of `width` parameter or kr alignment.
 - **Owned output buses**: synthdefs with declared `.output(...)` ports route
   through private source buses instead of leaking to bus 0; the previous
   manual `__vibelang_owned_output_buses` opt-in workaround is gone.
 - **Legacy implicit-`out` synths**: route through the owned source bus so
-  recirculating stateful UGens (BufWr feedback, comb delays, mimeophon halo)
+  recirculating stateful UGens (BufWr feedback, comb delays, color_delay halo)
   no longer collapse to a single tap when wired through named-input
   processors.
 - **Voice input ordering**: voices with named-input routes are added after
@@ -123,19 +123,19 @@ material, not the final tagged release notes.
   quantization at record/play boundaries, identity-aware note-off
   (generation-counter avoids stale same-pitch off events), and beat capture
   from MIDI arrival timestamps instead of poll time.
-- **ReSynthesizer demo**: stereo articulated patch (peak ~−3 dBFS, RMS ~−18
+- **spectral resynth rack demo**: stereo articulated patch (peak ~−3 dBFS, RMS ~−18
   to −15 dBFS, ~12 dB half-second dynamics, real spectral motion 400–1800 Hz)
-  replaces the prior drone. Mimeophon feedback halo tail audible at the wet
+  replaces the prior drone. Color delay feedback halo tail audible at the wet
   output; per-side delay/pan and split odd/even taps produce L/R correlation
   ~0.0 instead of bit-identical mono.
 - Original draft fixes still apply:
-  - ReSynthesizer scsynth startup cleaned up to avoid known failure strings
+  - spectral resynth rack scsynth startup cleaned up to avoid known failure strings
     (missing UGens/synthdefs, `LocalBuf` allocation failures, excessive grain
     counts).
   - Non-binary UGen manifests cleaned up; required SuperCollider plugin
     documentation added in `kb/required-sc-plugins.md`.
   - `LocalBuf` graphs auto-insert `MaxLocalBufs` when needed.
-  - Morphagene clocked grains debounced to avoid runaway retriggering.
+  - granular sampler clocked grains debounced to avoid runaway retriggering.
   - Named input route reconciliation drops dependent routes and frees
     runtime resources when inputs are renamed, removed, or have width
     changes.
@@ -229,7 +229,7 @@ built binary path before treating a missing binary as a product regression.
 A quick repro that a CV source modulates a target param at runtime:
 
 ```bash
-RUST_LOG=info ./target/release/vibe run --no-watch --no-api --no-jack-connect examples/maths_to_param.vibe
+RUST_LOG=info ./target/release/vibe run --no-watch --no-api --no-jack-connect examples/function_generator_to_param.vibe
 ```
 
 Expected outcome: OSC traffic includes `/s_new param_kr_modulate_1 ...
@@ -240,44 +240,44 @@ across the scale/offset range.
 ### Live Audio / scsynth Checks
 
 ```bash
-bash -c "cargo build --release -p vibelang-cli && bash examples/resynthesizer/smoke.sh"
+bash -c "cargo build --release -p vibelang-cli && bash examples/spectral_resynth_rack/smoke.sh"
 ```
 
-Expected outcome: `PASS: resynthesizer smoke reached transport startup with no
+Expected outcome: `PASS: spectral resynth rack smoke reached transport startup with no
 known regression output`. The smoke log should contain `Transport started` and
 must not contain missing UGen/synthdef, `Message too long`, `LocalBuf`, buffer
 allocation, or `Too many grains` errors.
 
 ```bash
-RUST_LOG=info ./target/release/vibe run --no-watch --no-api --no-jack-connect examples/resynthesizer/main.vibe
+RUST_LOG=info ./target/release/vibe run --no-watch --no-api --no-jack-connect examples/spectral_resynth_rack/main.vibe
 ```
 
 Expected outcome: bounded manual run reaches transport startup. Stop with
 Ctrl-C after confirming startup and checking logs.
 
 ```bash
-RUST_LOG=info ./target/release/vibe examples/resynthesizer/main.vibe
+RUST_LOG=info ./target/release/vibe examples/spectral_resynth_rack/main.vibe
 ```
 
 Expected outcome: live run boots scsynth, connects to the normal JACK/PipeWire
 output path, starts transport, and remains stable during several edits to the
-parameters listed in `examples/resynthesizer/README.md`. Audibly: stereo
+parameters listed in `examples/spectral_resynth_rack/README.md`. Audibly: stereo
 articulated patch — peak ≤ −3 dBFS, RMS roughly −18 to −10 dBFS, dynamic
-spectral motion, audible mimeophon feedback tail, non-mono L/R image.
+spectral motion, audible color_delay feedback tail, non-mono L/R image.
 
-ReSynthesizer-specific listening checks:
+spectral resynth rack-specific listening checks:
 
-- Confirm Morphagene dry layer, Spectraphon odd/even partial banks, X-PAN,
-  QPAS, DXG, and Mimeophon contribute audible changes when their documented
+- Confirm granular sampler dry layer, spectral analyzer oscillator odd/even partial banks, crossfade pan mixer,
+  stereo peak filter, dual low-pass gate, and color delay contribute audible changes when their documented
   parameters are edited.
-- While watch mode is running, edit `morphagene_reel.organize`,
-  `spectraphon_voice.partials`, `qpas_filter.cutoff`, and
-  `mimeophon_space.mix`; expected outcome is hot-reload without killing audio
+- While watch mode is running, edit `granular_sampler_reel.organize`,
+  `spectral_analyzer_osc_voice.partials`, `stereo_peak_filter_filter.cutoff`, and
+  `color_delay_space.mix`; expected outcome is hot-reload without killing audio
   and a clear timbral change for each edit.
 - Run one full smoke pass with a fresh temporary stdlib cache, then one live
   run using the normal user cache; expected outcome is no difference in missing
   synthdef/UGen behavior.
-- Pending fill-in: `measure-resynthesizer-audio-output-energy` should supply
+- Pending fill-in: `measure-spectral-resynth-rack-audio-output-energy` should supply
   numeric non-zero output evidence with this release's articulated patch
   (duration, sample rate/channel count, RMS/peak/non-zero sample count,
   capture method, command output).
@@ -285,10 +285,10 @@ ReSynthesizer-specific listening checks:
 Additional live examples:
 
 ```bash
-RUST_LOG=info ./target/release/vibe run --no-watch --no-api --no-jack-connect examples/mutable_rack/main.vibe
-RUST_LOG=info ./target/release/vibe run --no-watch --no-api --no-jack-connect examples/verbos_westcoast/main.vibe
-RUST_LOG=info ./target/release/vibe run --no-watch --no-api --no-jack-connect examples/erica_techno/main.vibe
-RUST_LOG=info ./target/release/vibe run --no-watch --no-api --no-jack-connect examples/intellijel_perform/main.vibe
+RUST_LOG=info ./target/release/vibe run --no-watch --no-api --no-jack-connect examples/macro_rack/main.vibe
+RUST_LOG=info ./target/release/vibe run --no-watch --no-api --no-jack-connect examples/westcoast_rack/main.vibe
+RUST_LOG=info ./target/release/vibe run --no-watch --no-api --no-jack-connect examples/techno_rack/main.vibe
+RUST_LOG=info ./target/release/vibe run --no-watch --no-api --no-jack-connect examples/performance_rack/main.vibe
 ```
 
 Expected outcome: each example reaches transport startup without missing stdlib
@@ -322,7 +322,7 @@ For hardware-output routing, run with the actual target port names discovered
 from `pw-link -i`, `pw-link -o`, or `jack_lsp`:
 
 ```bash
-RUST_LOG=info ./target/release/vibe run --output-channels 10 --input-channels 8 --jack-connect-to "PORT_L,PORT_R" examples/resynthesizer/main.vibe
+RUST_LOG=info ./target/release/vibe run --output-channels 10 --input-channels 8 --jack-connect-to "PORT_L,PORT_R" examples/spectral_resynth_rack/main.vibe
 ```
 
 Expected outcome: main stereo output reaches the requested hardware ports, and
@@ -367,7 +367,7 @@ Manual VS Code checks:
   per `d891dca`).
 - Open a `.vibe` file and confirm syntax highlighting, diagnostics,
   completion/hover, and format document still work.
-- Start a runtime with `./target/release/vibe run examples/resynthesizer/main.vibe`,
+- Start a runtime with `./target/release/vibe run examples/spectral_resynth_rack/main.vibe`,
   then use the extension's connection, session explorer, mixer, inspector,
   arrangement, sound designer, pattern editor, melody editor, sample browser,
   and effect rack commands.
@@ -396,25 +396,25 @@ Manual VS Code checks:
 
 ## Known Caveats / Follow-Up Tickets
 
-- `measure-resynthesizer-audio-output-energy` is the required release
-  follow-up for numeric proof that the new articulated ReSynthesizer patch
+- `measure-spectral-resynth-rack-audio-output-energy` is the required release
+  follow-up for numeric proof that the new articulated spectral resynth rack patch
   emits non-zero main output audio with the documented level/dynamics. Earlier
-  captures (e.g. `examples/resynthesizer/captures/resynth-stereo-full-20260517-135252/`)
+  captures (e.g. `examples/spectral_resynth_rack/captures/resynth-stereo-full-20260517-135252/`)
   exist but should be redone against the final release build for the record.
 - `fix-audit-voice-deletion-param-summer-teardown-timing` is a deferred
   follow-up from the CV-to-param fix; it has no known active symptom but is
   open as a structural audit.
 - The working tree at draft time still carries unrelated dirty / untracked
-  files (resynthesizer probe scripts and audio captures, VS Code extension
+  files (spectral resynth rack probe scripts and audio captures, VS Code extension
   VSIX artifact, vibelang-rhai source-port input API edits in
   `crates/vibelang-rhai/src/api/route.rs`, modified tests in
   `crates/vibelang-core/tests/owned_output_bus_params.rs` and
   `crates/vibelang-rhai/tests/named_input_routes_runtime.rs`, modified
-  `examples/resynthesizer/main.vibe` + `README.md`, plus `tmp-*.txt`).
+  `examples/spectral_resynth_rack/main.vibe` + `README.md`, plus `tmp-*.txt`).
   Release signing should start from an intentionally reviewed tree; this
   draft did not clean or classify those changes.
-- ReSynthesizer is a patch-semantic approximation, not an exact clone of Make
-  Noise panel behavior, firmware, storage, analog circuits, Select Bus,
+- Spectral resynth rack is a patch-semantic approximation, not an exact clone of
+  hardware panel behavior, firmware, storage, analog circuits, inter-module bus,
   capacitive touch, or hidden modes.
 - Control-rate named input jacks are not public yet; input routes cannot choose
   non-default source outputs; fan-in verbs such as `from_all` / `add_from` are

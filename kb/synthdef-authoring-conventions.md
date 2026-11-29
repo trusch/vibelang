@@ -92,7 +92,7 @@ Mechanical translation:
 4. For kr-output CV-source bodies, the same unpack pattern applies.
 
 Reference migration:
-[`instruments/spectral/spectraphon_dual.vibe`](../crates/vibelang-std/stdlib/instruments/spectral/spectraphon_dual.vibe)
+[`instruments/spectral/spectral_analyzer_osc_dual.vibe`](../crates/vibelang-std/stdlib/instruments/spectral/spectral_analyzer_osc_dual.vibe)
 went from a 10-param positional body (with parameters folded away to
 fit) to a 17-param `body_map` body that restores the previously-folded
 `mode_a`/`mode_b`, `array_idx_a`/`array_idx_b`, per-side

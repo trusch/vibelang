@@ -626,7 +626,7 @@ pub struct ScriptState {
     /// Populated by the Rhai `allocate_buffer(name, frames, channels)` API.
     /// The reload diff treats unchanged entries as no-ops, so the backing
     /// SC buffer survives synthdef recompiles — captured Array data
-    /// (e.g. spectraphon SAM-mode magnitudes) persists across hot-reload.
+    /// (e.g. spectral_analyzer_osc SAM-mode magnitudes) persists across hot-reload.
     pub buffers: HashMap<BufferId, BufferConfig>,
 
     /// SFZ instruments to load.

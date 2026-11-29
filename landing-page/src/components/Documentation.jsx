@@ -565,7 +565,7 @@ bass.param("cutoff")
         { name: 'target', type: 'Voice', description: 'Target voice to drive' },
         { name: 'param', type: 'String', description: 'Parameter on the target voice' }
       ],
-      example: `let env = voice("env").synth("maths").group("ctrl");
+      example: `let env = voice("env").synth("dual_function_generator").group("ctrl");
 let bass = voice("bass").synth("tb303_bass").group("bass");
 
 env.output("ch1").to_param(bass, "cutoff");`

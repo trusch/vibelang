@@ -73,7 +73,7 @@ Story 1 (kr port descriptor + codegen)        ─┬─► Story 2 (control-bus 
                                                           │           │
                                                           │           └─► Story 5 (Modulator-as-sugar refactor)
                                                           │
-                                                          └─► Story 7 (Eurorack proof: port cv_maths)
+                                                          └─► Story 7 (Eurorack proof: port cv_function_generator)
                                                           │
                                                           └─► Story 8 (reload port-rate diff)
 
@@ -91,7 +91,7 @@ Story 4, 6b ─► Story 9 (tests) ────► Story 10 (docs)
 | 5 | Modulator-as-sugar refactor | 2 | 4 |
 | 6a | per-port FX intermediate bus alloc + finalize | 2 | 1 |
 | 6b | Rhai `RouteHandle` per-port FX API | 1 | 6a |
-| 7 | Eurorack proof: port cv_maths to kr + example | 2 | 4 |
+| 7 | Eurorack proof: port cv_function_generator to kr + example | 2 | 4 |
 | 8 | reload reconciler — port-rate change diff | 2 | 3 |
 | 9 | tests | 2 | 4, 6b |
 | 10 | docs | 1 | 9 |
@@ -117,7 +117,7 @@ Phasing:
 **Keep as sugar in v2. Mark deprecated in CLAUDE.md. Remove in v3 after a "stale modulator" lint warns ≥1 minor version.**
 
 **Q4 — mixed-rate ports per synthdef**
-**Allowed.** Spectraphon-style with audio outs (sine, odd, even) plus a kr `sub_cv` port is the natural shape. Codegen + bus alloc already key off rate per port.
+**Allowed.** Eurorack-style with audio outs (sine, odd, even) plus a kr `sub_cv` port is the natural shape. Codegen + bus alloc already key off rate per port.
 
 **Q5 — multiple `to_param` routes from one source port**
 **Allowed.** One source port can drive params on multiple voices. Registry stores `Vec<RouteDest::Param>` per source. Group dests stay single (replace semantics) — fan-out to multiple groups is v3.

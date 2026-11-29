@@ -1,0 +1,106 @@
+// Dual function generator → param routing — CV-to-param proof-of-life.
+//
+// Demonstrates the v2 multi-output / CV-routing surface end-to-end:
+//
+//   1. Dual function generator declares its envelope outputs as kr ports
+//      (`stdlib/instruments/eurorack/dual_function_generator.vibe` — Story 7 kr migration).
+//   2. A real bass voice's `cutoff` param is driven directly from the
+//      dual function generator channel-1 kr envelope via
+//      `voice.output(name).to_param(target, param)`
+//      with optional `.scale(...)` / `.offset(...)` shaping.
+//
+// Topology:
+//
+//   ┌────────────────────────────────┐
+//   │ voice("env") synth("dual_function_generator")    │
+//   │   ch1 (kr) ───────────────────►│ bass.cutoff   (kr → /n_map)
+//   │   group "ctrl" (silent — kr    │
+//   │   bus drives params, no audio) │
+//   └────────────────────────────────┘
+//
+//   ┌────────────────────────────────┐
+//   │ voice("bass") synth("tb303_bass") │
+//   │   group "bass" → main          │  (audible)
+//   └────────────────────────────────┘
+//
+// What you should hear: a held tb303 bass note with its filter cutoff
+// sweeping at ~2 Hz, tracking the dual function generator channel-1 envelope shape. The
+// envelope cycles freely (cycle1=1) at `1 / (rise1 + fall1)` Hz, which
+// with the defaults below is 1 / 0.5 = 2 Hz. End-to-end, no audio bus
+// crosses voice boundaries — just a kr bus and an `/n_map` mapping.
+//
+import "stdlib/instruments/eurorack/dual_function_generator.vibe";
+import "stdlib/synths/tb303.vibe";
+
+set_tempo(96);
+
+// Two groups: one for the modulation source, one for the audible bass.
+// Dual function generator is a CV source — its kr ports feed param targets via /n_map,
+// so the "ctrl" group is just a logical container; nothing audible
+// flows through it. The bass goes to its own group so a future per-port
+// FX chain (Story 6b) can decorate the audible side without touching
+// the CV signal path.
+group("ctrl").body(|| { });
+group("bass").body(|| { });
+
+// Dual function generator voice: cycle1=1 makes channel 1 free-run at 1/(rise1+fall1) Hz.
+// rise1=0.05, fall1=0.45 → ~2 Hz cycle. Each cycle peaks near +1.0 on
+// the kr envelope. trig4=0 so channel 4 stays silent.
+let m = voice("env")
+    .synth("dual_function_generator")
+    .group("ctrl")
+    .set_param("rise1", 0.05)
+    .set_param("fall1", 0.45)
+    .set_param("cycle1", 1.0);
+
+// tb303 bass voice — held note. `env_mod=0` disables the synthdef's
+// internal envelope→cutoff modulation so the audible filter movement
+// comes *only* from the dual function generator ch1 kr port. The default group routing
+// (1-port synthdef → voice.group → main) handles audio output without
+// an explicit `.to(...)` call.
+//
+// Dual function generator ch1 peaks around 1.0. `.scale(3000).offset(500)` maps that unit
+// envelope onto a wide 500..3500 Hz filter sweep before `/n_map` binds the
+// target param to the intermediate control bus.
+let bass = voice("bass")
+    .synth("tb303_bass")
+    .group("bass")
+    .set_param("freq", 55.0)            // A1
+    .set_param("amp", 0.4)
+    .set_param("cutoff", 800.0)
+    .set_param("resonance", 0.6)
+    .set_param("env_mod", 0.0)          // disable internal env→cutoff
+    .set_param("decay", 0.5);
+
+// === The v2 routing patch ============================================
+// `to_param` installs a `RouteDest::Param { voice_id, param_name }`
+// into the script state's route map. `RoutesHandler::finalize_params`
+// (Story 3) emits an `/n_map`-equivalent backend message at finalize,
+// mapping the target param's input to the source kr bus. Removing the
+// route or deleting either voice tears the mapping down on the next
+// reload (Story 8 covers reload semantics for kr ports).
+//
+// Two equally-valid surface forms install the *same* registry entry —
+// the source-first reading reads better when ONE source fans out to
+// MANY params; the target-first reading reads better when ONE target
+// receives MANY modulators. Both produce a byte-identical
+// param_routes row, so feel free to pick whichever scans best per
+// patch (per the v2 docs). Below — the source-first form, currently
+// in use:
+m.output("ch1")
+    .to_param(bass, "cutoff")
+    .scale(3000.0)
+    .offset(500.0);
+
+// Equivalent target-first form (uncomment to use either; both wire the
+// exact same kr bus → /n_map mapping):
+// bass.param("cutoff").modulate_by(m, "ch1");
+
+// === Hold the bass tone ==============================================
+// A long, held note so the filter sweep is audible across many cycles.
+// `gate=1` is the synthdef default so the ASR envelope opens and stays
+// open until the melody releases.
+melody("bass_drone")
+    .on(bass)
+    .notes("A1 A1 A1 A1")
+    .start();

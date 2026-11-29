@@ -22,7 +22,7 @@ fn rack_examples(root: &Path) -> Vec<PathBuf> {
     examples
 }
 
-fn spectraphon_examples(root: &Path) -> Vec<PathBuf> {
+fn spectral_analyzer_osc_examples(root: &Path) -> Vec<PathBuf> {
     let mut examples = std::fs::read_dir(root.join("examples"))
         .expect("examples directory should be readable")
         .filter_map(Result::ok)
@@ -32,7 +32,7 @@ fn spectraphon_examples(root: &Path) -> Vec<PathBuf> {
                 && path
                     .file_name()
                     .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.starts_with("spectraphon_") && name.ends_with(".vibe"))
+                    .is_some_and(|name| name.starts_with("spectral_analyzer_osc_") && name.ends_with(".vibe"))
         })
         .collect::<Vec<_>>();
     examples.sort();
@@ -77,12 +77,12 @@ fn rack_example_script_executes() {
 }
 
 #[test]
-fn spectraphon_example_scripts_execute() {
+fn spectral_analyzer_osc_example_scripts_execute() {
     let root = project_root();
-    let examples = spectraphon_examples(&root);
+    let examples = spectral_analyzer_osc_examples(&root);
     assert!(
         !examples.is_empty(),
-        "expected at least one examples/spectraphon_*.vibe example"
+        "expected at least one examples/spectral_analyzer_osc_*.vibe example"
     );
 
     for example in examples {

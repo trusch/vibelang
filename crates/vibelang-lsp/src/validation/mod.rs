@@ -446,7 +446,7 @@ mod tests {
             engine.add_import_path(parent.to_path_buf());
         }
 
-        let script = r#"import "stdlib/instruments/sampler/morphagene.vibe";"#;
+        let script = r#"import "stdlib/instruments/sampler/granular_sampler.vibe";"#;
         let result = engine.validate_with_context(script, None);
 
         for d in result

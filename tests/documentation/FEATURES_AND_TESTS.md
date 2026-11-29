@@ -572,9 +572,9 @@ RMS/peak thresholds and the active-vs-baseline ratios; silence does not pass.
 Rack audit coverage is confirmed for the close-out sweep: parse/runtime/audio
 smoke coverage is provided by `scripts/rack_smoke_audio_audit.py`, with final
 close-out captures under `target/rack-audit/phase-b-isolated-plugins-20260516-005937`.
-The final in-band racks are `4ms_ambient`, `dnb`, `intellijel_perform`, `lofi`,
-`minimal_techno`, `resynthesizer`, and `verbos_westcoast`; `mutable_rack` and
-`erica_techno` are tracked as known limitations outside the close-out band.
+The final in-band racks are `ambient_rack`, `dnb`, `performance_rack`, `lofi`,
+`minimal_techno`, `spectral_resynth_rack`, and `westcoast_rack`; `macro_rack` and
+`techno_rack` are tracked as known limitations outside the close-out band.
 
 The harness isolates each rack's `XDG_DATA_HOME` under its audit work directory
 and automatically symlinks an existing user SuperCollider Extensions directory

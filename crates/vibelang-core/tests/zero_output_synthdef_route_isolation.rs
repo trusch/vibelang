@@ -1,7 +1,7 @@
 //! Integration coverage for zero-output side-effect synthdefs and route
 //! finalization abort semantics.
 //!
-//! These tests use local fixtures instead of the real Spectraphon stdlib files:
+//! These tests use local fixtures instead of the real spectral analyzer oscillator stdlib files:
 //! an analyzer-shaped synthdef declares an audio input, performs buffer-write
 //! side effects, and declares `outputs([])`. The route assertions then run
 //! through the same public handlers/runtime messages that script reloads use.
