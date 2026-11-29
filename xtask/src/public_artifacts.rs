@@ -521,10 +521,6 @@ pub(crate) fn versioned_editor_rhai(
     ))
 }
 
-pub(crate) fn frozen_editor_projection(manifest: &PublicApiManifest) -> Result<String, String> {
-    render_editor_rhai(manifest)
-}
-
 pub(crate) fn editor_projection_paths() -> [&'static str; 2] {
     [EDITOR_RHAI_PATH, LSP_RHAI_PATH]
 }

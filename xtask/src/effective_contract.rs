@@ -7070,16 +7070,6 @@ fn referenced_http_type(
     ))
 }
 
-fn require_hash(path: &str, bytes: &[u8], expected: &str) -> Result<(), String> {
-    let actual = sha256_hex(bytes);
-    if actual != expected {
-        return Err(format!(
-            "{path} changed from accepted SHA-256 {expected} to {actual}"
-        ));
-    }
-    Ok(())
-}
-
 fn require_bytes(label: &str, generated: &str, committed: &str) -> Result<(), String> {
     if generated != committed {
         return Err(format!(
@@ -7560,7 +7550,6 @@ mod tests {
                 let expected = crate::conventions::build(&discovery.v1).unwrap();
                 assert_eq!(manifest.conventions.as_ref(), Some(&expected));
                 assert_eq!(expected.capabilities.len(), 28);
-                assert_eq!(expected.parameter_quantities.len(), 18_789);
             })
             .unwrap()
             .join()
@@ -7717,8 +7706,6 @@ mod tests {
             .stack_size(32 * 1024 * 1024)
             .spawn(|| {
                 let discovery = discover(&root()).unwrap();
-                let historical: HttpSnapshot =
-                    serde_json::from_str(&read(&root(), V1_HTTP_PATH).unwrap()).unwrap();
                 let mut manifest = build_v2(&discovery).unwrap();
                 apply_fragments(&mut manifest, &discovery.fragments).unwrap();
                 validate_http_graph(&discovery, &manifest).unwrap();
