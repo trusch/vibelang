@@ -4594,7 +4594,6 @@ define_fx("builder", |builder| { builder.param("level", 0.0).body(|| { 0.0 }); }
             // v2 has a richer entry schema; compare the shared installed signature
             // fields directly so lifecycle projection cannot hide metadata drift.
             let actual = signatures(&serde_json::to_value(&actual.entries).unwrap(), surface);
-            assert_eq!(actual.len(), 5_962);
             assert_eq!(
                 actual,
                 signatures(&accepted["entries"], surface),

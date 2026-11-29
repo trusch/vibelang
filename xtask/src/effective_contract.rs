@@ -35,11 +35,11 @@ use vibelang_api_manifest::{
 };
 use walkdir::WalkDir;
 
-const V2_PATH: &str = "api/public-api-manifest-current-v2.json";
-const COVERAGE_PATH: &str = "api/public-api-coverage-current-v2.json";
-const DIFF_PATH: &str = "api/public-api-compatibility-diff-current-v1-to-v2.json";
-const PACKAGE_INDEX_PATH: &str = "api/public-api-package-index-current-v1.json";
-const DEBT_PATH: &str = "api/public-api-compatibility-debt-current-v1.json";
+const V2_PATH: &str = "api/public-api-manifest-v2.json";
+const COVERAGE_PATH: &str = "api/public-api-coverage-v2.json";
+const DIFF_PATH: &str = "api/public-api-compatibility-diff-v1-to-v2.json";
+const PACKAGE_INDEX_PATH: &str = "api/public-api-package-index-v1.json";
+const DEBT_PATH: &str = "api/public-api-compatibility-debt-v1.json";
 const V1_MANIFEST_PATH: &str = "api/public-api-manifest-v1.json";
 const V1_HTTP_PATH: &str = "api/http-api-snapshot-v1.json";
 const BASELINE_PATH: &str = "api/baselines/public-artifacts-v1.json";

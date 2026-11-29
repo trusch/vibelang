@@ -3,17 +3,17 @@
   "schema_version": 1,
   "base": {
     "path": "api/public-api-manifest-v1.json",
-    "sha256": "24e973fa95143f996823a38e2a359a5c72443d16b9391f3a9cc2ae76c5f1d184",
-    "bytes": 33302560
+    "sha256": "7133343342f8a2c7ee543685275ea83f64aa031a808dd9777a41ba7eb780af40",
+    "bytes": 33710376
   },
   "candidate_v1_projection": {
     "path": "api/public-api-manifest-v1.json",
-    "sha256": "24e973fa95143f996823a38e2a359a5c72443d16b9391f3a9cc2ae76c5f1d184",
-    "bytes": 33302560
+    "sha256": "7133343342f8a2c7ee543685275ea83f64aa031a808dd9777a41ba7eb780af40",
+    "bytes": 33710376
   },
-  "candidate_v2_digest": "aac4c8f133912474b3a1d9592eabedc7143c692fb4e5151434f0705bf60f479f",
-  "unchanged_entry_ids": 3626,
-  "unchanged_overload_ids": 8433,
+  "candidate_v2_digest": "34320054dda241393daeebd2c7f972f017c9a197199bc3b3ec59b023c6ede7db",
+  "unchanged_entry_ids": 3706,
+  "unchanged_overload_ids": 8524,
   "unclassified_count": 0,
   "report": {
     "changes": [

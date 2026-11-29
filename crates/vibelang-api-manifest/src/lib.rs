@@ -306,12 +306,25 @@ mod tests {
 // below to its file.
 
 /// SHA-256 of `api/public-api-manifest-v2.json`: the installed v2 contract's identity.
-pub const INSTALLED_V2_MANIFEST_SHA256: &str =
-    "075ae01018d44b6105306cc6fceb6c9a07d19142e10b7d9e39c4d01c3efbdafa";
-/// Canonical SHA-256 of `api/effective-metadata-v1.json`, the complete effective catalogue.
+/// Written by xtask next to the packaged manifest, never by hand.
+pub const INSTALLED_V2_MANIFEST_SHA256: &str = include_str!("../api/public-api-manifest-v2.sha256");
+/// Canonical SHA-256 of `api/effective-metadata-v1.json`, the complete effective
+/// catalogue. Written by xtask, never by hand.
 pub const EFFECTIVE_METADATA_SHA256: &str =
-    "ac69825376624d025be2d08343b7fac1e5cfc193a1fb93dfbad264d5ba754292";
+    include_str!("../api/effective-metadata-v1.canonical-sha256");
 /// `api/effective-metadata-v1.json` without its per-parameter and per-UGen-input
 /// quantity occurrences (both lists empty, their two counters zero): the
 /// definitions and bindings a capability catalogue is built from.
 pub const CAPABILITY_METADATA_JSON: &str = include_str!("../api/capability-metadata-v1.json");
+
+/// The part of the complete effective metadata that binaries embed as
+/// [`CAPABILITY_METADATA_JSON`]: quantity occurrences dropped, their counters zero.
+pub fn capability_metadata(
+    mut complete: conventions::ConventionsMetadata,
+) -> conventions::ConventionsMetadata {
+    complete.parameter_quantities.clear();
+    complete.ugen_input_quantities.clear();
+    complete.stats.insert("parameter_occurrences".into(), 0);
+    complete.stats.insert("ugen_input_occurrences".into(), 0);
+    complete
+}

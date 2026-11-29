@@ -193,10 +193,8 @@ pub(crate) fn build(manifest: &PublicApiManifest) -> Result<ConventionsMetadata,
 
     validate_source_coverage(manifest, &metadata)?;
     metadata.validate().map_err(|error| error.to_string())?;
-    // TODO: restore the `CapabilityCatalog::from_conventions` admission check
-    // here once vibelang-core no longer pins the catalog to a sha256 of one
-    // source tree (CAPABILITY_CATALOG_*_SHA256); with the pins it rejects
-    // every API addition.
+    vibelang_core::capabilities::CapabilityCatalog::from_conventions(&metadata)
+        .map_err(|error| format!("generated conventions are not admitted by runtime: {error}"))?;
     Ok(metadata)
 }
 

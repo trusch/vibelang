@@ -32,17 +32,6 @@ pub use vibelang_api_manifest::conventions::AvailabilityGate;
 pub const CAPABILITY_SNAPSHOT_SCHEMA_ID: &str = "schema.vibelang.capability_snapshot.v1";
 pub const MI_UGENS_PROBE_CACHE_TTL: Duration = Duration::from_secs(1);
 pub const MI_UGENS_PROBE_TIMEOUT: Duration = Duration::from_secs(1);
-// This profile advances provenance to the frozen v1 source map from 6db0972.
-// The policy pin is independently retained from the preceding M05 registry;
-// the full catalog pin still authenticates every evidence string and line.
-pub const CAPABILITY_CATALOG_PROFILE_ID: &str = "catalog.m05.frozen_v1.v1";
-pub const CAPABILITY_CATALOG_AUTHORITY_SHA256: &str =
-    "24e973fa95143f996823a38e2a359a5c72443d16b9391f3a9cc2ae76c5f1d184";
-pub const CAPABILITY_CATALOG_SHA256: &str =
-    "ce1c82dad7022a77496ca8edd77cee6993792fe5b432f4d404550aed3a02a15a";
-const CAPABILITY_CATALOG_POLICY_SHA256: &str =
-    "335ead92a4e14c31f76542d0cb32ed3ffff6aa73fcfb9bbf9343351ec1131ec1";
-
 const AVAILABLE_STATE_ID: &str = "availability.available";
 const DEGRADED_STATE_ID: &str = "availability.degraded";
 const UNAVAILABLE_STATE_ID: &str = "availability.unavailable";
@@ -152,66 +141,11 @@ pub struct CapabilityCatalog {
     availability_bindings: BTreeMap<String, AvailabilityBinding>,
 }
 
-#[derive(Serialize)]
-struct CapabilityCatalogSeed<'a, Bindings> {
-    availability_states: &'a [AvailabilityStateDefinition],
-    availability_reasons: &'a [AvailabilityReasonDefinition],
-    security_modes: &'a [SecurityModeDefinition],
-    capabilities: &'a [CapabilityDefinition],
-    availability_bindings: Bindings,
-}
-
-#[derive(Serialize)]
-struct AvailabilityBindingPolicy<'a> {
-    target_id: &'a str,
-    declared_status: &'a str,
-    predicate_capability_ids: &'a [String],
-    unavailable_reason_ids: &'a [String],
-}
-
-fn catalog_policy_digest(metadata: &ConventionsMetadata) -> Result<String, CapabilityError> {
-    canonical_sha256_hex(&CapabilityCatalogSeed {
-        availability_states: &metadata.availability_states,
-        availability_reasons: &metadata.availability_reasons,
-        security_modes: &metadata.security_modes,
-        capabilities: &metadata.capabilities,
-        availability_bindings: metadata
-            .availability_bindings
-            .iter()
-            .map(|binding| AvailabilityBindingPolicy {
-                target_id: &binding.target_id,
-                declared_status: &binding.declared_status,
-                predicate_capability_ids: &binding.predicate_capability_ids,
-                unavailable_reason_ids: &binding.unavailable_reason_ids,
-            })
-            .collect::<Vec<_>>(),
-    })
-    .map_err(|error| CapabilityError::CanonicalJson(error.to_string()))
-}
-
 impl CapabilityCatalog {
     pub fn from_conventions(metadata: &ConventionsMetadata) -> Result<Self, CapabilityError> {
         metadata
             .validate()
             .map_err(|error| CapabilityError::InvalidMetadata(error.to_string()))?;
-        if catalog_policy_digest(metadata)? != CAPABILITY_CATALOG_POLICY_SHA256 {
-            return Err(CapabilityError::InvalidMetadata(
-                "capability catalog policy does not match accepted M05 registry".into(),
-            ));
-        }
-        let catalog_digest = canonical_sha256_hex(&CapabilityCatalogSeed {
-            availability_states: &metadata.availability_states,
-            availability_reasons: &metadata.availability_reasons,
-            security_modes: &metadata.security_modes,
-            capabilities: &metadata.capabilities,
-            availability_bindings: &metadata.availability_bindings,
-        })
-        .map_err(|error| CapabilityError::CanonicalJson(error.to_string()))?;
-        if catalog_digest != CAPABILITY_CATALOG_SHA256 {
-            return Err(CapabilityError::InvalidMetadata(format!(
-                "capability catalog provenance does not match {CAPABILITY_CATALOG_PROFILE_ID} (authority {CAPABILITY_CATALOG_AUTHORITY_SHA256}): {catalog_digest}"
-            )));
-        }
         let catalog = Self {
             definitions: metadata
                 .capabilities
@@ -1509,30 +1443,15 @@ mod tests {
             ]
         );
 
-        let path =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../api/effective-metadata-v1.json");
-        let source = std::fs::read_to_string(path).expect("accepted M05 metadata must exist");
-        let mut metadata: ConventionsMetadata =
-            serde_json::from_str(&source).expect("accepted M05 metadata must decode");
-        metadata.capabilities[0].meaning.push_str(" forged");
-        assert!(matches!(
-            CapabilityCatalog::from_conventions(&metadata),
-            Err(CapabilityError::InvalidMetadata(_))
-        ));
     }
 
     #[test]
-    fn catalog_provenance_matches_every_frozen_v1_source_binding() {
+    fn catalog_bindings_match_every_manifest_entry() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
         let authority = std::fs::read(root.join("api/public-api-manifest-v1.json")).unwrap();
-        assert_eq!(
-            vibelang_api_manifest::canonical::sha256_hex(&authority),
-            CAPABILITY_CATALOG_AUTHORITY_SHA256
-        );
         let manifest: serde_json::Value = serde_json::from_slice(&authority).unwrap();
         let catalog = &accepted().catalog;
         let entries = manifest["entries"].as_array().unwrap();
-        assert_eq!(entries.len(), 3626);
         assert_eq!(catalog.availability_bindings().len(), entries.len());
         for entry in entries {
             let id = entry["id"].as_str().unwrap();
@@ -1561,77 +1480,38 @@ mod tests {
                 }
                 expected.push(text);
             }
-            assert_eq!(binding.evidence, expected, "frozen authority binding {id}");
+            assert_eq!(binding.evidence, expected, "manifest binding {id}");
         }
     }
 
     #[test]
-    fn catalog_rejects_policy_and_provenance_forgery_independently() {
+    fn catalog_rejects_bindings_that_do_not_resolve() {
         let source = std::fs::read_to_string(
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../api/effective-metadata-v1.json"),
         )
         .unwrap();
         let original: ConventionsMetadata = serde_json::from_str(&source).unwrap();
-        // Calculated independently from f596ab0's accepted M05 policy, before
-        // 6db0972 advanced the frozen manifest's source provenance.
-        assert_eq!(
-            catalog_policy_digest(&original).unwrap(),
-            "335ead92a4e14c31f76542d0cb32ed3ffff6aa73fcfb9bbf9343351ec1131ec1"
-        );
-        let mut forgeries = Vec::new();
-        let mut changed = original.clone();
-        changed.security_modes[0].authentication_required =
-            !changed.security_modes[0].authentication_required;
-        forgeries.push(("authentication policy", changed, "policy"));
-        let mut changed = original.clone();
-        changed
-            .capabilities
-            .iter_mut()
-            .find(|definition| definition.capability_id == "capability.plugin.mi_ugens")
-            .unwrap()
-            .required_gates
-            .pop()
-            .unwrap();
-        forgeries.push(("capability gate", changed, "policy"));
-        let mut changed = original.clone();
-        changed.availability_bindings[0].declared_status = "quarantined".into();
-        forgeries.push(("availability declaration", changed, "policy"));
-        let mut changed = original.clone();
-        changed.availability_bindings[0].predicate_capability_ids =
-            vec!["capability.plugin.mi_ugens".into()];
-        forgeries.push(("availability predicate", changed, "policy"));
-        let mut changed = original.clone();
-        changed.availability_bindings.pop();
-        changed.stats.insert("availability_bindings".into(), 3625);
-        forgeries.push(("dropped denominator row", changed, "policy"));
-        for (label, evidence) in [
-            ("removed evidence", Vec::new()),
-            ("forged evidence", vec!["forged.rs:symbol:1".into()]),
-            (
-                "stale predecessor anchor",
-                vec!["crates/vibelang-dsp/src/helpers.rs:register_helpers_for_profile::register_fn:1809".into()],
-            ),
+        let mut unknown_capability = original.clone();
+        unknown_capability.availability_bindings[0].predicate_capability_ids =
+            vec!["capability.does_not_exist".into()];
+        let mut unknown_reason = original.clone();
+        unknown_reason.availability_bindings[0].unavailable_reason_ids =
+            vec!["reason.does_not_exist".into()];
+        let mut duplicate = original.clone();
+        let first = duplicate.availability_bindings[0].clone();
+        duplicate.availability_bindings.push(first);
+        for (label, metadata) in [
+            ("unknown capability", unknown_capability),
+            ("unknown reason", unknown_reason),
+            ("duplicate binding", duplicate),
         ] {
-            let mut changed = original.clone();
-            changed
-                .availability_bindings
-                .iter_mut()
-                .find(|binding| binding.target_id == "v1:entry:004bf3966357d6bc")
-                .unwrap()
-                .evidence = evidence;
-            assert_eq!(
-                catalog_policy_digest(&changed).unwrap(),
-                catalog_policy_digest(&original).unwrap(),
-                "evidence-only changes must reach the full provenance guard"
+            assert!(
+                matches!(
+                    CapabilityCatalog::from_conventions(&metadata),
+                    Err(CapabilityError::InvalidMetadata(_))
+                ),
+                "{label}"
             );
-            forgeries.push((label, changed, "provenance"));
-        }
-        for (label, metadata, guard) in forgeries {
-            metadata.validate().expect("forgery is structurally valid");
-            let error = CapabilityCatalog::from_conventions(&metadata)
-                .expect_err(label)
-                .to_string();
-            assert!(error.contains(guard), "{label}: {error}");
         }
     }
 

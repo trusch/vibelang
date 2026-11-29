@@ -23,15 +23,12 @@ fn installed_v2_digest_is_the_digest_of_the_manifest_file() {
 
 #[test]
 fn embedded_capability_metadata_is_the_effective_metadata_without_occurrences() {
-    let mut complete: ConventionsMetadata =
+    let complete: ConventionsMetadata =
         serde_json::from_slice(&artifact("effective-metadata-v1.json")).unwrap();
     complete.validate().unwrap();
     assert_eq!(canonical_sha256_hex(&complete).unwrap(), EFFECTIVE_METADATA_SHA256);
 
-    complete.parameter_quantities.clear();
-    complete.ugen_input_quantities.clear();
-    complete.stats.insert("parameter_occurrences".into(), 0);
-    complete.stats.insert("ugen_input_occurrences".into(), 0);
+    let complete = vibelang_api_manifest::capability_metadata(complete);
 
     let embedded: ConventionsMetadata = serde_json::from_str(CAPABILITY_METADATA_JSON).unwrap();
     embedded.validate().unwrap();
