@@ -58,7 +58,7 @@ const RQ_SLOTS: &[(&str, usize)] = &[
 /// an `rq` slot without converting, as `stdlib_relative_path :: param`.
 ///
 /// Frozen. Each entry is a real inversion of the same kind that was fixed in
-/// `acid_303_classic.vibe` and `qpas.vibe`; they are listed rather than fixed
+/// `acid_303_classic.vibe` and `stereo_peak_filter.vibe`; they are listed rather than fixed
 /// because each one moves a shipped default and needs its own downstream
 /// re-tune. **Removing an entry is the fix — adding one is a regression.**
 const KNOWN_INVERSIONS: &[&str] = &[
@@ -67,7 +67,7 @@ const KNOWN_INVERSIONS: &[&str] = &[
     "leads/modern/lead_psytrance.vibe::acid",
     "processors/filters/lowpass_mono.vibe::resonance",
     "processors/filters/lowpass_stereo.vibe::resonance",
-    "processors/filters/smr8.vibe::q",
+    "processors/filters/multiband_resonator.vibe::q",
 ];
 
 fn stdlib_root() -> PathBuf {
@@ -347,15 +347,15 @@ fn the_fixed_instruments_convert_in_body_like_minimoog() {
          straight to rlpf_ar inverts it against its own docstring."
     );
 
-    let qpas = std::fs::read_to_string(root.join("processors/filters/qpas.vibe")).unwrap();
+    let stereo_peak_filter = std::fs::read_to_string(root.join("processors/filters/stereo_peak_filter.vibe")).unwrap();
     for expected in [
         "let q = clip(1.0 - q_res * 0.9, 0.05, 1.0);",
         "let q_low = clip(1.0 - q_low_res * 0.9, 0.05, 1.0);",
         "let q_high = clip(1.0 - q_high_res * 0.9, 0.05, 1.0);",
     ] {
         assert!(
-            qpas.contains(expected),
-            "qpas.vibe documents `q`/`q_plus`/`q_minus` as \"higher emphasizes \
+            stereo_peak_filter.contains(expected),
+            "stereo_peak_filter.vibe documents `q`/`q_plus`/`q_minus` as \"higher emphasizes \
              a narrower frequency peak\", so all three have to be summed in the \
              direct domain and converted to rq here. Missing: {expected}"
         );

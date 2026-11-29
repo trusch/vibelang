@@ -1,0 +1,61 @@
+// kind=processor | category=utility | flavor=amp_tone_controller | inputs=in:1 | outputs=out:1 | params=gain,cutoff,resonance,cutoff_cv_amt,cutoff_cv,amp,lin_cv_amt,lin_cv,exp_cv_amt,exp_cv,drive,level
+//
+// Eurorack-style amplitude and tone mono output section.
+// Input gain and drive feed a resonant lowpass, then a VCA with simultaneous
+// linear and exponential CV response.
+
+define_synthdef("amp_tone_controller")
+    .input("in", 1)
+    .output("out", 1)
+    .param("gain", 1.0) // units: linear, range: 0..1, default: 1.0. Output level multiplier; higher is louder.
+    .param("cutoff", 8000.0) // units: Hz, range: 20..20000, default: 8000.0. Filter cutoff or tone point; higher keeps more high-frequency brightness.
+    .param("resonance", 0.3) // units: resonance, range: 0..1, default: 0.3. Filter resonance amount; higher emphasizes a narrower frequency peak.
+    .param("cutoff_cv_amt", 0.0) // units: linear, range: 0..1, default: 0.0. CUTOFF CV AMT attenuator; higher makes the matching CV modulation stronger.
+    .param("cutoff_cv", 0.0) // units: semitones, range: -12..12, default: 0.0. Cutoff CV input; bipolar values modulate the matching panel control.
+    .param("amp", 0.8) // units: linear, range: 0..1, default: 0.8. Output level multiplier; higher is louder.
+    .param("lin_cv_amt", 0.0) // units: linear, range: -1..1, default: 0.0. LIN CV AMT attenuator; higher makes the matching CV modulation stronger.
+    .param("lin_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Lin CV input; bipolar values modulate the matching panel control.
+    .param("exp_cv_amt", 0.0) // units: linear, range: -1..1, default: 0.0. EXP CV AMT attenuator; higher makes the matching CV modulation stronger.
+    .param("exp_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Exp CV input; bipolar values modulate the matching panel control.
+    .param("drive", 0.1) // units: normalized, range: 0..1, default: 0.1. Nonlinear drive amount; higher adds harmonic distortion and compression.
+    .param("level", 1.0) // units: linear, range: 0..1, default: 1.0. Output level multiplier; higher is louder.
+    .body_map(|p| {
+        let gain = clip(p.gain, 0.0, 2.0);
+        let drive = clip(p.drive, 0.0, 1.0);
+        let cutoff_cv_amt = clip(p.cutoff_cv_amt, 0.0, 1.0);
+        let resonance = clip(p.resonance, 0.0, 0.95);
+        let amp = clip(p.amp, 0.0, 1.0);
+        let lin_cv_amt = clip(p.lin_cv_amt, 0.0, 1.0);
+        let exp_cv_amt = clip(p.exp_cv_amt, 0.0, 1.0);
+        let level = clip(p.level, 0.0, 2.0);
+
+        let preamp = p.inputs["in"] * gain;
+        let preclip = clip((gain - 1.0) * 100.0, 0.0, 1.0);
+        let signal = preamp * (1.0 - preclip) + tanh_ar(preamp) * preclip;
+
+        let driven = tanh_ar(signal * (1.0 + drive * 2.0));
+        let cutoff = clip(p.cutoff * pow(2.0, p.cutoff_cv * cutoff_cv_amt / 12.0), 20.0, 20000.0);
+        let filtered = rlpf_ar(driven, cutoff, 1.0 - resonance);
+
+        let lin_factor = 1.0 + p.lin_cv * lin_cv_amt;
+        let exp_factor = pow(2.0, p.exp_cv * exp_cv_amt * 4.0);
+        let out = filtered * amp * lin_factor * exp_factor * level;
+
+        [out]
+    });
+
+//
+// # Usage: `amp_tone_controller`
+//
+// ```rhai
+// import "stdlib/processors/utility/amp_tone_controller.vibe" as amp_tone_controller;
+//
+// let amp_tone_controller = voice("doc_amp_tone_controller")
+//     .synth("amp_tone_controller")
+//     .set_param("cutoff", 1800.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gain", 0.5)
+//     .set_param("level", 0.5);
+// amp_tone_controller.output("out").to_main();
+// amp_tone_controller.run();
+// ```

@@ -1,0 +1,116 @@
+// Chaos random generator — simultaneous kr fanout.
+//
+// Ports: stepped, smooth, wobble, clock, wobble_clock. The existing
+// `cv_chaos_random` keeps the single-output mode-select contract; this synthdef
+// models the hardware fanout for patches that want all control jacks at once.
+//
+// `heart` and `chaos` are intentionally split: heart sets the amplitude of the
+// chaotic excursions, while chaos sets how tightly the stepped, smooth, and
+// wobble paths influence each other. `influence` is the hardware-style audio-in
+// jack; patch audio or CV there to perturb the Heart sample source.
+//
+// `vc_rate` forces the clock/sample path through audio-rate impulse/latch
+// internals before decimating back to kr outputs with `a2k_kr`. The same path
+// is selected automatically above roughly 20 Hz, keeping high-rate modulation
+// usable while preserving the existing kr port routing surface.
+//
+// Public interface:
+//   influence      : mono audio/CV input that perturbs the stepped source.
+//   stepped        : kr sample-and-hold random voltage.
+//   smooth         : kr lagged/Lorenz-smoothed random voltage.
+//   wobble         : kr coupled stepped/smooth/ringing random voltage.
+//   clock          : kr +5 V-style clock at `rate`.
+//   wobble_clock   : kr random-width clock pulses.
+//   rate           : clock/sample rate in Hz; >=20 Hz selects the audio-rate path.
+//   depth_v        : output depth in volts, mapped to 0..1 by /10.
+//   bipolar        : 0 unipolar, 1 bipolar random CV outputs.
+//   chaos          : 0 loose/smooth to 1 tightly coupled chaotic motion.
+//   heart          : 0 small excursions to 1 wide chaotic excursions.
+//   vc_rate        : 0 normal kr path, 1 force audio-rate clock/sample path.
+
+define_synthdef("chaos_random_generator", |builder| {
+    builder
+        .input("influence", 1)
+        .output_kr("stepped")
+        .output_kr("smooth")
+        .output_kr("wobble")
+        .output_kr("clock")
+        .output_kr("wobble_clock")
+        .param("rate", 4.0) // units: Hz, range: 0..100, default: 4.0. Clock or modulation rate in Hz; higher values make motion faster.
+        .param("depth_v", 5.0) // units: volts, range: -10..10, default: 5.0. Modulation depth; higher values make the movement more pronounced.
+        .param("bipolar", 1.0) // units: normalized, range: 0..1, default: 1.0. Bipolar switch; rounded values turn that mode off or on.
+        .param("chaos", 0.5) // units: normalized, range: 0..1, default: 0.5. Chaos amount; higher values emphasize that named musical or electrical behavior.
+        .param("heart", 0.75) // units: normalized, range: 0..1, default: 0.75. Heart amount; higher values emphasize that named musical or electrical behavior.
+        .param("vc_rate", 0.0) // units: Hz, range: 0..100, default: 0.0. Clock or modulation rate in Hz; higher values make motion faster.
+        .body_map(|p| {
+            let rate = p.rate.max(0.001);
+            let depth = clip(p.depth_v / 10.0, 0.0, 1.0);
+            let bipolar = clip(p.bipolar, 0.0, 1.0);
+            let chaos = clip(p.chaos, 0.0, 1.0);
+            let heart = clip(p.heart, 0.0, 1.0);
+            let heart_amp = 0.15 + heart * 0.85;
+            let vc_fast = in_range_kr(rate, 20.0, 20000.0);
+            let vc_path = clip(p.vc_rate + vc_fast, 0.0, 1.0);
+
+            let influence_ar = clip_ar(p.inputs.influence, -1.0, 1.0);
+            let influence_kr = a2k_kr(influence_ar);
+            let influence_env = a2k_kr(amplitude_ar(influence_ar, 0.003, 0.05));
+            let influence_push = clip_kr(influence_kr * 0.55 + (influence_env - 0.15) * 0.35, -1.0, 1.0);
+
+            let clock_imp_kr = impulse_kr(rate, 0.0);
+            let clock_imp_ar = impulse_ar(rate, 0.0);
+            let clock_imp = clock_imp_kr * (1.0 - vc_path) + a2k_kr(clock_imp_ar) * vc_path;
+            let clock_gate_kr = trig1_kr(clock_imp_kr, 0.005);
+            let clock_gate_ar = a2k_kr(trig1_ar(clock_imp_ar, 0.005));
+            let clock_out = clip_kr((clock_gate_kr * (1.0 - vc_path) + clock_gate_ar * vc_path) * 0.5, -1.0, 1.0);
+
+            let step_src_kr = white_noise_kr() + influence_push * (0.25 + heart * 0.35);
+            let step_src_ar = white_noise_ar() + influence_ar * (0.25 + heart * 0.35);
+            let stepped_kr = latch_kr(step_src_kr, clock_imp_kr);
+            let stepped_ar = a2k_kr(latch_ar(step_src_ar, clock_imp_ar));
+            let stepped_core = clip_kr((stepped_kr * (1.0 - vc_path) + stepped_ar * vc_path) * heart_amp, -1.0, 1.0);
+
+            let lorenz_rate = rate * (0.45 + chaos * 0.9) + influence_env * rate * 0.2;
+            let lorenz = a2k_kr(lorenz_l_ar(lorenz_rate)) * (1.0 / 25.0) * heart_amp;
+            let smooth_follow = lag_kr(stepped_core, 0.03 + (1.0 - chaos) * 0.28);
+            let smooth_raw = clip_kr(smooth_follow * (1.0 - chaos * 0.55) + lorenz * (0.45 + chaos * 0.55), -1.0, 1.0);
+
+            let edge = changed_kr(stepped_core, 0.001);
+            let ring_decay = (1.0 / (rate + 0.001)) * (0.35 + chaos * 0.75);
+            let ring_env = decay2_kr(edge, 0.001, ring_decay);
+            let ring_pitch = rate * (5.0 + chaos * 11.0) + abs(influence_kr) * rate * 2.0;
+            let ring = a2k_kr(sin_osc_ar(ring_pitch, 0.0) * k2a_ar(ring_env)) * (0.25 + chaos * 0.45);
+            let coupled = stepped_core * (1.0 - chaos * 0.4) + smooth_raw * chaos * 0.4;
+            let wobble_raw = clip_kr(coupled + ring, -1.0, 1.0);
+
+            let clock_period = 1.0 / (rate + 0.001);
+            let wobble_width = t_rand_kr(0.08, 0.75, clock_imp) * clock_period;
+            let wobble_clock = clip_kr(trig1_kr(clock_imp, wobble_width) * 0.5, -1.0, 1.0);
+
+            let stepped_uni = stepped_core * (0.5 + 0.5 * bipolar) + (0.5 - 0.5 * bipolar);
+            let smooth_uni = smooth_raw * (0.5 + 0.5 * bipolar) + (0.5 - 0.5 * bipolar);
+            let wobble_uni = wobble_raw * (0.5 + 0.5 * bipolar) + (0.5 - 0.5 * bipolar);
+
+            let stepped_out = clip_kr(stepped_uni * depth, -1.0, 1.0);
+            let smooth_out = clip_kr(smooth_uni * depth, -1.0, 1.0);
+            let wobble_out = clip_kr(wobble_uni * depth, -1.0, 1.0);
+
+            [stepped_out, smooth_out, wobble_out, clock_out, wobble_clock]
+        })
+});
+
+//
+// # Usage: `chaos_random_generator`
+//
+// ```rhai
+// import "stdlib/instruments/eurorack/chaos_random_generator.vibe" as chaos_random_generator;
+//
+// let chaos_random_generator = voice("doc_chaos_random_generator")
+//     .synth("chaos_random_generator")
+//     .set_param("rate", 2.0)
+//     .set_param("depth_v", 4.0)
+//     .set_param("bipolar", 0.5)
+//     .set_param("chaos", 0.5);
+// chaos_random_generator.outputs(["stepped"]).mute();
+// chaos_random_generator.run();
+// ```

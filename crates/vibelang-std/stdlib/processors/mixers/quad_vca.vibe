@@ -1,0 +1,79 @@
+// kind=processor | category=mixers | flavor=quad_vca | inputs=in1:1,in2:1,in3:1,in4:1 | outputs=out:1,out1:1,out2:1,out3:1,out4:1 | params=level_1,bias_1,cv_1,curve_1,level_2,bias_2,cv_2,curve_2,level_3,bias_3,cv_3,curve_3,level_4,bias_4,cv_4,curve_4
+//
+// Eurorack-style four-channel mono VCA/mixer.
+// The CV controls are normalized params: with cv_N at its default 0.0,
+// bias_N is the manual opening voltage; patched CV is represented by driving
+// cv_N from a kr source and is summed with the same bias_N.
+
+/// @vibelang-api export=import_callable_internal support=unsupported
+fn _quad_vca_gain(cv, bias, level, curve) {
+    let control = clip(cv + bias, 0.0, 1.0);
+    let linear = control;
+    let log_curve = control * control;
+    let shape = round(clip(curve, 0.0, 1.0));
+    let m_linear = (1.0 - abs(shape - 0.0)).max(0.0);
+    let m_log = (1.0 - abs(shape - 1.0)).max(0.0);
+    (m_linear * linear + m_log * log_curve) * clip(level, 0.0, 1.0)
+}
+
+define_synthdef("quad_vca")
+    .input("in1", 1)
+    .input("in2", 1)
+    .input("in3", 1)
+    .input("in4", 1)
+    .output("out", 1)
+    .output("out1", 1)
+    .output("out2", 1)
+    .output("out3", 1)
+    .output("out4", 1)
+    .param("level_1", 0.7) // units: linear, range: 0..1, default: 0.7. VCA channel 1 level; higher opens the amplifier further.
+    .param("bias_1", 0.0) // units: normalized, range: 0..1, default: 0.0. VCA channel 1 bias offset; higher opens the channel without external CV.
+    .param("cv_1", 0.0) // units: normalized, range: 0..1, default: 0.0. VCA channel 1 CV input; higher opens that amplifier through modulation.
+    .param("curve_1", 0.0) // units: normalized, range: 0..1, default: 0.0. VCA channel 1 response curve; higher bends the VCA toward exponential response.
+    .param("level_2", 0.7) // units: linear, range: 0..1, default: 0.7. VCA channel 2 level; higher opens the amplifier further.
+    .param("bias_2", 0.0) // units: normalized, range: 0..1, default: 0.0. VCA channel 2 bias offset; higher opens the channel without external CV.
+    .param("cv_2", 0.0) // units: normalized, range: 0..1, default: 0.0. VCA channel 2 CV input; higher opens that amplifier through modulation.
+    .param("curve_2", 0.0) // units: normalized, range: 0..1, default: 0.0. VCA channel 2 response curve; higher bends the VCA toward exponential response.
+    .param("level_3", 0.7) // units: linear, range: 0..1, default: 0.7. VCA channel 3 level; higher opens the amplifier further.
+    .param("bias_3", 0.0) // units: normalized, range: 0..1, default: 0.0. VCA channel 3 bias offset; higher opens the channel without external CV.
+    .param("cv_3", 0.0) // units: normalized, range: 0..1, default: 0.0. VCA channel 3 CV input; higher opens that amplifier through modulation.
+    .param("curve_3", 0.0) // units: normalized, range: 0..1, default: 0.0. VCA channel 3 response curve; higher bends the VCA toward exponential response.
+    .param("level_4", 0.7) // units: linear, range: 0..1, default: 0.7. VCA channel 4 level; higher opens the amplifier further.
+    .param("bias_4", 0.0) // units: normalized, range: 0..1, default: 0.0. VCA channel 4 bias offset; higher opens the channel without external CV.
+    .param("cv_4", 0.0) // units: normalized, range: 0..1, default: 0.0. VCA channel 4 CV input; higher opens that amplifier through modulation.
+    .param("curve_4", 0.0) // units: normalized, range: 0..1, default: 0.0. VCA channel 4 response curve; higher bends the VCA toward exponential response.
+    .body_map(|p| {
+        let gain_1 = _quad_vca_gain(p.cv_1, p.bias_1, p.level_1, p.curve_1);
+        let gain_2 = _quad_vca_gain(p.cv_2, p.bias_2, p.level_2, p.curve_2);
+        let gain_3 = _quad_vca_gain(p.cv_3, p.bias_3, p.level_3, p.curve_3);
+        let gain_4 = _quad_vca_gain(p.cv_4, p.bias_4, p.level_4, p.curve_4);
+
+        let out1 = p.inputs.in1 * gain_1;
+        let out2 = p.inputs.in2 * gain_2 + out1;
+        let out3 = p.inputs.in3 * gain_3 + out2;
+        let out4 = p.inputs.in4 * gain_4 + out3;
+
+        [
+            out4,
+            out1,
+            out2,
+            out3,
+            out4
+        ]
+    });
+
+//
+// # Usage: `quad_vca`
+//
+// ```rhai
+// import "stdlib/processors/mixers/quad_vca.vibe" as quad_vca;
+//
+// let quad_vca = voice("doc_quad_vca")
+//     .synth("quad_vca")
+//     .set_param("level_1", 0.5)
+//     .set_param("bias_1", 0.6)
+//     .set_param("cv_1", 0.5)
+//     .set_param("curve_1", 0.5);
+// quad_vca.output("out").to_main();
+// quad_vca.run();
+// ```

@@ -1,6 +1,6 @@
 // kind=cv | category=utility | flavor=inv | range=-10..+10 V | params=a
 //
-// Polarity invert — `-a`. Equivalent to the Maths INV output. Flips the sign
+// Polarity invert — `-a`. Equivalent to the dual function generator INV output. Flips the sign
 // of the input CV; a `+5 V` input becomes `-5 V`, a `-3 V` input becomes
 // `+3 V`. Useful for negative-going envelopes, V/oct downward transposition,
 // or producing a complementary pair of LFOs from a single source.

@@ -1,7 +1,7 @@
 // kind=cv | category=utility | flavor=max | range=-10..+10 V | params=a,b
 //
 // Maximum of two CVs — sample-by-sample `max(a, b)`. Equivalent to the
-// Maths "max" output: useful for combining two envelopes into an upper-envelope
+// Dual function generator "max" output: useful for combining two envelopes into an upper-envelope
 // follower, OR-style trigger merging, or floor-clamping one CV against another.
 //
 // CV contract: hard-clipped to ±1.0; mono; no leak_dc, no soft-sat.

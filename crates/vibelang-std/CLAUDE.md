@@ -40,8 +40,8 @@ default output routing, target-first input patching, terminal verbs, plural /
 index sugar, and reload semantics (rename = remove + add with warning).
 
 A worked four-port example lives at
-`crates/vibelang-std/stdlib/instruments/spectral/spectraphon.vibe`
-(synthdef) and `examples/spectraphon_multiout.vibe` (script-side
+`crates/vibelang-std/stdlib/instruments/spectral/spectral_analyzer_osc.vibe`
+(synthdef) and `examples/spectral_analyzer_osc_multiout.vibe` (script-side
 routing patch).
 
 ## References
@@ -51,7 +51,7 @@ routing patch).
   stdlib processor catalogue and named-input jack conventions.
 - `kb/voice-multi-output-cv-routing-plan.md` — architecture proposal
   with Phase 2/3 (CV ports, modulator obsolescence) plans.
-- `kb/spectraphon-howto.md` — Spectraphon synthdef user manual; see
+- `kb/spectral-analyzer-osc-howto.md` — spectral analyzer oscillator synthdef user manual; see
   §8e for the multi-output routing patch.
 - `crates/vibelang-dsp/src/builder.rs::SynthDefBuilder::output` —
   port declaration validator.

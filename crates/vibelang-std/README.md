@@ -30,18 +30,17 @@ Standard library of VibeLang sound design files.
 | **utility/** | 6 | Noise generators, click track, tuner, silence |
 | **theory/** | - | Scales, chords, progressions helpers |
 
-## ReSynthesizer Catalogue
+## Spectral resynth rack catalogue
 
-The Make Noise ReSynthesizer-inspired stdlib modules are documented in the
+The Eurorack-style stdlib modules are documented in the
 stdlib catalogue:
 
-- [`stdlib/README.md`](stdlib/README.md#resynthesizer-recreation-catalogue)
+- [`stdlib/README.md`](stdlib/README.md#spectral-resynth-rack-catalogue)
   lists import paths, parameters, named inputs, named outputs, and caveats for
-  Spectraphon, Morphagene, MATHS, Wogglebug, TEMPI, Rene, PrssPnt, CV Bus,
-  X-PAN, QPAS, DXG, and Mimeophon.
-- [`../../kb/resynthesizer-implementation-status.md`](../../kb/resynthesizer-implementation-status.md)
-  records the concise implementation status and links back to the behavior
-  matrix and manual-source notes.
+  the spectral analyzer oscillator, granular sampler, dual function generator, chaos random generator, phase-locked clock, cartesian sequencer, pressure pads, CV router,
+  crossfade pan mixer, stereo peak filter, dual low-pass gate, and color delay.
+- [`../../kb/spectral-resynth-rack-implementation-status.md`](../../kb/spectral-resynth-rack-implementation-status.md)
+  records the concise implementation status.
 
 ## Directory Structure
 

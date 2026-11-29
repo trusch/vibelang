@@ -1,8 +1,8 @@
-// Verbos Bark Filter Processor - fixed Bark-scale 12-band filter bank.
+// Bark Filter Processor - fixed Bark-scale 12-band filter bank.
 //
 // Center table: LP 100 Hz, BP 300/510/770/1080/1480/2000/2700/3700/5300/7700 Hz,
-// HP 10500 Hz. The Verbos matrix flags a 12 vs 24 band ambiguity; this follows
-// the documented 12 filters and exposes their 12 follower CV outs separately.
+// HP 10500 Hz. This follows
+// a 12-filter layout and exposes their 12 follower CV outs separately.
 
 define_synthdef("bark_filter", |builder| {
     builder

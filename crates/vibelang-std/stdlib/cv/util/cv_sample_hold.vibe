@@ -6,7 +6,7 @@
 // CV becomes a stepped sequence, locked to whatever clock you feed in.
 //
 // Pair this with `cv_lfo_random` or any noise source on `cv_in` and a clock
-// on `gate` to get the classic stepped-random / Buchla-source-of-uncertainty
+// on `gate` to get the classic stepped-random / source-of-uncertainty
 // CV that makes a quantized-melody patch feel alive without any extra logic.
 //
 // SuperCollider `Latch` does the work; it samples on positive-going zero

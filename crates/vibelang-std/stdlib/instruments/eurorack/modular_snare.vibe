@@ -1,0 +1,91 @@
+// Modular snare drum - patchable 909-style Eurorack snare voice.
+//
+// Approximation: dual sine body oscillators, 4 kHz filtered noise, short snap
+// transient, trigger/gate firing, accent level/decay boost, and attenuated
+// tune/decay CV params.
+//
+// Public interface:
+//   out            : mono snare audio output.
+//   trig/gate      : 0/1 trigger inputs; either fires the snare.
+//   accent         : 0..1 level boost, slight pitch lift, and longer decay.
+//   tune           : body frequency in Hz, clipped to 70..700 after CV.
+//   tune_cv        : bipolar pitch CV; `tune_cv_amt` scales up to +/-2 oct.
+//   noise_tone     : 0 body-heavy to 1 noise-heavy blend.
+//   snappy         : 0..1 transient/noise brightness.
+//   decay          : 0..1 body/noise decay range.
+//   decay_cv       : bipolar decay CV; `decay_cv_amt` scales up to +/-2 oct.
+
+define_synthdef("modular_snare", |builder| {
+    builder
+        .output("out", 1)
+        .param("trig", 0.0) // units: trigger, range: 0..1, default: 0.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .param("gate", 0.0) // units: trigger, range: 0..1, default: 0.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .param("accent", 0.0) // units: normalized, range: 0..1, default: 0.0. Accent strength; higher values make the hit louder and brighter.
+        .param("tune", 180.0) // units: Hz, range: 70..700, default: 180.0. Pitch tuning or sweep amount; higher values raise the drum pitch movement.
+        .param("tune_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Tune CV input; bipolar values modulate the matching panel control.
+        .param("noise_tone", 0.5) // units: normalized, range: 0..1, default: 0.5. Noise Tone amount; higher values emphasize that named musical or electrical behavior.
+        .param("snappy", 0.6) // units: normalized, range: 0..1, default: 0.6. Snare snap amount; higher values add more bright noise crack.
+        .param("decay", 0.3) // units: seconds, range: 0..60, default: 0.3. Envelope time or level; higher values make that stage last longer or sustain higher.
+        .param("decay_cv", 0.0) // units: seconds, range: 0..60, default: 0.0. Decay CV input; bipolar values modulate the matching panel control.
+        .param("tune_cv_amt", 0.0) // units: linear, range: -1..1, default: 0.0. TUNE CV AMT attenuator; higher makes the matching CV modulation stronger.
+        .param("decay_cv_amt", 0.0) // units: seconds, range: 0..60, default: 0.0. DECAY CV AMT attenuator; higher makes the matching CV modulation stronger.
+        .body_map(|p| {
+            let accent = clip(p.accent, 0.0, 1.0);
+            let noise_tone = clip(p.noise_tone, 0.0, 1.0);
+            let snappy = clip(p.snappy, 0.0, 1.0);
+
+            let tune_cv = clip(p.tune_cv, -1.0, 1.0) * clip(p.tune_cv_amt, 0.0, 1.0);
+            let tune = clip(p.tune * pow(2.0, tune_cv * 2.0 + accent * (1.0 / 12.0)), 70.0, 700.0);
+
+            let decay_cv = clip(p.decay_cv, -1.0, 1.0) * clip(p.decay_cv_amt, 0.0, 1.0);
+            let decay_knob = clip(p.decay, 0.0, 1.0);
+            let decay_scale = pow(2.0, decay_cv * 2.0) * (1.0 + accent * 0.45);
+            let tone_decay = clip((0.055 + decay_knob * 0.22) * decay_scale, 0.025, 1.2);
+            let noise_decay = clip((0.08 + decay_knob * 0.42) * decay_scale, 0.035, 1.6);
+
+            let trig_in = k2a_ar(clip(p.trig, 0.0, 1.0));
+            let gate_in = k2a_ar(clip(p.gate, 0.0, 1.0));
+            let trig_pulse = trig1_ar(trig_in, 0.001);
+            let gate_pulse = trig1_ar(gate_in, 0.001);
+            let fire = trig_pulse + gate_pulse;
+
+            let tone_env = decay2_ar(fire, 0.001, tone_decay);
+            let noise_env = decay2_ar(fire, 0.0015, noise_decay);
+
+            let tone1 = sin_osc_ar(tune) * 0.34;
+            let tone2 = sin_osc_ar(tune * 1.5) * 0.24;
+            let tone = (tone1 + tone2) * tone_env;
+
+            let noise_src = bpf_ar(white_noise_ar(), 4000.0, 0.3);
+            let noise = noise_src * noise_env * (0.65 + snappy * 0.35);
+
+            let snap_time = 0.01 + snappy * 0.01;
+            let snap_up = decay2_ar(fire, 0.0002, snap_time * 0.45);
+            let snap_down = decay2_ar(t_delay_ar(fire, snap_time * 0.45), 0.0002, snap_time * 0.55);
+            let snap_env = clip_ar(snap_up - snap_down, 0.0, 1.0);
+            let snap_noise = hpf_ar(white_noise_ar(), 2500.0 + snappy * 4500.0);
+            let snap = snap_noise * snap_env * (0.12 + snappy * 0.28);
+
+            let blend = tone * (1.0 - noise_tone) + noise * noise_tone;
+            let accent_gain = 1.0 + accent * 0.65;
+            let out = clip_ar(leak_dc_ar((blend + snap) * accent_gain * 1.15, 0.995), -1.0, 1.0);
+
+            [out]
+        })
+});
+
+//
+// # Usage: `modular_snare`
+//
+// ```rhai
+// import "stdlib/instruments/eurorack/modular_snare.vibe" as modular_snare;
+//
+// let modular_snare = voice("doc_modular_snare")
+//     .synth("modular_snare")
+//     .set_param("gate", 1.0)
+//     .set_param("decay", 0.35)
+//     .set_param("trig", 1.0)
+//     .set_param("accent", 0.5);
+// modular_snare.output("out").to_main();
+// modular_snare.run();
+// ```

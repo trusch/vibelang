@@ -272,18 +272,18 @@ mod tests {
             );
         }
 
-        // cv_maths' rising-edge trigger input is also renamed to `gate` —
-        // patterns/melodies fire `gate` and a Maths trigger IS a gate edge.
-        let maths = files
-            .get("cv/eurorack/cv_maths.vibe")
-            .expect("stdlib missing cv/eurorack/cv_maths.vibe");
+        // cv_function_generator's rising-edge trigger input is also renamed to `gate` —
+        // patterns/melodies fire `gate` and a dual function generator trigger IS a gate edge.
+        let dual_function_generator = files
+            .get("cv/eurorack/cv_function_generator.vibe")
+            .expect("stdlib missing cv/eurorack/cv_function_generator.vibe");
         assert!(
-            maths.contains(".param(\"gate\","),
-            "cv_maths should declare `gate` (vibelang trigger convention)"
+            dual_function_generator.contains(".param(\"gate\","),
+            "cv_function_generator should declare `gate` (vibelang trigger convention)"
         );
         assert!(
-            !maths.contains(".param(\"trig_in\","),
-            "cv_maths still declares legacy `trig_in`"
+            !dual_function_generator.contains(".param(\"trig_in\","),
+            "cv_function_generator still declares legacy `trig_in`"
         );
     }
 
@@ -329,84 +329,84 @@ mod tests {
         }
     }
 
-    /// Regression for the ReSynthesizer rack: Spectraphon's public synthdef
+    /// Regression for the spectral resynth rack: Spectral analyzer oscillator's public synthdef
     /// owns both the FFT/BinData analyzer path and the SAM/SAO additive bank.
     /// The old split analyzer/oscillator and Rhai helper files must not return
     /// as separate user-facing surfaces.
     #[test]
-    fn spectraphon_is_one_public_synthdef_with_analyzer_and_bank() {
+    fn spectral_analyzer_osc_is_one_public_synthdef_with_analyzer_and_bank() {
         let files = get_stdlib_files();
-        let spectraphon = files
-            .get("instruments/spectral/spectraphon.vibe")
-            .expect("stdlib missing instruments/spectral/spectraphon.vibe");
+        let spectral_analyzer_osc = files
+            .get("instruments/spectral/spectral_analyzer_osc.vibe")
+            .expect("stdlib missing instruments/spectral/spectral_analyzer_osc.vibe");
 
         assert!(
             files
-                .get("instruments/spectral/spectraphon_analyzer.vibe")
+                .get("instruments/spectral/spectral_analyzer_osc_analyzer.vibe")
                 .is_none()
                 && files
-                    .get("instruments/spectral/spectraphon_oscillator.vibe")
+                    .get("instruments/spectral/spectral_analyzer_osc_oscillator.vibe")
                     .is_none()
                 && files
-                    .get("instruments/spectral/spectraphon_sam_oscillator.vibe")
+                    .get("instruments/spectral/spectral_analyzer_osc_sam_oscillator.vibe")
                     .is_none()
                 && files
-                    .get("instruments/spectral/spectraphon_sao_oscillator.vibe")
+                    .get("instruments/spectral/spectral_analyzer_osc_sao_oscillator.vibe")
                     .is_none()
                 && files
-                    .get("instruments/spectral/spectraphon_side.vibe")
+                    .get("instruments/spectral/spectral_analyzer_osc_side.vibe")
                     .is_none()
                 && files
-                    .get("instruments/spectral/spectraphon_dual.vibe")
+                    .get("instruments/spectral/spectral_analyzer_osc_dual.vibe")
                     .is_none(),
-            "split-era Spectraphon files must be deleted",
+            "split-era spectral analyzer oscillator files must be deleted",
         );
 
         assert!(
-            spectraphon.contains("define_synthdef(\"spectraphon\""),
-            "spectraphon should be the single public synthdef"
+            spectral_analyzer_osc.contains("define_synthdef(\"spectral_analyzer_osc\""),
+            "spectral_analyzer_osc should be the single public synthdef"
         );
         assert!(
-            spectraphon.contains(".input(\"analyze\", 1)")
-                && spectraphon.contains("fft_kr(")
-                && spectraphon.contains("bin_data_kr("),
-            "spectraphon should own the real FFT/BinData analyzer path"
+            spectral_analyzer_osc.contains(".input(\"analyze\", 1)")
+                && spectral_analyzer_osc.contains("fft_kr(")
+                && spectral_analyzer_osc.contains("bin_data_kr("),
+            "spectral_analyzer_osc should own the real FFT/BinData analyzer path"
         );
         assert!(
-            spectraphon.contains(".param(\"fft_buf\", 0.0)")
-                && spectraphon.contains("let chain = fft_kr(fft_mem"),
-            "spectraphon should support script-allocated FFT chain buffers"
+            spectral_analyzer_osc.contains(".param(\"fft_buf\", 0.0)")
+                && spectral_analyzer_osc.contains("let chain = fft_kr(fft_mem"),
+            "spectral_analyzer_osc should support script-allocated FFT chain buffers"
         );
         assert!(
-            spectraphon.contains(".param(\"mode\", 0.0)"),
-            "spectraphon should expose a `mode` param (0 sam_live / 1 sam_capture / 2 sao)"
+            spectral_analyzer_osc.contains(".param(\"mode\", 0.0)"),
+            "spectral_analyzer_osc should expose a `mode` param (0 sam_live / 1 sam_capture / 2 sao)"
         );
         assert!(
-            spectraphon.contains("buf_rd_kr(1, mag_mem")
-                && spectraphon.contains("buf_wr_kr(")
-                && spectraphon.contains("base00"),
-            "spectraphon should retain SAM live/capture mag reads + SAO bilinear array reads"
+            spectral_analyzer_osc.contains("buf_rd_kr(1, mag_mem")
+                && spectral_analyzer_osc.contains("buf_wr_kr(")
+                && spectral_analyzer_osc.contains("base00"),
+            "spectral_analyzer_osc should retain SAM live/capture mag reads + SAO bilinear array reads"
         );
     }
 
     #[test]
-    fn spectraphon_normalizes_analyzer_magnitude_bank() {
+    fn spectral_analyzer_osc_normalizes_analyzer_magnitude_bank() {
         let files = get_stdlib_files();
-        let spectraphon = files
-            .get("instruments/spectral/spectraphon.vibe")
-            .expect("stdlib missing instruments/spectral/spectraphon.vibe");
+        let spectral_analyzer_osc = files
+            .get("instruments/spectral/spectral_analyzer_osc.vibe")
+            .expect("stdlib missing instruments/spectral/spectral_analyzer_osc.vibe");
 
         assert!(
-            spectraphon.contains("let mag_scale = 0.001953125"),
-            "spectraphon should retain FFT-size magnitude scaling before writing mag_buf"
+            spectral_analyzer_osc.contains("let mag_scale = 0.001953125"),
+            "spectral_analyzer_osc should retain FFT-size magnitude scaling before writing mag_buf"
         );
         assert!(
-            spectraphon.contains("fn _spectraphon_mag_norm(mag_buf)")
-                && spectraphon.contains("return 3.5 / max(mag_sum, 1.0);"),
-            "spectraphon should derive a bounded unit-spectrum normalizer from mag_buf"
+            spectral_analyzer_osc.contains("fn _spectral_analyzer_osc_mag_norm(mag_buf)")
+                && spectral_analyzer_osc.contains("return 3.5 / max(mag_sum, 1.0);"),
+            "spectral_analyzer_osc should derive a bounded unit-spectrum normalizer from mag_buf"
         );
 
-        let normalized_reads = spectraphon
+        let normalized_reads = spectral_analyzer_osc
             .matches("buf_rd_kr(1, mag_mem, k - 1.0, 0, 1) * mag_norm")
             .count();
         assert!(

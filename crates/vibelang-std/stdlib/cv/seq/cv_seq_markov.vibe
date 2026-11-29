@@ -1,6 +1,6 @@
 // kind=cv | category=sequencer | flavor=markov | range=±10V | params=clock_in,bias,density,range_semis
 //
-// Mutable Marbles-inspired Markov-chain pitch source. On each rising edge of
+// Eurorack-style Markov-chain pitch source. On each rising edge of
 // `clock_in` the synthdef decides — with probability `density` — to advance
 // to a new state, drawn from a `bias`-shaped distribution. With probability
 // `1 - density` the previous state is held.
@@ -21,7 +21,7 @@
 //   • The pitch source mixes `white_noise_kr()` (uniform) with the mean of
 //     three independent `white_noise_kr` calls (≈ triangular distribution
 //     by central-limit, narrower than uniform → sounds "centered"). The
-//     mix weight is `bias`; this approximates Marbles' "wandering →
+//     mix weight is `bias`; this approximates the random sampler's "wandering →
 //     centered" knob.
 //   • The change decision samples a fresh `white_noise_kr` and latches it
 //     on the clock edge, mapping ±1 to [0,1] and comparing against
@@ -29,7 +29,7 @@
 //     decision per clock tick.
 //   • The new pitch is captured with `latch_kr` on the gated clock, so the
 //     output stays flat between accepted state transitions — exactly the
-//     "first-order Markov" behaviour Marbles implements (the next state
+//     "first-order Markov" behaviour random sampler implements (the next state
 //     depends only on the current state through the hold).
 //
 // CV contract: hard-clipped to ±1.0; mono; no leak_dc, no soft-sat.

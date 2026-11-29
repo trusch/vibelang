@@ -1,0 +1,69 @@
+// kind=processor | category=filters | flavor=aggressive_vcf | inputs=in:1 | outputs=out:1 | params=cutoff,resonance,mode,input_gain,cv1_amt,cv2_amt,cv1,cv2,drive,level
+//
+// Eurorack-style aggressive mono filter approximation.
+// This is a practical aggressive-colored model, not a clone of the original
+// K140UD12 IC behavior.
+//
+// mode: 0=LP12, 1=BP6.
+
+define_synthdef("aggressive_vcf")
+    .input("in", 1)
+    .output("out", 1)
+    .param("cutoff", 1000.0) // units: Hz, range: 20..20000, default: 1000.0. Filter cutoff or tone point; higher keeps more high-frequency brightness.
+    .param("resonance", 0.5) // units: resonance, range: 0..1, default: 0.5. Filter resonance amount; higher emphasizes a narrower frequency peak.
+    .param("mode", 0.0) // units: selector, range: 0..N, default: 0.0. Selects mode, table, or step count.
+    .param("input_gain", 1.0) // units: linear, range: 0..1, default: 1.0. Input Gain trim; higher sends more of that input into the processor.
+    .param("cv1_amt", 0.0) // units: linear, range: -1..1, default: 0.0. Cv1 Amt attenuator; higher makes that CV input stronger.
+    .param("cv2_amt", 0.0) // units: linear, range: -1..1, default: 0.0. Cv2 Amt attenuator; higher makes that CV input stronger.
+    .param("cv1", 0.0) // units: normalized, range: 0..1, default: 0.0. Cv 1 input; bipolar values modulate the matching destination.
+    .param("cv2", 0.0) // units: normalized, range: 0..1, default: 0.0. Cv 2 input; bipolar values modulate the matching destination.
+    .param("drive", 0.2) // units: normalized, range: 0..1, default: 0.2. Nonlinear drive amount; higher adds harmonic distortion and compression.
+    .param("level", 1.0) // units: linear, range: 0..1, default: 1.0. Output level multiplier; higher is louder.
+    .body_map(|p| {
+        let dry = p.inputs["in"];
+        let input_gain = clip(p.input_gain, 0.0, 2.0);
+        let preamp = dry * input_gain;
+        let preclip = clip((input_gain - 1.0) * 100.0, 0.0, 1.0);
+        let pre = preamp * (1.0 - preclip) + tanh_ar(preamp) * preclip;
+
+        let cv1_amt = clip(p.cv1_amt, 0.0, 1.0);
+        let cv2_amt = clip(p.cv2_amt, 0.0, 1.0);
+        let cutoff = clip(p.cutoff * pow(2.0, (cv1_amt * p.cv1 + cv2_amt * p.cv2) / 12.0), 20.0, 20000.0);
+        let resonance = clip(p.resonance, 0.0, 0.99);
+        let rq = clip(1.0 - resonance * 0.94, 0.035, 1.0);
+        let drive = clip(p.drive, 0.0, 1.0);
+
+        let self = clip((resonance - 0.82) * 5.8823, 0.0, 1.0);
+        let osc = sin_osc_ar(cutoff) * self * (0.12 + resonance * 0.24);
+        let driven = tanh_ar((pre + osc) * (1.0 + drive * 4.0));
+
+        let lp1 = rlpf_ar(driven, cutoff, rq);
+        let lp2 = rlpf_ar(lp1, cutoff, rq);
+        let lp_dirty = tanh_ar(lp2 * (1.0 + resonance * 1.6));
+        let bp = bpf_ar(driven, cutoff, rq);
+        let bp_dirty = tanh_ar(bp * (1.0 + resonance * 1.25));
+
+        let mode = round(clip(p.mode, 0.0, 1.0));
+        let lp_w = clip(1.0 - abs(mode - 0.0), 0.0, 1.0);
+        let bp_w = clip(1.0 - abs(mode - 1.0), 0.0, 1.0);
+        let comp = 1.0 - resonance * 0.34;
+        let wet = leak_dc_ar((lp_dirty * lp_w + bp_dirty * bp_w) * comp, 0.995);
+
+        [softclip(wet * clip(p.level, 0.0, 2.0))]
+    });
+
+//
+// # Usage: `aggressive_vcf`
+//
+// ```rhai
+// import "stdlib/processors/filters/aggressive_vcf.vibe" as aggressive_vcf;
+//
+// let aggressive_vcf = voice("doc_aggressive_vcf")
+//     .synth("aggressive_vcf")
+//     .set_param("cutoff", 1800.0)
+//     .set_param("input_gain", 0.5)
+//     .set_param("level", 0.5)
+//     .set_param("resonance", 0.35);
+// aggressive_vcf.output("out").to_main();
+// aggressive_vcf.run();
+// ```

@@ -6,50 +6,46 @@ A comprehensive collection of **477 professional-quality sounds** (419 instrumen
 
 This standard library provides a complete set of sounds for getting started with vibelang. Each sound is carefully designed using sound synthesis principles and inspired by classic hardware and software synthesizers.
 
-## ReSynthesizer Recreation Catalogue
+## Spectral resynth rack catalogue
 
-These modules are practical VibeLang recreations of the Make Noise
-ReSynthesizer system roles. They are not firmware or analog-circuit clones. For
-the implementation decisions and caveats, see
-[`../../../kb/resynthesizer-module-behavior-matrix.md`](../../../kb/resynthesizer-module-behavior-matrix.md)
-and the concise status note in
-[`../../../kb/resynthesizer-implementation-status.md`](../../../kb/resynthesizer-implementation-status.md).
-Official manual sources are indexed in
-[`../../../kb/make-noise-resynthesizer-manual-sources.md`](../../../kb/make-noise-resynthesizer-manual-sources.md).
+These modules are practical Eurorack-style building blocks for the spectral
+resynth rack example. They are not firmware or analog-circuit clones. For
+the implementation status and caveats, see the concise status note in
+[`../../../kb/spectral-resynth-rack-implementation-status.md`](../../../kb/spectral-resynth-rack-implementation-status.md).
 
 ### Module Surface
 
 | Module | Import path | Params | Named inputs | Named outputs | Summary |
 |---|---|---|---|---|---|
-| Spectraphon | `stdlib/instruments/spectral/spectraphon.vibe` | `freq`, `partials`, `slide`, `focus`, `amp`, `gate`, `mode`, `array_idx`, `f0_analyze`, `fft_buf`, `mag_buf`, `array_buf`, `active` | `analyze` (1ch) | `sine`, `sub`, `odd`, `even` | Single-side SAM/SAO Spectraphon voice with an inline FFT/BinData analyzer and 64-partial additive bank. Use `mode = 0.0` for SAM live, `1.0` for SAM capture, and `2.0` for SAO playback. |
-| Morphagene | `stdlib/instruments/sampler/morphagene.vibe` | `bufnum`, `num_splices`, `organize`, `sos`, `clk`, `vari_speed`, `slide`, `gene_size`, `morph`, `amp`, `play_gate`, `gate` | none | `left`, `right`, `eosg` (kr) | Reel/splice/gene sampler with granular playback, clocked Gene Shift/Time Stretch, SOS recording, and EOSG CV output. |
-| MATHS | `stdlib/instruments/eurorack/maths.vibe` | `rise1`, `fall1`, `shape1`, `cycle1`, `trig1`, `rise4`, `fall4`, `shape4`, `cycle4`, `trig4`, `ch2`, `ch2_scale`, `ch3`, `ch3_scale` | none | `ch1` (kr), `ch2` (kr), `ch3` (kr), `ch4` (kr), `sum` (kr), `or` (kr), `inv` (kr), `eor1` (kr), `eoc1` (kr), `eor4` (kr), `eoc4` (kr) | Control-rate function generator, attenuverter/offset pair, combined outputs, and timing pulses. |
-| Wogglebug | `stdlib/instruments/eurorack/wogglebug.vibe` | `rate`, `depth_v`, `bipolar`, `chaos` | none | `stepped` (kr), `smooth` (kr), `woggle` (kr), `clock` (kr) | Shared-chaos random CV fanout with stepped, smooth, woggle, and clock outputs. |
-| TEMPI | `stdlib/instruments/eurorack/tempi.vibe` | `bpm`, `run`, `width`, `mult1`, `mult2`, `mult3`, `mult4`, `mult5`, `mult6` | none | `ch1` (kr), `ch2` (kr), `ch3` (kr), `ch4` (kr), `ch5` (kr), `ch6` (kr) | Six related control-rate clock outputs from one BPM and per-channel ratios. |
-| Rene | `stdlib/instruments/eurorack/rene.vibe` | `clock_x`, `clock_y`, `reset`, `x_cv`, `y_cv`, `cv_addr`, `note00`..`note33` | none | `cv` (kr), `gate` (kr), `x_gate` (kr), `y_gate` (kr) | 4x4 Cartesian sequencer that emits one V/oct-style CV stream and gate streams. |
-| PrssPnt | `stdlib/instruments/eurorack/prss_pnt.vibe` | `press1`, `press2`, `press3`, `press4`, `threshold`, `slew` | none | `pressure1` (kr), `gate1` (kr), `pressure2` (kr), `gate2` (kr), `pressure3` (kr), `gate3` (kr), `pressure4` (kr), `gate4` (kr) | Four parameter-driven touch/pressure pads with slewed pressure CV and gate outputs. |
-| CV Bus | `stdlib/instruments/eurorack/cv_bus.vibe` | `in1`, `in2`, `in3`, `in4`, `atten1`, `atten2`, `atten3`, `atten4`, `offset1`, `offset2`, `offset3`, `offset4`, `norm12`, `norm23`, `norm34` | none | `bus1` (kr), `bus2` (kr), `bus3` (kr), `bus4` (kr), `sum` (kr) | Control-rate utility row for attenuating, offsetting, normaling, and summing routed CV. |
-| X-PAN | `stdlib/processors/mixers/x_pan.vibe` | `ch1_fade`, `ch1_pan`, `ch1_gain`, `ch2_fade`, `ch2_pan`, `ch2_gain`, `aux_gain`, `level` | `ch1_a` (1ch), `ch1_b` (1ch), `ch2_a` (1ch), `ch2_b` (1ch), `aux` (2ch) | `out` (2ch) | Patchable two-channel mono crossfader/panner plus stereo aux mixer. |
-| QPAS | `stdlib/processors/filters/qpas.vibe` | `cutoff`, `q`, `radiate`, `mode`, `input_gain`, `mix`, `level` | `in` (2ch) | `out` (2ch) | Stereo multi-peak filter approximation with low, band, high, and smile mode selection. |
-| DXG | `stdlib/processors/dynamics/dxg.vibe` | `ctrl1`, `ctrl2`, `strike_level`, `strike_decay`, `ch1_gain`, `ch2_gain`, `aux_gain`, `level` | `ch1` (2ch), `strike1` (1ch), `ch2` (2ch), `strike2` (1ch), `aux` (2ch) | `out` (2ch) | Dual stereo low-pass gate and mixer with strike-triggered envelopes. |
-| Mimeophon | `stdlib/processors/delays/mimeophon.vibe` | `time`, `zone`, `repeats`, `skew`, `color`, `halo`, `mix`, `level` | `in` (2ch) | `out` (2ch) | Stereo color-repeater delay with zone-scaled delay time, skew, feedback color, halo smear, and wet/dry mix. |
+| Spectral analyzer oscillator | `stdlib/instruments/spectral/spectral_analyzer_osc.vibe` | `freq`, `partials`, `slide`, `focus`, `amp`, `gate`, `mode`, `array_idx`, `f0_analyze`, `fft_buf`, `mag_buf`, `array_buf`, `active` | `analyze` (1ch) | `sine`, `sub`, `odd`, `even` | Single-side SAM/SAO spectral analyzer oscillator voice with an inline FFT/BinData analyzer and 64-partial additive bank. Use `mode = 0.0` for SAM live, `1.0` for SAM capture, and `2.0` for SAO playback. |
+| Granular sampler | `stdlib/instruments/sampler/granular_sampler.vibe` | `bufnum`, `num_splices`, `organize`, `sos`, `clk`, `vari_speed`, `slide`, `gene_size`, `morph`, `amp`, `play_gate`, `gate` | none | `left`, `right`, `eosg` (kr) | Reel/splice/gene sampler with granular playback, clocked Gene Shift/Time Stretch, SOS recording, and EOSG CV output. |
+| Dual function generator | `stdlib/instruments/eurorack/dual_function_generator.vibe` | `rise1`, `fall1`, `shape1`, `cycle1`, `trig1`, `rise4`, `fall4`, `shape4`, `cycle4`, `trig4`, `ch2`, `ch2_scale`, `ch3`, `ch3_scale` | none | `ch1` (kr), `ch2` (kr), `ch3` (kr), `ch4` (kr), `sum` (kr), `or` (kr), `inv` (kr), `eor1` (kr), `eoc1` (kr), `eor4` (kr), `eoc4` (kr) | Control-rate function generator, attenuverter/offset pair, combined outputs, and timing pulses. |
+| Chaos random generator | `stdlib/instruments/eurorack/chaos_random_generator.vibe` | `rate`, `depth_v`, `bipolar`, `chaos` | none | `stepped` (kr), `smooth` (kr), `wobble` (kr), `clock` (kr) | Shared-chaos random CV fanout with stepped, smooth, wobble, and clock outputs. |
+| Phase-locked clock | `stdlib/instruments/eurorack/phase_locked_clock.vibe` | `bpm`, `run`, `width`, `mult1`, `mult2`, `mult3`, `mult4`, `mult5`, `mult6` | none | `ch1` (kr), `ch2` (kr), `ch3` (kr), `ch4` (kr), `ch5` (kr), `ch6` (kr) | Six related control-rate clock outputs from one BPM and per-channel ratios. |
+| Cartesian sequencer | `stdlib/instruments/eurorack/cartesian_sequencer.vibe` | `clock_x`, `clock_y`, `reset`, `x_cv`, `y_cv`, `cv_addr`, `note00`..`note33` | none | `cv` (kr), `gate` (kr), `x_gate` (kr), `y_gate` (kr) | 4x4 Cartesian sequencer that emits one V/oct-style CV stream and gate streams. |
+| Pressure pads | `stdlib/instruments/eurorack/pressure_pads.vibe` | `press1`, `press2`, `press3`, `press4`, `threshold`, `slew` | none | `pressure1` (kr), `gate1` (kr), `pressure2` (kr), `gate2` (kr), `pressure3` (kr), `gate3` (kr), `pressure4` (kr), `gate4` (kr) | Four parameter-driven touch/pressure pads with slewed pressure CV and gate outputs. |
+| CV router | `stdlib/instruments/eurorack/cv_router.vibe` | `in1`, `in2`, `in3`, `in4`, `atten1`, `atten2`, `atten3`, `atten4`, `offset1`, `offset2`, `offset3`, `offset4`, `norm12`, `norm23`, `norm34` | none | `bus1` (kr), `bus2` (kr), `bus3` (kr), `bus4` (kr), `sum` (kr) | Control-rate utility row for attenuating, offsetting, normaling, and summing routed CV. |
+| Crossfade pan mixer | `stdlib/processors/mixers/crossfade_pan_mixer.vibe` | `ch1_fade`, `ch1_pan`, `ch1_gain`, `ch2_fade`, `ch2_pan`, `ch2_gain`, `aux_gain`, `level` | `ch1_a` (1ch), `ch1_b` (1ch), `ch2_a` (1ch), `ch2_b` (1ch), `aux` (2ch) | `out` (2ch) | Patchable two-channel mono crossfader/panner plus stereo aux mixer. |
+| Stereo peak filter | `stdlib/processors/filters/stereo_peak_filter.vibe` | `cutoff`, `q`, `radiate`, `mode`, `input_gain`, `mix`, `level` | `in` (2ch) | `out` (2ch) | Stereo multi-peak filter approximation with low, band, high, and smile mode selection. |
+| Dual low-pass gate | `stdlib/processors/dynamics/dual_lowpass_gate.vibe` | `ctrl1`, `ctrl2`, `strike_level`, `strike_decay`, `ch1_gain`, `ch2_gain`, `aux_gain`, `level` | `ch1` (2ch), `strike1` (1ch), `ch2` (2ch), `strike2` (1ch), `aux` (2ch) | `out` (2ch) | Dual stereo low-pass gate and mixer with strike-triggered envelopes. |
+| Color delay | `stdlib/processors/delays/color_delay.vibe` | `time`, `zone`, `repeats`, `skew`, `color`, `halo`, `mix`, `level` | `in` (2ch) | `out` (2ch) | Stereo color-repeater delay with zone-scaled delay time, skew, feedback color, halo smear, and wet/dry mix. |
 
 ### Approximation Caveats
 
 | Module | Current caveats |
 |---|---|
-| Spectraphon | One public synthdef models a single side. Patch SAM audio into `analyze`; for dual-side patches, instantiate two voices and route/tune them explicitly. Exact hardware Array format, audio-rate cross-FM, Follow/Sync behavior, and Spectranoise modes are deferred. |
-| Morphagene | Splices are evenly divided by `num_splices`; exact marker storage, microSD workflows, destructive Reel behavior, and undocumented Morph edge modes are deferred. Whole-splice playback reads channel 0 and duplicates it, while the granular branch is stereo. SOS recording is inferred from `sos > 0.001`. |
-| MATHS | Control-rate approximation only. The shape params are musical curve morphs around `decay2_kr`, not segment-accurate analog response. Audio-rate use and physical patch input behavior are not modeled. |
-| Wogglebug | Provides CV fanout from one shared chaos patch. Faithful PLL/two-VCO/ring-mod audio behavior, Disturb semantics, and high-rate audio noise behavior are deferred. |
-| TEMPI | Emits ratio-derived gates from BPM. Tap programming, phase/program pages, mute/mod gestures, state banks, and Select Bus behavior are not modeled. |
-| Rene | Models a compact 4x4 CV/gate sequencer. Touch programming, snake/MESH traversal, quantizer/access pages, state recall, glide flags, and Select Bus coordination are deferred. |
-| PrssPnt | Parameter-driven control surface, intended for MIDI/OSC/HID or script automation. It does not model capacitive sensing, plate response curves, or a hardware toggle output. |
-| CV Bus | Models CV math/normaling at kr. It does not model case power, physical multiples, LEDs, Select Bus, headphone/line output hardware, or zone isolation. |
-| X-PAN | Captures the practical mixer/crossfade/pan role. Analog VCA headroom, DC-coupled CV-router behavior, and panel gain staging are approximated by gain params and soft clipping. |
-| QPAS | Exposes one selected stereo filter output through `mode`; it does not provide simultaneous LP/BP/HP/Smile ports. Radiate and Smile are musical approximations, and the hidden strike/modulation circuit details are not modeled. |
-| DXG | Uses VCA plus one-pole lowpass envelopes without vactrol memory or analog saturation fidelity. It exposes the stereo sum only, not separate channel outputs. |
-| Mimeophon | Covers the broad delay/repeater role, but Hold, Flip, Tempo input, microRate input, and Rate Out are not exposed as ports. Color/Halo and zone morphing are filtered feedback/diffusion approximations, not Soundhack firmware clones. |
+| Spectral analyzer oscillator | One public synthdef models a single side. Patch SAM audio into `analyze`; for dual-side patches, instantiate two voices and route/tune them explicitly. Exact hardware Array format, audio-rate cross-FM, Follow/Sync behavior, and Spectranoise modes are deferred. |
+| Granular sampler | Splices are evenly divided by `num_splices`; exact marker storage, microSD workflows, destructive Reel behavior, and undocumented Morph edge modes are deferred. Whole-splice playback reads channel 0 and duplicates it, while the granular branch is stereo. SOS recording is inferred from `sos > 0.001`. |
+| Dual function generator | Control-rate approximation only. The shape params are musical curve morphs around `decay2_kr`, not segment-accurate analog response. Audio-rate use and physical patch input behavior are not modeled. |
+| Chaos random generator | Provides CV fanout from one shared chaos patch. Faithful PLL/two-VCO/ring-mod audio behavior, Disturb semantics, and high-rate audio noise behavior are deferred. |
+| Phase-locked clock | Emits ratio-derived gates from BPM. Tap programming, phase/program pages, mute/mod gestures, state banks, and inter-module bus behavior are not modeled. |
+| Cartesian sequencer | Models a compact 4x4 CV/gate sequencer. Touch programming, snake/MESH traversal, quantizer/access pages, state recall, glide flags, and inter-module bus coordination are deferred. |
+| Pressure pads | Parameter-driven control surface, intended for MIDI/OSC/HID or script automation. It does not model capacitive sensing, plate response curves, or a hardware toggle output. |
+| CV router | Models CV math/normaling at kr. It does not model case power, physical multiples, LEDs, inter-module bus, headphone/line output hardware, or zone isolation. |
+| Crossfade pan mixer | Captures the practical mixer/crossfade/pan role. Analog VCA headroom, DC-coupled CV-router behavior, and panel gain staging are approximated by gain params and soft clipping. |
+| Stereo peak filter | Exposes one selected stereo filter output through `mode`; it does not provide simultaneous LP/BP/HP/Smile ports. Radiate and Smile are musical approximations, and the hidden strike/modulation circuit details are not modeled. |
+| Dual low-pass gate | Uses VCA plus one-pole lowpass envelopes without vactrol memory or analog saturation fidelity. It exposes the stereo sum only, not separate channel outputs. |
+| Color delay | Covers the broad delay/repeater role, but Hold, Flip, Tempo input, microRate input, and Rate Out are not exposed as ports. Color/Halo and zone morphing are filtered feedback/diffusion approximations, not firmware clones. |
 
 ## Library Components
 

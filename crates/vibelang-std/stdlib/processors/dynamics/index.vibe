@@ -1,3 +1,3 @@
 // Dynamics Processors Index
 
-import "stdlib/processors/dynamics/dxg.vibe";
+import "stdlib/processors/dynamics/dual_lowpass_gate.vibe";

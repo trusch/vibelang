@@ -1,7 +1,7 @@
 // kind=cv | category=utility | flavor=min | range=-10..+10 V | params=a,b
 //
 // Minimum of two CVs — sample-by-sample `min(a, b)`. Equivalent to the
-// Maths "min" output: useful for clipping one CV against a ceiling, gating
+// Dual function generator "min" output: useful for clipping one CV against a ceiling, gating
 // one signal by another's threshold, or building lower-envelope followers.
 //
 // CV contract: hard-clipped to ±1.0; mono; no leak_dc, no soft-sat.

@@ -334,7 +334,7 @@ fn note_to_pitch_class(note) {
     return pc;
 }
 
-// Build a 12-bit pitch-class bitmask suitable for Rene's `scale_mask` param
+// Build a 12-bit pitch-class bitmask suitable for cartesian sequencer's `scale_mask` param
 // from a list of notes. Each item can be a note-name string ("C", "Eb", "F#4")
 // or a MIDI integer (octave ignored). Returns a float because that's what the
 // synthdef param expects.
