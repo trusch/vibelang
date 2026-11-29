@@ -440,7 +440,16 @@ mod tests {
         // resolver, otherwise `import "stdlib/..."` fails with
         // "Module not found" even when import paths are configured.
         let mut engine = ValidationEngine::new();
-        let stdlib = PathBuf::from(vibelang_std::stdlib_path());
+        // Resolve against the source tree. `vibelang_std::stdlib_path()` is the
+        // per-user install, which keeps its content while the crate version is
+        // unchanged and so may lack modules added or renamed since.
+        let stdlib = PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../vibelang-std/stdlib"
+        ));
+        assert!(stdlib
+            .join("instruments/sampler/granular_sampler.vibe")
+            .is_file());
         engine.add_import_path(stdlib.clone());
         if let Some(parent) = stdlib.parent() {
             engine.add_import_path(parent.to_path_buf());

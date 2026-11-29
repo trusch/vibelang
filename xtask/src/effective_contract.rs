@@ -8602,15 +8602,22 @@ export type ArbitraryUnion = string | number;
                 let error = build_v2(&discovery).unwrap_err();
                 assert!(error.contains("checksum mismatch"), "{error}");
 
+                // A consistent baseline may not claim more than the source provides.
                 let baseline = &mut discovery.fragments.consumers.denominator_baseline;
+                baseline
+                    .consumers
+                    .iter_mut()
+                    .find(|consumer| consumer.consumer == "wasm")
+                    .unwrap()
+                    .accepted_denominator = 1 << 40;
                 baseline.sha256 =
                     vibelang_api_manifest::fragments::consumer_denominator_baseline_sha256(
                         baseline,
                     )
                     .unwrap();
                 let error = build_v2(&discovery).unwrap_err();
-                assert!(error.contains("is not accepted"), "{error}");
-                assert!(error.contains("separately audited update"), "{error}");
+                assert!(error.contains("denominator shrink rejected"), "{error}");
+                assert!(error.contains("wasm"), "{error}");
             })
             .unwrap()
             .join()

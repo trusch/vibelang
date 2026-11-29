@@ -2583,13 +2583,30 @@ mod tests {
                 assert_eq!(*basis, ClassificationBasis::ExplicitOverride);
             }
 
-            let entry = manifest
+            // The override is keyed by registered symbol, arity and position: the
+            // same integer parameters under another symbol stay generic.
+            let (entry, reviewed_overload) = manifest
                 .entries
                 .iter()
-                .find(|entry| entry.id == "v1:entry:6b723141effc457e")
+                .flat_map(|entry| {
+                    entry
+                        .overloads
+                        .iter()
+                        .map(move |overload| (entry, overload))
+                })
+                .find(|(_, overload)| {
+                    overload
+                        .source_anchors
+                        .iter()
+                        .any(|anchor| anchor.symbol == "MidiDevice::note_on")
+                })
                 .unwrap();
-            let mut unrelated_overload = entry.overloads[0].clone();
+            assert_eq!(reviewed_overload.parameters.len(), 3);
+            let mut unrelated_overload = reviewed_overload.clone();
             unrelated_overload.id = stable_id("overload", "unrelated unnamed integers");
+            for anchor in &mut unrelated_overload.source_anchors {
+                anchor.symbol = "Unrelated::integers".into();
+            }
             for parameter in &unrelated_overload.parameters {
                 let classification =
                     classify_parameter(entry, &unrelated_overload, parameter, None);
@@ -2612,7 +2629,7 @@ mod tests {
     }
 
     #[test]
-    fn frozen_authority_generation_is_admitted_by_the_production_catalog() {
+    fn current_generation_is_admitted_by_the_production_catalog() {
         with_large_stack(|| {
             let manifest = public_api::committed_manifest(&root()).unwrap();
             let metadata = build(&manifest).unwrap();
@@ -2622,29 +2639,31 @@ mod tests {
             let catalog =
                 vibelang_core::capabilities::CapabilityCatalog::from_conventions(&metadata)
                     .expect("actual authority output must be admitted in production");
-            assert_eq!(catalog.availability_bindings().len(), manifest.entries.len());
+            assert_eq!(
+                catalog.availability_bindings().len(),
+                manifest.entries.len()
+            );
 
-            let mut stale = manifest.clone();
-            let entry = stale
-                .entries
-                .iter_mut()
-                .find(|entry| entry.id == "v1:entry:004bf3966357d6bc")
-                .unwrap();
-            entry.source_anchors[0].line = Some(1809);
-            let error = build(&stale).expect_err("stale predecessor provenance rejects");
-            assert!(error.contains("runtime"), "{error}");
-            assert!(error.contains("provenance"), "{error}");
-
-            let mut forged = manifest;
-            let entry = forged
-                .entries
-                .iter_mut()
-                .find(|entry| entry.id == "v1:entry:004bf3966357d6bc")
-                .unwrap();
-            entry.availability.status = "quarantined".into();
-            let error = build(&forged).expect_err("changed source policy rejects");
-            assert!(error.contains("runtime"), "{error}");
-            assert!(error.contains("policy"), "{error}");
+            let mut unknown_capability = metadata.clone();
+            unknown_capability.availability_bindings[0].predicate_capability_ids =
+                vec!["capability.does_not_exist".into()];
+            let mut unknown_reason = metadata.clone();
+            unknown_reason.availability_bindings[0].unavailable_reason_ids =
+                vec!["reason.does_not_exist".into()];
+            let mut duplicate = metadata.clone();
+            let first = duplicate.availability_bindings[0].clone();
+            duplicate.availability_bindings.push(first);
+            for (label, invalid) in [
+                ("unknown capability", unknown_capability),
+                ("unknown reason", unknown_reason),
+                ("duplicate binding", duplicate),
+            ] {
+                assert!(
+                    vibelang_core::capabilities::CapabilityCatalog::from_conventions(&invalid)
+                        .is_err(),
+                    "{label} must be rejected"
+                );
+            }
         });
     }
 
