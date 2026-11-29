@@ -45,7 +45,7 @@ the implementation status and caveats, see the concise status note in
 | Crossfade pan mixer | Captures the practical mixer/crossfade/pan role. Analog VCA headroom, DC-coupled CV-router behavior, and panel gain staging are approximated by gain params and soft clipping. |
 | Stereo peak filter | Exposes one selected stereo filter output through `mode`; it does not provide simultaneous LP/BP/HP/Smile ports. Radiate and Smile are musical approximations, and the hidden strike/modulation circuit details are not modeled. |
 | Dual low-pass gate | Uses VCA plus one-pole lowpass envelopes without vactrol memory or analog saturation fidelity. It exposes the stereo sum only, not separate channel outputs. |
-| Color delay | Covers the broad delay/repeater role, but Hold, Flip, Tempo input, microRate input, and Rate Out are not exposed as ports. Color/Halo and zone morphing are filtered feedback/diffusion approximations, not firmware clones. |
+| Color delay | Covers the broad delay/repeater role, but Hold, Flip, Tempo input, clock-rate input, and rate output are not exposed as ports. Tone color, diffusion and zone morphing are filtered feedback/diffusion approximations, not firmware clones. |
 
 ## Library Components
 

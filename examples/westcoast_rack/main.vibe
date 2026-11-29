@@ -4,12 +4,12 @@
 //   Slow clock advances Multistage envelope and clocks random voltage source.
 //   Multistage envelope cv_a and random voltage source fluct_a pitch the Harmonic Oscillator.
 //   random voltage source quant/asr taps animate the first five harmonic gains.
-//   Harmonic Oscillator mix -> Bark Filter -> Serial tap delay -> Amp & Tone -> crossfade pan mixer -> main.
+//   Harmonic Oscillator mix -> critical band filter -> Serial tap delay -> Amp & Tone -> crossfade pan mixer -> main.
 
 import "stdlib/instruments/eurorack/harmonic_oscillator.vibe";
 import "stdlib/instruments/eurorack/random_voltage_source.vibe";
 import "stdlib/instruments/eurorack/multistage_envelope.vibe";
-import "stdlib/processors/filters/bark_filter.vibe";
+import "stdlib/processors/filters/critical_band_filter.vibe";
 import "stdlib/processors/delays/serial_tap_delay.vibe";
 import "stdlib/processors/utility/amp_tone_controller.vibe";
 import "stdlib/processors/mixers/crossfade_pan_mixer.vibe";
@@ -27,13 +27,13 @@ define_synthdef("westcoast_slow_clock", |builder| {
 
 group("ctrl").body(|| { });
 group("osc_mix").body(|| { });
-group("bark_mix").body(|| { });
+group("band_mix").body(|| { });
 group("delay_mix").body(|| { });
 group("rack").body(|| { });
 
 group("ctrl").gain(0.0);
 group("osc_mix").gain(0.0);
-group("bark_mix").gain(0.0);
+group("band_mix").gain(0.0);
 group("delay_mix").gain(0.0);
 group("rack").gain(db(-8));
 
@@ -137,9 +137,9 @@ osc.outputs([
     "partial8",
 ]).mute();
 
-let bark = voice("westcoast_bark_filter")
-    .synth("bark_filter")
-    .group("bark_mix")
+let band_filter = voice("westcoast_critical_band_filter")
+    .synth("critical_band_filter")
+    .group("band_mix")
     .set_param("decay", 0.18)
     .set_param("center", 6.2)
     .set_param("width", 0.56)
@@ -159,11 +159,11 @@ let bark = voice("westcoast_bark_filter")
     .set_param("band10", 0.46)
     .set_param("band11", 0.34)
     .set_param("band12", 0.24);
-bark.input("in").from(group("osc_mix"));
-random.output("fluct_a").to_param(bark, "center").scale(3.0).offset(6.1);
-stages.output("cv_b").to_param(bark, "tilt").scale(0.55).offset(-0.10);
-bark.output("mix").to(group("bark_mix"));
-bark.outputs([
+band_filter.input("in").from(group("osc_mix"));
+random.output("fluct_a").to_param(band_filter, "center").scale(3.0).offset(6.1);
+stages.output("cv_b").to_param(band_filter, "tilt").scale(0.55).offset(-0.10);
+band_filter.output("mix").to(group("band_mix"));
+band_filter.outputs([
     "band1",
     "band2",
     "band3",
@@ -212,11 +212,11 @@ let delay = voice("westcoast_multi_delay")
     .set_param("manual_mix", 0.24)
     .set_param("level", 0.78)
     .set_param("env_decay", 0.16);
-delay.input("in1").from(group("bark_mix"));
+delay.input("in1").from(group("band_mix"));
 delay.input("in2").disconnect();
 delay.input("in3").disconnect();
 random.output("quant_b").to_param(delay, "delay_cv").scale(44.0).offset(0.0);
-bark.output("follow_max").to_param(delay, "feedback").scale(0.22).offset(0.30);
+band_filter.output("follow_max").to_param(delay, "feedback").scale(0.22).offset(0.30);
 delay.output("mix").to(group("delay_mix"));
 delay.outputs([
     "tap1",
@@ -254,7 +254,7 @@ let amp = voice("amp_tone_controller")
     .set_param("exp_cv_amt", 0.18)
     .set_param("level", 0.82);
 amp.input("in").from(group("delay_mix"));
-bark.output("follow_max").to_param(amp, "cutoff_cv").scale(4.5).offset(0.0);
+band_filter.output("follow_max").to_param(amp, "cutoff_cv").scale(4.5).offset(0.0);
 delay.output("env_in").to_param(amp, "lin_cv").scale(0.42).offset(0.10);
 random.output("fluct_b").to_param(amp, "exp_cv").scale(0.30).offset(0.0);
 amp.output("out").mute();
@@ -281,7 +281,7 @@ clock.run();
 random.run();
 stages.run();
 osc.run();
-bark.run();
+band_filter.run();
 delay.run();
 amp.run();
 pan_mixer.run();
