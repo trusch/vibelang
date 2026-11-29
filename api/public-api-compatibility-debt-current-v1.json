@@ -1,7 +1,7 @@
 {
   "schema": "https://vibelang.org/schemas/public-api-compatibility-debt/v1",
   "schema_version": 1,
-  "contract_digest": "c388d5417777c1d3c6fe5d8a8116169692a2c3229acfc08b56315f889c2f4774",
+  "contract_digest": "34320054dda241393daeebd2c7f972f017c9a197199bc3b3ec59b023c6ede7db",
   "records": [
     {
       "id": "v1:debt:001cc8b4d1999b0e",
