@@ -23,7 +23,7 @@
 //   mode           : rounded 0 cartesian, 1 snake, 2 free, 3 seeded random.
 //   scale_mask     : 12-bit pitch-class mask; 2741 = major. Use
 //                    `scale_mask_from_notes([...])` from theory/core.vibe.
-//   access_x/access_y: 4-bit masks for active columns/rows.
+//   column_mask/row_mask: 4-bit masks for active columns/rows.
 //   memory         : 0 current note, 1 average of short shift-register buffer.
 //   random_seed    : integer seed term for random mode.
 //   note00..note33 : MIDI note values for the 4x4 grid, row-major by XY index.
@@ -43,8 +43,8 @@ define_synthdef("cartesian_sequencer", |builder| {
         .param("cv_addr", 0.0) // units: normalized, range: 0..1, default: 0.0. Cv Addr; higher values scan farther through addressed stages.
         .param("mode", 0.0) // units: selector, range: 0..N, default: 0.0. Selects mode, table, or step count.
         .param("scale_mask", 2741.0) // units: selector, range: 0..N, default: 2741.0. Selects mode, table, or step count.
-        .param("access_x", 15.0) // units: bitmask, range: 0..15, default: 15.0. Access mask for the X axis; set bits enable stages on that cartesian sequencer path.
-        .param("access_y", 15.0) // units: bitmask, range: 0..15, default: 15.0. Access mask for the Y axis; set bits enable stages on that cartesian sequencer path.
+        .param("column_mask", 15.0) // units: bitmask, range: 0..15, default: 15.0. 4-bit mask of active columns; a step only raises the gate outputs when its column bit is set.
+        .param("row_mask", 15.0) // units: bitmask, range: 0..15, default: 15.0. 4-bit mask of active rows; a step only raises the gate outputs when its row bit is set.
         .param("memory", 0.0) // units: normalized, range: 0..1, default: 0.0. Memory switch; rounded values turn that mode off or on.
         .param("random_seed", 0.0) // units: normalized, range: 0..1, default: 0.0. Random Seed; changing it selects a different deterministic random pattern.
         .param("note00", 60.0) // units: MIDI note, range: 0..127, default: 60.0. Cartesian sequencer grid note 0,0 in MIDI units; higher stores a higher pitch at that stage.
@@ -219,17 +219,17 @@ define_synthdef("cartesian_sequencer", |builder| {
                     + latch_kr(held_q, clk4)) / 3.0) * memory;
             let cv = clip_kr((memory_q - 60.0) / 12.0, -5.0, 5.0);
 
-            let access_x = floor(clip(p.access_x, 0.0, 15.0));
-            let access_y = floor(clip(p.access_y, 0.0, 15.0));
-            let ax0 = floor(access_x / 1.0).modulo(2.0);
-            let ax1 = floor(access_x / 2.0).modulo(2.0);
-            let ax2 = floor(access_x / 4.0).modulo(2.0);
-            let ax3 = floor(access_x / 8.0).modulo(2.0);
-            let ay0 = floor(access_y / 1.0).modulo(2.0);
-            let ay1 = floor(access_y / 2.0).modulo(2.0);
-            let ay2 = floor(access_y / 4.0).modulo(2.0);
-            let ay3 = floor(access_y / 8.0).modulo(2.0);
-            let access = clip(
+            let column_mask = floor(clip(p.column_mask, 0.0, 15.0));
+            let row_mask = floor(clip(p.row_mask, 0.0, 15.0));
+            let ax0 = floor(column_mask / 1.0).modulo(2.0);
+            let ax1 = floor(column_mask / 2.0).modulo(2.0);
+            let ax2 = floor(column_mask / 4.0).modulo(2.0);
+            let ax3 = floor(column_mask / 8.0).modulo(2.0);
+            let ay0 = floor(row_mask / 1.0).modulo(2.0);
+            let ay1 = floor(row_mask / 2.0).modulo(2.0);
+            let ay2 = floor(row_mask / 4.0).modulo(2.0);
+            let ay3 = floor(row_mask / 8.0).modulo(2.0);
+            let cell_enabled = clip(
                 (x0 * ax0 + x1 * ax1 + x2 * ax2 + x3 * ax3)
                     * (y0 * ay0 + y1 * ay1 + y2 * ay2 + y3 * ay3),
                 0.0,
@@ -242,7 +242,7 @@ define_synthdef("cartesian_sequencer", |builder| {
             let row_start = (1.0 - abs(path_col - 0.0)).max(0.0);
             let x_gate = clip_kr(
                 (x_pulse * (m_cartesian + m_free) + path_pulse * (m_snake + m_random))
-                    * access,
+                    * cell_enabled,
                 -1.0,
                 1.0
             );
@@ -250,7 +250,7 @@ define_synthdef("cartesian_sequencer", |builder| {
                 (y_pulse * (m_cartesian + m_free)
                     + path_pulse * row_start * m_snake
                     + path_pulse * m_random)
-                    * access,
+                    * cell_enabled,
                 -1.0,
                 1.0
             );

@@ -1,28 +1,28 @@
-// kind=processor | category=dynamics | flavor=dual_lowpass_gate | inputs=ch1:2,strike1:1,ch2:2,strike2:1,aux:2 | outputs=out:2 | params=ctrl1,ctrl2,strike_level,strike_decay,ch1_gain,ch2_gain,aux_gain,level
+// kind=processor | category=dynamics | flavor=dual_lowpass_gate | inputs=ch1:2,trig1:1,ch2:2,trig2:1,aux:2 | outputs=out:2 | params=ctrl1,ctrl2,trig_level,trig_decay,ch1_gain,ch2_gain,aux_gain,level
 //
 // Eurorack-style dual stereo low-pass gate and mixer approximation.
 
 define_synthdef("dual_lowpass_gate")
     .input("ch1", 2)
-    .input("strike1", 1)
+    .input("trig1", 1)
     .input("ch2", 2)
-    .input("strike2", 1)
+    .input("trig2", 1)
     .input("aux", 2)
     .param("ctrl1", 0.75) // units: normalized, range: 0..1, default: 0.75. Dual-gate channel 1 control voltage; higher opens that low-pass gate.
     .param("ctrl2", 0.75) // units: normalized, range: 0..1, default: 0.75. Dual-gate channel 2 control voltage; higher opens that low-pass gate.
-    .param("strike_level", 0.8) // units: linear, range: 0..1, default: 0.8. Strike impulse level; higher makes the LPG hit harder.
-    .param("strike_decay", 0.45) // units: normalized, range: 0..1, default: 0.45. Envelope time or level; higher values make that stage last longer or sustain higher.
+    .param("trig_level", 0.8) // units: linear, range: 0..1, default: 0.8. Level of the envelope fired by the `trig1`/`trig2` inputs; higher opens the gate further on each trigger.
+    .param("trig_decay", 0.45) // units: s, range: 0.02..4, default: 0.45. Decay time of the trigger envelope and of the gate closing.
     .param("ch1_gain", 0.8) // units: linear, range: 0..1, default: 0.8. Channel 1 gain trim; higher sends more of that channel to the mix.
     .param("ch2_gain", 0.8) // units: linear, range: 0..1, default: 0.8. Channel 2 gain trim; higher sends more of that channel to the mix.
     .param("aux_gain", 0.8) // units: linear, range: 0..1, default: 0.8. Auxiliary input gain; higher sends more aux signal to the mix.
     .param("level", 0.85) // units: linear, range: 0..1, default: 0.85. Output level multiplier; higher is louder.
     .body_map(|p| {
-        let strike_decay = clip(p.strike_decay, 0.02, 4.0);
-        let strike1 = decay2_ar(clip(p.inputs.strike1, 0.0, 1.0), 0.002, strike_decay) * p.strike_level;
-        let strike2 = decay2_ar(clip(p.inputs.strike2, 0.0, 1.0), 0.002, strike_decay) * p.strike_level;
+        let trig_decay = clip(p.trig_decay, 0.02, 4.0);
+        let trig1 = decay2_ar(clip(p.inputs.trig1, 0.0, 1.0), 0.002, trig_decay) * p.trig_level;
+        let trig2 = decay2_ar(clip(p.inputs.trig2, 0.0, 1.0), 0.002, trig_decay) * p.trig_level;
 
-        let open1 = lag_ud_ar(clip(p.ctrl1 + strike1, 0.0, 1.0), 0.004, strike_decay);
-        let open2 = lag_ud_ar(clip(p.ctrl2 + strike2, 0.0, 1.0), 0.004, strike_decay);
+        let open1 = lag_ud_ar(clip(p.ctrl1 + trig1, 0.0, 1.0), 0.004, trig_decay);
+        let open2 = lag_ud_ar(clip(p.ctrl2 + trig2, 0.0, 1.0), 0.004, trig_decay);
         let cutoff1 = 80.0 + open1 * open1 * 9000.0;
         let cutoff2 = 80.0 + open2 * open2 * 9000.0;
         let amp1 = open1 * open1;
@@ -50,8 +50,8 @@ define_synthdef("dual_lowpass_gate")
 // let dual_lowpass_gate = voice("doc_dual_lowpass_gate")
 //     .synth("dual_lowpass_gate")
 //     .set_param("ch1_gain", 0.5)
-//     .set_param("strike_level", 0.5)
-//     .set_param("strike_decay", 0.5)
+//     .set_param("trig_level", 0.5)
+//     .set_param("trig_decay", 0.5)
 //     .set_param("ctrl1", 0.5);
 // dual_lowpass_gate.output("out").to_main();
 // dual_lowpass_gate.run();

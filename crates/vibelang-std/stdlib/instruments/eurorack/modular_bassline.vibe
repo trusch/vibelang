@@ -2,7 +2,7 @@
 //
 // Approximation: AS3340-style triangle/square VCO, transistor suboscillator,
 // short BBD-detune delay thickening, resonant LP/BP filter, separate
-// VCF/VCA decay envelopes, accent, beef drive, and patchable CV-style params.
+// VCF/VCA decay envelopes, accent, drive drive, and patchable CV-style params.
 //
 // Public interface:
 //   out/main        : same mono filtered bassline output for default/main routes.
@@ -22,7 +22,7 @@
 //   vcf_env_amt     : 0..1 filter envelope depth.
 //   level           : 0..1 output VCA level.
 //   fm/fm_cv        : 0..1 FM depth and bipolar CV, up to +/-12 semitones.
-//   beef            : 0..1 pre-filter drive.
+//   drive            : 0..1 pre-filter drive.
 
 define_synthdef("modular_bassline", |builder| {
     builder
@@ -49,7 +49,7 @@ define_synthdef("modular_bassline", |builder| {
         .param("fm", 0.0) // units: normalized, range: 0..1, default: 0.0. FM macro; higher moves that model axis toward its brighter or more open setting.
         .param("fm_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Fm CV input; bipolar values modulate the matching panel control.
         .param("cutoff_cv_amt", 0.0) // units: linear, range: 0..1, default: 0.0. CUTOFF CV AMT attenuator; higher makes the matching CV modulation stronger.
-        .param("beef", 0.3) // units: normalized, range: 0..1, default: 0.3. Beef amount; higher values emphasize that named musical or electrical behavior.
+        .param("drive", 0.3) // units: normalized, range: 0..1, default: 0.3. Pre-filter drive; higher pushes the oscillator mix harder into the tanh stage (gain 1..8).
         .body_map(|p| {
             let gate = clip(p.gate, 0.0, 1.0);
             let accent = clip(p.accent, 0.0, 1.0);
@@ -78,8 +78,8 @@ define_synthdef("modular_bassline", |builder| {
             let sub_level = clip(p.sub_level, 0.0, 1.0);
             let osc_mix = primary * 0.85 + bbd_tap * detune * 0.35 + sub * sub_level * 0.5;
 
-            let beef = clip(p.beef, 0.0, 1.0);
-            let drive_gain = 1.0 + beef * 7.0;
+            let drive = clip(p.drive, 0.0, 1.0);
+            let drive_gain = 1.0 + drive * 7.0;
             let driven = (osc_mix * drive_gain).tanh() / drive_gain.sqrt();
 
             let vcf_decay = 0.025 + clip(p.vcf_decay, 0.0, 1.0) * clip(p.vcf_decay, 0.0, 1.0) * 1.25;
@@ -106,7 +106,7 @@ define_synthdef("modular_bassline", |builder| {
 
             let accent_gain = 1.0 + accent * 0.55;
             let main = clip_ar(
-                (filtered * (0.85 + beef * 0.35)).tanh() * vca_env * accent_gain * clip(p.level, 0.0, 1.0),
+                (filtered * (0.85 + drive * 0.35)).tanh() * vca_env * accent_gain * clip(p.level, 0.0, 1.0),
                 -1.0,
                 1.0
             );

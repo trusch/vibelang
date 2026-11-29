@@ -138,8 +138,8 @@ let dual_clocked_delay_ping = voice("dual_clocked_delay_ping_from_quad_clock_div
     .modulator_only()
     .set_param("fallback_hz", 1.0);
 
-quad_clock_divider.output("ch1").to_param(clock_synced_envelope_a, "ping_a");
-quad_clock_divider.output("ch2").to_param(clock_synced_envelope_b, "ping_a");
+quad_clock_divider.output("ch1").to_param(clock_synced_envelope_a, "clock_a");
+quad_clock_divider.output("ch2").to_param(clock_synced_envelope_b, "clock_a");
 quad_clock_divider.output("tap").to_param(dual_clocked_delay_ping, "ping");
 quad_clock_divider.outputs(["ch3", "ch4"]).mute();
 
@@ -197,15 +197,15 @@ even_tap.output("out").mute();
 let dual_clocked_delay = voice("dual_clocked_delay_time_locked_echoes")
     .synth("dual_clocked_delay")
     .group("phaseur_tail")
-    .set_param("ping_hz", 1.0)
-    .set_param("ping_lock", 1.0)
-    .set_param("cft_ms", 140.0)
+    .set_param("clock_hz", 1.0)
+    .set_param("clock_lock", 1.0)
+    .set_param("crossfade_ms", 140.0)
     .set_param("time_a", 4.0)
     .set_param("time_b", 5.0)
     .set_param("feedback_a", 0.62)
     .set_param("feedback_b", 0.68)
-    .set_param("delay_feed_a", 0.34)
-    .set_param("delay_feed_b", 0.28)
+    .set_param("cross_feed_a", 0.34)
+    .set_param("cross_feed_b", 0.28)
     .set_param("mix_a", 0.58)
     .set_param("mix_b", 0.62);
 dual_clocked_delay.input("in_a").from(odd_tap);
@@ -215,13 +215,13 @@ dual_clocked_delay.input("return_b").disconnect();
 dual_clocked_delay.outputs(["out_a", "out_b"]).to_current_group();
 dual_clocked_delay.outputs(["send_a", "send_b", "clock", "loop_a", "loop_b"]).mute();
 
-dual_clocked_delay.param("ping_hz").modulate_by(dual_clocked_delay_ping, "hz");
+dual_clocked_delay.param("clock_hz").modulate_by(dual_clocked_delay_ping, "hz");
 clock_synced_envelope_a.output("env_a").to_param(resonator, "rotate").scale(7.0).offset(0.0);
 clock_synced_envelope_b.output("env_a").to_param(resonator, "morph").scale(0.62).offset(0.20);
 clock_synced_envelope_a.output("env_a").to_param(dual_clocked_delay, "feedback_a").scale(0.34).offset(0.46);
 clock_synced_envelope_b.output("env_a").to_param(dual_clocked_delay, "feedback_b").scale(0.28).offset(0.52);
-clock_synced_envelope_a.outputs(["env_b", "env5_a", "env5_b", "or", "eor_a", "eof_a", "half_r_a", "eor_b", "eof_b", "half_r_b"]).mute();
-clock_synced_envelope_b.outputs(["env_b", "env5_a", "env5_b", "or", "eor_a", "eof_a", "half_r_a", "eor_b", "eof_b", "half_r_b"]).mute();
+clock_synced_envelope_a.outputs(["env_b", "env5_a", "env5_b", "or", "eor_a", "eof_a", "half_rise_a", "eor_b", "eof_b", "half_rise_b"]).mute();
+clock_synced_envelope_b.outputs(["env_b", "env5_a", "env5_b", "or", "eor_a", "eof_a", "half_rise_a", "eor_b", "eof_b", "half_rise_b"]).mute();
 
 quad_clock_divider.run();
 clock_synced_envelope_a.run();

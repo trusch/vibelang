@@ -101,7 +101,7 @@ These are the most useful parameters to edit while the patch is running (the fil
 | `env` | `rise1`, `fall1`, `rise4`, `fall4`, `cycle1`, `cycle4` | Envelope/LFO timing for grain, FM, Q, and gate movement. |
 | `blend` | `ch1_gain`, `ch2_gain`, `aux_gain`, `level` | Balance between the odd/sub channel and the even/granular channel. |
 | `filt` | `cutoff`, `q`, `stereo_spread`, `mode`, `mix` | Brightness, stereo filter spread, resonance, and filter output flavor. |
-| `vca` | `ctrl1`, `ctrl2`, `strike_level`, `strike_decay` | Low-pass gate openness and pluck decay. |
+| `vca` | `ctrl1`, `ctrl2`, `trig_level`, `trig_decay` | Low-pass gate openness and pluck decay. |
 | `echo` | `time`, `range`, `repeats`, `stereo_offset`, `color`, `diffusion`, `mix` | Delay range, feedback, stereo time offset, tone, diffusion, and wet level. |
 
 ## Limits

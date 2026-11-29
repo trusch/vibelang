@@ -12,7 +12,7 @@
 //   run            : 0 stops clocks, 1 runs.
 //   reset          : 0/1 reset trigger.
 //   reset_on_scene : 0 keep phase on scene changes, 1 reset on scene changes.
-//   mod            : nonnegative tempo multiplier.
+//   tempo_mult     : nonnegative tempo multiplier.
 //   scene          : rounded 0..3 multiplier-table selector.
 //   variation      : -1..1 phase variation shared across channels.
 //   width          : pulse width in seconds, clipped to 1 ms..1 s.
@@ -32,7 +32,7 @@ define_synthdef("phase_locked_clock", |builder| {
         .param("run", 1.0) // units: trigger, range: 0..1, default: 1.0. Run switch; 1 lets the clocked process advance.
         .param("reset", 0.0) // units: trigger, range: 0..1, default: 0.0. Gate or trigger input; positive edges fire the event or advance the clock.
         .param("reset_on_scene", 1.0) // units: trigger, range: 0..1, default: 1.0. Reset On Scene amount; higher values emphasize that named musical or electrical behavior.
-        .param("mod", 1.0) // units: linear, range: -1..1, default: 1.0. Mod amount; higher values emphasize that named musical or electrical behavior.
+        .param("tempo_mult", 1.0) // units: linear, range: 0..N, default: 1.0. Tempo multiplier applied to `bpm` before the channel ratios; negative values are treated as 0.
         .param("scene", 0.0) // units: selector, range: 0..N, default: 0.0. Selects mode, table, or step count.
         .param("variation", 0.0) // units: selector, range: 0..N, default: 0.0. Selects mode, table, or step count.
         .param("width", 0.02) // units: ratio, range: 0..1, default: 0.02. Spread width; higher values distribute energy across a wider range.
@@ -56,7 +56,7 @@ define_synthdef("phase_locked_clock", |builder| {
         .param("mute6", 0.0) // units: trigger, range: 0..1, default: 0.0. Mute 6 amount; higher values emphasize that named musical or electrical behavior.
         .body_map(|p| {
             let run = clip_kr(p.run, 0.0, 1.0);
-            let base = (p.bpm.max(1.0) / 60.0) * p.mod.max(0.0) * run;
+            let base = (p.bpm.max(1.0) / 60.0) * p.tempo_mult.max(0.0) * run;
             let width = clip_kr(p.width, 0.001, 1.0);
 
             let scene = floor(clip_kr(p.scene + 0.5, 0.0, 3.0));

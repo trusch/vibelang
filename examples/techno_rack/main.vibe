@@ -310,7 +310,7 @@ let acid = voice("modular_bassline_acid_lane")
     .set_param("vcf_decay", 0.26)
     .set_param("vcf_env_amt", 0.72)
     .set_param("vca_decay", 0.28)
-    .set_param("beef", 0.45)
+    .set_param("drive", 0.45)
     .set_param("level", 0.84);
 
 trigger_matrix.output("acid_gate").to_param(acid, "gate");

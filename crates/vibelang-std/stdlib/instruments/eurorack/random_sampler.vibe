@@ -25,8 +25,8 @@
 //   4 whole-tone 6 degrees per octave
 //   5 octave/root only
 //
-// Deja Vu:
-//   `deja_vu_t` and `deja_vu_x` act as loop switches. Below 0.5 the relevant
+// Looping:
+//   `loop_t` and `loop_x` act as loop switches. Below 0.5 the relevant
 //   section keeps capturing fresh random values into a 32-cell shift register.
 //   Above 0.5 capture stops and the section replays the latest captured
 //   `length_t`/`length_x` cells as a repeating pattern. This is a firmware-
@@ -38,7 +38,7 @@
 //   The original `clock`, `bias_t`, `spread_t`, `bias_x`, `spread_x`, `length`,
 //   and `quant_steps` params remain. New params are additive. `t_bias` offsets
 //   the old `bias_t` around its 0.5 default; `x_bias`/`x_spread` do the same
-//   for the old X controls. `length` continues to feed the non-Deja-Vu X memory
+//   for the old X controls. `length` continues to feed the non-looping X memory
 //   blend used by the earlier stdlib implementation.
 //
 // Public interface:
@@ -53,13 +53,13 @@
 //   t_rate         : master clock multiplier, practical 0.05..4 after scaling.
 //   t_bias         : additive trigger bias around 0.5.
 //   t_jitter       : 0..1 timing looseness for trigger streams.
-//   deja_vu_t      : 0 fresh trigger randomness, >=0.5 loops T memory.
+//   loop_t      : 0 fresh trigger randomness, >=0.5 loops T memory.
 //   length_t       : rounded trigger loop length, 1..32 cells.
 //   x_mode         : 0 continuous-ish, 1 quantized, 2 stepped/noisy blend.
 //   x_scale        : rounded X scale enum above.
 //   x_spread/x_bias: X distribution width and center, 0..1.
 //   x_steps        : 0 smooth random voltages, higher values add stair-stepping.
-//   deja_vu_x      : 0 fresh X randomness, >=0.5 loops X memory.
+//   loop_x      : 0 fresh X randomness, >=0.5 loops X memory.
 //   length_x       : rounded X loop length, 1..32 cells.
 
 define_synthdef("random_sampler", |builder| {
@@ -81,14 +81,14 @@ define_synthdef("random_sampler", |builder| {
         .param("t_rate", 0.5) // units: Hz, range: 0..100, default: 0.5. Clock or modulation rate in Hz; higher values make motion faster.
         .param("t_bias", 0.5) // units: normalized, range: 0..1, default: 0.5. Bias offset; higher values shift the distribution or VCA opening upward.
         .param("t_jitter", 0.1) // units: normalized, range: 0..1, default: 0.1. T Jitter amount; higher values emphasize that named musical or electrical behavior.
-        .param("deja_vu_t", 0.0) // units: normalized, range: 0..1, default: 0.0. Deja Vu T amount; higher values emphasize that named musical or electrical behavior.
+        .param("loop_t", 0.0) // units: switch, range: 0..1, default: 0.0. Below 0.5 every clock draws fresh trigger randomness; from 0.5 up the stored T sequence loops.
         .param("length_t", 8.0) // units: selector, range: 0..N, default: 8.0. Selects mode, table, or step count.
         .param("x_mode", 1.0) // units: selector, range: 0..N, default: 1.0. Selects mode, table, or step count.
         .param("x_scale", 0.0) // units: linear, range: -1..1, default: 0.0. Mode selector; rounded values choose the model or scale listed in the header.
         .param("x_spread", 0.5) // units: normalized, range: 0..1, default: 0.5. X Spread amount; higher values emphasize that named musical or electrical behavior.
         .param("x_bias", 0.5) // units: normalized, range: 0..1, default: 0.5. Bias offset; higher values shift the distribution or VCA opening upward.
         .param("x_steps", 0.0) // units: normalized, range: 0..1, default: 0.0. Step count or loop length; higher values increase quantization or memory resolution.
-        .param("deja_vu_x", 0.0) // units: normalized, range: 0..1, default: 0.0. Deja Vu X amount; higher values emphasize that named musical or electrical behavior.
+        .param("loop_x", 0.0) // units: switch, range: 0..1, default: 0.0. Below 0.5 every clock draws fresh X voltages; from 0.5 up the stored X sequence loops.
         .param("length_x", 8.0) // units: selector, range: 0..N, default: 8.0. Selects mode, table, or step count.
         .body_map(|p| {
             let clock_hz = (1.0 / (p.clock + 0.001)) * clip(p.t_rate * 2.0, 0.05, 4.0);
@@ -100,8 +100,8 @@ define_synthdef("random_sampler", |builder| {
             let t_jitter = clip(p.t_jitter, 0.0, 1.0);
             let t_model = floor(clip(p.t_model + 0.5, 0.0, 5.0));
             let length_t = floor(clip(p.length_t + 0.5, 1.0, 32.0));
-            let deja_t_on = in_range_kr(clip(p.deja_vu_t, 0.0, 1.0), 0.5, 1.0);
-            let deja_t_off = 1.0 - deja_t_on;
+            let loop_t_on = in_range_kr(clip(p.loop_t, 0.0, 1.0), 0.5, 1.0);
+            let fresh_t_on = 1.0 - loop_t_on;
 
             let m0 = (1.0 - abs(t_model - 0.0)).max(0.0);
             let m1 = (1.0 - abs(t_model - 1.0)).max(0.0);
@@ -110,8 +110,8 @@ define_synthdef("random_sampler", |builder| {
             let m4 = (1.0 - abs(t_model - 4.0)).max(0.0);
             let m5 = (1.0 - abs(t_model - 5.0)).max(0.0);
 
-            // === Deja Vu T random cells ==================================
-            let capture_t = master_kr * deja_t_off;
+            // === Looped T random cells ==================================
+            let capture_t = master_kr * fresh_t_on;
             let step_t = stepper_kr(master_kr, 0.0, 0.0, length_t - 1.0, 1.0, 0.0);
             let s00 = (1.0 - abs(step_t - 0.0)).max(0.0);
             let s01 = (1.0 - abs(step_t - 1.0)).max(0.0);
@@ -320,10 +320,10 @@ define_synthdef("random_sampler", |builder| {
               + rs_24 * s24 + rs_25 * s25 + rs_26 * s26 + rs_27 * s27
               + rs_28 * s28 + rs_29 * s29 + rs_30 * s30 + rs_31 * s31;
 
-            let r1 = r1_fresh * deja_t_off + r1_loop * deja_t_on;
-            let r2 = r2_fresh * deja_t_off + r2_loop * deja_t_on;
-            let r3 = r3_fresh * deja_t_off + r3_loop * deja_t_on;
-            let rs = rs_fresh * deja_t_off + rs_loop * deja_t_on;
+            let r1 = r1_fresh * fresh_t_on + r1_loop * loop_t_on;
+            let r2 = r2_fresh * fresh_t_on + r2_loop * loop_t_on;
+            let r3 = r3_fresh * fresh_t_on + r3_loop * loop_t_on;
+            let rs = rs_fresh * fresh_t_on + rs_loop * loop_t_on;
             let u1 = (r1 + 1.0) * 0.5;
             let u2 = (r2 + 1.0) * 0.5;
             let u3 = (r3 + 1.0) * 0.5;
@@ -414,8 +414,8 @@ define_synthdef("random_sampler", |builder| {
             let x_bias = clip(p.bias_x + (p.x_bias - 0.5), 0.0, 1.0);
             let x_spread = clip(p.spread_x + (p.x_spread - 0.5), 0.0, 1.0);
             let centre = (x_bias - 0.5) * 2.0;
-            let deja_x_on = in_range_kr(clip(p.deja_vu_x, 0.0, 1.0), 0.5, 1.0);
-            let deja_x_off = 1.0 - deja_x_on;
+            let loop_x_on = in_range_kr(clip(p.loop_x, 0.0, 1.0), 0.5, 1.0);
+            let fresh_x_on = 1.0 - loop_x_on;
             let length_x = floor(clip(p.length_x + 0.5, 1.0, 32.0));
 
             let gx1 = centre + ((white_noise_kr() + white_noise_kr() + white_noise_kr()) / 3.0) * x_spread;
@@ -427,7 +427,7 @@ define_synthdef("random_sampler", |builder| {
             let x2_fresh = latch_kr(gx2 * (1.0 - mem_mix) + (centre + lf_noise1_kr(mem_rate * 1.21) * x_spread) * mem_mix, x_clock);
             let x3_fresh = latch_kr(gx3 * (1.0 - mem_mix) + (centre + lf_noise1_kr(mem_rate * 0.83 + 0.0001) * x_spread) * mem_mix, x_clock);
 
-            let capture_x = x_clock * deja_x_off;
+            let capture_x = x_clock * fresh_x_on;
             let step_x = stepper_kr(x_clock, 0.0, 0.0, length_x - 1.0, 1.0, 0.0);
             let xs00 = (1.0 - abs(step_x - 0.0)).max(0.0);
             let xs01 = (1.0 - abs(step_x - 1.0)).max(0.0);
@@ -589,9 +589,9 @@ define_synthdef("random_sampler", |builder| {
               + x3_24 * xs24 + x3_25 * xs25 + x3_26 * xs26 + x3_27 * xs27
               + x3_28 * xs28 + x3_29 * xs29 + x3_30 * xs30 + x3_31 * xs31;
 
-            let x1_src = x1_fresh * deja_x_off + x1_loop * deja_x_on;
-            let x2_src = x2_fresh * deja_x_off + x2_loop * deja_x_on;
-            let x3_src = x3_fresh * deja_x_off + x3_loop * deja_x_on;
+            let x1_src = x1_fresh * fresh_x_on + x1_loop * loop_x_on;
+            let x2_src = x2_fresh * fresh_x_on + x2_loop * loop_x_on;
+            let x3_src = x3_fresh * fresh_x_on + x3_loop * loop_x_on;
 
             let scale_idx = floor(clip(p.x_scale + 0.5, 0.0, 5.0));
             let sc0 = (1.0 - abs(scale_idx - 0.0)).max(0.0);
