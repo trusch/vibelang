@@ -1025,6 +1025,9 @@ def check_historical_artifacts():
     for name in ("manifest", "http", "rhai_editor", "wasm", "cli", "docs", "fixtures"):
         for record in baseline["categories"][name]["files"]:
             relative = record["path"]
+            if relative == "docs/reference/generated/stdlib.md":
+                # Follows current stdlib source; `xtask public-api check` compares it for drift.
+                continue
             path = ROOT / relative
             if name in {"rhai_editor", "wasm"}:
                 path = ROOT / "api/baselines/frozen-v1" / relative

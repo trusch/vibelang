@@ -6602,6 +6602,10 @@ fn validate_accepted_projections(root: &Path, baseline: &ArtifactBaseline) -> Re
                 // candidate editor is compared byte-for-byte by generate_discovered.
                 continue;
             }
+            if file.path == "docs/reference/generated/stdlib.md" {
+                // Follows current stdlib source; `public-api check` compares it for drift.
+                continue;
+            }
             if file.path == "docs/reference/runtime-objects.md" {
                 let original = bytes
                     .get(..file.bytes as usize)

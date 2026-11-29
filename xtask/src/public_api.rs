@@ -107,7 +107,8 @@ pub fn generate(root: &Path, check: bool) -> Result<(), String> {
         check,
     )?;
     let json = to_pretty_json(&manifest).map_err(|error| error.to_string())?;
-    let stdlib_reference = render_stdlib_reference(&manifest)?;
+    // The stdlib index documents the shipped tree, so it follows current source.
+    let stdlib_reference = render_stdlib_reference(&current)?;
 
     write_or_check(root, MANIFEST_PATH, &json, true)?;
     write_or_check(root, STDLIB_REFERENCE_PATH, &stdlib_reference, check)?;
@@ -154,7 +155,7 @@ fn render_stdlib_reference(manifest: &PublicApiManifest) -> Result<String, Strin
     let mut output = String::new();
     output.push_str("# Generated standard-library index\n\n");
     output.push_str(
-        "> Generated from `api/public-api-manifest-v1.json`; edit stdlib source metadata and regenerate instead of editing this file.\n\n",
+        "> Generated from `api/public-api-manifest-current-v1.json`; edit stdlib source metadata and regenerate instead of editing this file.\n\n",
     );
     output.push_str(&format!(
         "The shipped tree contains **{} `.vibe` files**, **{} DSP definition occurrences / {} unique names**, and **{} explicitly classified function declarations**: **{} supported public** and **{} import-callable internal/unsupported**.\n\n",
@@ -5226,7 +5227,8 @@ define_fx("builder", |builder| { builder.param("level", 0.0).body(|| { 0.0 }); }
                 assert_eq!(generated, to_pretty_json(&manifest).unwrap());
                 let committed = fs::read_to_string(root.join(MANIFEST_PATH)).unwrap();
                 assert_eq!(generated, committed);
-                let stdlib_reference = render_stdlib_reference(&manifest).unwrap();
+                let stdlib_reference =
+                    render_stdlib_reference(&build_manifest(&root).unwrap()).unwrap();
                 let committed = fs::read_to_string(root.join(STDLIB_REFERENCE_PATH)).unwrap();
                 assert_eq!(stdlib_reference, committed);
             })
