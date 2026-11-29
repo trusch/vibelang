@@ -2699,44 +2699,40 @@
       ]
     },
     {
-      "name": "cv_marbles",
+      "name": "cv_chaos_random",
       "type": "instrument",
-      "description": "kind=cv | category=random | flavor=marbles | range=±10V | params=clock_in,bias,spread,density,length",
+      "description": "kind=cv | category=random | flavor=chaos_random_generator | range=-10..+10V | params=rate,mode,depth_v,bipolar",
       "category": "cv",
       "subcategory": "eurorack",
-      "importPath": "stdlib/cv/eurorack/cv_marbles.vibe",
-      "sourcePath": "cv/eurorack/cv_marbles.vibe",
+      "importPath": "stdlib/cv/eurorack/cv_chaos_random.vibe",
+      "sourcePath": "cv/eurorack/cv_chaos_random.vibe",
       "params": [
         {
-          "name": "clock_in",
-          "default": 0
+          "name": "rate",
+          "default": 4
         },
         {
-          "name": "bias",
-          "default": 0
-        },
-        {
-          "name": "spread",
-          "default": 0.5
-        },
-        {
-          "name": "density",
+          "name": "mode",
           "default": 1
         },
         {
-          "name": "length",
-          "default": 0
+          "name": "depth_v",
+          "default": 5
+        },
+        {
+          "name": "bipolar",
+          "default": 1
         }
       ]
     },
     {
-      "name": "cv_maths",
+      "name": "cv_function_generator",
       "type": "instrument",
-      "description": "kind=cv | category=envelope | flavor=maths | range=-10..+10V | params=rate,gate,rise_ms,fall_ms,peak_v,bipolar",
+      "description": "kind=cv | category=envelope | flavor=dual_function_generator | range=-10..+10V | params=rate,gate,rise_ms,fall_ms,peak_v,bipolar",
       "category": "cv",
       "subcategory": "eurorack",
-      "importPath": "stdlib/cv/eurorack/cv_maths.vibe",
-      "sourcePath": "cv/eurorack/cv_maths.vibe",
+      "importPath": "stdlib/cv/eurorack/cv_function_generator.vibe",
+      "sourcePath": "cv/eurorack/cv_function_generator.vibe",
       "params": [
         {
           "name": "rate",
@@ -2765,13 +2761,44 @@
       ]
     },
     {
-      "name": "cv_stages",
+      "name": "cv_random_sampler",
       "type": "instrument",
-      "description": "kind=cv | category=sequencer | flavor=stages | range=-10..+10V | params=clock_in,length,level_scale,level0..level5",
+      "description": "kind=cv | category=random | flavor=random_sampler | range=±10V | params=clock_in,bias,spread,density,length",
       "category": "cv",
       "subcategory": "eurorack",
-      "importPath": "stdlib/cv/eurorack/cv_stages.vibe",
-      "sourcePath": "cv/eurorack/cv_stages.vibe",
+      "importPath": "stdlib/cv/eurorack/cv_random_sampler.vibe",
+      "sourcePath": "cv/eurorack/cv_random_sampler.vibe",
+      "params": [
+        {
+          "name": "clock_in",
+          "default": 0
+        },
+        {
+          "name": "bias",
+          "default": 0
+        },
+        {
+          "name": "spread",
+          "default": 0.5
+        },
+        {
+          "name": "density",
+          "default": 1
+        },
+        {
+          "name": "length",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "cv_segment_generator",
+      "type": "instrument",
+      "description": "kind=cv | category=sequencer | flavor=segment_generator | range=-10..+10V | params=clock_in,length,level_scale,level0..level5",
+      "category": "cv",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/cv/eurorack/cv_segment_generator.vibe",
+      "sourcePath": "cv/eurorack/cv_segment_generator.vibe",
       "params": [
         {
           "name": "clock_in",
@@ -2812,13 +2839,13 @@
       ]
     },
     {
-      "name": "cv_tides",
+      "name": "cv_slope_generator",
       "type": "instrument",
-      "description": "kind=cv | category=lfo | flavor=tides | range=-10..+10V | params=rate,shape,slope,depth_v,bipolar",
+      "description": "kind=cv | category=lfo | flavor=slope_generator | range=-10..+10V | params=rate,shape,slope,depth_v,bipolar",
       "category": "cv",
       "subcategory": "eurorack",
-      "importPath": "stdlib/cv/eurorack/cv_tides.vibe",
-      "sourcePath": "cv/eurorack/cv_tides.vibe",
+      "importPath": "stdlib/cv/eurorack/cv_slope_generator.vibe",
+      "sourcePath": "cv/eurorack/cv_slope_generator.vibe",
       "params": [
         {
           "name": "rate",
@@ -2831,33 +2858,6 @@
         {
           "name": "slope",
           "default": 0.5
-        },
-        {
-          "name": "depth_v",
-          "default": 5
-        },
-        {
-          "name": "bipolar",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "cv_wogglebug",
-      "type": "instrument",
-      "description": "kind=cv | category=random | flavor=wogglebug | range=-10..+10V | params=rate,mode,depth_v,bipolar",
-      "category": "cv",
-      "subcategory": "eurorack",
-      "importPath": "stdlib/cv/eurorack/cv_wogglebug.vibe",
-      "sourcePath": "cv/eurorack/cv_wogglebug.vibe",
-      "params": [
-        {
-          "name": "rate",
-          "default": 4
-        },
-        {
-          "name": "mode",
-          "default": 1
         },
         {
           "name": "depth_v",
@@ -8343,81 +8343,6 @@
       ]
     },
     {
-      "name": "clouds_processor",
-      "type": "effect",
-      "description": "kind=fx | category=granular | flavor=clouds | stereo=true | params=mode,freeze,position,size,pitch,density,texture,dry_wet,spread,feedback,reverb,trigger,quality,blend,mix,level",
-      "category": "effects",
-      "subcategory": "granular",
-      "importPath": "stdlib/effects/granular/clouds_processor.vibe",
-      "sourcePath": "effects/granular/clouds_processor.vibe",
-      "params": [
-        {
-          "name": "mode",
-          "default": 0
-        },
-        {
-          "name": "freeze",
-          "default": 0
-        },
-        {
-          "name": "position",
-          "default": 0.5
-        },
-        {
-          "name": "size",
-          "default": 0.5
-        },
-        {
-          "name": "pitch",
-          "default": 0
-        },
-        {
-          "name": "density",
-          "default": 0.5
-        },
-        {
-          "name": "texture",
-          "default": 0.5
-        },
-        {
-          "name": "dry_wet",
-          "default": 0.5
-        },
-        {
-          "name": "spread",
-          "default": 0.3
-        },
-        {
-          "name": "feedback",
-          "default": 0
-        },
-        {
-          "name": "reverb",
-          "default": 0
-        },
-        {
-          "name": "trigger",
-          "default": 0
-        },
-        {
-          "name": "quality",
-          "default": 0
-        },
-        {
-          "name": "blend",
-          "default": 1
-        },
-        {
-          "name": "mix",
-          "default": 0.5
-        },
-        {
-          "name": "level",
-          "default": 1
-        }
-      ]
-    },
-    {
       "name": "density_grain",
       "type": "effect",
       "description": "kind=fx | category=granular | flavor=density_grain | stereo=true | params=density_min,density_max,mod_freq,grain_size,mix,level",
@@ -8542,6 +8467,81 @@
         {
           "name": "pos_jitter",
           "default": 0.5
+        },
+        {
+          "name": "mix",
+          "default": 0.5
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "granular_texture_processor",
+      "type": "effect",
+      "description": "kind=fx | category=granular | flavor=granular_texture_processor | stereo=true | params=mode,freeze,position,size,pitch,density,texture,dry_wet,spread,feedback,reverb,trigger,quality,blend,mix,level",
+      "category": "effects",
+      "subcategory": "granular",
+      "importPath": "stdlib/effects/granular/granular_texture_processor.vibe",
+      "sourcePath": "effects/granular/granular_texture_processor.vibe",
+      "params": [
+        {
+          "name": "mode",
+          "default": 0
+        },
+        {
+          "name": "freeze",
+          "default": 0
+        },
+        {
+          "name": "position",
+          "default": 0.5
+        },
+        {
+          "name": "size",
+          "default": 0.5
+        },
+        {
+          "name": "pitch",
+          "default": 0
+        },
+        {
+          "name": "density",
+          "default": 0.5
+        },
+        {
+          "name": "texture",
+          "default": 0.5
+        },
+        {
+          "name": "dry_wet",
+          "default": 0.5
+        },
+        {
+          "name": "spread",
+          "default": 0.3
+        },
+        {
+          "name": "feedback",
+          "default": 0
+        },
+        {
+          "name": "reverb",
+          "default": 0
+        },
+        {
+          "name": "trigger",
+          "default": 0
+        },
+        {
+          "name": "quality",
+          "default": 0
+        },
+        {
+          "name": "blend",
+          "default": 1
         },
         {
           "name": "mix",
@@ -11407,84 +11407,238 @@
       ]
     },
     {
-      "name": "beads",
+      "name": "cartesian_sequencer",
       "type": "instrument",
-      "description": "kind=processor | category=eurorack | flavor=mutable-beads | inputs=in:2 | outputs=left:1,right:1 | params=time,pitch,size,shape,density,seed_mode,seed,quality,freeze,feedback,dry_wet,space,spread_time,spread_pitch,spread_size",
+      "description": "Cartesian sequencer — 4x4 cartesian kr sequencer with path memory.",
       "category": "instruments",
       "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/beads.vibe",
-      "sourcePath": "instruments/eurorack/beads.vibe",
+      "importPath": "stdlib/instruments/eurorack/cartesian_sequencer.vibe",
+      "sourcePath": "instruments/eurorack/cartesian_sequencer.vibe",
       "params": [
         {
-          "name": "time",
+          "name": "clock_x",
+          "default": 0
+        },
+        {
+          "name": "clock_y",
+          "default": 0
+        },
+        {
+          "name": "reset",
+          "default": 0
+        },
+        {
+          "name": "x_cv",
+          "default": 0
+        },
+        {
+          "name": "y_cv",
+          "default": 0
+        },
+        {
+          "name": "cv_addr",
+          "default": 0
+        },
+        {
+          "name": "mode",
+          "default": 0
+        },
+        {
+          "name": "scale_mask",
+          "default": 2741
+        },
+        {
+          "name": "column_mask",
+          "default": 15
+        },
+        {
+          "name": "row_mask",
+          "default": 15
+        },
+        {
+          "name": "memory",
+          "default": 0
+        },
+        {
+          "name": "random_seed",
+          "default": 0
+        },
+        {
+          "name": "note00",
+          "default": 60
+        },
+        {
+          "name": "note01",
+          "default": 62
+        },
+        {
+          "name": "note02",
+          "default": 64
+        },
+        {
+          "name": "note03",
+          "default": 67
+        },
+        {
+          "name": "note10",
+          "default": 62
+        },
+        {
+          "name": "note11",
+          "default": 64
+        },
+        {
+          "name": "note12",
+          "default": 67
+        },
+        {
+          "name": "note13",
+          "default": 69
+        },
+        {
+          "name": "note20",
+          "default": 64
+        },
+        {
+          "name": "note21",
+          "default": 67
+        },
+        {
+          "name": "note22",
+          "default": 69
+        },
+        {
+          "name": "note23",
+          "default": 71
+        },
+        {
+          "name": "note30",
+          "default": 67
+        },
+        {
+          "name": "note31",
+          "default": 69
+        },
+        {
+          "name": "note32",
+          "default": 71
+        },
+        {
+          "name": "note33",
+          "default": 72
+        }
+      ]
+    },
+    {
+      "name": "chaos_random_generator",
+      "type": "instrument",
+      "description": "Chaos random generator — simultaneous kr fanout.",
+      "category": "instruments",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/instruments/eurorack/chaos_random_generator.vibe",
+      "sourcePath": "instruments/eurorack/chaos_random_generator.vibe",
+      "params": [
+        {
+          "name": "rate",
+          "default": 4
+        },
+        {
+          "name": "depth_v",
+          "default": 5
+        },
+        {
+          "name": "bipolar",
+          "default": 1
+        },
+        {
+          "name": "chaos",
           "default": 0.5
         },
         {
-          "name": "pitch",
-          "default": 0
+          "name": "excursion",
+          "default": 0.75
         },
         {
-          "name": "size",
-          "default": 0.5
-        },
-        {
-          "name": "shape",
-          "default": 0.5
-        },
-        {
-          "name": "density",
-          "default": 0.5
-        },
-        {
-          "name": "seed_mode",
-          "default": 0
-        },
-        {
-          "name": "seed",
-          "default": 0
-        },
-        {
-          "name": "quality",
-          "default": 0
-        },
-        {
-          "name": "freeze",
-          "default": 0
-        },
-        {
-          "name": "feedback",
-          "default": 0
-        },
-        {
-          "name": "dry_wet",
-          "default": 0.5
-        },
-        {
-          "name": "space",
-          "default": 0.2
-        },
-        {
-          "name": "spread_time",
-          "default": 0.1
-        },
-        {
-          "name": "spread_pitch",
-          "default": 0
-        },
-        {
-          "name": "spread_size",
+          "name": "vc_rate",
           "default": 0
         }
       ]
     },
     {
-      "name": "cv_bus",
+      "name": "clock_synced_envelope",
       "type": "instrument",
-      "description": "Make Noise CV Bus — passive-style kr router / normaliser.",
+      "description": "Clock-synced envelope - dual clock-locked envelope generator.",
       "category": "instruments",
       "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/cv_bus.vibe",
-      "sourcePath": "instruments/eurorack/cv_bus.vibe",
+      "importPath": "stdlib/instruments/eurorack/clock_synced_envelope.vibe",
+      "sourcePath": "instruments/eurorack/clock_synced_envelope.vibe",
+      "params": [
+        {
+          "name": "clock_a",
+          "default": 0
+        },
+        {
+          "name": "clock_b",
+          "default": 0
+        },
+        {
+          "name": "div_mult_a",
+          "default": 0
+        },
+        {
+          "name": "div_mult_b",
+          "default": 0
+        },
+        {
+          "name": "skew_a",
+          "default": 0.5
+        },
+        {
+          "name": "skew_b",
+          "default": 0.5
+        },
+        {
+          "name": "curve_a",
+          "default": 0
+        },
+        {
+          "name": "curve_b",
+          "default": 0
+        },
+        {
+          "name": "scale_a",
+          "default": 1
+        },
+        {
+          "name": "scale_b",
+          "default": 1
+        },
+        {
+          "name": "bipolar_a",
+          "default": 0
+        },
+        {
+          "name": "bipolar_b",
+          "default": 0
+        },
+        {
+          "name": "cycle_a",
+          "default": 0
+        },
+        {
+          "name": "cycle_b",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "cv_router",
+      "type": "instrument",
+      "description": "CV router — passive-style kr router / normaliser.",
+      "category": "instruments",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/instruments/eurorack/cv_router.vibe",
+      "sourcePath": "instruments/eurorack/cv_router.vibe",
       "params": [
         {
           "name": "in1",
@@ -11549,577 +11703,291 @@
       ]
     },
     {
-      "name": "erica_bass_drum",
+      "name": "dual_function_generator",
       "type": "instrument",
-      "description": "Erica Synths Black Bass Drum - patchable 909-style Eurorack kick voice.",
+      "description": "Dual function generator — multi-output control-rate function generator.",
       "category": "instruments",
       "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/erica_bass_drum.vibe",
-      "sourcePath": "instruments/eurorack/erica_bass_drum.vibe",
+      "importPath": "stdlib/instruments/eurorack/dual_function_generator.vibe",
+      "sourcePath": "instruments/eurorack/dual_function_generator.vibe",
       "params": [
         {
-          "name": "trig",
-          "default": 0
-        },
-        {
-          "name": "gate",
-          "default": 0
-        },
-        {
-          "name": "accent",
-          "default": 0
-        },
-        {
-          "name": "pitch",
-          "default": 55
-        },
-        {
-          "name": "pitch_cv",
-          "default": 0
-        },
-        {
-          "name": "pitch_cv_amt",
-          "default": 0
-        },
-        {
-          "name": "tune_depth",
-          "default": 12
-        },
-        {
-          "name": "tune_decay",
+          "name": "rise1",
           "default": 0.05
         },
         {
-          "name": "attack",
-          "default": 0.55
-        },
-        {
-          "name": "decay",
-          "default": 0.5
-        },
-        {
-          "name": "decay_cv",
+          "name": "rise1_cv",
           "default": 0
         },
         {
-          "name": "decay_cv_amt",
-          "default": 0
-        },
-        {
-          "name": "drive",
-          "default": 0.25
-        },
-        {
-          "name": "drive_cv",
-          "default": 0
-        },
-        {
-          "name": "drive_cv_amt",
-          "default": 0
-        }
-      ]
-    },
-    {
-      "name": "erica_bassline",
-      "type": "instrument",
-      "description": "Erica Synths Bassline - multi-output acid Eurorack voice.",
-      "category": "instruments",
-      "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/erica_bassline.vibe",
-      "sourcePath": "instruments/eurorack/erica_bassline.vibe",
-      "params": [
-        {
-          "name": "gate",
-          "default": 0
-        },
-        {
-          "name": "accent",
-          "default": 0
-        },
-        {
-          "name": "voct",
-          "default": 36
-        },
-        {
-          "name": "freq",
-          "default": 0
-        },
-        {
-          "name": "wave",
+          "name": "rise1_cv_scale",
           "default": 1
         },
         {
-          "name": "sub_level",
-          "default": 0.3
+          "name": "fall1",
+          "default": 0.5
         },
         {
-          "name": "detune",
-          "default": 0.1
-        },
-        {
-          "name": "cutoff",
-          "default": 400
-        },
-        {
-          "name": "cutoff_cv",
+          "name": "fall1_cv",
           "default": 0
         },
         {
-          "name": "resonance",
-          "default": 0.6
+          "name": "fall1_cv_scale",
+          "default": 1
         },
         {
-          "name": "filter_mode",
+          "name": "shape1",
+          "default": 0.5
+        },
+        {
+          "name": "cycle1",
           "default": 0
         },
         {
-          "name": "vcf_decay",
-          "default": 0.3
-        },
-        {
-          "name": "vcf_env_amt",
-          "default": 0.7
-        },
-        {
-          "name": "vca_decay",
-          "default": 0.4
-        },
-        {
-          "name": "level",
-          "default": 0.8
-        },
-        {
-          "name": "fm",
+          "name": "trig1",
           "default": 0
         },
         {
-          "name": "fm_cv",
+          "name": "rise4",
+          "default": 0.05
+        },
+        {
+          "name": "rise4_cv",
           "default": 0
         },
         {
-          "name": "cutoff_cv_amt",
+          "name": "rise4_cv_scale",
+          "default": 1
+        },
+        {
+          "name": "fall4",
+          "default": 0.5
+        },
+        {
+          "name": "fall4_cv",
           "default": 0
         },
         {
-          "name": "beef",
-          "default": 0.3
+          "name": "fall4_cv_scale",
+          "default": 1
+        },
+        {
+          "name": "shape4",
+          "default": 0.5
+        },
+        {
+          "name": "cycle4",
+          "default": 0
+        },
+        {
+          "name": "trig4",
+          "default": 0
+        },
+        {
+          "name": "ch2",
+          "default": 0
+        },
+        {
+          "name": "ch2_scale",
+          "default": 0.5
+        },
+        {
+          "name": "ch2_offset",
+          "default": 0
+        },
+        {
+          "name": "ch3",
+          "default": 0
+        },
+        {
+          "name": "ch3_scale",
+          "default": 0.5
+        },
+        {
+          "name": "ch3_offset",
+          "default": 0
         }
       ]
     },
     {
-      "name": "erica_black_vco2",
+      "name": "harmonic_oscillator",
       "type": "instrument",
-      "description": "Erica Synths Black VCO2 - analog-style multi-output Eurorack oscillator.",
+      "description": "Harmonic Oscillator - 8-partial additive VCO with named audio taps.",
       "category": "instruments",
       "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/erica_black_vco2.vibe",
-      "sourcePath": "instruments/eurorack/erica_black_vco2.vibe",
+      "importPath": "stdlib/instruments/eurorack/harmonic_oscillator.vibe",
+      "sourcePath": "instruments/eurorack/harmonic_oscillator.vibe",
       "params": [
         {
           "name": "freq",
           "default": 110
         },
         {
-          "name": "voct",
-          "default": 0
-        },
-        {
-          "name": "octave",
-          "default": 0
-        },
-        {
-          "name": "pw",
+          "name": "amp",
           "default": 0.5
-        },
-        {
-          "name": "saw_shape",
-          "default": 0
-        },
-        {
-          "name": "fm",
-          "default": 0
-        },
-        {
-          "name": "fm_mode",
-          "default": 1
-        },
-        {
-          "name": "fm_in",
-          "default": 0
-        },
-        {
-          "name": "reset_mode",
-          "default": 0
-        },
-        {
-          "name": "reset_trig",
-          "default": 0
-        },
-        {
-          "name": "lfo1_rate",
-          "default": 4
-        },
-        {
-          "name": "lfo1_depth",
-          "default": 0
-        },
-        {
-          "name": "lfo2_rate",
-          "default": 0.5
-        },
-        {
-          "name": "lfo2_depth",
-          "default": 0
-        },
-        {
-          "name": "pw_cv_amt",
-          "default": 0
-        },
-        {
-          "name": "pw_cv",
-          "default": 0
-        },
-        {
-          "name": "mix_sine",
-          "default": 0.5
-        },
-        {
-          "name": "mix_tri",
-          "default": 0.5
-        },
-        {
-          "name": "mix_saw",
-          "default": 0.5
-        },
-        {
-          "name": "mix_pulse",
-          "default": 0.5
-        },
-        {
-          "name": "mix_sub",
-          "default": 0.5
-        }
-      ]
-    },
-    {
-      "name": "erica_hi_hats",
-      "type": "instrument",
-      "description": "Erica Synths Black Hi-Hats A - patchable closed/open Eurorack hat voice.",
-      "category": "instruments",
-      "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/erica_hi_hats.vibe",
-      "sourcePath": "instruments/eurorack/erica_hi_hats.vibe",
-      "params": [
-        {
-          "name": "ch_trig",
-          "default": 0
-        },
-        {
-          "name": "oh_trig",
-          "default": 0
-        },
-        {
-          "name": "accent",
-          "default": 0
-        },
-        {
-          "name": "tone",
-          "default": 0.5
-        },
-        {
-          "name": "tone_cv",
-          "default": 0
-        },
-        {
-          "name": "tone_cv_amt",
-          "default": 0
-        },
-        {
-          "name": "ch_decay",
-          "default": 0.05
-        },
-        {
-          "name": "ch_decay_cv",
-          "default": 0
-        },
-        {
-          "name": "ch_decay_cv_amt",
-          "default": 0
-        },
-        {
-          "name": "oh_decay",
-          "default": 0.4
-        },
-        {
-          "name": "oh_decay_cv",
-          "default": 0
-        },
-        {
-          "name": "oh_decay_cv_amt",
-          "default": 0
-        },
-        {
-          "name": "exclusive",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "erica_snare_drum",
-      "type": "instrument",
-      "description": "Erica Synths Black Snare Drum - patchable 909-style Eurorack snare voice.",
-      "category": "instruments",
-      "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/erica_snare_drum.vibe",
-      "sourcePath": "instruments/eurorack/erica_snare_drum.vibe",
-      "params": [
-        {
-          "name": "trig",
-          "default": 0
         },
         {
           "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "fm_lin",
           "default": 0
         },
         {
-          "name": "accent",
+          "name": "fm_lin_scale",
+          "default": 1
+        },
+        {
+          "name": "fm_exp",
           "default": 0
         },
         {
-          "name": "tune",
-          "default": 180
+          "name": "fm_exp_scale",
+          "default": 1
         },
         {
-          "name": "tune_cv",
+          "name": "harm1",
+          "default": 1
+        },
+        {
+          "name": "harm2",
           "default": 0
         },
         {
-          "name": "noise_tone",
-          "default": 0.5
-        },
-        {
-          "name": "snappy",
-          "default": 0.6
-        },
-        {
-          "name": "decay",
-          "default": 0.3
-        },
-        {
-          "name": "decay_cv",
+          "name": "harm3",
           "default": 0
         },
         {
-          "name": "tune_cv_amt",
+          "name": "harm4",
           "default": 0
         },
         {
-          "name": "decay_cv_amt",
+          "name": "harm5",
           "default": 0
+        },
+        {
+          "name": "harm6",
+          "default": 0
+        },
+        {
+          "name": "harm7",
+          "default": 0
+        },
+        {
+          "name": "harm8",
+          "default": 0
+        },
+        {
+          "name": "harm1_cv",
+          "default": 0
+        },
+        {
+          "name": "harm2_cv",
+          "default": 0
+        },
+        {
+          "name": "harm3_cv",
+          "default": 0
+        },
+        {
+          "name": "harm4_cv",
+          "default": 0
+        },
+        {
+          "name": "harm5_cv",
+          "default": 0
+        },
+        {
+          "name": "harm6_cv",
+          "default": 0
+        },
+        {
+          "name": "harm7_cv",
+          "default": 0
+        },
+        {
+          "name": "harm8_cv",
+          "default": 0
+        },
+        {
+          "name": "harm1_cv_scale",
+          "default": 1
+        },
+        {
+          "name": "harm2_cv_scale",
+          "default": 1
+        },
+        {
+          "name": "harm3_cv_scale",
+          "default": 1
+        },
+        {
+          "name": "harm4_cv_scale",
+          "default": 1
+        },
+        {
+          "name": "harm5_cv_scale",
+          "default": 1
+        },
+        {
+          "name": "harm6_cv_scale",
+          "default": 1
+        },
+        {
+          "name": "harm7_cv_scale",
+          "default": 1
+        },
+        {
+          "name": "harm8_cv_scale",
+          "default": 1
+        },
+        {
+          "name": "center",
+          "default": 4.5
+        },
+        {
+          "name": "center_cv",
+          "default": 0
+        },
+        {
+          "name": "center_cv_scale",
+          "default": 1
+        },
+        {
+          "name": "width",
+          "default": 1
+        },
+        {
+          "name": "width_cv",
+          "default": 0
+        },
+        {
+          "name": "width_cv_scale",
+          "default": 1
+        },
+        {
+          "name": "tilt",
+          "default": 0
+        },
+        {
+          "name": "tilt_cv",
+          "default": 0
+        },
+        {
+          "name": "tilt_cv_scale",
+          "default": 1
         }
       ]
     },
     {
-      "name": "erica_vc_clock",
+      "name": "keyframe_mixer",
       "type": "instrument",
-      "description": "Erica Synths Black VC Clock - Eurorack master clock utility.",
+      "description": "kind=cv | category=eurorack | flavor=keyframe_mixer | inputs=in1:1,in2:1,in3:1,in4:1 | outputs=out1:kr,out2:kr,out3:kr,out4:kr,mix:kr | params=frame,frame_cv,frame_cv_amt,level_1..level_4,easing_1..easing_4,kf_1_1..kf_4_8",
       "category": "instruments",
       "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/erica_vc_clock.vibe",
-      "sourcePath": "instruments/eurorack/erica_vc_clock.vibe",
-      "params": [
-        {
-          "name": "bpm",
-          "default": 120
-        },
-        {
-          "name": "run",
-          "default": 1
-        },
-        {
-          "name": "division",
-          "default": 1
-        },
-        {
-          "name": "shuffle",
-          "default": 0
-        },
-        {
-          "name": "duty",
-          "default": 0.5
-        },
-        {
-          "name": "random_rate",
-          "default": 1
-        },
-        {
-          "name": "reset_in",
-          "default": 0
-        },
-        {
-          "name": "reset_mode",
-          "default": 0
-        }
-      ]
-    },
-    {
-      "name": "erica_vc_eg",
-      "type": "instrument",
-      "description": "Erica Synths Black VC EG - voltage-controlled ADSR envelope generator.",
-      "category": "instruments",
-      "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/erica_vc_eg.vibe",
-      "sourcePath": "instruments/eurorack/erica_vc_eg.vibe",
-      "params": [
-        {
-          "name": "gate",
-          "default": 0
-        },
-        {
-          "name": "trigger",
-          "default": 0
-        },
-        {
-          "name": "attack",
-          "default": 0.05
-        },
-        {
-          "name": "decay",
-          "default": 0.3
-        },
-        {
-          "name": "sustain",
-          "default": 0.5
-        },
-        {
-          "name": "release",
-          "default": 0.3
-        },
-        {
-          "name": "level",
-          "default": 1
-        },
-        {
-          "name": "attack_cv_amt",
-          "default": 0
-        },
-        {
-          "name": "decay_cv_amt",
-          "default": 0
-        },
-        {
-          "name": "sustain_cv_amt",
-          "default": 0
-        },
-        {
-          "name": "release_cv_amt",
-          "default": 0
-        },
-        {
-          "name": "attack_cv",
-          "default": 0
-        },
-        {
-          "name": "decay_cv",
-          "default": 0
-        },
-        {
-          "name": "sustain_cv",
-          "default": 0
-        },
-        {
-          "name": "release_cv",
-          "default": 0
-        },
-        {
-          "name": "loop_gate",
-          "default": 0
-        }
-      ]
-    },
-    {
-      "name": "erica_wavetable_vco",
-      "type": "instrument",
-      "description": "Erica Synths Black Wavetable VCO - procedural wavetable oscillator.",
-      "category": "instruments",
-      "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/erica_wavetable_vco.vibe",
-      "sourcePath": "instruments/eurorack/erica_wavetable_vco.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 110
-        },
-        {
-          "name": "voct",
-          "default": 0
-        },
-        {
-          "name": "bank",
-          "default": 0
-        },
-        {
-          "name": "wave",
-          "default": 0
-        },
-        {
-          "name": "morph",
-          "default": 0
-        },
-        {
-          "name": "bitcrush",
-          "default": 0
-        },
-        {
-          "name": "vca",
-          "default": 1
-        },
-        {
-          "name": "sub_shape",
-          "default": 0
-        },
-        {
-          "name": "sub1_level",
-          "default": 0.3
-        },
-        {
-          "name": "sub2_level",
-          "default": 0.2
-        },
-        {
-          "name": "bank_cv_amt",
-          "default": 0
-        },
-        {
-          "name": "bank_cv",
-          "default": 0
-        },
-        {
-          "name": "wave_cv_amt",
-          "default": 0
-        },
-        {
-          "name": "wave_cv",
-          "default": 0
-        },
-        {
-          "name": "bitcrush_cv_amt",
-          "default": 0
-        },
-        {
-          "name": "bitcrush_cv",
-          "default": 0
-        }
-      ]
-    },
-    {
-      "name": "frames",
-      "type": "instrument",
-      "description": "kind=cv | category=eurorack | flavor=mutable-frames | inputs=in1:1,in2:1,in3:1,in4:1 | outputs=out1:kr,out2:kr,out3:kr,out4:kr,mix:kr | params=frame,frame_cv,frame_cv_amt,level_1..level_4,easing_1..easing_4,kf_1_1..kf_4_8",
-      "category": "instruments",
-      "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/frames.vibe",
-      "sourcePath": "instruments/eurorack/frames.vibe",
+      "importPath": "stdlib/instruments/eurorack/keyframe_mixer.vibe",
+      "sourcePath": "instruments/eurorack/keyframe_mixer.vibe",
       "params": [
         {
           "name": "frame",
@@ -12296,278 +12164,13 @@
       ]
     },
     {
-      "name": "marbles",
+      "name": "macro_oscillator",
       "type": "instrument",
-      "description": "Mutable Instruments Marbles - multi-output random sampler approximation.",
+      "description": "kind=instrument | category=eurorack | flavor=macro_oscillator | params=pitch,engine,harmonics,timbre,morph,trigger,level,fm_mod,timbre_mod,morph_mod,decay,lpg_colour",
       "category": "instruments",
       "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/marbles.vibe",
-      "sourcePath": "instruments/eurorack/marbles.vibe",
-      "params": [
-        {
-          "name": "clock",
-          "default": 0.25
-        },
-        {
-          "name": "bias_t",
-          "default": 0.5
-        },
-        {
-          "name": "spread_t",
-          "default": 0.3
-        },
-        {
-          "name": "bias_x",
-          "default": 0.5
-        },
-        {
-          "name": "spread_x",
-          "default": 0.5
-        },
-        {
-          "name": "length",
-          "default": 4
-        },
-        {
-          "name": "quant_steps",
-          "default": 12
-        },
-        {
-          "name": "t_model",
-          "default": 0
-        },
-        {
-          "name": "t_rate",
-          "default": 0.5
-        },
-        {
-          "name": "t_bias",
-          "default": 0.5
-        },
-        {
-          "name": "t_jitter",
-          "default": 0.1
-        },
-        {
-          "name": "deja_vu_t",
-          "default": 0
-        },
-        {
-          "name": "length_t",
-          "default": 8
-        },
-        {
-          "name": "x_mode",
-          "default": 1
-        },
-        {
-          "name": "x_scale",
-          "default": 0
-        },
-        {
-          "name": "x_spread",
-          "default": 0.5
-        },
-        {
-          "name": "x_bias",
-          "default": 0.5
-        },
-        {
-          "name": "x_steps",
-          "default": 0
-        },
-        {
-          "name": "deja_vu_x",
-          "default": 0
-        },
-        {
-          "name": "length_x",
-          "default": 8
-        }
-      ]
-    },
-    {
-      "name": "maths",
-      "type": "instrument",
-      "description": "Make Noise Maths — practical multi-output control recreation.",
-      "category": "instruments",
-      "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/maths.vibe",
-      "sourcePath": "instruments/eurorack/maths.vibe",
-      "params": [
-        {
-          "name": "rise1",
-          "default": 0.05
-        },
-        {
-          "name": "rise1_cv",
-          "default": 0
-        },
-        {
-          "name": "rise1_cv_scale",
-          "default": 1
-        },
-        {
-          "name": "fall1",
-          "default": 0.5
-        },
-        {
-          "name": "fall1_cv",
-          "default": 0
-        },
-        {
-          "name": "fall1_cv_scale",
-          "default": 1
-        },
-        {
-          "name": "shape1",
-          "default": 0.5
-        },
-        {
-          "name": "cycle1",
-          "default": 0
-        },
-        {
-          "name": "trig1",
-          "default": 0
-        },
-        {
-          "name": "rise4",
-          "default": 0.05
-        },
-        {
-          "name": "rise4_cv",
-          "default": 0
-        },
-        {
-          "name": "rise4_cv_scale",
-          "default": 1
-        },
-        {
-          "name": "fall4",
-          "default": 0.5
-        },
-        {
-          "name": "fall4_cv",
-          "default": 0
-        },
-        {
-          "name": "fall4_cv_scale",
-          "default": 1
-        },
-        {
-          "name": "shape4",
-          "default": 0.5
-        },
-        {
-          "name": "cycle4",
-          "default": 0
-        },
-        {
-          "name": "trig4",
-          "default": 0
-        },
-        {
-          "name": "ch2",
-          "default": 0
-        },
-        {
-          "name": "ch2_scale",
-          "default": 0.5
-        },
-        {
-          "name": "ch2_offset",
-          "default": 0
-        },
-        {
-          "name": "ch3",
-          "default": 0
-        },
-        {
-          "name": "ch3_scale",
-          "default": 0.5
-        },
-        {
-          "name": "ch3_offset",
-          "default": 0
-        }
-      ]
-    },
-    {
-      "name": "peg",
-      "type": "instrument",
-      "description": "4ms PEG - Pingable Envelope Generator.",
-      "category": "instruments",
-      "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/peg.vibe",
-      "sourcePath": "instruments/eurorack/peg.vibe",
-      "params": [
-        {
-          "name": "ping_a",
-          "default": 0
-        },
-        {
-          "name": "ping_b",
-          "default": 0
-        },
-        {
-          "name": "div_mult_a",
-          "default": 0
-        },
-        {
-          "name": "div_mult_b",
-          "default": 0
-        },
-        {
-          "name": "skew_a",
-          "default": 0.5
-        },
-        {
-          "name": "skew_b",
-          "default": 0.5
-        },
-        {
-          "name": "curve_a",
-          "default": 0
-        },
-        {
-          "name": "curve_b",
-          "default": 0
-        },
-        {
-          "name": "scale_a",
-          "default": 1
-        },
-        {
-          "name": "scale_b",
-          "default": 1
-        },
-        {
-          "name": "bipolar_a",
-          "default": 0
-        },
-        {
-          "name": "bipolar_b",
-          "default": 0
-        },
-        {
-          "name": "cycle_a",
-          "default": 0
-        },
-        {
-          "name": "cycle_b",
-          "default": 0
-        }
-      ]
-    },
-    {
-      "name": "plaits",
-      "type": "instrument",
-      "description": "kind=instrument | category=eurorack | flavor=mutable-plaits | params=pitch,engine,harmonics,timbre,morph,trigger,level,fm_mod,timbre_mod,morph_mod,decay,lpg_colour",
-      "category": "instruments",
-      "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/plaits.vibe",
-      "sourcePath": "instruments/eurorack/plaits.vibe",
+      "importPath": "stdlib/instruments/eurorack/macro_oscillator.vibe",
+      "sourcePath": "instruments/eurorack/macro_oscillator.vibe",
       "params": [
         {
           "name": "pitch",
@@ -12620,13 +12223,701 @@
       ]
     },
     {
-      "name": "plonk",
+      "name": "modal_resonator",
       "type": "instrument",
-      "description": "kind=instrument | category=eurorack | flavor=intellijel-plonk | outputs=out:1 | params=trig,vel,pitch,freq,x,y,exciter_mode,exciter_decay,object_mode,saturation,bitcrush,pitch_cv,x_cv,y_cv,mod_cv,pitch_cv_amt,x_cv_amt,y_cv_amt,mod_cv_amt",
+      "description": "kind=processor | category=eurorack | flavor=modal_resonator | inputs=in:1 | outputs=odd:1,even:1,sum:1 | params=pit,structure,brightness,damping,position,model,polyphony,internal_exciter,bypass,gain,trigger",
       "category": "instruments",
       "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/plonk.vibe",
-      "sourcePath": "instruments/eurorack/plonk.vibe",
+      "importPath": "stdlib/instruments/eurorack/modal_resonator.vibe",
+      "sourcePath": "instruments/eurorack/modal_resonator.vibe",
+      "params": [
+        {
+          "name": "pit",
+          "default": 60
+        },
+        {
+          "name": "structure",
+          "default": 0.5
+        },
+        {
+          "name": "brightness",
+          "default": 0.5
+        },
+        {
+          "name": "damping",
+          "default": 0.5
+        },
+        {
+          "name": "position",
+          "default": 0.5
+        },
+        {
+          "name": "model",
+          "default": 0
+        },
+        {
+          "name": "polyphony",
+          "default": 1
+        },
+        {
+          "name": "internal_exciter",
+          "default": 0
+        },
+        {
+          "name": "bypass",
+          "default": 0
+        },
+        {
+          "name": "gain",
+          "default": 1
+        },
+        {
+          "name": "trigger",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "modular_bass_drum",
+      "type": "instrument",
+      "description": "Modular bass drum - patchable 909-style Eurorack kick voice.",
+      "category": "instruments",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/instruments/eurorack/modular_bass_drum.vibe",
+      "sourcePath": "instruments/eurorack/modular_bass_drum.vibe",
+      "params": [
+        {
+          "name": "trig",
+          "default": 0
+        },
+        {
+          "name": "gate",
+          "default": 0
+        },
+        {
+          "name": "accent",
+          "default": 0
+        },
+        {
+          "name": "pitch",
+          "default": 55
+        },
+        {
+          "name": "pitch_cv",
+          "default": 0
+        },
+        {
+          "name": "pitch_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "tune_depth",
+          "default": 12
+        },
+        {
+          "name": "tune_decay",
+          "default": 0.05
+        },
+        {
+          "name": "attack",
+          "default": 0.55
+        },
+        {
+          "name": "decay",
+          "default": 0.5
+        },
+        {
+          "name": "decay_cv",
+          "default": 0
+        },
+        {
+          "name": "decay_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "drive",
+          "default": 0.25
+        },
+        {
+          "name": "drive_cv",
+          "default": 0
+        },
+        {
+          "name": "drive_cv_amt",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "modular_bassline",
+      "type": "instrument",
+      "description": "Bassline - multi-output acid Eurorack voice.",
+      "category": "instruments",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/instruments/eurorack/modular_bassline.vibe",
+      "sourcePath": "instruments/eurorack/modular_bassline.vibe",
+      "params": [
+        {
+          "name": "gate",
+          "default": 0
+        },
+        {
+          "name": "accent",
+          "default": 0
+        },
+        {
+          "name": "voct",
+          "default": 36
+        },
+        {
+          "name": "freq",
+          "default": 0
+        },
+        {
+          "name": "wave",
+          "default": 1
+        },
+        {
+          "name": "sub_level",
+          "default": 0.3
+        },
+        {
+          "name": "detune",
+          "default": 0.1
+        },
+        {
+          "name": "cutoff",
+          "default": 400
+        },
+        {
+          "name": "cutoff_cv",
+          "default": 0
+        },
+        {
+          "name": "resonance",
+          "default": 0.6
+        },
+        {
+          "name": "filter_mode",
+          "default": 0
+        },
+        {
+          "name": "vcf_decay",
+          "default": 0.3
+        },
+        {
+          "name": "vcf_env_amt",
+          "default": 0.7
+        },
+        {
+          "name": "vca_decay",
+          "default": 0.4
+        },
+        {
+          "name": "level",
+          "default": 0.8
+        },
+        {
+          "name": "fm",
+          "default": 0
+        },
+        {
+          "name": "fm_cv",
+          "default": 0
+        },
+        {
+          "name": "cutoff_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "drive",
+          "default": 0.3
+        }
+      ]
+    },
+    {
+      "name": "modular_hihats",
+      "type": "instrument",
+      "description": "Modular hi-hats - patchable closed/open Eurorack hat voice.",
+      "category": "instruments",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/instruments/eurorack/modular_hihats.vibe",
+      "sourcePath": "instruments/eurorack/modular_hihats.vibe",
+      "params": [
+        {
+          "name": "ch_trig",
+          "default": 0
+        },
+        {
+          "name": "oh_trig",
+          "default": 0
+        },
+        {
+          "name": "accent",
+          "default": 0
+        },
+        {
+          "name": "tone",
+          "default": 0.5
+        },
+        {
+          "name": "tone_cv",
+          "default": 0
+        },
+        {
+          "name": "tone_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "ch_decay",
+          "default": 0.05
+        },
+        {
+          "name": "ch_decay_cv",
+          "default": 0
+        },
+        {
+          "name": "ch_decay_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "oh_decay",
+          "default": 0.4
+        },
+        {
+          "name": "oh_decay_cv",
+          "default": 0
+        },
+        {
+          "name": "oh_decay_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "exclusive",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "modular_snare",
+      "type": "instrument",
+      "description": "Modular snare drum - patchable 909-style Eurorack snare voice.",
+      "category": "instruments",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/instruments/eurorack/modular_snare.vibe",
+      "sourcePath": "instruments/eurorack/modular_snare.vibe",
+      "params": [
+        {
+          "name": "trig",
+          "default": 0
+        },
+        {
+          "name": "gate",
+          "default": 0
+        },
+        {
+          "name": "accent",
+          "default": 0
+        },
+        {
+          "name": "tune",
+          "default": 180
+        },
+        {
+          "name": "tune_cv",
+          "default": 0
+        },
+        {
+          "name": "noise_tone",
+          "default": 0.5
+        },
+        {
+          "name": "snappy",
+          "default": 0.6
+        },
+        {
+          "name": "decay",
+          "default": 0.3
+        },
+        {
+          "name": "decay_cv",
+          "default": 0
+        },
+        {
+          "name": "tune_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "decay_cv_amt",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "modular_vco",
+      "type": "instrument",
+      "description": "Modular VCO - analog-style multi-output Eurorack oscillator.",
+      "category": "instruments",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/instruments/eurorack/modular_vco.vibe",
+      "sourcePath": "instruments/eurorack/modular_vco.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "voct",
+          "default": 0
+        },
+        {
+          "name": "octave",
+          "default": 0
+        },
+        {
+          "name": "pw",
+          "default": 0.5
+        },
+        {
+          "name": "saw_shape",
+          "default": 0
+        },
+        {
+          "name": "fm",
+          "default": 0
+        },
+        {
+          "name": "fm_mode",
+          "default": 1
+        },
+        {
+          "name": "fm_in",
+          "default": 0
+        },
+        {
+          "name": "reset_mode",
+          "default": 0
+        },
+        {
+          "name": "reset_trig",
+          "default": 0
+        },
+        {
+          "name": "lfo1_rate",
+          "default": 4
+        },
+        {
+          "name": "lfo1_depth",
+          "default": 0
+        },
+        {
+          "name": "lfo2_rate",
+          "default": 0.5
+        },
+        {
+          "name": "lfo2_depth",
+          "default": 0
+        },
+        {
+          "name": "pw_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "pw_cv",
+          "default": 0
+        },
+        {
+          "name": "mix_sine",
+          "default": 0.5
+        },
+        {
+          "name": "mix_tri",
+          "default": 0.5
+        },
+        {
+          "name": "mix_saw",
+          "default": 0.5
+        },
+        {
+          "name": "mix_pulse",
+          "default": 0.5
+        },
+        {
+          "name": "mix_sub",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "multistage_envelope",
+      "type": "instrument",
+      "description": "Multistage envelope - 8-stage dual-row CV sequencer/function generator.",
+      "category": "instruments",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/instruments/eurorack/multistage_envelope.vibe",
+      "sourcePath": "instruments/eurorack/multistage_envelope.vibe",
+      "params": [
+        {
+          "name": "advance",
+          "default": 0
+        },
+        {
+          "name": "address_mode",
+          "default": 0
+        },
+        {
+          "name": "address",
+          "default": 0
+        },
+        {
+          "name": "enable",
+          "default": 1
+        },
+        {
+          "name": "sustain",
+          "default": 0
+        },
+        {
+          "name": "time_cv",
+          "default": 0
+        },
+        {
+          "name": "clock_rate",
+          "default": 4
+        },
+        {
+          "name": "time_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "start",
+          "default": 1
+        },
+        {
+          "name": "stop",
+          "default": 8
+        },
+        {
+          "name": "stage_a1",
+          "default": 0
+        },
+        {
+          "name": "stage_a2",
+          "default": 0.1666667
+        },
+        {
+          "name": "stage_a3",
+          "default": 0.3333333
+        },
+        {
+          "name": "stage_a4",
+          "default": 0.4166667
+        },
+        {
+          "name": "stage_a5",
+          "default": 0.5833333
+        },
+        {
+          "name": "stage_a6",
+          "default": 0.75
+        },
+        {
+          "name": "stage_a7",
+          "default": 0.9166667
+        },
+        {
+          "name": "stage_a8",
+          "default": 1
+        },
+        {
+          "name": "stage_b1",
+          "default": 0
+        },
+        {
+          "name": "stage_b2",
+          "default": 0.1666667
+        },
+        {
+          "name": "stage_b3",
+          "default": 0.3333333
+        },
+        {
+          "name": "stage_b4",
+          "default": 0.4166667
+        },
+        {
+          "name": "stage_b5",
+          "default": 0.5833333
+        },
+        {
+          "name": "stage_b6",
+          "default": 0.75
+        },
+        {
+          "name": "stage_b7",
+          "default": 0.9166667
+        },
+        {
+          "name": "stage_b8",
+          "default": 1
+        },
+        {
+          "name": "mode1",
+          "default": 0
+        },
+        {
+          "name": "mode2",
+          "default": 0
+        },
+        {
+          "name": "mode3",
+          "default": 0
+        },
+        {
+          "name": "mode4",
+          "default": 0
+        },
+        {
+          "name": "mode5",
+          "default": 0
+        },
+        {
+          "name": "mode6",
+          "default": 0
+        },
+        {
+          "name": "mode7",
+          "default": 0
+        },
+        {
+          "name": "mode8",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "phase_locked_clock",
+      "type": "instrument",
+      "description": "Phase-locked clock — six phase-locked kr clock outputs.",
+      "category": "instruments",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/instruments/eurorack/phase_locked_clock.vibe",
+      "sourcePath": "instruments/eurorack/phase_locked_clock.vibe",
+      "params": [
+        {
+          "name": "bpm",
+          "default": 120
+        },
+        {
+          "name": "run",
+          "default": 1
+        },
+        {
+          "name": "reset",
+          "default": 0
+        },
+        {
+          "name": "reset_on_scene",
+          "default": 1
+        },
+        {
+          "name": "tempo_mult",
+          "default": 1
+        },
+        {
+          "name": "scene",
+          "default": 0
+        },
+        {
+          "name": "variation",
+          "default": 0
+        },
+        {
+          "name": "width",
+          "default": 0.02
+        },
+        {
+          "name": "mult1",
+          "default": 1
+        },
+        {
+          "name": "mult2",
+          "default": 2
+        },
+        {
+          "name": "mult3",
+          "default": 0.5
+        },
+        {
+          "name": "mult4",
+          "default": 4
+        },
+        {
+          "name": "mult5",
+          "default": 0.25
+        },
+        {
+          "name": "mult6",
+          "default": 3
+        },
+        {
+          "name": "shift1",
+          "default": 0
+        },
+        {
+          "name": "shift2",
+          "default": 0
+        },
+        {
+          "name": "shift3",
+          "default": 0
+        },
+        {
+          "name": "shift4",
+          "default": 0
+        },
+        {
+          "name": "shift5",
+          "default": 0
+        },
+        {
+          "name": "shift6",
+          "default": 0
+        },
+        {
+          "name": "mute1",
+          "default": 0
+        },
+        {
+          "name": "mute2",
+          "default": 0
+        },
+        {
+          "name": "mute3",
+          "default": 0
+        },
+        {
+          "name": "mute4",
+          "default": 0
+        },
+        {
+          "name": "mute5",
+          "default": 0
+        },
+        {
+          "name": "mute6",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "physical_model_voice",
+      "type": "instrument",
+      "description": "kind=instrument | category=eurorack | flavor=physical_model_voice | outputs=out:1 | params=trig,vel,pitch,freq,x,y,exciter_mode,exciter_decay,object_mode,saturation,bitcrush,pitch_cv,x_cv,y_cv,mod_cv,pitch_cv_amt,x_cv_amt,y_cv_amt,mod_cv_amt",
+      "category": "instruments",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/instruments/eurorack/physical_model_voice.vibe",
+      "sourcePath": "instruments/eurorack/physical_model_voice.vibe",
       "params": [
         {
           "name": "trig",
@@ -12707,13 +12998,13 @@
       ]
     },
     {
-      "name": "prss_pnt",
+      "name": "pressure_pads",
       "type": "instrument",
-      "description": "Make Noise PrssPnt — four pressable touch CV pads.",
+      "description": "Pressure pads — four pressable touch CV pads.",
       "category": "instruments",
       "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/prss_pnt.vibe",
-      "sourcePath": "instruments/eurorack/prss_pnt.vibe",
+      "importPath": "stdlib/instruments/eurorack/pressure_pads.vibe",
+      "sourcePath": "instruments/eurorack/pressure_pads.vibe",
       "params": [
         {
           "name": "press1",
@@ -12742,13 +13033,13 @@
       ]
     },
     {
-      "name": "qcd",
+      "name": "quad_clock_divider",
       "type": "instrument",
-      "description": "4ms QCD - Quad Clock Distributor.",
+      "description": "Quad clock divider - four-output clock divider/multiplier.",
       "category": "instruments",
       "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/qcd.vibe",
-      "sourcePath": "instruments/eurorack/qcd.vibe",
+      "importPath": "stdlib/instruments/eurorack/quad_clock_divider.vibe",
+      "sourcePath": "instruments/eurorack/quad_clock_divider.vibe",
       "params": [
         {
           "name": "bpm",
@@ -12821,13 +13112,13 @@
       ]
     },
     {
-      "name": "quadrax",
+      "name": "quad_function_generator",
       "type": "instrument",
-      "description": "Intellijel Quadrax-inspired quad function generator.",
+      "description": "Eurorack-style quad function generator.",
       "category": "instruments",
       "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/quadrax.vibe",
-      "sourcePath": "instruments/eurorack/quadrax.vibe",
+      "importPath": "stdlib/instruments/eurorack/quad_function_generator.vibe",
+      "sourcePath": "instruments/eurorack/quad_function_generator.vibe",
       "params": [
         {
           "name": "trig_1",
@@ -12944,191 +13235,230 @@
       ]
     },
     {
-      "name": "rene",
+      "name": "random_sampler",
       "type": "instrument",
-      "description": "Make Noise Rene — practical 4x4 cartesian kr sequencer with path memory.",
+      "description": "Random sampler - multi-output random sampler approximation.",
       "category": "instruments",
       "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/rene.vibe",
-      "sourcePath": "instruments/eurorack/rene.vibe",
+      "importPath": "stdlib/instruments/eurorack/random_sampler.vibe",
+      "sourcePath": "instruments/eurorack/random_sampler.vibe",
       "params": [
         {
-          "name": "clock_x",
+          "name": "clock",
+          "default": 0.25
+        },
+        {
+          "name": "bias_t",
+          "default": 0.5
+        },
+        {
+          "name": "spread_t",
+          "default": 0.3
+        },
+        {
+          "name": "bias_x",
+          "default": 0.5
+        },
+        {
+          "name": "spread_x",
+          "default": 0.5
+        },
+        {
+          "name": "length",
+          "default": 4
+        },
+        {
+          "name": "quant_steps",
+          "default": 12
+        },
+        {
+          "name": "t_model",
           "default": 0
         },
         {
-          "name": "clock_y",
+          "name": "t_rate",
+          "default": 0.5
+        },
+        {
+          "name": "t_bias",
+          "default": 0.5
+        },
+        {
+          "name": "t_jitter",
+          "default": 0.1
+        },
+        {
+          "name": "loop_t",
           "default": 0
         },
         {
-          "name": "reset",
+          "name": "length_t",
+          "default": 8
+        },
+        {
+          "name": "x_mode",
+          "default": 1
+        },
+        {
+          "name": "x_scale",
           "default": 0
         },
         {
-          "name": "x_cv",
+          "name": "x_spread",
+          "default": 0.5
+        },
+        {
+          "name": "x_bias",
+          "default": 0.5
+        },
+        {
+          "name": "x_steps",
           "default": 0
         },
         {
-          "name": "y_cv",
+          "name": "loop_x",
           "default": 0
         },
         {
-          "name": "cv_addr",
-          "default": 0
-        },
-        {
-          "name": "mode",
-          "default": 0
-        },
-        {
-          "name": "scale_mask",
-          "default": 2741
-        },
-        {
-          "name": "access_x",
-          "default": 15
-        },
-        {
-          "name": "access_y",
-          "default": 15
-        },
-        {
-          "name": "memory",
-          "default": 0
-        },
-        {
-          "name": "random_seed",
-          "default": 0
-        },
-        {
-          "name": "note00",
-          "default": 60
-        },
-        {
-          "name": "note01",
-          "default": 62
-        },
-        {
-          "name": "note02",
-          "default": 64
-        },
-        {
-          "name": "note03",
-          "default": 67
-        },
-        {
-          "name": "note10",
-          "default": 62
-        },
-        {
-          "name": "note11",
-          "default": 64
-        },
-        {
-          "name": "note12",
-          "default": 67
-        },
-        {
-          "name": "note13",
-          "default": 69
-        },
-        {
-          "name": "note20",
-          "default": 64
-        },
-        {
-          "name": "note21",
-          "default": 67
-        },
-        {
-          "name": "note22",
-          "default": 69
-        },
-        {
-          "name": "note23",
-          "default": 71
-        },
-        {
-          "name": "note30",
-          "default": 67
-        },
-        {
-          "name": "note31",
-          "default": 69
-        },
-        {
-          "name": "note32",
-          "default": 71
-        },
-        {
-          "name": "note33",
-          "default": 72
+          "name": "length_x",
+          "default": 8
         }
       ]
     },
     {
-      "name": "rings",
+      "name": "random_voltage_source",
       "type": "instrument",
-      "description": "kind=processor | category=eurorack | flavor=mutable-rings | inputs=in:1 | outputs=odd:1,even:1,sum:1 | params=pit,structure,brightness,damping,position,model,polyphony,internal_exciter,bypass,gain,trigger",
+      "description": "Random voltage source - Eurorack-style uncertainty source.",
       "category": "instruments",
       "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/rings.vibe",
-      "sourcePath": "instruments/eurorack/rings.vibe",
+      "importPath": "stdlib/instruments/eurorack/random_voltage_source.vibe",
+      "sourcePath": "instruments/eurorack/random_voltage_source.vibe",
       "params": [
         {
-          "name": "pit",
-          "default": 60
+          "name": "rate",
+          "default": 4
         },
         {
-          "name": "structure",
-          "default": 0.5
-        },
-        {
-          "name": "brightness",
-          "default": 0.5
-        },
-        {
-          "name": "damping",
-          "default": 0.5
-        },
-        {
-          "name": "position",
-          "default": 0.5
-        },
-        {
-          "name": "model",
+          "name": "rate_cv",
           "default": 0
         },
         {
-          "name": "polyphony",
+          "name": "rate_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "bits",
+          "default": 4
+        },
+        {
+          "name": "distribution",
+          "default": 0
+        },
+        {
+          "name": "clock_in",
+          "default": 0
+        },
+        {
+          "name": "clock_trig",
+          "default": 0
+        },
+        {
+          "name": "sample_in",
+          "default": 0
+        },
+        {
+          "name": "depth_v",
+          "default": 5
+        },
+        {
+          "name": "bipolar",
           "default": 1
         },
         {
-          "name": "internal_exciter",
-          "default": 0
-        },
-        {
-          "name": "bypass",
-          "default": 0
-        },
-        {
-          "name": "gain",
+          "name": "noise_level",
           "default": 1
+        }
+      ]
+    },
+    {
+      "name": "seeded_grain_processor",
+      "type": "instrument",
+      "description": "kind=processor | category=eurorack | flavor=seeded_grain_processor | inputs=in:2 | outputs=left:1,right:1 | params=time,pitch,size,shape,density,seed_mode,seed,quality,freeze,feedback,dry_wet,space,spread_time,spread_pitch,spread_size",
+      "category": "instruments",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/instruments/eurorack/seeded_grain_processor.vibe",
+      "sourcePath": "instruments/eurorack/seeded_grain_processor.vibe",
+      "params": [
+        {
+          "name": "time",
+          "default": 0.5
         },
         {
-          "name": "trigger",
+          "name": "pitch",
+          "default": 0
+        },
+        {
+          "name": "size",
+          "default": 0.5
+        },
+        {
+          "name": "shape",
+          "default": 0.5
+        },
+        {
+          "name": "density",
+          "default": 0.5
+        },
+        {
+          "name": "seed_mode",
+          "default": 0
+        },
+        {
+          "name": "seed",
+          "default": 0
+        },
+        {
+          "name": "quality",
+          "default": 0
+        },
+        {
+          "name": "freeze",
+          "default": 0
+        },
+        {
+          "name": "feedback",
+          "default": 0
+        },
+        {
+          "name": "dry_wet",
+          "default": 0.5
+        },
+        {
+          "name": "space",
+          "default": 0.2
+        },
+        {
+          "name": "spread_time",
+          "default": 0.1
+        },
+        {
+          "name": "spread_pitch",
+          "default": 0
+        },
+        {
+          "name": "spread_size",
           "default": 0
         }
       ]
     },
     {
-      "name": "stages",
+      "name": "segment_generator",
       "type": "instrument",
-      "description": "kind=cv | category=eurorack | flavor=mutable-stages | outputs=seg1:kr,seg2:kr,seg3:kr,seg4:kr,seg5:kr,seg6:kr,group1:kr,group2:kr,group3:kr,eor:kr,eoc:kr | params=clock,reset,scale,seg_1_type..seg_6_group_with_prev",
+      "description": "kind=cv | category=eurorack | flavor=segment_generator | outputs=seg1:kr,seg2:kr,seg3:kr,seg4:kr,seg5:kr,seg6:kr,group1:kr,group2:kr,group3:kr,eor:kr,eoc:kr | params=clock,reset,scale,seg_1_type..seg_6_group_with_prev",
       "category": "instruments",
       "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/stages.vibe",
-      "sourcePath": "instruments/eurorack/stages.vibe",
+      "importPath": "stdlib/instruments/eurorack/segment_generator.vibe",
+      "sourcePath": "instruments/eurorack/segment_generator.vibe",
       "params": [
         {
           "name": "clock",
@@ -13313,13 +13643,68 @@
       ]
     },
     {
-      "name": "steppy",
+      "name": "slope_generator",
       "type": "instrument",
-      "description": "Intellijel Steppy - four-track kr gate sequencer.",
+      "description": "kind=instrument | category=eurorack | flavor=slope_generator | outputs=low:1,slope:1,shape:1,high:1 | params=freq,shape,slope,smoothness,shift,ramp_mode,output_mode,range,trigger,clock,ratio",
       "category": "instruments",
       "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/steppy.vibe",
-      "sourcePath": "instruments/eurorack/steppy.vibe",
+      "importPath": "stdlib/instruments/eurorack/slope_generator.vibe",
+      "sourcePath": "instruments/eurorack/slope_generator.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 1
+        },
+        {
+          "name": "shape",
+          "default": 0.5
+        },
+        {
+          "name": "slope",
+          "default": 0.5
+        },
+        {
+          "name": "smoothness",
+          "default": 0.5
+        },
+        {
+          "name": "shift",
+          "default": 0.5
+        },
+        {
+          "name": "ramp_mode",
+          "default": 2
+        },
+        {
+          "name": "output_mode",
+          "default": 1
+        },
+        {
+          "name": "range",
+          "default": 1
+        },
+        {
+          "name": "trigger",
+          "default": 0
+        },
+        {
+          "name": "clock",
+          "default": 0
+        },
+        {
+          "name": "ratio",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "step_sequencer",
+      "type": "instrument",
+      "description": "Step sequencer - four-track kr gate sequencer.",
+      "category": "instruments",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/instruments/eurorack/step_sequencer.vibe",
+      "sourcePath": "instruments/eurorack/step_sequencer.vibe",
       "params": [
         {
           "name": "bpm",
@@ -13464,128 +13849,13 @@
       ]
     },
     {
-      "name": "tempi",
+      "name": "touch_controller",
       "type": "instrument",
-      "description": "Make Noise Tempi — six phase-locked kr clock outputs.",
+      "description": "kind=cv | category=eurorack | flavor=touch_controller | outputs=pad1_a:kr,pad1_b:kr,pad2_a:kr,pad2_b:kr,pad3_a:kr,pad3_b:kr,pad4_a:kr,pad4_b:kr | params=pressure_1..pressure_4,position_1..position_4,encoder_1..encoder_4,mode_1..mode_4,slew_1..slew_4,voltage_1..voltage_4,chord_mode,keyboard_scale,threshold",
       "category": "instruments",
       "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/tempi.vibe",
-      "sourcePath": "instruments/eurorack/tempi.vibe",
-      "params": [
-        {
-          "name": "bpm",
-          "default": 120
-        },
-        {
-          "name": "run",
-          "default": 1
-        },
-        {
-          "name": "reset",
-          "default": 0
-        },
-        {
-          "name": "reset_on_scene",
-          "default": 1
-        },
-        {
-          "name": "mod",
-          "default": 1
-        },
-        {
-          "name": "scene",
-          "default": 0
-        },
-        {
-          "name": "variation",
-          "default": 0
-        },
-        {
-          "name": "width",
-          "default": 0.02
-        },
-        {
-          "name": "mult1",
-          "default": 1
-        },
-        {
-          "name": "mult2",
-          "default": 2
-        },
-        {
-          "name": "mult3",
-          "default": 0.5
-        },
-        {
-          "name": "mult4",
-          "default": 4
-        },
-        {
-          "name": "mult5",
-          "default": 0.25
-        },
-        {
-          "name": "mult6",
-          "default": 3
-        },
-        {
-          "name": "shift1",
-          "default": 0
-        },
-        {
-          "name": "shift2",
-          "default": 0
-        },
-        {
-          "name": "shift3",
-          "default": 0
-        },
-        {
-          "name": "shift4",
-          "default": 0
-        },
-        {
-          "name": "shift5",
-          "default": 0
-        },
-        {
-          "name": "shift6",
-          "default": 0
-        },
-        {
-          "name": "mute1",
-          "default": 0
-        },
-        {
-          "name": "mute2",
-          "default": 0
-        },
-        {
-          "name": "mute3",
-          "default": 0
-        },
-        {
-          "name": "mute4",
-          "default": 0
-        },
-        {
-          "name": "mute5",
-          "default": 0
-        },
-        {
-          "name": "mute6",
-          "default": 0
-        }
-      ]
-    },
-    {
-      "name": "tetrapad",
-      "type": "instrument",
-      "description": "kind=cv | category=eurorack | flavor=intellijel-tetrapad | outputs=pad1_a:kr,pad1_b:kr,pad2_a:kr,pad2_b:kr,pad3_a:kr,pad3_b:kr,pad4_a:kr,pad4_b:kr | params=pressure_1..pressure_4,position_1..position_4,encoder_1..encoder_4,mode_1..mode_4,slew_1..slew_4,voltage_1..voltage_4,chord_mode,keyboard_scale,threshold",
-      "category": "instruments",
-      "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/tetrapad.vibe",
-      "sourcePath": "instruments/eurorack/tetrapad.vibe",
+      "importPath": "stdlib/instruments/eurorack/touch_controller.vibe",
+      "sourcePath": "instruments/eurorack/touch_controller.vibe",
       "params": [
         {
           "name": "pressure_1",
@@ -13698,441 +13968,13 @@
       ]
     },
     {
-      "name": "tides2",
+      "name": "touchplate_keyboard",
       "type": "instrument",
-      "description": "kind=instrument | category=eurorack | flavor=mutable-tides2 | outputs=low:1,slope:1,shape:1,high:1 | params=freq,shape,slope,smoothness,shift,ramp_mode,output_mode,range,trigger,clock,ratio",
+      "description": "Touchplate keyboard - pressure keyboard and tunable CV row.",
       "category": "instruments",
       "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/tides2.vibe",
-      "sourcePath": "instruments/eurorack/tides2.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 1
-        },
-        {
-          "name": "shape",
-          "default": 0.5
-        },
-        {
-          "name": "slope",
-          "default": 0.5
-        },
-        {
-          "name": "smoothness",
-          "default": 0.5
-        },
-        {
-          "name": "shift",
-          "default": 0.5
-        },
-        {
-          "name": "ramp_mode",
-          "default": 2
-        },
-        {
-          "name": "output_mode",
-          "default": 1
-        },
-        {
-          "name": "range",
-          "default": 1
-        },
-        {
-          "name": "trigger",
-          "default": 0
-        },
-        {
-          "name": "clock",
-          "default": 0
-        },
-        {
-          "name": "ratio",
-          "default": 0
-        }
-      ]
-    },
-    {
-      "name": "verbos_harmonic_osc",
-      "type": "instrument",
-      "description": "Verbos Harmonic Oscillator - 8-partial additive VCO with named audio taps.",
-      "category": "instruments",
-      "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/verbos_harmonic_osc.vibe",
-      "sourcePath": "instruments/eurorack/verbos_harmonic_osc.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 110
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "fm_lin",
-          "default": 0
-        },
-        {
-          "name": "fm_lin_scale",
-          "default": 1
-        },
-        {
-          "name": "fm_exp",
-          "default": 0
-        },
-        {
-          "name": "fm_exp_scale",
-          "default": 1
-        },
-        {
-          "name": "harm1",
-          "default": 1
-        },
-        {
-          "name": "harm2",
-          "default": 0
-        },
-        {
-          "name": "harm3",
-          "default": 0
-        },
-        {
-          "name": "harm4",
-          "default": 0
-        },
-        {
-          "name": "harm5",
-          "default": 0
-        },
-        {
-          "name": "harm6",
-          "default": 0
-        },
-        {
-          "name": "harm7",
-          "default": 0
-        },
-        {
-          "name": "harm8",
-          "default": 0
-        },
-        {
-          "name": "harm1_cv",
-          "default": 0
-        },
-        {
-          "name": "harm2_cv",
-          "default": 0
-        },
-        {
-          "name": "harm3_cv",
-          "default": 0
-        },
-        {
-          "name": "harm4_cv",
-          "default": 0
-        },
-        {
-          "name": "harm5_cv",
-          "default": 0
-        },
-        {
-          "name": "harm6_cv",
-          "default": 0
-        },
-        {
-          "name": "harm7_cv",
-          "default": 0
-        },
-        {
-          "name": "harm8_cv",
-          "default": 0
-        },
-        {
-          "name": "harm1_cv_scale",
-          "default": 1
-        },
-        {
-          "name": "harm2_cv_scale",
-          "default": 1
-        },
-        {
-          "name": "harm3_cv_scale",
-          "default": 1
-        },
-        {
-          "name": "harm4_cv_scale",
-          "default": 1
-        },
-        {
-          "name": "harm5_cv_scale",
-          "default": 1
-        },
-        {
-          "name": "harm6_cv_scale",
-          "default": 1
-        },
-        {
-          "name": "harm7_cv_scale",
-          "default": 1
-        },
-        {
-          "name": "harm8_cv_scale",
-          "default": 1
-        },
-        {
-          "name": "center",
-          "default": 4.5
-        },
-        {
-          "name": "center_cv",
-          "default": 0
-        },
-        {
-          "name": "center_cv_scale",
-          "default": 1
-        },
-        {
-          "name": "width",
-          "default": 1
-        },
-        {
-          "name": "width_cv",
-          "default": 0
-        },
-        {
-          "name": "width_cv_scale",
-          "default": 1
-        },
-        {
-          "name": "tilt",
-          "default": 0
-        },
-        {
-          "name": "tilt_cv",
-          "default": 0
-        },
-        {
-          "name": "tilt_cv_scale",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "verbos_multistage",
-      "type": "instrument",
-      "description": "Verbos Voltage Multistage - 8-stage dual-row CV sequencer/function generator.",
-      "category": "instruments",
-      "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/verbos_multistage.vibe",
-      "sourcePath": "instruments/eurorack/verbos_multistage.vibe",
-      "params": [
-        {
-          "name": "advance",
-          "default": 0
-        },
-        {
-          "name": "strobe",
-          "default": 0
-        },
-        {
-          "name": "analog",
-          "default": 0
-        },
-        {
-          "name": "enable",
-          "default": 1
-        },
-        {
-          "name": "sustain",
-          "default": 0
-        },
-        {
-          "name": "time_cv",
-          "default": 0
-        },
-        {
-          "name": "clock_rate",
-          "default": 4
-        },
-        {
-          "name": "time_cv_amt",
-          "default": 0
-        },
-        {
-          "name": "start",
-          "default": 1
-        },
-        {
-          "name": "stop",
-          "default": 8
-        },
-        {
-          "name": "stage_a1",
-          "default": 0
-        },
-        {
-          "name": "stage_a2",
-          "default": 0.1666667
-        },
-        {
-          "name": "stage_a3",
-          "default": 0.3333333
-        },
-        {
-          "name": "stage_a4",
-          "default": 0.4166667
-        },
-        {
-          "name": "stage_a5",
-          "default": 0.5833333
-        },
-        {
-          "name": "stage_a6",
-          "default": 0.75
-        },
-        {
-          "name": "stage_a7",
-          "default": 0.9166667
-        },
-        {
-          "name": "stage_a8",
-          "default": 1
-        },
-        {
-          "name": "stage_b1",
-          "default": 0
-        },
-        {
-          "name": "stage_b2",
-          "default": 0.1666667
-        },
-        {
-          "name": "stage_b3",
-          "default": 0.3333333
-        },
-        {
-          "name": "stage_b4",
-          "default": 0.4166667
-        },
-        {
-          "name": "stage_b5",
-          "default": 0.5833333
-        },
-        {
-          "name": "stage_b6",
-          "default": 0.75
-        },
-        {
-          "name": "stage_b7",
-          "default": 0.9166667
-        },
-        {
-          "name": "stage_b8",
-          "default": 1
-        },
-        {
-          "name": "mode1",
-          "default": 0
-        },
-        {
-          "name": "mode2",
-          "default": 0
-        },
-        {
-          "name": "mode3",
-          "default": 0
-        },
-        {
-          "name": "mode4",
-          "default": 0
-        },
-        {
-          "name": "mode5",
-          "default": 0
-        },
-        {
-          "name": "mode6",
-          "default": 0
-        },
-        {
-          "name": "mode7",
-          "default": 0
-        },
-        {
-          "name": "mode8",
-          "default": 0
-        }
-      ]
-    },
-    {
-      "name": "verbos_random_sampling",
-      "type": "instrument",
-      "description": "Verbos Random Sampling - Buchla 266-style uncertainty source.",
-      "category": "instruments",
-      "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/verbos_random_sampling.vibe",
-      "sourcePath": "instruments/eurorack/verbos_random_sampling.vibe",
-      "params": [
-        {
-          "name": "rate",
-          "default": 4
-        },
-        {
-          "name": "rate_cv",
-          "default": 0
-        },
-        {
-          "name": "rate_cv_amt",
-          "default": 0
-        },
-        {
-          "name": "bits",
-          "default": 4
-        },
-        {
-          "name": "distribution",
-          "default": 0
-        },
-        {
-          "name": "clock_in",
-          "default": 0
-        },
-        {
-          "name": "clock_trig",
-          "default": 0
-        },
-        {
-          "name": "sample_in",
-          "default": 0
-        },
-        {
-          "name": "depth_v",
-          "default": 5
-        },
-        {
-          "name": "bipolar",
-          "default": 1
-        },
-        {
-          "name": "noise_level",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "verbos_touchplate",
-      "type": "instrument",
-      "description": "Verbos Touchplate Keyboard - pressure keyboard and tunable CV row.",
-      "category": "instruments",
-      "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/verbos_touchplate.vibe",
-      "sourcePath": "instruments/eurorack/verbos_touchplate.vibe",
+      "importPath": "stdlib/instruments/eurorack/touchplate_keyboard.vibe",
+      "sourcePath": "instruments/eurorack/touchplate_keyboard.vibe",
       "params": [
         {
           "name": "key",
@@ -14201,36 +14043,194 @@
       ]
     },
     {
-      "name": "wogglebug",
+      "name": "vc_clock",
       "type": "instrument",
-      "description": "Make Noise Wogglebug — simultaneous kr fanout.",
+      "description": "VC clock - Eurorack master clock utility.",
       "category": "instruments",
       "subcategory": "eurorack",
-      "importPath": "stdlib/instruments/eurorack/wogglebug.vibe",
-      "sourcePath": "instruments/eurorack/wogglebug.vibe",
+      "importPath": "stdlib/instruments/eurorack/vc_clock.vibe",
+      "sourcePath": "instruments/eurorack/vc_clock.vibe",
       "params": [
         {
-          "name": "rate",
-          "default": 4
+          "name": "bpm",
+          "default": 120
         },
         {
-          "name": "depth_v",
-          "default": 5
-        },
-        {
-          "name": "bipolar",
+          "name": "run",
           "default": 1
         },
         {
-          "name": "chaos",
+          "name": "division",
+          "default": 1
+        },
+        {
+          "name": "shuffle",
+          "default": 0
+        },
+        {
+          "name": "duty",
           "default": 0.5
         },
         {
-          "name": "heart",
-          "default": 0.75
+          "name": "random_rate",
+          "default": 1
         },
         {
-          "name": "vc_rate",
+          "name": "reset_in",
+          "default": 0
+        },
+        {
+          "name": "reset_mode",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "vc_envelope",
+      "type": "instrument",
+      "description": "VC envelope - voltage-controlled ADSR envelope generator.",
+      "category": "instruments",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/instruments/eurorack/vc_envelope.vibe",
+      "sourcePath": "instruments/eurorack/vc_envelope.vibe",
+      "params": [
+        {
+          "name": "gate",
+          "default": 0
+        },
+        {
+          "name": "trigger",
+          "default": 0
+        },
+        {
+          "name": "attack",
+          "default": 0.05
+        },
+        {
+          "name": "decay",
+          "default": 0.3
+        },
+        {
+          "name": "sustain",
+          "default": 0.5
+        },
+        {
+          "name": "release",
+          "default": 0.3
+        },
+        {
+          "name": "level",
+          "default": 1
+        },
+        {
+          "name": "attack_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "decay_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "sustain_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "release_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "attack_cv",
+          "default": 0
+        },
+        {
+          "name": "decay_cv",
+          "default": 0
+        },
+        {
+          "name": "sustain_cv",
+          "default": 0
+        },
+        {
+          "name": "release_cv",
+          "default": 0
+        },
+        {
+          "name": "loop_gate",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "wavetable_vco",
+      "type": "instrument",
+      "description": "Wavetable VCO - procedural wavetable oscillator.",
+      "category": "instruments",
+      "subcategory": "eurorack",
+      "importPath": "stdlib/instruments/eurorack/wavetable_vco.vibe",
+      "sourcePath": "instruments/eurorack/wavetable_vco.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "voct",
+          "default": 0
+        },
+        {
+          "name": "bank",
+          "default": 0
+        },
+        {
+          "name": "wave",
+          "default": 0
+        },
+        {
+          "name": "morph",
+          "default": 0
+        },
+        {
+          "name": "bitcrush",
+          "default": 0
+        },
+        {
+          "name": "vca",
+          "default": 1
+        },
+        {
+          "name": "sub_shape",
+          "default": 0
+        },
+        {
+          "name": "sub1_level",
+          "default": 0.3
+        },
+        {
+          "name": "sub2_level",
+          "default": 0.2
+        },
+        {
+          "name": "bank_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "bank_cv",
+          "default": 0
+        },
+        {
+          "name": "wave_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "wave_cv",
+          "default": 0
+        },
+        {
+          "name": "bitcrush_cv_amt",
+          "default": 0
+        },
+        {
+          "name": "bitcrush_cv",
           "default": 0
         }
       ]
@@ -14275,52 +14275,52 @@
       ]
     },
     {
-      "name": "morphagene",
+      "name": "granular_sampler",
       "type": "instrument",
-      "description": "Morphagene Story A + B + C + D + E — Reel + Splice metadata + Granular",
+      "description": "Granular sampler — tape + segment metadata + granular path +",
       "category": "instruments",
       "subcategory": "sampler",
-      "importPath": "stdlib/instruments/sampler/morphagene.vibe",
-      "sourcePath": "instruments/sampler/morphagene.vibe",
+      "importPath": "stdlib/instruments/sampler/granular_sampler.vibe",
+      "sourcePath": "instruments/sampler/granular_sampler.vibe",
       "params": [
         {
           "name": "bufnum",
           "default": 0
         },
         {
-          "name": "num_splices",
+          "name": "num_segments",
           "default": 1
         },
         {
-          "name": "splices_buf",
+          "name": "segments_buf",
           "default": 0
         },
         {
-          "name": "organize",
+          "name": "segment_select",
           "default": 0
         },
         {
-          "name": "sos",
+          "name": "overdub",
           "default": 0
         },
         {
-          "name": "clk",
+          "name": "clock",
           "default": 0
         },
         {
-          "name": "vari_speed",
+          "name": "speed",
           "default": 0
         },
         {
-          "name": "slide",
+          "name": "scan",
           "default": 0
         },
         {
-          "name": "gene_size",
+          "name": "grain_size",
           "default": 0
         },
         {
-          "name": "morph",
+          "name": "grain_overlap",
           "default": 0
         },
         {
@@ -14342,13 +14342,13 @@
       ]
     },
     {
-      "name": "morphagene_reel_fill",
+      "name": "granular_sampler_tape_fill",
       "type": "instrument",
-      "description": "Morphagene Story A + B + C + D + E — Reel + Splice metadata + Granular",
+      "description": "Granular sampler — tape + segment metadata + granular path +",
       "category": "instruments",
       "subcategory": "sampler",
-      "importPath": "stdlib/instruments/sampler/morphagene.vibe",
-      "sourcePath": "instruments/sampler/morphagene.vibe",
+      "importPath": "stdlib/instruments/sampler/granular_sampler.vibe",
+      "sourcePath": "instruments/sampler/granular_sampler.vibe",
       "params": [
         {
           "name": "bufnum",
@@ -14369,13 +14369,13 @@
       ]
     },
     {
-      "name": "spectraphon",
+      "name": "spectral_analyzer_osc",
       "type": "instrument",
-      "description": "Spectraphon — SAM/SAO analyzer plus additive bank.",
+      "description": "Spectral analyzer oscillator — analysis/array analyzer plus additive bank.",
       "category": "instruments",
       "subcategory": "spectral",
-      "importPath": "stdlib/instruments/spectral/spectraphon.vibe",
-      "sourcePath": "instruments/spectral/spectraphon.vibe",
+      "importPath": "stdlib/instruments/spectral/spectral_analyzer_osc.vibe",
+      "sourcePath": "instruments/spectral/spectral_analyzer_osc.vibe",
       "params": [
         {
           "name": "freq",
@@ -14390,11 +14390,11 @@
           "default": 1
         },
         {
-          "name": "slide",
+          "name": "array_row",
           "default": 0.5
         },
         {
-          "name": "focus",
+          "name": "array_column",
           "default": 0.5
         },
         {
@@ -18209,92 +18209,13 @@
       ]
     },
     {
-      "name": "dld",
+      "name": "bbd_delay",
       "type": "instrument",
-      "description": "kind=processor | category=delays | flavor=dld | inputs=in_a:1,in_b:1,return_a:1,return_b:1 | outputs=out_a:1,out_b:1,send_a:1,send_b:1,clock:kr,loop_a:kr,loop_b:kr | params=ping_hz,ping_lock,cft_ms,time_a,feedback_a,delay_feed_a,mix_a,hold_a,reverse_a,clear_a,time_b,feedback_b,delay_feed_b,mix_b,hold_b,reverse_b,clear_b",
+      "description": "kind=processor | category=delays | flavor=bbd_delay | inputs=in:1 | outputs=out:1 | params=time,time_cv,time_cv_amt,feedback,feedback_cv,feedback_cv_amt,mix,mix_cv,mix_cv_amt,line_blend,color,lfo_rate,lfo_depth,clock_noise",
       "category": "processors",
       "subcategory": "delays",
-      "importPath": "stdlib/processors/delays/dld.vibe",
-      "sourcePath": "processors/delays/dld.vibe",
-      "params": [
-        {
-          "name": "ping_hz",
-          "default": 2
-        },
-        {
-          "name": "ping_lock",
-          "default": 1
-        },
-        {
-          "name": "cft_ms",
-          "default": 100
-        },
-        {
-          "name": "time_a",
-          "default": 2
-        },
-        {
-          "name": "feedback_a",
-          "default": 0.5
-        },
-        {
-          "name": "delay_feed_a",
-          "default": 0
-        },
-        {
-          "name": "mix_a",
-          "default": 0.5
-        },
-        {
-          "name": "hold_a",
-          "default": 0
-        },
-        {
-          "name": "reverse_a",
-          "default": 0
-        },
-        {
-          "name": "clear_a",
-          "default": 0
-        },
-        {
-          "name": "time_b",
-          "default": 2
-        },
-        {
-          "name": "feedback_b",
-          "default": 0.5
-        },
-        {
-          "name": "delay_feed_b",
-          "default": 0
-        },
-        {
-          "name": "mix_b",
-          "default": 0.5
-        },
-        {
-          "name": "hold_b",
-          "default": 0
-        },
-        {
-          "name": "reverse_b",
-          "default": 0
-        },
-        {
-          "name": "clear_b",
-          "default": 0
-        }
-      ]
-    },
-    {
-      "name": "erica_black_bbd",
-      "type": "instrument",
-      "description": "kind=processor | category=delays | flavor=erica_black_bbd | inputs=in:1 | outputs=out:1 | params=time,time_cv,time_cv_amt,feedback,feedback_cv,feedback_cv_amt,mix,mix_cv,mix_cv_amt,line_blend,color,lfo_rate,lfo_depth,clock_noise",
-      "category": "processors",
-      "subcategory": "delays",
-      "importPath": "stdlib/processors/delays/erica_black_bbd.vibe",
-      "sourcePath": "processors/delays/erica_black_bbd.vibe",
+      "importPath": "stdlib/processors/delays/bbd_delay.vibe",
+      "sourcePath": "processors/delays/bbd_delay.vibe",
       "params": [
         {
           "name": "time",
@@ -18355,20 +18276,20 @@
       ]
     },
     {
-      "name": "mimeophon",
+      "name": "color_delay",
       "type": "instrument",
-      "description": "kind=processor | category=delays | flavor=mimeophon | inputs=in:2 | outputs=out:2 | params=time,zone,repeats,skew,color,halo,halftime,mix,level",
+      "description": "kind=processor | category=delays | flavor=color_delay | inputs=in:2 | outputs=out:2 | params=time,range,repeats,stereo_offset,color,diffusion,halftime,mix,level",
       "category": "processors",
       "subcategory": "delays",
-      "importPath": "stdlib/processors/delays/mimeophon.vibe",
-      "sourcePath": "processors/delays/mimeophon.vibe",
+      "importPath": "stdlib/processors/delays/color_delay.vibe",
+      "sourcePath": "processors/delays/color_delay.vibe",
       "params": [
         {
           "name": "time",
           "default": 0.25
         },
         {
-          "name": "zone",
+          "name": "range",
           "default": 0
         },
         {
@@ -18376,7 +18297,7 @@
           "default": 0.45
         },
         {
-          "name": "skew",
+          "name": "stereo_offset",
           "default": 0.15
         },
         {
@@ -18384,7 +18305,7 @@
           "default": 0
         },
         {
-          "name": "halo",
+          "name": "diffusion",
           "default": 0.25
         },
         {
@@ -18402,13 +18323,92 @@
       ]
     },
     {
-      "name": "rainmaker",
+      "name": "dual_clocked_delay",
       "type": "instrument",
-      "description": "kind=processor | category=delays | flavor=rainmaker | inputs=in:2 | outputs=out:2",
+      "description": "kind=processor | category=delays | flavor=dual_clocked_delay | inputs=in_a:1,in_b:1,return_a:1,return_b:1 | outputs=out_a:1,out_b:1,send_a:1,send_b:1,clock:kr,loop_a:kr,loop_b:kr | params=clock_hz,clock_lock,crossfade_ms,time_a,feedback_a,cross_feed_a,mix_a,hold_a,reverse_a,clear_a,time_b,feedback_b,cross_feed_b,mix_b,hold_b,reverse_b,clear_b",
       "category": "processors",
       "subcategory": "delays",
-      "importPath": "stdlib/processors/delays/rainmaker.vibe",
-      "sourcePath": "processors/delays/rainmaker.vibe",
+      "importPath": "stdlib/processors/delays/dual_clocked_delay.vibe",
+      "sourcePath": "processors/delays/dual_clocked_delay.vibe",
+      "params": [
+        {
+          "name": "clock_hz",
+          "default": 2
+        },
+        {
+          "name": "clock_lock",
+          "default": 1
+        },
+        {
+          "name": "crossfade_ms",
+          "default": 100
+        },
+        {
+          "name": "time_a",
+          "default": 2
+        },
+        {
+          "name": "feedback_a",
+          "default": 0.5
+        },
+        {
+          "name": "cross_feed_a",
+          "default": 0
+        },
+        {
+          "name": "mix_a",
+          "default": 0.5
+        },
+        {
+          "name": "hold_a",
+          "default": 0
+        },
+        {
+          "name": "reverse_a",
+          "default": 0
+        },
+        {
+          "name": "clear_a",
+          "default": 0
+        },
+        {
+          "name": "time_b",
+          "default": 2
+        },
+        {
+          "name": "feedback_b",
+          "default": 0.5
+        },
+        {
+          "name": "cross_feed_b",
+          "default": 0
+        },
+        {
+          "name": "mix_b",
+          "default": 0.5
+        },
+        {
+          "name": "hold_b",
+          "default": 0
+        },
+        {
+          "name": "reverse_b",
+          "default": 0
+        },
+        {
+          "name": "clear_b",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "multitap_comb_delay",
+      "type": "instrument",
+      "description": "kind=processor | category=delays | flavor=multitap_comb_delay | inputs=in:2 | outputs=out:2",
+      "category": "processors",
+      "subcategory": "delays",
+      "importPath": "stdlib/processors/delays/multitap_comb_delay.vibe",
+      "sourcePath": "processors/delays/multitap_comb_delay.vibe",
       "params": [
         {
           "name": "time",
@@ -18977,13 +18977,13 @@
       ]
     },
     {
-      "name": "verbos_mdp",
+      "name": "serial_tap_delay",
       "type": "instrument",
-      "description": "kind=processor | category=delays | flavor=verbos_mdp | inputs=in1:1,in2:1,in3:1 | outputs=mix:1,tap1..tap8:1,odd:1,even:1,rise:1,fall:1,env_in:kr,env1..env8:kr | params=delay_time,delay_cv,time_cv_amount,input1_gain,input2_gain,input3_gain,tap1_mix..tap8_mix,feedback,reverb_feedback,pitch_feedback,manual_mix,level,env_decay",
+      "description": "kind=processor | category=delays | flavor=serial_tap_delay | inputs=in1:1,in2:1,in3:1 | outputs=mix:1,tap1..tap8:1,odd:1,even:1,rise:1,fall:1,env_in:kr,env1..env8:kr | params=delay_time,delay_cv,time_cv_amount,input1_gain,input2_gain,input3_gain,tap1_mix..tap8_mix,feedback,reverb_feedback,pitch_feedback,manual_mix,level,env_decay",
       "category": "processors",
       "subcategory": "delays",
-      "importPath": "stdlib/processors/delays/verbos_mdp.vibe",
-      "sourcePath": "processors/delays/verbos_mdp.vibe",
+      "importPath": "stdlib/processors/delays/serial_tap_delay.vibe",
+      "sourcePath": "processors/delays/serial_tap_delay.vibe",
       "params": [
         {
           "name": "delay_time",
@@ -19068,13 +19068,13 @@
       ]
     },
     {
-      "name": "ufold",
+      "name": "wavefolder",
       "type": "instrument",
-      "description": "kind=processor | category=distortion | flavor=ufold | inputs=in:1 | outputs=out:1 | params=folds,folds_cv,folds_cv_amt,symmetry,symmetry_cv,symmetry_cv_amt,stages,level",
+      "description": "kind=processor | category=distortion | flavor=wavefolder | inputs=in:1 | outputs=out:1 | params=folds,folds_cv,folds_cv_amt,symmetry,symmetry_cv,symmetry_cv_amt,stages,level",
       "category": "processors",
       "subcategory": "distortion",
-      "importPath": "stdlib/processors/distortion/ufold.vibe",
-      "sourcePath": "processors/distortion/ufold.vibe",
+      "importPath": "stdlib/processors/distortion/wavefolder.vibe",
+      "sourcePath": "processors/distortion/wavefolder.vibe",
       "params": [
         {
           "name": "folds",
@@ -19111,13 +19111,13 @@
       ]
     },
     {
-      "name": "dxg",
+      "name": "dual_lowpass_gate",
       "type": "instrument",
-      "description": "kind=processor | category=dynamics | flavor=dxg | inputs=ch1:2,strike1:1,ch2:2,strike2:1,aux:2 | outputs=out:2 | params=ctrl1,ctrl2,strike_level,strike_decay,ch1_gain,ch2_gain,aux_gain,level",
+      "description": "kind=processor | category=dynamics | flavor=dual_lowpass_gate | inputs=ch1:2,trig1:1,ch2:2,trig2:1,aux:2 | outputs=out:2 | params=ctrl1,ctrl2,trig_level,trig_decay,ch1_gain,ch2_gain,aux_gain,level",
       "category": "processors",
       "subcategory": "dynamics",
-      "importPath": "stdlib/processors/dynamics/dxg.vibe",
-      "sourcePath": "processors/dynamics/dxg.vibe",
+      "importPath": "stdlib/processors/dynamics/dual_lowpass_gate.vibe",
+      "sourcePath": "processors/dynamics/dual_lowpass_gate.vibe",
       "params": [
         {
           "name": "ctrl1",
@@ -19128,11 +19128,11 @@
           "default": 0.75
         },
         {
-          "name": "strike_level",
+          "name": "trig_level",
           "default": 0.8
         },
         {
-          "name": "strike_decay",
+          "name": "trig_decay",
           "default": 0.45
         },
         {
@@ -19154,13 +19154,64 @@
       ]
     },
     {
-      "name": "bark_filter",
+      "name": "aggressive_vcf",
       "type": "instrument",
-      "description": "Verbos Bark Filter Processor - fixed Bark-scale 12-band filter bank.",
+      "description": "kind=processor | category=filters | flavor=aggressive_vcf | inputs=in:1 | outputs=out:1 | params=cutoff,resonance,mode,input_gain,cv1_amt,cv2_amt,cv1,cv2,drive,level",
       "category": "processors",
       "subcategory": "filters",
-      "importPath": "stdlib/processors/filters/bark_filter.vibe",
-      "sourcePath": "processors/filters/bark_filter.vibe",
+      "importPath": "stdlib/processors/filters/aggressive_vcf.vibe",
+      "sourcePath": "processors/filters/aggressive_vcf.vibe",
+      "params": [
+        {
+          "name": "cutoff",
+          "default": 1000
+        },
+        {
+          "name": "resonance",
+          "default": 0.5
+        },
+        {
+          "name": "mode",
+          "default": 0
+        },
+        {
+          "name": "input_gain",
+          "default": 1
+        },
+        {
+          "name": "cv1_amt",
+          "default": 0
+        },
+        {
+          "name": "cv2_amt",
+          "default": 0
+        },
+        {
+          "name": "cv1",
+          "default": 0
+        },
+        {
+          "name": "cv2",
+          "default": 0
+        },
+        {
+          "name": "drive",
+          "default": 0.2
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "critical_band_filter",
+      "type": "instrument",
+      "description": "Critical band filter - fixed Bark-scale 12-band filter bank.",
+      "category": "processors",
+      "subcategory": "filters",
+      "importPath": "stdlib/processors/filters/critical_band_filter.vibe",
+      "sourcePath": "processors/filters/critical_band_filter.vibe",
       "params": [
         {
           "name": "band1",
@@ -19289,57 +19340,6 @@
       ]
     },
     {
-      "name": "erica_polivoks_vcf",
-      "type": "instrument",
-      "description": "kind=processor | category=filters | flavor=erica_polivoks_vcf | inputs=in:1 | outputs=out:1 | params=cutoff,resonance,mode,input_gain,cv1_amt,cv2_amt,cv1,cv2,drive,level",
-      "category": "processors",
-      "subcategory": "filters",
-      "importPath": "stdlib/processors/filters/erica_polivoks_vcf.vibe",
-      "sourcePath": "processors/filters/erica_polivoks_vcf.vibe",
-      "params": [
-        {
-          "name": "cutoff",
-          "default": 1000
-        },
-        {
-          "name": "resonance",
-          "default": 0.5
-        },
-        {
-          "name": "mode",
-          "default": 0
-        },
-        {
-          "name": "input_gain",
-          "default": 1
-        },
-        {
-          "name": "cv1_amt",
-          "default": 0
-        },
-        {
-          "name": "cv2_amt",
-          "default": 0
-        },
-        {
-          "name": "cv1",
-          "default": 0
-        },
-        {
-          "name": "cv2",
-          "default": 0
-        },
-        {
-          "name": "drive",
-          "default": 0.2
-        },
-        {
-          "name": "level",
-          "default": 1
-        }
-      ]
-    },
-    {
       "name": "lowpass_mono",
       "type": "instrument",
       "description": "kind=processor | category=filters | flavor=lowpass_mono | inputs=in:1 | outputs=out:1 | params=cutoff,resonance,mix,level",
@@ -19394,68 +19394,13 @@
       ]
     },
     {
-      "name": "qpas",
+      "name": "multiband_resonator",
       "type": "instrument",
-      "description": "kind=processor | category=filters | flavor=qpas | inputs=in:2 | outputs=out:2 | params=cutoff,q,radiate,smile,frown,q_plus,q_minus,mode,input_gain,mix,level",
+      "description": "Multiband resonator - eight-band scale-tuned resonant filter bank.",
       "category": "processors",
       "subcategory": "filters",
-      "importPath": "stdlib/processors/filters/qpas.vibe",
-      "sourcePath": "processors/filters/qpas.vibe",
-      "params": [
-        {
-          "name": "cutoff",
-          "default": 1200
-        },
-        {
-          "name": "q",
-          "default": 0.7222
-        },
-        {
-          "name": "radiate",
-          "default": 0.25
-        },
-        {
-          "name": "smile",
-          "default": 0.5
-        },
-        {
-          "name": "frown",
-          "default": 0.5
-        },
-        {
-          "name": "q_plus",
-          "default": 0
-        },
-        {
-          "name": "q_minus",
-          "default": 0
-        },
-        {
-          "name": "mode",
-          "default": 0
-        },
-        {
-          "name": "input_gain",
-          "default": 0.8
-        },
-        {
-          "name": "mix",
-          "default": 1
-        },
-        {
-          "name": "level",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "smr8",
-      "type": "instrument",
-      "description": "4ms SMR8 - Spectral Multiband Resonator, 8-band VibeLang flavor.",
-      "category": "processors",
-      "subcategory": "filters",
-      "importPath": "stdlib/processors/filters/smr8.vibe",
-      "sourcePath": "processors/filters/smr8.vibe",
+      "importPath": "stdlib/processors/filters/multiband_resonator.vibe",
+      "sourcePath": "processors/filters/multiband_resonator.vibe",
       "params": [
         {
           "name": "freq_root",
@@ -19628,13 +19573,68 @@
       ]
     },
     {
-      "name": "erica_black_hole_dsp",
+      "name": "stereo_peak_filter",
       "type": "instrument",
-      "description": "kind=processor | category=fx | flavor=erica_black_hole_dsp | inputs=in:2 | outputs=out:2 | params=program,param1,param2,rate,mix,cv_assign,cv,cv_amt",
+      "description": "kind=processor | category=filters | flavor=stereo_peak_filter | inputs=in:2 | outputs=out:2 | params=cutoff,q,stereo_spread,low_spread,high_spread,q_high_offset,q_low_offset,mode,input_gain,mix,level",
+      "category": "processors",
+      "subcategory": "filters",
+      "importPath": "stdlib/processors/filters/stereo_peak_filter.vibe",
+      "sourcePath": "processors/filters/stereo_peak_filter.vibe",
+      "params": [
+        {
+          "name": "cutoff",
+          "default": 1200
+        },
+        {
+          "name": "q",
+          "default": 0.7222
+        },
+        {
+          "name": "stereo_spread",
+          "default": 0.25
+        },
+        {
+          "name": "low_spread",
+          "default": 0.5
+        },
+        {
+          "name": "high_spread",
+          "default": 0.5
+        },
+        {
+          "name": "q_high_offset",
+          "default": 0
+        },
+        {
+          "name": "q_low_offset",
+          "default": 0
+        },
+        {
+          "name": "mode",
+          "default": 0
+        },
+        {
+          "name": "input_gain",
+          "default": 0.8
+        },
+        {
+          "name": "mix",
+          "default": 1
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "multi_effect_dsp",
+      "type": "instrument",
+      "description": "kind=processor | category=fx | flavor=multi_effect_dsp | inputs=in:2 | outputs=out:2 | params=program,param1,param2,rate,mix,cv_assign,cv,cv_amt",
       "category": "processors",
       "subcategory": "fx",
-      "importPath": "stdlib/processors/fx/erica_black_hole_dsp.vibe",
-      "sourcePath": "processors/fx/erica_black_hole_dsp.vibe",
+      "importPath": "stdlib/processors/fx/multi_effect_dsp.vibe",
+      "sourcePath": "processors/fx/multi_effect_dsp.vibe",
       "params": [
         {
           "name": "program",
@@ -19783,6 +19783,49 @@
       "availability": "native"
     },
     {
+      "name": "crossfade_pan_mixer",
+      "type": "instrument",
+      "description": "kind=processor | category=mixers | flavor=crossfade_pan_mixer | inputs=ch1_a:1,ch1_b:1,ch2_a:1,ch2_b:1,aux:2 | outputs=out:2 | params=ch1_fade,ch1_pan,ch1_gain,ch2_fade,ch2_pan,ch2_gain,aux_gain,level",
+      "category": "processors",
+      "subcategory": "mixers",
+      "importPath": "stdlib/processors/mixers/crossfade_pan_mixer.vibe",
+      "sourcePath": "processors/mixers/crossfade_pan_mixer.vibe",
+      "params": [
+        {
+          "name": "ch1_fade",
+          "default": 0
+        },
+        {
+          "name": "ch1_pan",
+          "default": -0.25
+        },
+        {
+          "name": "ch1_gain",
+          "default": 0.7
+        },
+        {
+          "name": "ch2_fade",
+          "default": 0
+        },
+        {
+          "name": "ch2_pan",
+          "default": 0.25
+        },
+        {
+          "name": "ch2_gain",
+          "default": 0.7
+        },
+        {
+          "name": "aux_gain",
+          "default": 0.8
+        },
+        {
+          "name": "level",
+          "default": 0.85
+        }
+      ]
+    },
+    {
       "name": "crossfade_stereo",
       "type": "instrument",
       "description": "kind=processor | category=mixers | flavor=crossfade_stereo | inputs=a:2,b:2 | outputs=out:2 | params=fade,level",
@@ -19802,13 +19845,44 @@
       ]
     },
     {
-      "name": "erica_black_output",
+      "name": "mixer4_stereo",
       "type": "instrument",
-      "description": "kind=processor | category=mixers | flavor=erica_black_output | inputs=in1:1,in2:1,in3:1 | outputs=out:2 | params=level1,level2,level3,pan1,pan2,pan3,pan3_cv_amt,pan3_cv,master,phones_level,limit",
+      "description": "kind=processor | category=mixers | flavor=mixer4_stereo | inputs=ch1:2,ch2:2,ch3:2,ch4:2 | outputs=out:2 | params=ch1_gain,ch2_gain,ch3_gain,ch4_gain,level",
       "category": "processors",
       "subcategory": "mixers",
-      "importPath": "stdlib/processors/mixers/erica_black_output.vibe",
-      "sourcePath": "processors/mixers/erica_black_output.vibe",
+      "importPath": "stdlib/processors/mixers/mixer4_stereo.vibe",
+      "sourcePath": "processors/mixers/mixer4_stereo.vibe",
+      "params": [
+        {
+          "name": "ch1_gain",
+          "default": 1
+        },
+        {
+          "name": "ch2_gain",
+          "default": 1
+        },
+        {
+          "name": "ch3_gain",
+          "default": 1
+        },
+        {
+          "name": "ch4_gain",
+          "default": 1
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "output_mixer",
+      "type": "instrument",
+      "description": "kind=processor | category=mixers | flavor=output_mixer | inputs=in1:1,in2:1,in3:1 | outputs=out:2 | params=level1,level2,level3,pan1,pan2,pan3,pan3_cv_amt,pan3_cv,master,phones_level,limit",
+      "category": "processors",
+      "subcategory": "mixers",
+      "importPath": "stdlib/processors/mixers/output_mixer.vibe",
+      "sourcePath": "processors/mixers/output_mixer.vibe",
       "params": [
         {
           "name": "level1",
@@ -19857,13 +19931,13 @@
       ]
     },
     {
-      "name": "erica_quad_vca2",
+      "name": "quad_vca",
       "type": "instrument",
-      "description": "kind=processor | category=mixers | flavor=erica_quad_vca2 | inputs=in1:1,in2:1,in3:1,in4:1 | outputs=out:1,out1:1,out2:1,out3:1,out4:1 | params=level_1,bias_1,cv_1,curve_1,level_2,bias_2,cv_2,curve_2,level_3,bias_3,cv_3,curve_3,level_4,bias_4,cv_4,curve_4",
+      "description": "kind=processor | category=mixers | flavor=quad_vca | inputs=in1:1,in2:1,in3:1,in4:1 | outputs=out:1,out1:1,out2:1,out3:1,out4:1 | params=level_1,bias_1,cv_1,curve_1,level_2,bias_2,cv_2,curve_2,level_3,bias_3,cv_3,curve_3,level_4,bias_4,cv_4,curve_4",
       "category": "processors",
       "subcategory": "mixers",
-      "importPath": "stdlib/processors/mixers/erica_quad_vca2.vibe",
-      "sourcePath": "processors/mixers/erica_quad_vca2.vibe",
+      "importPath": "stdlib/processors/mixers/quad_vca.vibe",
+      "sourcePath": "processors/mixers/quad_vca.vibe",
       "params": [
         {
           "name": "level_1",
@@ -19932,80 +20006,6 @@
       ]
     },
     {
-      "name": "mixer4_stereo",
-      "type": "instrument",
-      "description": "kind=processor | category=mixers | flavor=mixer4_stereo | inputs=ch1:2,ch2:2,ch3:2,ch4:2 | outputs=out:2 | params=ch1_gain,ch2_gain,ch3_gain,ch4_gain,level",
-      "category": "processors",
-      "subcategory": "mixers",
-      "importPath": "stdlib/processors/mixers/mixer4_stereo.vibe",
-      "sourcePath": "processors/mixers/mixer4_stereo.vibe",
-      "params": [
-        {
-          "name": "ch1_gain",
-          "default": 1
-        },
-        {
-          "name": "ch2_gain",
-          "default": 1
-        },
-        {
-          "name": "ch3_gain",
-          "default": 1
-        },
-        {
-          "name": "ch4_gain",
-          "default": 1
-        },
-        {
-          "name": "level",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "x_pan",
-      "type": "instrument",
-      "description": "kind=processor | category=mixers | flavor=x_pan | inputs=ch1_a:1,ch1_b:1,ch2_a:1,ch2_b:1,aux:2 | outputs=out:2 | params=ch1_fade,ch1_pan,ch1_gain,ch2_fade,ch2_pan,ch2_gain,aux_gain,level",
-      "category": "processors",
-      "subcategory": "mixers",
-      "importPath": "stdlib/processors/mixers/x_pan.vibe",
-      "sourcePath": "processors/mixers/x_pan.vibe",
-      "params": [
-        {
-          "name": "ch1_fade",
-          "default": 0
-        },
-        {
-          "name": "ch1_pan",
-          "default": -0.25
-        },
-        {
-          "name": "ch1_gain",
-          "default": 0.7
-        },
-        {
-          "name": "ch2_fade",
-          "default": 0
-        },
-        {
-          "name": "ch2_pan",
-          "default": 0.25
-        },
-        {
-          "name": "ch2_gain",
-          "default": 0.7
-        },
-        {
-          "name": "aux_gain",
-          "default": 0.8
-        },
-        {
-          "name": "level",
-          "default": 0.85
-        }
-      ]
-    },
-    {
       "name": "ring_mod_mono",
       "type": "instrument",
       "description": "kind=processor | category=modulation | flavor=ring_mod_mono | inputs=carrier:1,modulator:1 | outputs=out:1 | params=mix,level",
@@ -20044,43 +20044,13 @@
       ]
     },
     {
-      "name": "passthrough_mono",
+      "name": "amp_tone_controller",
       "type": "instrument",
-      "description": "kind=processor | category=utility | flavor=passthrough_mono | inputs=in:1 | outputs=out:1 | params=level",
+      "description": "kind=processor | category=utility | flavor=amp_tone_controller | inputs=in:1 | outputs=out:1 | params=gain,cutoff,resonance,cutoff_cv_amt,cutoff_cv,amp,lin_cv_amt,lin_cv,exp_cv_amt,exp_cv,drive,level",
       "category": "processors",
       "subcategory": "utility",
-      "importPath": "stdlib/processors/utility/passthrough_mono.vibe",
-      "sourcePath": "processors/utility/passthrough_mono.vibe",
-      "params": [
-        {
-          "name": "level",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "passthrough_stereo",
-      "type": "instrument",
-      "description": "kind=processor | category=utility | flavor=passthrough_stereo | inputs=in:2 | outputs=out:2 | params=level",
-      "category": "processors",
-      "subcategory": "utility",
-      "importPath": "stdlib/processors/utility/passthrough_stereo.vibe",
-      "sourcePath": "processors/utility/passthrough_stereo.vibe",
-      "params": [
-        {
-          "name": "level",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "verbos_amp_tone",
-      "type": "instrument",
-      "description": "kind=processor | category=utility | flavor=verbos_amp_tone | inputs=in:1 | outputs=out:1 | params=gain,cutoff,resonance,cutoff_cv_amt,cutoff_cv,amp,lin_cv_amt,lin_cv,exp_cv_amt,exp_cv,drive,level",
-      "category": "processors",
-      "subcategory": "utility",
-      "importPath": "stdlib/processors/utility/verbos_amp_tone.vibe",
-      "sourcePath": "processors/utility/verbos_amp_tone.vibe",
+      "importPath": "stdlib/processors/utility/amp_tone_controller.vibe",
+      "sourcePath": "processors/utility/amp_tone_controller.vibe",
       "params": [
         {
           "name": "gain",
@@ -20126,6 +20096,36 @@
           "name": "drive",
           "default": 0.1
         },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "passthrough_mono",
+      "type": "instrument",
+      "description": "kind=processor | category=utility | flavor=passthrough_mono | inputs=in:1 | outputs=out:1 | params=level",
+      "category": "processors",
+      "subcategory": "utility",
+      "importPath": "stdlib/processors/utility/passthrough_mono.vibe",
+      "sourcePath": "processors/utility/passthrough_mono.vibe",
+      "params": [
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "passthrough_stereo",
+      "type": "instrument",
+      "description": "kind=processor | category=utility | flavor=passthrough_stereo | inputs=in:2 | outputs=out:2 | params=level",
+      "category": "processors",
+      "subcategory": "utility",
+      "importPath": "stdlib/processors/utility/passthrough_stereo.vibe",
+      "sourcePath": "processors/utility/passthrough_stereo.vibe",
+      "params": [
         {
           "name": "level",
           "default": 1

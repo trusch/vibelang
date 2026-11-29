@@ -1,14 +1,14 @@
 {
   "schema": "https://vibelang.org/schemas/public-api-coverage/v2",
   "schema_version": 2,
-  "contract_digest": "a9b67fd17089cac6f02d4487403b6a376b19903ddd50a414c8f807c8f8674a77",
+  "contract_digest": "c388d5417777c1d3c6fe5d8a8116169692a2c3229acfc08b56315f889c2f4774",
   "totals": {
     "entries": 5467,
     "overloads": 15172,
     "routes": 104,
     "http_types": 110,
     "http_fields": 434,
-    "source_nodes": 970,
+    "source_nodes": 915,
     "consumer_nodes": 8,
     "orphan_records": 0,
     "unclassified_records": 0
@@ -37,19 +37,6 @@
       "node_ids_sha256": "f3b5ce9e84732aabaad6b604625248f208e714873acf97284f01bf60ce298f37"
     },
     {
-      "id": "v1:source:00ae6fbe786f3c38",
-      "path": "crates/vibelang-std/stdlib/processors/mixers/erica_quad_vca2.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 4,
-      "node_ids": [
-        "v1:entry:57663aaa606a1e8b",
-        "v1:entry:cdfe159db6217f31",
-        "v1:overload:9c56d1debf3a8243",
-        "v1:overload:dcbfa1705dd9b789"
-      ],
-      "node_ids_sha256": "d080b542d5f04819ee71ce6d6e2ba4462b0319d08b1d757bf1772486e00c42dc"
-    },
-    {
       "id": "v1:source:00fb6db8c4b73ae2",
       "path": "crates/vibelang-std/stdlib/woodwinds/oboe.vibe",
       "kind": "mechanical_declaration",
@@ -70,17 +57,6 @@
         "v1:overload:277ec604df214cfa"
       ],
       "node_ids_sha256": "9493004d92c9d83f010de7f3def52d930e0b77b8f873d459294c2c731488803b"
-    },
-    {
-      "id": "v1:source:012bda6449428bda",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/plonk.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:3f7c13c1736249a4",
-        "v1:overload:60f6aa883eda9762"
-      ],
-      "node_ids_sha256": "1001ab2cfa1a7c528fe519d0c72db65813ae19e307f268f46e116168660cb2f6"
     },
     {
       "id": "v1:source:017de7745836a636",
@@ -361,17 +337,6 @@
         "v1:overload:9f70db222c67553e"
       ],
       "node_ids_sha256": "bae1a2252b0e3fc88c1e2b23bf23b4d5ecb9f224f956db777c5356466d9f7dea"
-    },
-    {
-      "id": "v1:source:03811057ee8377a7",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/tides2.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:25ef0e4ce538ca4d",
-        "v1:overload:5aee5c8856f96e3d"
-      ],
-      "node_ids_sha256": "090e9b9a2b2c5366a260f0a8a4b1b77a3dfdef5b3c434be9363fa0dbb4e7f303"
     },
     {
       "id": "v1:source:03b39c2f4df93295",
@@ -1445,17 +1410,6 @@
         "v1:type:284ea117000b57cc"
       ],
       "node_ids_sha256": "d31dbb74eec7093c548c1eed0739cd870d3778acd3928e2258db5b3c9058fb49"
-    },
-    {
-      "id": "v1:source:0e0605917ba33e63",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/verbos_random_sampling.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:9c1c4193737e5089",
-        "v1:overload:5ae3f459d933f13b"
-      ],
-      "node_ids_sha256": "0abf9a4107deb3ab3815a92c9ed939be2eaf1d020cc9aa5b86b20a9b2dc5605b"
     },
     {
       "id": "v1:source:0e48e9b965762692",
@@ -16424,17 +16378,6 @@
       "node_ids_sha256": "0bae138b6e06ae61ff0931f9fdee2001309bf3778201ac4bdf923cc3b9cdad3d"
     },
     {
-      "id": "v1:source:1459a751bf57df69",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/maths.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:cc425b8da66ecf1b",
-        "v1:overload:7f32019efc31daa3"
-      ],
-      "node_ids_sha256": "69fc363dbe794e3ad36008e9ca412d1b7de6ea910ea800559906589ba35337f0"
-    },
-    {
       "id": "v1:source:1497a8d380dd1185",
       "path": "crates/vibelang-std/stdlib/leads/synth/lead_detuned.vibe",
       "kind": "mechanical_declaration",
@@ -16444,17 +16387,6 @@
         "v1:overload:d48276147c83e1d0"
       ],
       "node_ids_sha256": "df4c33439d51289e0b829a65aeac23aa6f4968c693fbe8e22d1f55505a8848a8"
-    },
-    {
-      "id": "v1:source:151b41c7b40b6e8b",
-      "path": "crates/vibelang-std/stdlib/processors/filters/bark_filter.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:1c7cb7882cad7c6d",
-        "v1:overload:c7cb3d3f0b0e6cdd"
-      ],
-      "node_ids_sha256": "90cb2152daa554af0c662fe480f6114f52e996a4cb66c31dfae2a0cbf6744737"
     },
     {
       "id": "v1:source:164e924ef81d227d",
@@ -16476,17 +16408,6 @@
       "node_ids_sha256": "6a413db8ba9b3f8c6a9524a668b43f29ad3329a96e1d2787b51379a4456bc2ff"
     },
     {
-      "id": "v1:source:16e9029fabcecb18",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/peg.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:d4756d47c1774b86",
-        "v1:overload:6f78db95bc60006a"
-      ],
-      "node_ids_sha256": "dd55fa3d8e9b8403517f26d5133d026300c12ff2b29e7483ff70bfbe97f3a301"
-    },
-    {
       "id": "v1:source:16fce42a5e2c2db5",
       "path": "crates/vibelang-core/Cargo.toml",
       "kind": "mechanical_declaration",
@@ -16495,29 +16416,6 @@
         "v1:type:90412d0048d6dcb8"
       ],
       "node_ids_sha256": "2d6ea2c1ce061b521ddf8d981f8b46574b6d44a09039c4a5b5d76115f854bb96"
-    },
-    {
-      "id": "v1:source:173b9033f84a294f",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/tetrapad.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 14,
-      "node_ids": [
-        "v1:entry:1b4df61cb909e2ed",
-        "v1:entry:37b3445643c5d96a",
-        "v1:entry:3935f03d373dd1db",
-        "v1:entry:c38ac5403a5feb6c",
-        "v1:entry:e0747f70749c6158",
-        "v1:entry:e2c0b14512d683e5",
-        "v1:entry:f35ad6c870ec829b",
-        "v1:overload:04c01f83db903b45",
-        "v1:overload:5960b7579250f6d0",
-        "v1:overload:5ec0fd7df131040f",
-        "v1:overload:92c44696e77e14e8",
-        "v1:overload:b38c37cff31915ab",
-        "v1:overload:b639469b340c3197",
-        "v1:overload:ffbc1e7b8a0d5991"
-      ],
-      "node_ids_sha256": "6b34ca294bc26522d769ba4ab84d1812fb46afa03fec510b724d494c00de9145"
     },
     {
       "id": "v1:source:175a33cc754bed01",
@@ -16839,27 +16737,6 @@
         "v1:overload:7d987fed23a7b0fb"
       ],
       "node_ids_sha256": "20fb58a8590371b45803968a68c2b28627cb89b0245cc8f7dc4b76d4159ede9e"
-    },
-    {
-      "id": "v1:source:1909460c79c13de6",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/quadrax.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 12,
-      "node_ids": [
-        "v1:entry:31e7a29d432c53d2",
-        "v1:entry:378d6f57eeaa78b8",
-        "v1:entry:44cc4893da83e0c8",
-        "v1:entry:6e1faf8b07ed4783",
-        "v1:entry:bb2b3794c45a7360",
-        "v1:entry:dafbbd587337b468",
-        "v1:overload:22dff4ec1b577bd1",
-        "v1:overload:26972d9970553eec",
-        "v1:overload:478faef52e7cb7f6",
-        "v1:overload:5e11faa7f0bbdf27",
-        "v1:overload:7eb9afbac5367a4a",
-        "v1:overload:fe2d33170888db33"
-      ],
-      "node_ids_sha256": "b0c4c7da5d6d23972b1236189fe614927750089cb026b01bfbc87cb66fec423a"
     },
     {
       "id": "v1:source:19c8791c65c38e6f",
@@ -19183,25 +19060,6 @@
       "node_ids_sha256": "75932ed47aa03369f50fbdcccd807dac9374fb7df84728ed8e766a51777bcb9b"
     },
     {
-      "id": "v1:source:2888b0ec383a20a6",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/frames.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 10,
-      "node_ids": [
-        "v1:entry:256c2dc2d81b1f5d",
-        "v1:entry:3091d0829c4a9928",
-        "v1:entry:760148767bf70b13",
-        "v1:entry:bc43a284790dc9eb",
-        "v1:entry:d005fcb970398363",
-        "v1:overload:763d30c970274bb3",
-        "v1:overload:7f44b523df260e39",
-        "v1:overload:9dc5e3594c6610a0",
-        "v1:overload:f1c675d6230a198a",
-        "v1:overload:f86f23811df2ee80"
-      ],
-      "node_ids_sha256": "54d866aa47c6b3d81ac7aa1749ea890e61a6e29f69ea0ef4655251156825730f"
-    },
-    {
       "id": "v1:source:28d1414adb15c736",
       "path": "crates/vibelang-std/stdlib/drums/cymbals/crash_reverse.vibe",
       "kind": "mechanical_declaration",
@@ -20049,21 +19907,6 @@
       "node_ids_sha256": "4d7158e7a41d8df921b1dc75dd7a9d366392415989aa6e0568f641e84d430df0"
     },
     {
-      "id": "v1:source:36377ebd596432bf",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/erica_wavetable_vco.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 6,
-      "node_ids": [
-        "v1:entry:257f17031a4650bd",
-        "v1:entry:4a72ba77294e41f0",
-        "v1:entry:ee3ac27f3adcb3fd",
-        "v1:overload:643fd2916631baab",
-        "v1:overload:a20ac54a81820026",
-        "v1:overload:ac4d9dccdd31ae98"
-      ],
-      "node_ids_sha256": "2e4c2e9fe13d6991dc4507821b275f86b26e6589d73a1c9a84d69494cb9cd30f"
-    },
-    {
       "id": "v1:source:36648d821d58b875",
       "path": "crates/vibelang-std/stdlib/effects/distortion/overdrive.vibe",
       "kind": "mechanical_declaration",
@@ -20760,17 +20603,6 @@
       "node_ids_sha256": "89506ade5d0d881e8a77ab71975af1cd299f3a90151cdd432c2fd544e9f8ce2e"
     },
     {
-      "id": "v1:source:3e28705fa4c34315",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/erica_hi_hats.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:522915b00fa56ef7",
-        "v1:overload:42966e3ff88439c4"
-      ],
-      "node_ids_sha256": "31020e5ab2d6cf57a69a9d29235562de8dec0f2ac9a770a28ec8e1c587bbb146"
-    },
-    {
       "id": "v1:source:3e5b429c6261d2d1",
       "path": "crates/vibelang-std/stdlib/world/accordion.vibe",
       "kind": "mechanical_declaration",
@@ -20985,17 +20817,6 @@
       "node_ids_sha256": "6815f42f1f0b46409e481147193f742debf11e9bc181133b6b87404c2eacab7f"
     },
     {
-      "id": "v1:source:3fd48bb7603d1bd3",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/verbos_multistage.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:1c87e4ce4931ef21",
-        "v1:overload:b8b0a289683715bf"
-      ],
-      "node_ids_sha256": "8e3a69179ea4bcc3e9b3539c6d007e9d9af2bfefbf43e207b6b9f8e938b489b5"
-    },
-    {
       "id": "v1:source:400a4e0ebe75e50b",
       "path": "crates/vibelang-std/stdlib/effects/modulation/vibrato_drift.vibe",
       "kind": "mechanical_declaration",
@@ -21084,17 +20905,6 @@
         "v1:overload:f34cfc13d869cf6e"
       ],
       "node_ids_sha256": "d3a836baeeb5f3204e940001b2c7051d487f3d2308f9c1f1fe09497a3e3cc895"
-    },
-    {
-      "id": "v1:source:41707cb5212e1f3a",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/erica_bassline.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:84822b1e4d69f46c",
-        "v1:overload:9da16e654f8ae1fd"
-      ],
-      "node_ids_sha256": "d19b5e8b31c59db05d969d835269e7dedabe3d5fb1ecf1d3789ee7049b6c3728"
     },
     {
       "id": "v1:source:41805de910a82449",
@@ -21543,17 +21353,6 @@
       "node_ids_sha256": "6d08d304608638b4e4aaf97f6bd492f3f83460d3409a5f8a956da50ca30afe9b"
     },
     {
-      "id": "v1:source:46c58e057f029c69",
-      "path": "crates/vibelang-std/stdlib/effects/granular/clouds_processor.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:723117239d2828ed",
-        "v1:overload:73722ad70fa48d00"
-      ],
-      "node_ids_sha256": "9a94f9e3ca1b8439e8d758b5d1643f7ebd2d0546b38ccca827db31f269ee044a"
-    },
-    {
       "id": "v1:source:46ccbf7c124f74ae",
       "path": "crates/vibelang-std/stdlib/drums/cymbals/bell_ping.vibe",
       "kind": "mechanical_declaration",
@@ -21607,17 +21406,6 @@
         "v1:overload:dbf0884c25eb79c7"
       ],
       "node_ids_sha256": "5234c3a790edef08250476609e5369ffd5e5bf826c94ef4b9cad424496156114"
-    },
-    {
-      "id": "v1:source:484e8ba9c88903b8",
-      "path": "crates/vibelang-std/stdlib/cv/eurorack/cv_stages.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:cf89d3e3a6779f1d",
-        "v1:overload:db4b8166fb9bc29a"
-      ],
-      "node_ids_sha256": "1e0011ae981cc1ef335c0aeb4f0be8ac84ba0163abebbbe97677b5891a68deb9"
     },
     {
       "id": "v1:source:48a856d463c9ba37",
@@ -21701,17 +21489,6 @@
         "v1:overload:ee7359f27bd78c57"
       ],
       "node_ids_sha256": "6fc830c4300c2926785fede10381eb48af70cbde9ca342cfaa7b24680ba54667"
-    },
-    {
-      "id": "v1:source:4a842f540d4bb7af",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/erica_bass_drum.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:ab4d48ff27046845",
-        "v1:overload:ae5491e725ed8e9f"
-      ],
-      "node_ids_sha256": "e08c5c18480644f602ac2b616ca13204e077095a0dc6397056c5d43bc0f697d6"
     },
     {
       "id": "v1:source:4afc38900f76c0fa",
@@ -21952,19 +21729,6 @@
       "node_ids_sha256": "e1387af7e5772770f0992c61c929ba880e0cdcd66cea86fa9066fbb9e016ab10"
     },
     {
-      "id": "v1:source:4b639d4c4a23337c",
-      "path": "crates/vibelang-std/stdlib/processors/distortion/ufold.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 4,
-      "node_ids": [
-        "v1:entry:19dfc6a07ec9061e",
-        "v1:entry:fa140ce8f7ebcfbf",
-        "v1:overload:2faaf9875da5080f",
-        "v1:overload:6ddfd03981b935e8"
-      ],
-      "node_ids_sha256": "e3cee26bdd51287af4ea41059916a1444cd0b31a2b25403618dd8b49a546bb02"
-    },
-    {
       "id": "v1:source:4b966f3e60059f65",
       "path": "crates/vibelang-wasm/types/index.d.ts",
       "kind": "mechanical_declaration",
@@ -22017,19 +21781,6 @@
       "node_ids_sha256": "49109305240ceff935196388547645f98c3b9da3f6273dc97e1d5745a8094e25"
     },
     {
-      "id": "v1:source:4c0df6b9926f9f0b",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/erica_black_vco2.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 4,
-      "node_ids": [
-        "v1:entry:0dc0a3c9842d8ad9",
-        "v1:entry:b004c18681d04d1b",
-        "v1:overload:21ffc55caa6f0ae9",
-        "v1:overload:f64bf17943552909"
-      ],
-      "node_ids_sha256": "bbfa9e062cb6cf405ed9bb16b8e1e66b4ae674899ced5c37a32f74552149a7b7"
-    },
-    {
       "id": "v1:source:4c4d0603207fe97e",
       "path": "crates/vibelang-std/stdlib/bass/sub/sub_triangle.vibe",
       "kind": "mechanical_declaration",
@@ -22050,39 +21801,6 @@
         "v1:overload:324165efbf9e8dd4"
       ],
       "node_ids_sha256": "275e626f9bb89fb2289bb658fb697159e1b6717bb447103def567dca957295a7"
-    },
-    {
-      "id": "v1:source:4ca6a042407baaca",
-      "path": "crates/vibelang-std/stdlib/cv/eurorack/cv_maths.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:beb0b954d12e5c2d",
-        "v1:overload:b77d5fe07f2dd3af"
-      ],
-      "node_ids_sha256": "7d722b06a0452777b259bd020f7342435ca557071234a8eaabdf692accec80bc"
-    },
-    {
-      "id": "v1:source:4ce1ea715518860b",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/tempi.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:963f155e8913a5f9",
-        "v1:overload:8c34706009d1a748"
-      ],
-      "node_ids_sha256": "e58f542cafe8c41541b077c13343d1a7d2df4b39fceb57bed50d71c0cf28c5a5"
-    },
-    {
-      "id": "v1:source:4d8e09b70297804f",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/verbos_touchplate.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:002503f855ad5f35",
-        "v1:overload:0de6552f5d6b7364"
-      ],
-      "node_ids_sha256": "d053fb309256e976f3dc17155836c71c8c87e81bff930256f7c53132ca17a17c"
     },
     {
       "id": "v1:source:4dc85f42c01c206f",
@@ -25008,23 +24726,6 @@
       "node_ids_sha256": "8ab32b84a734fee7dc3c682b19014aa0a7641944bed4ed71b138a4ed9c2eb58d"
     },
     {
-      "id": "v1:source:5a46ccad0fcc0041",
-      "path": "crates/vibelang-std/stdlib/processors/delays/dld.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 8,
-      "node_ids": [
-        "v1:entry:a8013826911a2978",
-        "v1:entry:b559d95e16c58f1e",
-        "v1:entry:bf0efba0afaf801e",
-        "v1:entry:f7f0de7a2445e27e",
-        "v1:overload:4fb28adfb4048dfe",
-        "v1:overload:bb813729195ac0db",
-        "v1:overload:d42f771108d691ef",
-        "v1:overload:ff31afbb4dbeaba5"
-      ],
-      "node_ids_sha256": "8dfcab436573bc6b73c031577b33bc64e389db20bf9679dd7c261bce44e1fb3d"
-    },
-    {
       "id": "v1:source:5a784aede2329a82",
       "path": "crates/vibelang-std/stdlib/drums/latin/cajon.vibe",
       "kind": "mechanical_declaration",
@@ -26133,23 +25834,6 @@
         "v1:overload:5215bb35b0214829"
       ],
       "node_ids_sha256": "9f756ba5a1abaef5f1979850bb026f31919606e25fde6b04099436d93f149d14"
-    },
-    {
-      "id": "v1:source:5e0ae7e28b026c47",
-      "path": "crates/vibelang-std/stdlib/processors/delays/rainmaker.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 8,
-      "node_ids": [
-        "v1:entry:01bfdcb9e244d54d",
-        "v1:entry:3b1ad1acc7f106af",
-        "v1:entry:92f83af6a6712158",
-        "v1:entry:b6c829b71217ec84",
-        "v1:overload:0cd0120737399159",
-        "v1:overload:29cedca2e782b74b",
-        "v1:overload:5a0507949aa1ff2b",
-        "v1:overload:6cb0930495b94fef"
-      ],
-      "node_ids_sha256": "5f1b6cd46257d20e6a9dd557167970eacca32bb1c16fb257537d82d9b44d53f9"
     },
     {
       "id": "v1:source:5e27fe01774c5978",
@@ -27626,17 +27310,6 @@
       "node_ids_sha256": "e5edf9fa828b435cecf107f02d83b231c526612399c02ad6d1a01d091ddd721e"
     },
     {
-      "id": "v1:source:6277a36ef5271903",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/erica_vc_clock.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:9b904b91df743d91",
-        "v1:overload:c46ce1ff72cf6614"
-      ],
-      "node_ids_sha256": "e30184d2ef6733ae7828e7ed93ff7c40880391b5bbb6f0ed70c124a20f86f8ff"
-    },
-    {
       "id": "v1:source:6354ebf4f0378771",
       "path": "crates/vibelang-std/stdlib/processors/modulation/ring_mod_stereo.vibe",
       "kind": "mechanical_declaration",
@@ -27657,25 +27330,6 @@
         "v1:overload:e5ecad483a789b00"
       ],
       "node_ids_sha256": "dcdf1fe97960fb5617364c4f807c988a4e9a3c9fc1e52c2d905d476b71ca437e"
-    },
-    {
-      "id": "v1:source:647b1f4e11edd634",
-      "path": "crates/vibelang-std/stdlib/instruments/sampler/morphagene.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 10,
-      "node_ids": [
-        "v1:entry:36263a5cb34914b3",
-        "v1:entry:468130faa6c175de",
-        "v1:entry:b5d5443af8006d13",
-        "v1:entry:b6aa0b3c3615c091",
-        "v1:entry:d0382550f5871bff",
-        "v1:overload:11be3f525a98e0e5",
-        "v1:overload:5cf8d719c2ab9a80",
-        "v1:overload:bbf05cc1e47c5646",
-        "v1:overload:d9991738e2814f9f",
-        "v1:overload:e2e1f711b8c7423c"
-      ],
-      "node_ids_sha256": "5b94f3b560e03935a8d57ba4806a06ed66fac1e330c94564a017ff37e5ef2e15"
     },
     {
       "id": "v1:source:648dfcef73a74b5f",
@@ -27812,17 +27466,6 @@
       "node_ids_sha256": "1c747a85b87e28bbc0264cb220846e11c553bebee9f29cf9d51f683908350295"
     },
     {
-      "id": "v1:source:65c3044eedabd1c1",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/wogglebug.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:e231fe09eae98fa3",
-        "v1:overload:ca9862b8186a48c3"
-      ],
-      "node_ids_sha256": "c2f13cbd11e5c10e5f468948ff056dc4d55cc30a3f81688afeeab4c3ed226ddd"
-    },
-    {
       "id": "v1:source:65cb9cf69cc961c4",
       "path": "crates/vibelang-std/stdlib/effects/distortion/tape_saturation.vibe",
       "kind": "mechanical_declaration",
@@ -27929,17 +27572,6 @@
         "v1:overload:b62ef7e45303cb91"
       ],
       "node_ids_sha256": "c6e34d64aca21e1c4b28b0aee62fdeed35c0f6562b8a0185a8d81f18beb06e53"
-    },
-    {
-      "id": "v1:source:67df2c88bcffa7d9",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/plaits.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:30c084b4e6ac39c3",
-        "v1:overload:e44c1e3eca442209"
-      ],
-      "node_ids_sha256": "9fb6fa1884b0f60a93d2993e98d3be2d8ab3dacc7e36b1268a0ade7b866b6667"
     },
     {
       "id": "v1:source:6816dced0faebc63",
@@ -28327,17 +27959,6 @@
         "v1:overload:ef3d4a944b4209f8"
       ],
       "node_ids_sha256": "fb96fc78a2c339a29a7e292176db1b9babb01fe7a86664f716efa6025ec168ed"
-    },
-    {
-      "id": "v1:source:71713e12f77162fa",
-      "path": "crates/vibelang-std/stdlib/processors/delays/erica_black_bbd.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:88e357870fd8ff79",
-        "v1:overload:de092e8bb965498d"
-      ],
-      "node_ids_sha256": "73f10e99e6be0443310b785b11f09c05f46b27e3616f0a2bd2a9a92706b70337"
     },
     {
       "id": "v1:source:7219e42f283c3f71",
@@ -28834,21 +28455,6 @@
         "v1:overload:b8abdf9535349699"
       ],
       "node_ids_sha256": "b24a57f00638fd982673dc4c944883c5be19709e04ae2e89ceffe8861d4c4ef7"
-    },
-    {
-      "id": "v1:source:7930897b5b9e6885",
-      "path": "crates/vibelang-std/stdlib/instruments/spectral/spectraphon.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 6,
-      "node_ids": [
-        "v1:entry:59234cecad931c14",
-        "v1:entry:bed79ccf6e9941d5",
-        "v1:entry:e88ed6a10e6180a7",
-        "v1:overload:0f53d029e3ca6254",
-        "v1:overload:1894ceb2c6195169",
-        "v1:overload:79d8218a7ab228f3"
-      ],
-      "node_ids_sha256": "7f10a47d13c709c0c277b40830aec52b56178d6994361599b308142decfc7d7b"
     },
     {
       "id": "v1:source:797476d2b1f9a72d",
@@ -29602,17 +29208,6 @@
       "node_ids_sha256": "5110fcb05f8914d9e673bb3eba525e53404640065638f7b1643507b233689976"
     },
     {
-      "id": "v1:source:7fd126a58172cddc",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/qcd.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:a4129f5275f5a4c2",
-        "v1:overload:ee084aadffe537c8"
-      ],
-      "node_ids_sha256": "99c50b2830f6445e387b20d034e3b70f15594a79bf7baa7e0a8e7cc875bc4a9e"
-    },
-    {
       "id": "v1:source:7ff444888fd9f48a",
       "path": "crates/vibelang-rhai/src/api/helpers.rs",
       "kind": "mechanical_declaration",
@@ -30344,17 +29939,6 @@
       "node_ids_sha256": "88749b507e95aa353c950a0d09a831c883cf83c9de5598d64eec66bff1c1d0a1"
     },
     {
-      "id": "v1:source:84f3ae7baca8e21c",
-      "path": "crates/vibelang-std/stdlib/processors/utility/verbos_amp_tone.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:d9c555d71f4c3e5b",
-        "v1:overload:47912f99ca54127d"
-      ],
-      "node_ids_sha256": "54edecafe4bb933322448b86e10654c14efe13ae6d049363b53529d34ed0aa44"
-    },
-    {
       "id": "v1:source:850f219462f01a99",
       "path": "crates/vibelang-std/stdlib/leads/pluck/pluck_piano.vibe",
       "kind": "mechanical_declaration",
@@ -30397,17 +29981,6 @@
         "v1:overload:991d5d20cbf832d6"
       ],
       "node_ids_sha256": "01d99ddd9a20bb6f2895431c8f4835a8a14024f195b0fa530255857c8c27cf3d"
-    },
-    {
-      "id": "v1:source:85951225ee107ae9",
-      "path": "crates/vibelang-std/stdlib/processors/delays/mimeophon.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:aa07a36725bc91ee",
-        "v1:overload:2f0403d5d9683d51"
-      ],
-      "node_ids_sha256": "2dcab919c672430e32d8fe32fa6a8e8c9de58eca07286564113eef8784feb4e1"
     },
     {
       "id": "v1:source:8597991ab66af6c7",
@@ -31328,17 +30901,6 @@
       "node_ids_sha256": "230db14a223be9197481b39c853cc328f47f16ac14f816014395defc768e0418"
     },
     {
-      "id": "v1:source:85b9659cf0236d96",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/marbles.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:18b4347cf9614d20",
-        "v1:overload:42df7208e0828595"
-      ],
-      "node_ids_sha256": "e42dfa3ec6f938bf60b8e1bbe4fc7cf861a58e8f773eea7f1870ae84f22b3e6e"
-    },
-    {
       "id": "v1:source:8656e6eeb90e35a0",
       "path": "tests/fixtures/api-unification/v1/golden/04_routes.vibe",
       "kind": "mechanical_declaration",
@@ -32221,25 +31783,6 @@
         "v1:overload:1a56696e65f75649"
       ],
       "node_ids_sha256": "f11a22017ea3d3b9dee881eaa89e4e038a688cbabd997a9d3cacc599b9a989bd"
-    },
-    {
-      "id": "v1:source:90f2854b4059ac3a",
-      "path": "crates/vibelang-std/stdlib/processors/filters/smr8.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 10,
-      "node_ids": [
-        "v1:entry:1a83aa317e745028",
-        "v1:entry:2802d779a4075994",
-        "v1:entry:7f8c14c69cf71d38",
-        "v1:entry:92990e7d15348da9",
-        "v1:entry:c2ca5f7b266f3f5b",
-        "v1:overload:18648d6e899bc704",
-        "v1:overload:27c206f521c0db11",
-        "v1:overload:34f71619677c145e",
-        "v1:overload:43686c472fadbbd8",
-        "v1:overload:617131909abc0a04"
-      ],
-      "node_ids_sha256": "dae21b162c31f35369cb63355b14a8f87c72c0544661066c32dfdee5e9d2e393"
     },
     {
       "id": "v1:source:911cef1d07e66167",
@@ -33303,17 +32846,6 @@
       "node_ids_sha256": "584a11c6c981478eee3744fd9fe506ecbc5aa44a2342b8814cc128b79467b01f"
     },
     {
-      "id": "v1:source:94e486852be29b69",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/rings.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:add4ae9c09a7fa2b",
-        "v1:overload:0c0574ef782bf69d"
-      ],
-      "node_ids_sha256": "e8d79f32d95bfb0c542f7cd33a0b231d879d4aefd2cc925b8e3fbe1bf71d0d9e"
-    },
-    {
       "id": "v1:source:95043e0835058753",
       "path": "crates/vibelang-rhai/src/api/buffer.rs",
       "kind": "mechanical_declaration",
@@ -33746,17 +33278,6 @@
       "node_ids_sha256": "4b2c1324f8f11d024ede645baadfc66c13426ea4f110ee0b38427391d209cded"
     },
     {
-      "id": "v1:source:9a5b9f1d3c1f5d40",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/rene.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:54c34b3d1604f03e",
-        "v1:overload:ad1505d4f1901f9a"
-      ],
-      "node_ids_sha256": "7063388a0f8d8af0b43efeec410ba0bb23adab9b1a305e5536b6212affb1911e"
-    },
-    {
       "id": "v1:source:9a6bc770c2da4f50",
       "path": "crates/vibelang-std/stdlib/effects/pitch/octaver_up.vibe",
       "kind": "mechanical_declaration",
@@ -33814,17 +33335,6 @@
         "v1:overload:1097ed87015f63e5"
       ],
       "node_ids_sha256": "834909287afa1dbc526951a194b74d0405c45ca1aa7fbca17f4adfbc56c34ef1"
-    },
-    {
-      "id": "v1:source:9bb9d13e77d2deec",
-      "path": "crates/vibelang-std/stdlib/processors/dynamics/dxg.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:59c111a0770d66a9",
-        "v1:overload:69929c135711092b"
-      ],
-      "node_ids_sha256": "48e8d3bcc7a4e03593e786898ec1adcc3483316705d492d81f86cc46b59201c9"
     },
     {
       "id": "v1:source:9c3ac0c5ed4c89bb",
@@ -35691,17 +35201,6 @@
       "node_ids_sha256": "1819a2b8db2138b4ac51b1d5ce2a9e3410f0f5eb3040d0856a972ae71d59cb3c"
     },
     {
-      "id": "v1:source:a875869686f38f81",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/verbos_harmonic_osc.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:b2f04bd5d2498a3b",
-        "v1:overload:a14a3189efdbbb0c"
-      ],
-      "node_ids_sha256": "60ef6b5befe5ba074beee6e77810bb06c332253336fe7f071dc123dd97d61463"
-    },
-    {
       "id": "v1:source:a898de429953bcea",
       "path": "crates/vibelang-std/stdlib/brass/tuba.vibe",
       "kind": "mechanical_declaration",
@@ -37239,17 +36738,6 @@
       "node_ids_sha256": "3ad0a0e2bc36f9a7dbc7843cc0ec9e19ed876354ccd313a2c00594caa7759cc0"
     },
     {
-      "id": "v1:source:aec531a44f6c8b4b",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/erica_snare_drum.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:68d3e9e6790639c9",
-        "v1:overload:579a54f60f3e3eb6"
-      ],
-      "node_ids_sha256": "0afdb75ff346ecbc1a749f8f8196f324677ef9881b3abcd80e27e79145037dac"
-    },
-    {
       "id": "v1:source:af79185566d7f13b",
       "path": "crates/vibelang-std/stdlib/cv/calibration/cv_voct_calib.vibe",
       "kind": "mechanical_declaration",
@@ -38485,17 +37973,6 @@
       "node_ids_sha256": "3a18472e7e32495674ccc325013638a8c3a0201c9c938b9d28311ee9d0659a54"
     },
     {
-      "id": "v1:source:b4d4587253716a78",
-      "path": "crates/vibelang-std/stdlib/processors/filters/erica_polivoks_vcf.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:1168da44c23d0712",
-        "v1:overload:d704bf04313b7af2"
-      ],
-      "node_ids_sha256": "cb115ff3146db46da1ae30f58116cc460c63926581ba456d9c3424e8d00d6baa"
-    },
-    {
       "id": "v1:source:b4ff7ecf421210e8",
       "path": "crates/vibelang-rhai/src/extensions/fs.rs",
       "kind": "mechanical_declaration",
@@ -39128,17 +38605,6 @@
         "v1:overload:e03666dcdcac4a83"
       ],
       "node_ids_sha256": "9afe511d8691cac0bf88a0a4bf04628ee24e54b788475bf4f0310ee16f3425ad"
-    },
-    {
-      "id": "v1:source:b6bec3b4d0a8c52b",
-      "path": "crates/vibelang-std/stdlib/processors/filters/qpas.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:f620b69b65696d7d",
-        "v1:overload:0636af83c1529f82"
-      ],
-      "node_ids_sha256": "99be05b7823657d98cf5a941742c7b0c5c10ee90c26f1278bfa06f86389a8095"
     },
     {
       "id": "v1:source:b6dbc181e1fb0f1a",
@@ -40131,30 +39597,6 @@
       "node_ids_sha256": "b4adf98f449bc39f8db48bc82dcfe0dde71b5546ec7d9953271b2ca5609c195f"
     },
     {
-      "id": "v1:source:b95ebfe93c507ed2",
-      "path": "crates/vibelang-std/stdlib/cv/eurorack/cv_wogglebug.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:bf98a91d5063ecd1",
-        "v1:overload:1cdc93af0dbb565b"
-      ],
-      "node_ids_sha256": "ea7c5d7ee434625d8c487accfe2226326553993f66bc9387e9daef973ff1d73e"
-    },
-    {
-      "id": "v1:source:b968c02ee45d6067",
-      "path": "crates/vibelang-std/stdlib/processors/mixers/erica_black_output.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 4,
-      "node_ids": [
-        "v1:entry:0354d9a64029554d",
-        "v1:entry:a165a3a6fecfa5dc",
-        "v1:overload:7acf4468c9c355e4",
-        "v1:overload:cfe99db0d0cf6178"
-      ],
-      "node_ids_sha256": "029ed951c6bc258fadc5a80fc0eb19634c890e2ce181a5a26d8a5e9c1047ffe8"
-    },
-    {
       "id": "v1:source:b9c58b8488225e10",
       "path": "crates/vibelang-std/stdlib/effects/utility/vocoder.vibe",
       "kind": "mechanical_declaration",
@@ -40296,21 +39738,6 @@
         "v1:overload:45f9c548d0736fd6"
       ],
       "node_ids_sha256": "6c331a7825c17b4b86bb4e3f57ebc4bb70ff507ef3ff268b76f2c24db0ab6fc7"
-    },
-    {
-      "id": "v1:source:bc0fbc69eb79a05e",
-      "path": "crates/vibelang-std/stdlib/processors/fx/erica_black_hole_dsp.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 6,
-      "node_ids": [
-        "v1:entry:23a6ce1f3c6fa6c1",
-        "v1:entry:9a3e5214a29e0f4e",
-        "v1:entry:b730fed054cf88e4",
-        "v1:overload:2a15a0bb00d6992a",
-        "v1:overload:355bc8c0051969df",
-        "v1:overload:e8bd2d58e49729ac"
-      ],
-      "node_ids_sha256": "c8f86a8f9faf5adaf00b5d8ff35ad9ec9c316098a01f7c71169cfcb436386937"
     },
     {
       "id": "v1:source:bc372145562c6fee",
@@ -41355,17 +40782,6 @@
       "node_ids_sha256": "0c3e61062b9a4b70a60a313bf1f6aeb540ca68b61ca00b7152999fece3c1687c"
     },
     {
-      "id": "v1:source:c739187fdb1c3374",
-      "path": "crates/vibelang-std/stdlib/cv/eurorack/cv_tides.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:09f2ace2ec0fdc17",
-        "v1:overload:de2ca828da0b9905"
-      ],
-      "node_ids_sha256": "4a25b6d59f8b616c1cd7b57843c29eca5642c6612d29fb7d7250b3eb12eb8036"
-    },
-    {
       "id": "v1:source:c7d3faf21d214d3d",
       "path": "tests/fixtures/api-unification/v1/golden/01_groups_voices.snapshot",
       "kind": "mechanical_declaration",
@@ -41374,17 +40790,6 @@
         "v1:type:e2e3ae474edf9709"
       ],
       "node_ids_sha256": "dccfca35b16f8a92d55ab03a8055bd92416184785a945a0c991aab7b41a48f6c"
-    },
-    {
-      "id": "v1:source:c7ee9878af25e183",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/steppy.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:6e858fbaccb7e761",
-        "v1:overload:8fcca812c5b382a9"
-      ],
-      "node_ids_sha256": "61a4116a00925000466bb1897eca713064fc91a5f3964cce0696b04e0ee8d1e5"
     },
     {
       "id": "v1:source:c8344f109ec2eee6",
@@ -42354,34 +41759,240 @@
       "id": "v1:source:d0813fe272871ed8",
       "path": "api/public-api-manifest-v1.json",
       "kind": "mechanical_declaration",
-      "node_count": 24,
+      "node_count": 230,
       "node_ids": [
+        "v1:entry:002503f855ad5f35",
+        "v1:entry:01bfdcb9e244d54d",
+        "v1:entry:02cb2dc45aabe8ff",
+        "v1:entry:0354d9a64029554d",
+        "v1:entry:09f2ace2ec0fdc17",
+        "v1:entry:0dc0a3c9842d8ad9",
+        "v1:entry:1168da44c23d0712",
         "v1:entry:173c57de5d5af751",
+        "v1:entry:18b4347cf9614d20",
+        "v1:entry:19dfc6a07ec9061e",
         "v1:entry:1a4c7d64ba8a8365",
+        "v1:entry:1a83aa317e745028",
+        "v1:entry:1b4df61cb909e2ed",
+        "v1:entry:1c7cb7882cad7c6d",
+        "v1:entry:1c87e4ce4931ef21",
         "v1:entry:1e085b8662105ca8",
         "v1:entry:2054045fb1f76bd6",
+        "v1:entry:206ca191300006b2",
+        "v1:entry:23a6ce1f3c6fa6c1",
+        "v1:entry:256c2dc2d81b1f5d",
+        "v1:entry:257f17031a4650bd",
+        "v1:entry:25ef0e4ce538ca4d",
+        "v1:entry:2802d779a4075994",
+        "v1:entry:3091d0829c4a9928",
+        "v1:entry:30c084b4e6ac39c3",
+        "v1:entry:31e7a29d432c53d2",
+        "v1:entry:36263a5cb34914b3",
+        "v1:entry:378d6f57eeaa78b8",
+        "v1:entry:37b3445643c5d96a",
+        "v1:entry:3935f03d373dd1db",
+        "v1:entry:3b1ad1acc7f106af",
+        "v1:entry:3f7c13c1736249a4",
+        "v1:entry:3fcaa06121e84ff1",
         "v1:entry:416abd3beb49f4e3",
+        "v1:entry:44cc4893da83e0c8",
+        "v1:entry:468130faa6c175de",
+        "v1:entry:4a72ba77294e41f0",
+        "v1:entry:4feb9a481ce450ec",
         "v1:entry:519300935f873ef6",
+        "v1:entry:522915b00fa56ef7",
+        "v1:entry:5406982926dca29e",
+        "v1:entry:54c34b3d1604f03e",
         "v1:entry:555de2152b15d322",
+        "v1:entry:57663aaa606a1e8b",
+        "v1:entry:59234cecad931c14",
+        "v1:entry:59c111a0770d66a9",
+        "v1:entry:68b741209d4174f9",
+        "v1:entry:68d3e9e6790639c9",
+        "v1:entry:6e1faf8b07ed4783",
+        "v1:entry:6e858fbaccb7e761",
+        "v1:entry:723117239d2828ed",
+        "v1:entry:760148767bf70b13",
+        "v1:entry:7cfa01acc9b2f577",
+        "v1:entry:7f8c14c69cf71d38",
+        "v1:entry:81dff352d2466ec3",
+        "v1:entry:828fc06b7983f5da",
+        "v1:entry:84822b1e4d69f46c",
+        "v1:entry:88e357870fd8ff79",
         "v1:entry:8f98ea0faca79337",
+        "v1:entry:92990e7d15348da9",
+        "v1:entry:92f83af6a6712158",
+        "v1:entry:963f155e8913a5f9",
+        "v1:entry:9a3e5214a29e0f4e",
+        "v1:entry:9b904b91df743d91",
+        "v1:entry:9c1c4193737e5089",
+        "v1:entry:9c62b609d31b2a80",
+        "v1:entry:a165a3a6fecfa5dc",
+        "v1:entry:a4129f5275f5a4c2",
+        "v1:entry:a8013826911a2978",
+        "v1:entry:aa07a36725bc91ee",
+        "v1:entry:ab4d48ff27046845",
+        "v1:entry:add4ae9c09a7fa2b",
         "v1:entry:ae7c0d21f3505e88",
+        "v1:entry:b004c18681d04d1b",
+        "v1:entry:b2f04bd5d2498a3b",
+        "v1:entry:b32a97fd1e180a54",
+        "v1:entry:b559d95e16c58f1e",
+        "v1:entry:b5d5443af8006d13",
+        "v1:entry:b6aa0b3c3615c091",
+        "v1:entry:b6b479c607d9cb6d",
+        "v1:entry:b6c829b71217ec84",
+        "v1:entry:b730fed054cf88e4",
+        "v1:entry:bb2b3794c45a7360",
+        "v1:entry:bc43a284790dc9eb",
+        "v1:entry:beb0b954d12e5c2d",
+        "v1:entry:bed79ccf6e9941d5",
+        "v1:entry:bf0efba0afaf801e",
+        "v1:entry:bf98a91d5063ecd1",
+        "v1:entry:c0dde6cf39660385",
+        "v1:entry:c2ca5f7b266f3f5b",
+        "v1:entry:c38ac5403a5feb6c",
+        "v1:entry:c9cd99a72d39dc65",
+        "v1:entry:cc425b8da66ecf1b",
+        "v1:entry:cdfe159db6217f31",
+        "v1:entry:cf89d3e3a6779f1d",
+        "v1:entry:d005fcb970398363",
+        "v1:entry:d0382550f5871bff",
+        "v1:entry:d429723e88bc8df9",
+        "v1:entry:d4756d47c1774b86",
+        "v1:entry:d9c555d71f4c3e5b",
+        "v1:entry:dafbbd587337b468",
         "v1:entry:db90dcd659c37d30",
+        "v1:entry:dc7dff2897164960",
         "v1:entry:dc8a6ddfee24089e",
+        "v1:entry:e0747f70749c6158",
+        "v1:entry:e231fe09eae98fa3",
+        "v1:entry:e2c0b14512d683e5",
+        "v1:entry:e88ed6a10e6180a7",
         "v1:entry:ec6e37f03037f7da",
+        "v1:entry:ee3ac27f3adcb3fd",
+        "v1:entry:f35ad6c870ec829b",
+        "v1:entry:f620b69b65696d7d",
+        "v1:entry:f7f0de7a2445e27e",
+        "v1:entry:f88b1e3ba4822331",
+        "v1:entry:fa140ce8f7ebcfbf",
         "v1:overload:01d5bc6477010dae",
+        "v1:overload:04c01f83db903b45",
+        "v1:overload:0636af83c1529f82",
         "v1:overload:07ac964bf5dcb543",
+        "v1:overload:0c0574ef782bf69d",
+        "v1:overload:0cd0120737399159",
+        "v1:overload:0de6552f5d6b7364",
+        "v1:overload:0f53d029e3ca6254",
+        "v1:overload:11be3f525a98e0e5",
+        "v1:overload:12b2b99de0253ff4",
+        "v1:overload:18648d6e899bc704",
+        "v1:overload:1894ceb2c6195169",
+        "v1:overload:1cdc93af0dbb565b",
+        "v1:overload:21ffc55caa6f0ae9",
+        "v1:overload:22dff4ec1b577bd1",
         "v1:overload:2359ec1dc4e52792",
+        "v1:overload:26972d9970553eec",
+        "v1:overload:27c206f521c0db11",
+        "v1:overload:29cedca2e782b74b",
+        "v1:overload:2a15a0bb00d6992a",
+        "v1:overload:2f0403d5d9683d51",
+        "v1:overload:2faaf9875da5080f",
+        "v1:overload:34f71619677c145e",
+        "v1:overload:355bc8c0051969df",
+        "v1:overload:3f2ef56d889be072",
+        "v1:overload:4065f8b60a915b21",
+        "v1:overload:42966e3ff88439c4",
+        "v1:overload:42df7208e0828595",
+        "v1:overload:43686c472fadbbd8",
+        "v1:overload:478faef52e7cb7f6",
+        "v1:overload:47912f99ca54127d",
         "v1:overload:49bb52db1b0a822d",
         "v1:overload:4a00a7c9dd3be8d7",
+        "v1:overload:4f9385b8b08d23d9",
+        "v1:overload:4fb28adfb4048dfe",
         "v1:overload:50f98c76df3075c9",
         "v1:overload:5672879c84cccaa9",
+        "v1:overload:579a54f60f3e3eb6",
+        "v1:overload:5960b7579250f6d0",
+        "v1:overload:5a0507949aa1ff2b",
+        "v1:overload:5ae3f459d933f13b",
+        "v1:overload:5aee5c8856f96e3d",
+        "v1:overload:5cf8d719c2ab9a80",
+        "v1:overload:5e11faa7f0bbdf27",
+        "v1:overload:5ec0fd7df131040f",
+        "v1:overload:60006483f83dc036",
+        "v1:overload:60f6aa883eda9762",
+        "v1:overload:617131909abc0a04",
         "v1:overload:619d57f033cd021f",
+        "v1:overload:643fd2916631baab",
+        "v1:overload:64c56c8f484ad204",
+        "v1:overload:69929c135711092b",
+        "v1:overload:6cb0930495b94fef",
+        "v1:overload:6cf74092979345e9",
+        "v1:overload:6ddfd03981b935e8",
+        "v1:overload:6f78db95bc60006a",
         "v1:overload:72477d71c5cd6d7e",
+        "v1:overload:73722ad70fa48d00",
+        "v1:overload:763d30c970274bb3",
+        "v1:overload:79d8218a7ab228f3",
+        "v1:overload:7acf4468c9c355e4",
+        "v1:overload:7eb9afbac5367a4a",
+        "v1:overload:7f32019efc31daa3",
+        "v1:overload:7f44b523df260e39",
+        "v1:overload:80ac4dccc5d61a52",
         "v1:overload:8be84beca823543f",
+        "v1:overload:8c34706009d1a748",
+        "v1:overload:8fcca812c5b382a9",
+        "v1:overload:92c44696e77e14e8",
+        "v1:overload:9c56d1debf3a8243",
+        "v1:overload:9da16e654f8ae1fd",
+        "v1:overload:9dc5e3594c6610a0",
+        "v1:overload:a14a3189efdbbb0c",
+        "v1:overload:a20ac54a81820026",
+        "v1:overload:ac4d9dccdd31ae98",
+        "v1:overload:ad1505d4f1901f9a",
+        "v1:overload:ae5491e725ed8e9f",
+        "v1:overload:ae8ce291e72aba16",
+        "v1:overload:b38c37cff31915ab",
+        "v1:overload:b639469b340c3197",
+        "v1:overload:b77d5fe07f2dd3af",
+        "v1:overload:b7a596c45da83399",
+        "v1:overload:b8b0a289683715bf",
+        "v1:overload:bb813729195ac0db",
+        "v1:overload:bbf05cc1e47c5646",
+        "v1:overload:c2ffc09f7acb3b33",
+        "v1:overload:c3dde95989f1954d",
+        "v1:overload:c46ce1ff72cf6614",
+        "v1:overload:c7cb3d3f0b0e6cdd",
+        "v1:overload:ca9862b8186a48c3",
         "v1:overload:ce0cbb75aca8b158",
-        "v1:overload:e1d0ab6cfd487645"
+        "v1:overload:cfe99db0d0cf6178",
+        "v1:overload:d42f771108d691ef",
+        "v1:overload:d704bf04313b7af2",
+        "v1:overload:d9991738e2814f9f",
+        "v1:overload:db4b8166fb9bc29a",
+        "v1:overload:dcbfa1705dd9b789",
+        "v1:overload:de092e8bb965498d",
+        "v1:overload:de2ca828da0b9905",
+        "v1:overload:e1d0ab6cfd487645",
+        "v1:overload:e2e1f711b8c7423c",
+        "v1:overload:e37e72747194c1e7",
+        "v1:overload:e44c1e3eca442209",
+        "v1:overload:e64c95e147713fd5",
+        "v1:overload:e8bd2d58e49729ac",
+        "v1:overload:ea8c513abfb27694",
+        "v1:overload:ee084aadffe537c8",
+        "v1:overload:f1c675d6230a198a",
+        "v1:overload:f26645ccd2510aba",
+        "v1:overload:f3b949915be5b387",
+        "v1:overload:f64bf17943552909",
+        "v1:overload:f86f23811df2ee80",
+        "v1:overload:fe2d33170888db33",
+        "v1:overload:ff31afbb4dbeaba5",
+        "v1:overload:ffbc1e7b8a0d5991"
       ],
-      "node_ids_sha256": "515661c7afcfa715e568c815356dd72ce3d591af87db36d2e0250885b0bac688"
+      "node_ids_sha256": "52ce8df706e6298c267947b247c16be40f9a05a90d3eda03433b8a1bd1f44a19"
     },
     {
       "id": "v1:source:d0a72b4266e58798",
@@ -42736,17 +42347,6 @@
       "node_ids_sha256": "a357d3574149e2e936c8c33ad2909ea19e31751000542e74d16437a2399a4dd9"
     },
     {
-      "id": "v1:source:d8a4f1cae5637cef",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/prss_pnt.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:c0dde6cf39660385",
-        "v1:overload:e37e72747194c1e7"
-      ],
-      "node_ids_sha256": "43b03acbb748160e17ea7bec3f142a77dcc29d7b3e586f03a624bf3c776b9a26"
-    },
-    {
       "id": "v1:source:d902668fecc6e4e5",
       "path": "emacs/vibelang-transient.el",
       "kind": "mechanical_declaration",
@@ -42777,17 +42377,6 @@
         "v1:overload:0bc2845597e3d887"
       ],
       "node_ids_sha256": "6ddf7bab1e233f421a19b32ad36a289c9e4e2ae73274591f864aea744d709bab"
-    },
-    {
-      "id": "v1:source:d925e3ca2ad3271a",
-      "path": "crates/vibelang-std/stdlib/processors/delays/verbos_mdp.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:02cb2dc45aabe8ff",
-        "v1:overload:ae8ce291e72aba16"
-      ],
-      "node_ids_sha256": "5f8aa821e9eff63e7519aaac16d687255d118d77dbda4b92b19cc12eb55e9df2"
     },
     {
       "id": "v1:source:da11e8523cb27e3b",
@@ -44658,17 +44247,6 @@
       "node_ids_sha256": "c73f9a136335da6b1e9677b42ee74536912f2631445b863e4a3190fd4f385f1d"
     },
     {
-      "id": "v1:source:eb7ca1146a60f0cf",
-      "path": "crates/vibelang-std/stdlib/processors/mixers/x_pan.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:5406982926dca29e",
-        "v1:overload:12b2b99de0253ff4"
-      ],
-      "node_ids_sha256": "f4620d2cc4535b3727ce469a4b9509b9a10005e9325017f29b98722c0688a6ae"
-    },
-    {
       "id": "v1:source:ec1b505710f03095",
       "path": "crates/vibelang-std/stdlib/leads/classic/lead_arp.vibe",
       "kind": "mechanical_declaration",
@@ -45076,27 +44654,6 @@
       "node_ids_sha256": "af2b1809029ca9211d4bab329710bdb0fabcb29fb8516130cfdd0ec2949ac432"
     },
     {
-      "id": "v1:source:edd1c36cb9f43a55",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/stages.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 12,
-      "node_ids": [
-        "v1:entry:3fcaa06121e84ff1",
-        "v1:entry:4feb9a481ce450ec",
-        "v1:entry:7cfa01acc9b2f577",
-        "v1:entry:9c62b609d31b2a80",
-        "v1:entry:b6b479c607d9cb6d",
-        "v1:entry:c9cd99a72d39dc65",
-        "v1:overload:4065f8b60a915b21",
-        "v1:overload:64c56c8f484ad204",
-        "v1:overload:6cf74092979345e9",
-        "v1:overload:b7a596c45da83399",
-        "v1:overload:c3dde95989f1954d",
-        "v1:overload:f26645ccd2510aba"
-      ],
-      "node_ids_sha256": "29c3490d1e06796e463712f5b69cdd41b913d2756c93d61f6dea05220e7e681e"
-    },
-    {
       "id": "v1:source:eedbdb63d0093197",
       "path": "crates/vibelang-std/stdlib/drums/hihats/hihat_long.vibe",
       "kind": "mechanical_declaration",
@@ -45349,25 +44906,6 @@
       "node_ids_sha256": "27089b2ee04f9b954a876fcbbad440c21939bf5bc38891dd5aa194d7aced5d5b"
     },
     {
-      "id": "v1:source:f17a6caa09b2e673",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/erica_vc_eg.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 10,
-      "node_ids": [
-        "v1:entry:81dff352d2466ec3",
-        "v1:entry:b32a97fd1e180a54",
-        "v1:entry:d429723e88bc8df9",
-        "v1:entry:dc7dff2897164960",
-        "v1:entry:f88b1e3ba4822331",
-        "v1:overload:4f9385b8b08d23d9",
-        "v1:overload:60006483f83dc036",
-        "v1:overload:80ac4dccc5d61a52",
-        "v1:overload:e64c95e147713fd5",
-        "v1:overload:ea8c513abfb27694"
-      ],
-      "node_ids_sha256": "33a46f00de55664e9a7ad2c83a6d084841972de1cda97a2b3299bb113656381d"
-    },
-    {
       "id": "v1:source:f19cfb0a1d6b0012",
       "path": "crates/vibelang-std/stdlib/synths/pro_one.vibe",
       "kind": "mechanical_declaration",
@@ -45513,17 +45051,6 @@
         "v1:overload:6a4991344d7f182d"
       ],
       "node_ids_sha256": "2dd7741e125787b1befabc6c02611e0b615560bfb32fc0c045e7e4458ccd4641"
-    },
-    {
-      "id": "v1:source:f4185e7e6f7b09c3",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/beads.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:68b741209d4174f9",
-        "v1:overload:3f2ef56d889be072"
-      ],
-      "node_ids_sha256": "a6c98d8c01f1d69fc42ce9ae6b55e87576affce4175f356139c7a221f8832694"
     },
     {
       "id": "v1:source:f45bc3546fbc91c1",
@@ -45823,17 +45350,6 @@
         "v1:overload:65ca33300e2e4a74"
       ],
       "node_ids_sha256": "826b1559a0b3f3d51adcb5b68d62331efe9e67f8d5e36c522d27e2eb5b37bbe8"
-    },
-    {
-      "id": "v1:source:f7a40ec17d1390dc",
-      "path": "crates/vibelang-std/stdlib/instruments/eurorack/cv_bus.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:828fc06b7983f5da",
-        "v1:overload:f3b949915be5b387"
-      ],
-      "node_ids_sha256": "0ea236a496416c07afe5c3e151a77c6108c6b2c71e14d77456f9d7e49d2e3eff"
     },
     {
       "id": "v1:source:f7bdaa73eab914a2",
@@ -46175,17 +45691,6 @@
       "node_ids_sha256": "02d01e543a5042ca1cf157889feee9e05864f3585d34fcbdfe17445bdfe8137f"
     },
     {
-      "id": "v1:source:fc8794d41eac43b1",
-      "path": "crates/vibelang-std/stdlib/cv/eurorack/cv_marbles.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:206ca191300006b2",
-        "v1:overload:c2ffc09f7acb3b33"
-      ],
-      "node_ids_sha256": "60878b9d322f13ee2be4cc138cc18a8e9de03de4e7c83b37303df1c85d5b5349"
-    },
-    {
       "id": "v1:source:fd0a41699cd3f5e1",
       "path": "crates/vibelang-std/stdlib/pads/movement/pad_pulsing.vibe",
       "kind": "mechanical_declaration",
@@ -46520,8 +46025,8 @@
         "vscode-extension/ugen_manifests/reverb.json",
         "vscode-extension/ugen_manifests/triggers.json"
       ],
-      "included_count": 2909,
-      "eligible_count": 3909,
+      "included_count": 2853,
+      "eligible_count": 3853,
       "accepted_denominator": 3141,
       "denominator_baseline_owner": "vibelang-tools",
       "denominator_baseline_revision": "128dbc2381476a39d999f1f61dacae4448c6b669",
