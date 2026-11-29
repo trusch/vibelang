@@ -9,6 +9,19 @@ This section lists what is open or limited in 0.5.0.
 
 Open items:
 
+- [ ] **R5-RACK-1** `examples/macro_rack/main.vibe` crashes scsynth 3.14.1 about
+  3 s after start: segfault in `MiClouds_next` (mi-UGens) from voice
+  `seeded_grain_processor_texture`, triggered by the audio-rate cable
+  `slope_generator.output("slope").to_param_audio(seeded_grain_processor, "size")`
+  (static `size` 0.0 crashes too, 0.05 runs). Present before the module rename
+  (043112b0 `mutable_rack` crashes in the same frame). Candidate fix: keep
+  `size` above zero at control rate inside the module; unverified
+- [ ] **R5-API-1** `api/http-api-snapshot-v1.json` is still generator input (it
+  selects which `/v2` routes are kept) and not regenerated from source; the
+  `cli-help` / `http-routes` current/non-current pairs and the literal
+  `CURRENT_HTTP_*` counts in `xtask/src/effective_contract.rs` belong to it
+- [ ] **R5-API-2** Looper entries carry `features: ["midi"]` in the API manifest
+  although loopers compile without `midi`
 - [ ] **R5-1** Unbounded inline node retirement in effects, voices, routes and
   recordings retirement ticks (groups bounded in 5c2e2574); no failing test
   demonstrates it
