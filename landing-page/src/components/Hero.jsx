@@ -61,8 +61,11 @@ pattern("beat")
           </p>
 
           <div className="hero__cta fade-in stagger-3">
-            <a href="#start" className="btn btn-primary">
-              <span>$</span> cargo install vibelang-cli
+            <a href="#/playground/tour/" className="btn btn-primary">
+              Take the tour
+            </a>
+            <a href="#start" className="btn btn-secondary">
+              Install
             </a>
             <a href="#demo" className="btn btn-secondary">
               See examples

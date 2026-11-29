@@ -5,7 +5,7 @@ import './GetStarted.css';
 function GetStarted() {
   const [copied, setCopied] = useState(false);
 
-  const installCommand = 'cargo install vibelang-cli';
+  const installCommand = 'curl -fsSL https://vibelang.org/install.sh | sh';
 
   const handleCopy = async () => {
     try {
@@ -65,7 +65,13 @@ pattern("hat").on(hat).step(".x.x.x.x.x.x.x.x").start();
           <div className="get-started__step">
             <div className="get-started__step-number">2</div>
             <h3>Install VibeLang</h3>
-            <p>One command if you have Rust. No Rust? Get it at rustup.rs first.</p>
+            <p>
+              One command on Linux, no root needed. Other downloads, including a Windows preview,
+              are on the{' '}
+              <a href="https://github.com/trusch/vibelang/releases" target="_blank" rel="noopener noreferrer">
+                releases page
+              </a>.
+            </p>
             <div className="get-started__install">
               <code>$ {installCommand}</code>
               <button
