@@ -72,9 +72,8 @@ The same command owns the manifest-backed
 behavior; it does not normalize or repair permissive runtime semantics. The 25
 demand-rate identities remain explicit quarantined, non-callable records.
 
-## Frozen v1 baseline
+## Contract inventory and fixtures
 
-M00's reproducible byte/count inventory, authoring goldens, known-defect
-fixtures, and failure-phase seam map live under [`api/baselines`](baselines/README.md).
-They describe the observed v1 implementation and are not endorsements of its
-ignored inputs, stale success carriers, or warning-only failures.
+[`api/baselines`](baselines/README.md) holds the category/path inventory read by
+`xtask effective-contract` and three fixture catalogues. Nothing there is a
+digest pin; generated artifacts are checked for drift against current source.

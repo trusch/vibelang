@@ -61,12 +61,14 @@ accepted isolated noun and reload results are retained; they do not qualify this
 composition. Accepted configuration and applied native generation remain separate;
 rejected, partial and superseded are canonical terminal outcomes.
 
-This is a build-free source checkpoint. The inherited generated contract, editor
-and packaged catalog bytes retain their original provenance and are **pending
-candidate-bound regeneration**. In particular, there is no generated
-`api/public-api-manifest-current-v1.json` or
-`api/http-api-snapshot-current-v1.json` yet. Do not publish or qualify this source
-checkpoint as a final candidate. No hashes have been manually advanced.
+Every file under `api/` (except the hand-written `api/contract/` fragments and
+the `api/baselines/` inventory and fixtures), the packaged copies in
+`crates/vibelang-api-manifest/api/`, the editor catalogues and
+`docs/reference/generated/` are generated from the current source. They are
+never pinned by digest; `scripts/public-artifacts.sh check` plus the xtask
+`check` subcommands below are the drift gate. One exception remains:
+`api/http-api-snapshot-v1.json` is still a committed input (the generated
+snapshot is `api/http-api-snapshot-current-v1.json`).
 
 The dedicated combined executor must use a **new isolated checkout** of this
 source checkpoint after explicit dispatch and resource readiness. Use the existing
@@ -89,15 +91,11 @@ of build-free preparation; execute only within the later authorized qualificatio
 scope. Retain its existing resource controls. Commit only genuinely derived
 artifact changes, then freeze the exact final commit **before** qualification.
 
-`scripts/v1-baselines.py historical-check` authenticates the unchanged M00
-baseline and its manifest/HTTP/editor/WASM/CLI/docs/fixture bytes. Its
-`historical-test-drift` mode rejects byte changes in that authority and archived
-surfaces. The original `check`/`test-drift` modes and M04 source-seam oracles are
-retained for their original lineage, which implements a different browser
-receipt carrier. They must not be relabeled as current native browser evidence.
-The public-artifact workflow uses historical authentication plus the exact
-current generator checks and native browser tests. Native browser evaluation,
-queue delivery and pending application remain distinct; no receipt API is added.
+There is no frozen snapshot of an older tree any more: `scripts/v1-baselines.py`,
+`api/baselines/frozen-v1/` and `api/contract/native-v1-reconciliation.json` were
+removed. `api/baselines/public-artifacts-v1.json` is a plain category/path
+inventory read by `xtask effective-contract`; add or remove a path there when a
+document, package manifest or fixture joins or leaves the contract.
 
 The current legacy golden harness applies a finite native expectation delta in
 source for effectful Pattern parameters, publication of supplied clips, invalid
@@ -109,16 +107,11 @@ are not asserted as current native behavior. All original native regression
 sources and the accepted v2 noun / reload tests remain present. The MIDI fixture
 harness requires the MIDI feature because it accesses that feature's state.
 
-Historical `api/public-api-manifest-v1.json`,
-`api/http-api-snapshot-v1.json` and M00 authority digests stay immutable. The
-current v1 projection explicitly admits the native authoring/resource signature
-repairs, gate ratio, Link, unified looper and its stdlib definitions/helper, while retaining exact
-historical signature checks outside that finite delta. The current snapshot
-checks every entry/overload/parameter/availability, including those native keys.
-Editor v1 rows derive from that current surface; their historical projection is
-still authenticated against the original baseline. Current CLI and HTTP
-references use `*-current` output paths. Effective-contract outputs remain the
-existing v2 manifest, coverage, compatibility diff/debt and package index paths.
+`api/public-api-manifest-v1.json` and the v2 manifest, coverage, compatibility
+diff/debt and package index are regenerated from source on every `generate`.
+CLI and HTTP references still use `*-current` output paths next to older
+committed files (`cli-help.txt`, `http-routes.md`, `api/http-api-snapshot-v1.json`);
+merging those pairs is open work.
 
 `vibelang-api-manifest` is a real `0.5.0` archive dependency of core and Rhai.
 Its `api/` members contain exact copies of the frozen authority, current v2
