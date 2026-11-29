@@ -25,6 +25,17 @@ define_synthdef("westcoast_slow_clock", |builder| {
         })
 });
 
+// Group sources are stereo; the mono `in` ports of the band filter, the
+// delay and the amp/tone stage take them through this fold-down.
+define_synthdef("westcoast_stereo_to_mono", |builder| {
+    builder
+        .input("in", 2)
+        .output("out")
+        .body_map(|p| {
+            [(p.inputs["in"][0] + p.inputs["in"][1]) * 0.5]
+        })
+});
+
 group("ctrl").body(|| { });
 group("osc_mix").body(|| { });
 group("band_mix").body(|| { });
@@ -159,7 +170,11 @@ let band_filter = voice("westcoast_critical_band_filter")
     .set_param("band10", 0.46)
     .set_param("band11", 0.34)
     .set_param("band12", 0.24);
-band_filter.input("in").from(group("osc_mix"));
+let osc_mono = voice("westcoast_osc_mix_mono")
+    .synth("westcoast_stereo_to_mono")
+    .group("ctrl");
+osc_mono.input("in").from(group("osc_mix"));
+band_filter.input("in").from(osc_mono, "out");
 random.output("fluct_a").to_param(band_filter, "center").scale(3.0).offset(6.1);
 stages.output("cv_b").to_param(band_filter, "tilt").scale(0.55).offset(-0.10);
 band_filter.output("mix").to(group("band_mix"));
@@ -212,7 +227,11 @@ let delay = voice("westcoast_multi_delay")
     .set_param("manual_mix", 0.24)
     .set_param("level", 0.78)
     .set_param("env_decay", 0.16);
-delay.input("in1").from(group("band_mix"));
+let band_mono = voice("westcoast_band_mix_mono")
+    .synth("westcoast_stereo_to_mono")
+    .group("ctrl");
+band_mono.input("in").from(group("band_mix"));
+delay.input("in1").from(band_mono, "out");
 delay.input("in2").disconnect();
 delay.input("in3").disconnect();
 random.output("quant_b").to_param(delay, "delay_cv").scale(44.0).offset(0.0);
@@ -253,7 +272,11 @@ let amp = voice("amp_tone_controller")
     .set_param("lin_cv_amt", 0.38)
     .set_param("exp_cv_amt", 0.18)
     .set_param("level", 0.82);
-amp.input("in").from(group("delay_mix"));
+let delay_mono = voice("westcoast_delay_mix_mono")
+    .synth("westcoast_stereo_to_mono")
+    .group("ctrl");
+delay_mono.input("in").from(group("delay_mix"));
+amp.input("in").from(delay_mono, "out");
 band_filter.output("follow_max").to_param(amp, "cutoff_cv").scale(4.5).offset(0.0);
 delay.output("env_in").to_param(amp, "lin_cv").scale(0.42).offset(0.10);
 random.output("fluct_b").to_param(amp, "exp_cv").scale(0.30).offset(0.0);
