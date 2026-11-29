@@ -71,6 +71,20 @@ That's a whole beat. Just run it and edit while it plays.
 
 ### Install
 
+On Linux, one line installs the `vibe` binary into `~/.local/bin`:
+
+```bash
+curl -fsSL https://vibelang.org/install.sh | sh
+```
+
+The script picks the build for your machine (x86_64 or ARM64, glibc 2.28 or
+newer), checks its checksum and needs no root. Archives for manual download,
+including a Windows preview build, are on the
+[releases page](https://github.com/trusch/vibelang/releases); see
+[INSTALL.md](.github/release/INSTALL.md) for what each one needs.
+
+With a Rust toolchain you can build it yourself instead:
+
 ```bash
 cargo install vibelang-cli
 ```

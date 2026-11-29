@@ -1,0 +1,227 @@
+name: Release binaries
+
+# Builds the `vibe` command-line binary for download.
+#
+# - A tag `v<version>` builds every target and attaches the archives to a
+#   DRAFT GitHub release for that tag. Publishing the draft is a manual step;
+#   `install.sh` and `releases/latest` only see published releases.
+# - A push to a `release/**` branch, or a manual run, builds the same
+#   archives and keeps them as workflow artifacts only, so the build can be
+#   checked before tagging.
+#
+# Linux comes in two builds per architecture:
+#
+#   vibe-<version>-<arch>-linux.tar.gz           "portable": built on
+#       AlmaLinux 8, so it needs only glibc 2.28, ALSA and libstdc++. It has
+#       every feature except PipeWire-native MIDI 2.0 input.
+#   vibe-<version>-<arch>-linux-pipewire.tar.gz  all default features. The
+#       PipeWire bindings need PipeWire 1.0 headers, so it is built on Ubuntu
+#       24.04 and needs glibc 2.39 and PipeWire 1.0 at runtime.
+#
+# `.github/release/install.sh` picks between them on the user's machine.
+#
+# All builds include Ableton Link, so the binaries are distributed under the
+# GPL (see the License section of README.md).
+
+on:
+  push:
+    tags: ["v[0-9]*"]
+    branches: ["release/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  linux:
+    name: ${{ matrix.arch }}-linux${{ matrix.suffix }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, suffix: "", runner: ubuntu-24.04, container: "almalinux:8" }
+          - { arch: aarch64, suffix: "", runner: ubuntu-24.04-arm, container: "almalinux:8" }
+          - { arch: x86_64, suffix: "-pipewire", runner: ubuntu-24.04, container: "" }
+          - { arch: aarch64, suffix: "-pipewire", runner: ubuntu-24.04-arm, container: "" }
+    steps:
+      - name: Install system dependencies (portable build, AlmaLinux 8)
+        if: matrix.suffix == ''
+        # - alsa-lib-devel: ALSA headers for MIDI (midir)
+        # - jack-audio-connection-kit-devel: JACK headers for MIDI latency
+        #   compensation (looked up at build time, loaded at runtime)
+        # - cmake + gcc-c++ + clang: the Ableton Link SDK built by rusty_link
+        run: |
+          dnf -y -q install dnf-plugins-core epel-release
+          dnf config-manager --set-enabled powertools
+          dnf -y -q install git tar gzip binutils gcc gcc-c++ make cmake clang \
+            pkgconf-pkg-config alsa-lib-devel jack-audio-connection-kit-devel
+
+      - name: Install system dependencies (pipewire build, Ubuntu 24.04)
+        if: matrix.suffix == '-pipewire'
+        # As above, plus libpipewire-0.3-dev for PipeWire MIDI 2.0 input.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libjack-jackd2-dev libpipewire-0.3-dev clang pkg-config cmake g++
+
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Version of this build
+        id: version
+        shell: bash
+        # The archive is named after the version the binary reports. On a tag
+        # the two must agree, otherwise the release would be mislabelled.
+        run: |
+          id=$(cargo pkgid --locked -p vibelang-cli)
+          version=${id##*[#@]}
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match vibelang-cli version $version"
+            exit 1
+          fi
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.arch }}-linux${{ matrix.suffix }}
+
+      - name: Build (portable)
+        if: matrix.suffix == ''
+        # Every default feature except pipewire-midi2.
+        run: >
+          cargo build --locked --release -p vibelang-cli --no-default-features
+          --features midi,api,lsp,extensions,link,jack-latency
+
+      - name: Build (pipewire)
+        if: matrix.suffix == '-pipewire'
+        run: cargo build --locked --release -p vibelang-cli
+
+      - name: Check the binary
+        shell: bash
+        # It must start without a sound server or SuperCollider installed and
+        # report the expected version. The portable build must not have picked
+        # up a newer glibc than the one it promises.
+        run: |
+          reported=$(target/release/vibe --version)
+          echo "$reported"
+          test "$reported" = "vibe ${{ steps.version.outputs.version }}"
+          target/release/vibe --help > /dev/null
+          ldd target/release/vibe
+          glibc=$(objdump -T target/release/vibe | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
+          echo "newest glibc symbol version: $glibc"
+          if [ "${{ matrix.suffix }}" = "" ] && [ "$(printf '%s\n' GLIBC_2.28 "$glibc" | sort -V | tail -n 1)" != GLIBC_2.28 ]; then
+            echo "::error::the portable build needs $glibc, newer than glibc 2.28"
+            exit 1
+          fi
+
+      - name: Package
+        id: package
+        shell: bash
+        run: |
+          name="vibe-${{ steps.version.outputs.version }}-${{ matrix.arch }}-linux${{ matrix.suffix }}"
+          mkdir "$name"
+          cp target/release/vibe README.md RELEASE_NOTES.md "$name/"
+          cp .github/release/INSTALL.md "$name/INSTALL.md"
+          tar -czf "$name.tar.gz" "$name"
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            ${{ steps.package.outputs.name }}.tar.gz
+            ${{ steps.package.outputs.name }}.tar.gz.sha256
+          if-no-files-found: error
+
+  windows:
+    # Preview: the binary is built and must start, but VibeLang's audio path
+    # has not been qualified on Windows.
+    name: x86_64-windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Version of this build
+        id: version
+        shell: bash
+        run: |
+          id=$(cargo pkgid --locked -p vibelang-cli)
+          version=${id##*[#@]}
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match vibelang-cli version $version"
+            exit 1
+          fi
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-x86_64-windows
+
+      - name: Build
+        # Default features. PipeWire MIDI is compiled only on Linux; MIDI uses
+        # WinMM here.
+        run: cargo build --locked --release -p vibelang-cli
+
+      - name: Check the binary
+        shell: bash
+        run: |
+          reported=$(target/release/vibe.exe --version | tr -d '\r')
+          echo "$reported"
+          test "$reported" = "vibe ${{ steps.version.outputs.version }}"
+          target/release/vibe.exe --help > /dev/null
+
+      - name: Package
+        id: package
+        shell: bash
+        run: |
+          name="vibe-${{ steps.version.outputs.version }}-x86_64-windows"
+          mkdir "$name"
+          cp target/release/vibe.exe README.md RELEASE_NOTES.md "$name/"
+          cp .github/release/INSTALL.md "$name/INSTALL.md"
+          7z a -tzip "$name.zip" "$name" > /dev/null
+          sha256sum "$name.zip" > "$name.zip.sha256"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            ${{ steps.package.outputs.name }}.zip
+            ${{ steps.package.outputs.name }}.zip.sha256
+          if-no-files-found: error
+
+  draft-release:
+    name: Draft GitHub release
+    if: github.ref_type == 'tag'
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create or update the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp .github/release/install.sh dist/install.sh
+          ls -l dist
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --draft \
+              --title "VibeLang ${GITHUB_REF_NAME#v}" \
+              --notes-file .github/release/INSTALL.md
+          fi
