@@ -1,7 +1,8 @@
 // Phase-locked clock — six phase-locked kr clock outputs.
 //
-// `scene` selects a six-channel multiplier table. Scene 0 preserves the old
-// default ratios and lets `multN` trim each channel around that table. `shiftN`
+// `scene` selects a six-channel multiplier table. `multN` scales channel N of
+// the selected table by `multN` divided by its default, so at the defaults
+// scene 0 gives the ratios 1, 2, 0.5, 4, 0.25, 3. `shiftN`
 // offsets a channel by eighth-period steps. `width` is the fixed gate pulse
 // duration in seconds. Outputs are +5 V-style gates scaled to the library's
 // ±1 CV range.
@@ -16,7 +17,7 @@
 //   scene          : rounded 0..3 multiplier-table selector.
 //   variation      : -1..1 phase variation shared across channels.
 //   width          : pulse width in seconds, clipped to 1 ms..1 s.
-//   mult1..mult6   : scene-0 ratio trims for each channel.
+//   mult1..mult6   : per-channel ratio trims; the default leaves the scene table unchanged.
 //   shift1..shift6 : phase offsets in eighth-period steps, clipped 0..7.
 //   mute1..mute6   : 0 active, 1 muted per channel.
 

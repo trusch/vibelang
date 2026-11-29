@@ -1,4 +1,4 @@
-// Cartesian sequencer — practical 4x4 cartesian kr sequencer with path memory.
+// Cartesian sequencer — 4x4 cartesian kr sequencer with path memory.
 //
 // X/Y can be stepped by clocks or addressed by `x_cv`/`y_cv` when `cv_addr`
 // is raised. `mode` selects grid, snake, free, or seeded-random traversal;
@@ -9,7 +9,7 @@
 // downstream voice needs. Use the `scale_mask_from_notes(["C", "D", ...])`
 // helper from `stdlib/theory/core.vibe` instead of hand-rolling the bitmask.
 //
-// Deferred hardware features: touch programming and preset save/load.
+// Notes are set through the `noteXY` params only; there is no preset storage.
 //
 // Public interface:
 //   cv             : kr scale-quantized pitch CV in V/oct around MIDI note 60.
