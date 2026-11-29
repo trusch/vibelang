@@ -20,7 +20,7 @@ import "stdlib/instruments/eurorack/keyframe_mixer.vibe";
 
 set_tempo(72);
 
-define_synthdef("mutable_dc", |builder| {
+define_synthdef("macro_rack_dc", |builder| {
     builder
         .output("out")
         .param("level", 1.0)
@@ -29,7 +29,7 @@ define_synthdef("mutable_dc", |builder| {
         })
 });
 
-define_synthdef("mutable_stereo_tap", |builder| {
+define_synthdef("macro_rack_stereo_tap", |builder| {
     builder
         .input("in", 2)
         .output("left")
@@ -48,13 +48,13 @@ group("ctrl").body(|| { });
 group("macro_oscillator_bus").body(|| { });
 group("modal_resonator_bus").body(|| { });
 group("seeded_grain_processor_bus").body(|| { });
-group("mutable_tail").body(|| { });
+group("macro_rack_tail").body(|| { });
 
 group("ctrl").gain(0.0);
 group("macro_oscillator_bus").gain(0.0);
 group("modal_resonator_bus").gain(0.0);
 group("seeded_grain_processor_bus").gain(0.0);
-group("mutable_tail").gain(db(-8));
+group("macro_rack_tail").gain(db(-8));
 
 let random_sampler = voice("random_sampler_source")
     .synth("random_sampler")
@@ -126,19 +126,19 @@ let slope_generator = voice("slope_generator_grain_slopes")
     .gain(db(-3));
 
 let frame_dc_1 = voice("keyframe_mixer_level_1")
-    .synth("mutable_dc")
+    .synth("macro_rack_dc")
     .group("ctrl")
     .set_param("level", 1.0);
 let frame_dc_2 = voice("keyframe_mixer_level_2")
-    .synth("mutable_dc")
+    .synth("macro_rack_dc")
     .group("ctrl")
     .set_param("level", 1.0);
 let frame_dc_3 = voice("keyframe_mixer_level_3")
-    .synth("mutable_dc")
+    .synth("macro_rack_dc")
     .group("ctrl")
     .set_param("level", 1.0);
 let frame_dc_4 = voice("keyframe_mixer_level_4")
-    .synth("mutable_dc")
+    .synth("macro_rack_dc")
     .group("ctrl")
     .set_param("level", 1.0);
 
@@ -246,8 +246,8 @@ let seeded_grain_processor = voice("seeded_grain_processor_texture")
 seeded_grain_processor.input("in").from(group("modal_resonator_bus"));
 
 let seeded_grain_processor_tap = voice("seeded_grain_processor_to_granular_texture_processor")
-    .synth("mutable_stereo_tap")
-    .group("mutable_tail")
+    .synth("macro_rack_stereo_tap")
+    .group("macro_rack_tail")
     .set_param("left_gain", 0.88)
     .set_param("right_gain", 0.88);
 seeded_grain_processor_tap.input("in").from(group("seeded_grain_processor_bus"));
@@ -268,7 +268,7 @@ segment_generator.output("eor").to_param(modal_resonator, "position").scale(0.50
 slope_generator.output("slope").to_param_audio(seeded_grain_processor, "size").scale(0.30).offset(0.42);
 slope_generator.output("shape").to_param_audio(seeded_grain_processor, "time").scale(0.36).offset(0.32);
 slope_generator.output("high").to_param_audio(keyframe_mixer, "frame_cv").scale(0.50).offset(0.50);
-slope_generator.outputs(["low", "slope", "shape", "high"]).to(group("mutable_tail"));
+slope_generator.outputs(["low", "slope", "shape", "high"]).to(group("macro_rack_tail"));
 
 keyframe_mixer.output("out1").to_param(macro_oscillator_voice, "engine").scale(5.0).offset(2.0);
 keyframe_mixer.output("out2").to_param(modal_resonator, "brightness").scale(0.56).offset(0.18);

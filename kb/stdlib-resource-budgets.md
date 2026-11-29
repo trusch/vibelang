@@ -123,7 +123,7 @@ budget directly:
 - `bass_granular`, `lead_granular`, and `texture_granular` are oscillator/noise
   textures, not SC granular buffer UGens.
 
-## Spectral resynth rack Rack Diagnosis
+## Spectral Resynth Rack Diagnosis
 
 The observed rack warnings are most plausibly:
 

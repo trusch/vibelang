@@ -1,11 +1,11 @@
 // WIP: Known issue (see REVIEW_TODO.md) — gain-staging bug under
 // investigation; the output runs hot despite per-voice trims.
 //
-// Techno System rack performance patch.
+// Techno rack performance patch.
 //
 // Signal chain:
 //   VC Clock at 130 BPM feeds the local trigger matrix: clock -> kick, snare, hats, acid, and stab gates.
-//   Bass Drum out, Snare out, Hi-Hats ch/oh -> Quad VCA2 in1..4; Quad VCA2 out -> output mixer in1.
+//   Bass Drum out, Snare out, Hi-Hats ch/oh -> quad VCA in1..4; quad VCA out -> output mixer in1.
 //   Bassline main -> aggressive VCF -> multi-effect DSP program 1 delay; folded wet return -> output mixer in2.
 //   Modular VCO mix -> gated VCA -> BBD delay -> output mixer in3, with VC EG env routed to pan3_cv.
 //   output mixer out goes to_main as the stereo pair.

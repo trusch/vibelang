@@ -1,4 +1,4 @@
-# Spectral resynth rack Rack Patch
+# Spectral Resynth Rack Patch
 
 This example is a Eurorack-style rack patch built from the
 VibeLang stdlib modules. It is a musical approximation of the system topology,

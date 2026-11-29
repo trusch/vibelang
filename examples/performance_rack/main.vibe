@@ -3,7 +3,7 @@
 // Signal chain:
 //   step sequencer clocks four physical-model voice percussion voices at 120 BPM.
 //   quad function generator envelopes fan out into physical-model voice pitch/X/Y/mod CV destinations.
-//   physical-model voice outs pass through a Mixup-style stereo stage, then mono fold into wavefolder.
+//   physical-model voice outs pass through a stereo mixer stage, then mono fold into wavefolder.
 //   wavefolder returns to stereo for multitap comb delay's 16-tap dub rhythm delay.
 //   touch controller pressure controls filter cutoff, multitap comb delay feedback, and reverse.
 
@@ -52,7 +52,7 @@ define_synthdef("perf_stereo_to_fold", |builder| {
 
 group("ctrl").body(|| { });
 group("physical_model_voice_raw").body(|| { });
-group("mixup_bus").body(|| { });
+group("perc_mix_bus").body(|| { });
 group("fold_bus").body(|| { });
 group("delay_bus").body(|| { });
 group("perform_out").body(|| {
@@ -67,7 +67,7 @@ group("perform_out").body(|| {
 
 group("ctrl").gain(0.0);
 group("physical_model_voice_raw").gain(0.0);
-group("mixup_bus").gain(0.0);
+group("perc_mix_bus").gain(0.0);
 group("fold_bus").gain(0.0);
 group("delay_bus").gain(0.0);
 group("perform_out").gain(db(-8));
@@ -214,58 +214,58 @@ quad_function_generator_env.outputs([
     "eor1", "eof1", "eor2", "eof2", "eor3", "eof3", "eor4", "eof4"
 ]).mute();
 
-let kick_stereo = voice("kick_mixup_channel")
+let kick_stereo = voice("kick_mix_channel")
     .synth("perf_mono_to_stereo")
-    .group("mixup_bus")
+    .group("perc_mix_bus")
     .set_param("pan", -0.18)
     .set_param("level", 1.00);
 kick_stereo.input("in").from(physical_model_voice_kick);
 kick_stereo.output("out").mute();
 
-let snare_stereo = voice("snare_mixup_channel")
+let snare_stereo = voice("snare_mix_channel")
     .synth("perf_mono_to_stereo")
-    .group("mixup_bus")
+    .group("perc_mix_bus")
     .set_param("pan", 0.12)
     .set_param("level", 0.82);
 snare_stereo.input("in").from(physical_model_voice_snare);
 snare_stereo.output("out").mute();
 
-let hat_stereo = voice("hat_mixup_channel")
+let hat_stereo = voice("hat_mix_channel")
     .synth("perf_mono_to_stereo")
-    .group("mixup_bus")
+    .group("perc_mix_bus")
     .set_param("pan", 0.58)
     .set_param("level", 0.48);
 hat_stereo.input("in").from(physical_model_voice_hat);
 hat_stereo.output("out").mute();
 
-let plate_stereo = voice("plate_mixup_channel")
+let plate_stereo = voice("plate_mix_channel")
     .synth("perf_mono_to_stereo")
-    .group("mixup_bus")
+    .group("perc_mix_bus")
     .set_param("pan", -0.52)
     .set_param("level", 0.64);
 plate_stereo.input("in").from(physical_model_voice_plate);
 plate_stereo.output("out").mute();
 
-let mixup = voice("mixup_percussion_sum")
+let perc_mix = voice("perc_mix_sum")
     .synth("mixer4_stereo")
-    .group("mixup_bus")
+    .group("perc_mix_bus")
     .set_param("ch1_gain", 0.92)
     .set_param("ch2_gain", 0.86)
     .set_param("ch3_gain", 0.58)
     .set_param("ch4_gain", 0.74)
     .set_param("level", 0.50);
-mixup.input("ch1").from(kick_stereo);
-mixup.input("ch2").from(snare_stereo);
-mixup.input("ch3").from(hat_stereo);
-mixup.input("ch4").from(plate_stereo);
-mixup.output("out").mute();
+perc_mix.input("ch1").from(kick_stereo);
+perc_mix.input("ch2").from(snare_stereo);
+perc_mix.input("ch3").from(hat_stereo);
+perc_mix.input("ch4").from(plate_stereo);
+perc_mix.output("out").mute();
 
-let fold_send = voice("mixup_to_wavefolder")
+let fold_send = voice("perc_mix_to_wavefolder")
     .synth("perf_stereo_to_fold")
     .group("fold_bus")
     .set_param("balance", -0.08)
     .set_param("level", 0.64);
-fold_send.input("in").from(mixup);
+fold_send.input("in").from(perc_mix);
 fold_send.output("out").mute();
 
 let folder = voice("wavefolder_harmonic_enrichment")
@@ -359,7 +359,7 @@ kick_stereo.run();
 snare_stereo.run();
 hat_stereo.run();
 plate_stereo.run();
-mixup.run();
+perc_mix.run();
 fold_send.run();
 folder.run();
 folded_stereo.run();

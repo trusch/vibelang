@@ -5,7 +5,7 @@
 //   Stereo pink-noise grains feed multiband resonator for scale-locked spectral resonance.
 //   multiband resonator odd/even resonator banks drive the two dual clocked delay looping-delay channels.
 //   dual clocked delay time-locked echoes run through phaser_8stage as the phaser stage.
-//   JPverb adds the final long ambient tail, while PEGs rotate/morph/feedback.
+//   JPverb adds the final long ambient tail, while the clock-synced envelopes rotate/morph/feedback.
 
 import "stdlib/instruments/eurorack/quad_clock_divider.vibe";
 import "stdlib/instruments/eurorack/clock_synced_envelope.vibe";
@@ -17,7 +17,7 @@ import "stdlib/effects/reverbs/reverb_jpverb.vibe";
 
 set_tempo(60);
 
-define_synthdef("fourms_pink_grains", |builder| {
+define_synthdef("ambient_rack_pink_grains", |builder| {
     builder
         .param("amp", 0.22)
         .param("dust_rate", 2.2)
@@ -35,7 +35,7 @@ define_synthdef("fourms_pink_grains", |builder| {
         })
 });
 
-define_synthdef("fourms_bus_tap_mono", |builder| {
+define_synthdef("ambient_rack_bus_tap_mono", |builder| {
     builder
         .input("in", 2)
         .output("out")
@@ -50,7 +50,7 @@ define_synthdef("fourms_bus_tap_mono", |builder| {
         })
 });
 
-define_synthdef("fourms_clock_rate_meter", |builder| {
+define_synthdef("ambient_rack_clock_rate_meter", |builder| {
     builder
         .output_kr("hz")
         .param("ping", 0.0)
@@ -133,7 +133,7 @@ let clock_synced_envelope_b = voice("clock_synced_envelope_b")
     .set_param("scale_a", 0.86);
 
 let dual_clocked_delay_ping = voice("dual_clocked_delay_ping_from_quad_clock_divider")
-    .synth("fourms_clock_rate_meter")
+    .synth("ambient_rack_clock_rate_meter")
     .group("ctrl")
     .modulator_only()
     .set_param("fallback_hz", 1.0);
@@ -144,7 +144,7 @@ quad_clock_divider.output("tap").to_param(dual_clocked_delay_ping, "ping");
 quad_clock_divider.outputs(["ch3", "ch4"]).mute();
 
 let source = voice("pink_granular_source")
-    .synth("fourms_pink_grains")
+    .synth("ambient_rack_pink_grains")
     .group("phaseur_tail")
     .set_param("amp", 0.40)
     .set_param("dust_rate", 1.7)
@@ -179,7 +179,7 @@ resonator.outputs(["mix", "band1", "band2", "band3", "band4", "band5", "band6", 
 resonator.outputs(["env1", "env2", "env3", "env4", "env5", "env6", "env7", "env8"]).mute();
 
 let odd_tap = voice("resonator_odd_to_dual_clocked_delay_a")
-    .synth("fourms_bus_tap_mono")
+    .synth("ambient_rack_bus_tap_mono")
     .group("resonator_taps")
     .set_param("balance", -0.35)
     .set_param("level", 1.18);
@@ -187,7 +187,7 @@ odd_tap.input("in").from(group("resonator_odd"));
 odd_tap.output("out").mute();
 
 let even_tap = voice("resonator_even_to_dual_clocked_delay_b")
-    .synth("fourms_bus_tap_mono")
+    .synth("ambient_rack_bus_tap_mono")
     .group("resonator_taps")
     .set_param("balance", 0.35)
     .set_param("level", 1.18);
