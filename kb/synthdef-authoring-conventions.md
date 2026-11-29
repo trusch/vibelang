@@ -96,7 +96,7 @@ Reference migration:
 went from a 10-param positional body (with parameters folded away to
 fit) to a 17-param `body_map` body that restores the previously-folded
 `mode_a`/`mode_b`, `array_idx_a`/`array_idx_b`, per-side
-`partials`/`slide`/`focus`. Read its header comment for the full list
+`partials`/`array_row`/`array_column`. Read its header comment for the full list
 of restored params and the unpack pattern.
 
 ### Why unpack into locals rather than read `p.foo` inline?

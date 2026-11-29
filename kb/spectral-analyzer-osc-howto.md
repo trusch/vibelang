@@ -14,8 +14,8 @@ let spec = voice("spec")
     .synth("spectral_analyzer_osc")
     .set_param("freq", 110.0)
     .set_param("partials", 0.85)
-    .set_param("slide", 0.55)
-    .set_param("focus", 0.45)
+    .set_param("array_row", 0.55)
+    .set_param("array_column", 0.45)
     .set_param("amp", 0.25)
     .set_param("mode", 2.0)
     .set_param("array_buf", arr.bufnum);
@@ -33,7 +33,7 @@ spec.run();
 |---:|---|---|
 | `0.0` | analysis live | Analyze `analyze`, then resynthesize the live magnitude bank. |
 | `1.0` | analysis capture | Analyze `analyze`, resynthesize it, and write the magnitudes into `array_buf`. |
-| `2.0` | array playback | Read `array_buf` with `slide`/`focus` interpolation. |
+| `2.0` | array playback | Read `array_buf` with `array_row`/`array_column` interpolation. |
 
 ## Inputs, Outputs, And Params
 
@@ -41,7 +41,7 @@ spec.run();
 |---|---|
 | Input | `analyze` (mono audio) |
 | Outputs | `sine`, `sub`, `odd`, `even` |
-| Core params | `freq`, `v_oct`, `partials`, `slide`, `focus`, `amp`, `gate`, `mode`, `array_idx` |
+| Core params | `freq`, `v_oct`, `partials`, `array_row`, `array_column`, `amp`, `gate`, `mode`, `array_idx` |
 | Buffer params | `fft_buf`, `mag_buf`, `array_buf` |
 | Analyzer params | `f0_analyze`, `active` |
 

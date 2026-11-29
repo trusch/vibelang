@@ -7,8 +7,8 @@
 //   Bars 0-7   Capture: `cap_osc` analyzes a saw source patched into
 //              `.input("analyze")`, reads those live magnitudes, and writes
 //              them into the shared array buffer at the
-//              (slide, focus, array_idx) cell. Two slow fades sweep `slide`
-//              across [0, 1] (one full pass) and `focus` across [0, 1]
+//              (array_row, array_column, array_idx) cell. Two slow fades sweep `array_row`
+//              across [0, 1] (one full pass) and `array_column` across [0, 1]
 //              (two passes), filling the 8x8 grid over 8 bars.
 //
 //   Bar 8      Voice swap: `cap_osc` fades its amp to 0 AND its mode from
@@ -17,7 +17,7 @@
 //              (mode = 2.0, array) fades its amp from 0 to 0.25.
 //
 //   Bars 8–15  array playback: `play_osc` reads the captured array via
-//              bilinear interpolation across (slide, focus). A second
+//              bilinear interpolation across (array_row, array_column). A second
 //              pair of fades scans the captured Array in a different
 //              trajectory than the capture — diagonal vs. serpentine — so
 //              each cell is revisited from new directions and the bilinear
@@ -63,8 +63,8 @@ let capture_demo = group("ArrayCapture").body(|| {
         .set_param("mag_buf", cap_mag.bufnum)
         .set_param("f0_analyze", 50.0)
         .set_param("array_buf", arr.bufnum)
-        .set_param("slide", 0.0)
-        .set_param("focus", 0.0)
+        .set_param("array_row", 0.0)
+        .set_param("array_column", 0.0)
         .set_param("array_idx", 0.0)
         .gain(db(-9));
     cap_osc.input("analyze").from(source, "out");
@@ -77,8 +77,8 @@ let capture_demo = group("ArrayCapture").body(|| {
         .set_param("amp", 0.0)
         .set_param("mode", 2.0)
         .set_param("array_buf", arr.bufnum)
-        .set_param("slide", 0.0)
-        .set_param("focus", 0.0)
+        .set_param("array_row", 0.0)
+        .set_param("array_column", 0.0)
         .set_param("array_idx", 0.0)
         .gain(db(-9));
 
@@ -101,7 +101,7 @@ let capture_demo = group("ArrayCapture").body(|| {
     // every column of the 8×8 grid gets visited.
     fade("cap_slide")
         .on_voice("cap_osc")
-        .param("slide")
+        .param("array_row")
         .from(0.0)
         .to(1.0)
         .over_bars(8)
@@ -121,7 +121,7 @@ let capture_demo = group("ArrayCapture").body(|| {
     // so every cell in the 8×8 grid is hit at least once.
     fade("cap_focus_a")
         .on_voice("cap_osc")
-        .param("focus")
+        .param("array_column")
         .from(0.0)
         .to(1.0)
         .over_bars(4)
@@ -129,7 +129,7 @@ let capture_demo = group("ArrayCapture").body(|| {
         .apply();
     fade("cap_focus_b")
         .on_voice("cap_osc")
-        .param("focus")
+        .param("array_column")
         .from(0.0)
         .to(1.0)
         .over_bars(4)
@@ -165,7 +165,7 @@ let capture_demo = group("ArrayCapture").body(|| {
     // ---- Playback phase fades (bars 8–15) ---------------------------
     fade("play_slide_up")
         .on_voice("play_osc")
-        .param("slide")
+        .param("array_row")
         .from(0.0)
         .to(1.0)
         .over_bars(4)
@@ -173,7 +173,7 @@ let capture_demo = group("ArrayCapture").body(|| {
         .apply();
     fade("play_slide_down")
         .on_voice("play_osc")
-        .param("slide")
+        .param("array_row")
         .from(1.0)
         .to(0.0)
         .over_bars(4)
@@ -182,7 +182,7 @@ let capture_demo = group("ArrayCapture").body(|| {
 
     fade("play_focus_up")
         .on_voice("play_osc")
-        .param("focus")
+        .param("array_column")
         .from(0.0)
         .to(1.0)
         .over_bars(4)
@@ -190,7 +190,7 @@ let capture_demo = group("ArrayCapture").body(|| {
         .apply();
     fade("play_focus_down")
         .on_voice("play_osc")
-        .param("focus")
+        .param("array_column")
         .from(1.0)
         .to(0.0)
         .over_bars(4)

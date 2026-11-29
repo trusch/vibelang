@@ -102,8 +102,8 @@ let spec = voice("spectral_analyzer_osc_voice")
     .group("rack")
     .set_param("freq", 261.63)
     .set_param("partials", 0.66)
-    .set_param("slide", 0.46)
-    .set_param("focus", 0.54)
+    .set_param("array_row", 0.46)
+    .set_param("array_column", 0.54)
     .set_param("amp", 0.42)
     .set_param("mode", 2.0)
     .gain(db(-24));
@@ -113,8 +113,8 @@ let spec = voice("spectral_analyzer_osc_voice")
 // no magic-number scaling needed.
 cartesian_sequencer.output("cv").to_param(spec, "v_oct");
 wobble.output("stepped").to_param(spec, "partials").scale(0.34).offset(0.58);
-dual_function_generator.output("ch1").to_param(spec, "slide").scale(0.44).offset(0.32);
-dual_function_generator.output("ch4").to_param(spec, "focus").scale(0.48).offset(0.28);
+dual_function_generator.output("ch1").to_param(spec, "array_row").scale(0.44).offset(0.32);
+dual_function_generator.output("ch4").to_param(spec, "array_column").scale(0.48).offset(0.28);
 dual_function_generator.output("ch1").to_param(spec, "amp").scale(0.55).offset(0.20);
 
 // ----- granular sampler overdub/granular leg -----
@@ -209,11 +209,11 @@ let echo = voice("echo")
     .synth("color_delay")
     .group("rack")
     .set_param("time", 0.40)
-    .set_param("zone", 0.0)
+    .set_param("range", 0.0)
     .set_param("repeats", 0.7)
-    .set_param("skew", 0.75)
+    .set_param("stereo_offset", 0.75)
     .set_param("color", -0.18)
-    .set_param("halo", 0.6)
+    .set_param("diffusion", 0.6)
     .set_param("halftime", 0.0)
     .set_param("mix", 0.45)
     .set_param("level", 1.6);
@@ -229,7 +229,7 @@ pan_mixer.output("out").mute();
 stereo_peak_filter.output("out").mute();
 dual_lowpass_gate.output("out").mute();
 
-cartesian_sequencer.output("y_gate").to_param(echo, "skew").scale(0.44).offset(0.12);
+cartesian_sequencer.output("y_gate").to_param(echo, "stereo_offset").scale(0.44).offset(0.12);
 wobble.output("smooth").to_param(echo, "color").scale(0.44).offset(-0.20);
 phase_locked_clock.output("ch6").to_param(echo, "repeats").scale(0.06).offset(0.66);
 

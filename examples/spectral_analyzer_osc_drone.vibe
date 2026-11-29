@@ -5,7 +5,7 @@
 // jpverb tail.
 //
 // array mode (mode = 2.0) reads from the array buffer with bilinear
-// (slide, focus) interpolation. With no captured spectrum loaded the
+// (array_row, array_column) interpolation. With no captured spectrum loaded the
 // oscillator falls back to the 1/k partial weighting documented in
 // spectral_analyzer_osc.vibe — clean enough to drive a drone with.
 // No analyzer voice is needed in array mode.

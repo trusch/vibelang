@@ -77,7 +77,7 @@ pub fn register_raw_fn<T: Variant + Clone>(
 Parameter folding (Rhai 10-arg body cap; spectral_analyzer_osc_side.vibe hits the same wall):
 - mode_a / mode_b dropped — both sides fixed at array with the Story A 1/k saw default.
 - array_idx_a / array_idx_b dropped — implicit Array 0.
-- partials, slide, focus shared between sides.
+- partials, array_row, array_column shared between sides.
 ```
 
 This is the canonical "the cap is shaping the API" smoking gun.
@@ -220,7 +220,7 @@ Same problems as §2.3 — fork tax for a finite ceiling. HOA UGens with 30+ inp
 
 **Phase 2 — Map body for synthdef/FX/modulator (3 SP).** Add `body_map(closure: FnPtr)` alongside `body` in `crates/vibelang-dsp/src/api.rs`. In `builder.rs`, the implementation builds a Rhai `Map<String, Dynamic>` from `param_nodes` and dispatches via the existing 1-arg `closure.call` arm. Mirror for FX and modulator builders.
 
-**Phase 3 — Stdlib pilot (2 SP).** Migrate `spectral_analyzer_osc_dual.vibe` to `body_map`, restoring the folded-away params (`mode_a`, `mode_b`, `array_idx_a`, `array_idx_b`, per-side `partials`/`slide`/`focus`). Migrate `spectral_analyzer_osc_side.vibe`. These two are the canonical proof points and immediately deliver the user-visible win.
+**Phase 3 — Stdlib pilot (2 SP).** Migrate `spectral_analyzer_osc_dual.vibe` to `body_map`, restoring the folded-away params (`mode_a`, `mode_b`, `array_idx_a`, `array_idx_b`, per-side `partials`/`array_row`/`array_column`). Migrate `spectral_analyzer_osc_side.vibe`. These two are the canonical proof points and immediately deliver the user-visible win.
 
 **Phase 4 — UGen codegen hybrid (3 SP).** Extend `crates/vibelang-dsp/build.rs` to emit `register_raw_fn` for any UGen whose input count exceeds 20. Manual type-unpacking template generated once, applied per high-arity UGen. Add OteyPiano (24 inputs) to the manifest as the proof point.
 
@@ -266,7 +266,7 @@ Each is sized 1-3 SP per the standing convention.
    Branch in `build.rs:323-402`: emit `register_raw_fn` for UGen functions whose input count exceeds 20. Generate manual `FnCallArgs` unpacking template. Test fixture: synthetic 24-input UGen. Add OteyPiano manifest entry.
 
 3. **`vibelang-std/spectral_analyzer_osc-dual-restore-folded-params`** (2 SP)
-   Migrate `spectral_analyzer_osc_dual.vibe` and `spectral_analyzer_osc_side.vibe` to `body_map`. Restore `mode_a`/`mode_b`, `array_idx_a`/`array_idx_b`, per-side `partials`/`slide`/`focus`. Update preset banks if any reference positional args.
+   Migrate `spectral_analyzer_osc_dual.vibe` and `spectral_analyzer_osc_side.vibe` to `body_map`. Restore `mode_a`/`mode_b`, `array_idx_a`/`array_idx_b`, per-side `partials`/`array_row`/`array_column`. Update preset banks if any reference positional args.
 
 4. **`vibelang-lsp/body-map-param-completion`** (2 SP)
    Inside a `body_map` closure body, completion on `p.` offers the enclosing synthdef's declared params. Reuse existing per-synthdef param table.

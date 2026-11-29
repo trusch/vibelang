@@ -21,7 +21,7 @@ material, not the final tagged release notes.
   performance patches, and additional
   named-input stereo processors.
 - The spectral resynth rack demo now articulates with real stereo motion end-to-end
-  (cartesian sequencer-driven pitch, envelope-gated spectral analyzer oscillator, color_delay feedback halo, crossfade pan mixer
+  (cartesian sequencer-driven pitch, envelope-gated spectral analyzer oscillator, color_delay feedback diffusion, crossfade pan mixer
   stereo spread), not the previous drone.
 - Synthdef reliability improved for live scsynth use through preflight
   rejection handling, pseudo-UGen/operator lowering, cleaned UGen manifests,
@@ -113,7 +113,7 @@ material, not the final tagged release notes.
   through private source buses instead of leaking to bus 0; the previous
   manual `__vibelang_owned_output_buses` opt-in workaround is gone.
 - **Legacy implicit-`out` synths**: route through the owned source bus so
-  recirculating stateful UGens (BufWr feedback, comb delays, color_delay halo)
+  recirculating stateful UGens (BufWr feedback, comb delays, color_delay diffusion)
   no longer collapse to a single tap when wired through named-input
   processors.
 - **Voice input ordering**: voices with named-input routes are added after
@@ -125,7 +125,7 @@ material, not the final tagged release notes.
   from MIDI arrival timestamps instead of poll time.
 - **spectral resynth rack demo**: stereo articulated patch (peak ~−3 dBFS, RMS ~−18
   to −15 dBFS, ~12 dB half-second dynamics, real spectral motion 400–1800 Hz)
-  replaces the prior drone. Color delay feedback halo tail audible at the wet
+  replaces the prior drone. Color delay feedback diffusion tail audible at the wet
   output; per-side delay/pan and split odd/even taps produce L/R correlation
   ~0.0 instead of bit-identical mono.
 - Original draft fixes still apply:
