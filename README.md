@@ -64,33 +64,44 @@ That's a whole beat. Just run it and edit while it plays.
 
 ## 🚀 Quick Start
 
-### Prerequisites
-
-- [SuperCollider](https://supercollider.github.io/) — the audio engine
-- [JACK Audio](https://jackaudio.org/) (Linux/Mac) or your system audio
-
 ### Install
 
-On Linux, one line installs the `vibe` binary into `~/.local/bin`:
+**Linux.** One line installs the `vibe` binary into `~/.local/bin`:
 
 ```bash
 curl -fsSL https://vibelang.org/install.sh | sh
 ```
 
 The script picks the build for your machine (x86_64 or ARM64, glibc 2.28 or
-newer), checks its checksum and needs no root. Archives for manual download,
-including a Windows preview build, are on the
-[releases page](https://github.com/trusch/vibelang/releases); see
-[INSTALL.md](.github/release/INSTALL.md) for what each one needs.
+newer), checks its checksum and needs no root. Then install the audio engine
+and a sound server, if you do not have them yet:
 
-With a Rust toolchain you can build it yourself instead:
+| Distribution | Command |
+|---|---|
+| Debian, Ubuntu | `sudo apt install supercollider-server pipewire-jack` |
+| Fedora | `sudo dnf install supercollider pipewire-jack-audio-connection-kit` |
+| Arch | `sudo pacman -S supercollider pipewire-jack` |
+
+**Manual download.** The archives, including a Windows preview build, are on
+the [releases page](https://github.com/trusch/vibelang/releases).
+[INSTALL.md](.github/release/INSTALL.md) lists what each one needs.
+
+**From source.** With a Rust toolchain:
 
 ```bash
-cargo install vibelang-cli
+# Debian/Ubuntu build dependencies; use your distribution's equivalents elsewhere
+sudo apt install libasound2-dev libjack-jackd2-dev libpipewire-0.3-dev clang pkg-config cmake g++
+
+cargo install --locked --git https://github.com/trusch/vibelang --tag v0.5.0 vibelang-cli
 ```
 
-`cargo install` installs the version published on the registry. The examples
-below use the 0.5.0 API; check `vibe --version`, or build from this repository.
+`libpipewire-0.3-dev` must be version 1.0 or newer (Ubuntu 24.04, Debian 13).
+On older systems build without PipeWire MIDI by adding
+`--no-default-features --features midi,api,lsp,extensions,link,jack-latency`.
+`cargo install vibelang-cli` without `--git` takes the version on crates.io,
+which is still 0.4.0.
+
+Check the result with `vibe --version`; it should print `vibe 0.5.0`.
 
 ### Your First Beat
 
@@ -388,8 +399,8 @@ For a Link-free binary under MIT/Apache terms only, drop the default
 features and re-add everything except `link`:
 
 ```bash
-cargo install vibelang-cli --no-default-features \
-    --features "midi,pipewire-midi2,api,lsp,extensions"
+cargo install --locked --git https://github.com/trusch/vibelang --tag v0.5.0 vibelang-cli \
+    --no-default-features --features "midi,pipewire-midi2,api,lsp,extensions,jack-latency"
 ```
 
 `pipewire-midi2` is desktop-Linux only; leave it out on other platforms.
