@@ -446,6 +446,29 @@
   .output-panel {
     flex: 0 0 96px;
   }
+
+  /* Make the header and toolbar fit 360 px: drop what a phone cannot use
+     (keyboard shortcuts, the tips footer) and the decorative parts. */
+  .playground-header {
+    padding: 0 0.5rem;
+  }
+
+  .playground .shortcuts-button,
+  .playground .playground-footer,
+  .playground .toolbar-divider,
+  .playground .compile-btn .btn-label,
+  .playground .beat-dots {
+    display: none;
+  }
+
+  .playground .playground-tabs,
+  .playground .playground-actions {
+    gap: 4px;
+  }
+
+  .editor-toolbar {
+    padding: 6px 8px;
+  }
 }
 
 /* Light theme */
