@@ -1,4 +1,4 @@
-// kind=processor | category=filters | flavor=stereo_peak_filter | inputs=in:2 | outputs=out:2 | params=cutoff,q,radiate,smile,frown,q_plus,q_minus,mode,input_gain,mix,level
+// kind=processor | category=filters | flavor=stereo_peak_filter | inputs=in:2 | outputs=out:2 | params=cutoff,q,stereo_spread,low_spread,high_spread,q_high_offset,q_low_offset,mode,input_gain,mix,level
 //
 // Eurorack-style stereo multi-peak filter approximation.
 //
@@ -11,11 +11,11 @@ define_synthdef("stereo_peak_filter")
     .input("in", 2)
     .param("cutoff", 1200.0) // units: Hz, range: 20..20000, default: 1200.0. Filter cutoff or tone point; higher keeps more high-frequency brightness.
     .param("q", 0.7222) // units: resonance, range: 0..1, default: 0.7222. Filter resonance amount; higher emphasizes a narrower frequency peak.
-    .param("radiate", 0.25) // units: normalized, range: 0..1, default: 0.25. Stereo peak filter radiate spread; higher offsets the filter cores for wider stereo motion.
-    .param("smile", 0.5) // units: normalized, range: 0..1, default: 0.5. Stereo peak filter smile response; higher emphasizes the upward spectral curve.
-    .param("frown", 0.5) // units: normalized, range: 0..1, default: 0.5. Stereo peak filter frown response; higher emphasizes the downward spectral curve.
-    .param("q_plus", 0.0) // units: normalized, range: 0..1, default: 0.0. Filter resonance amount; higher emphasizes a narrower frequency peak.
-    .param("q_minus", 0.0) // units: normalized, range: 0..1, default: 0.0. Filter resonance amount; higher emphasizes a narrower frequency peak.
+    .param("stereo_spread", 0.25) // units: normalized, range: 0..1, default: 0.25. Detunes the low-pass, band-pass and high-pass filter pairs around `cutoff`, mirrored between left and right; higher is wider.
+    .param("low_spread", 0.5) // units: normalized, range: -1..1, default: 0.5. Cutoff offset between the two low-pass filters of each channel, scaled by `stereo_spread`; the sign swaps which channel gets the lower one.
+    .param("high_spread", 0.5) // units: normalized, range: -1..1, default: 0.5. Cutoff offset between the two high-pass filters of each channel, scaled by `stereo_spread`; the sign swaps which channel gets the lower one.
+    .param("q_high_offset", 0.0) // units: normalized, range: -1..1, default: 0.0. Resonance offset for the high-pass pair, added to `q` (times 0.35); higher emphasizes a narrower frequency peak.
+    .param("q_low_offset", 0.0) // units: normalized, range: -1..1, default: 0.0. Resonance offset for the low-pass pair, added to `q` (times 0.35); higher emphasizes a narrower frequency peak.
     .param("mode", 0.0) // units: selector, range: 0..N, default: 0.0. Selects mode, table, or step count.
     .param("input_gain", 0.8) // units: linear, range: 0..1, default: 0.8. Input Gain trim; higher sends more of that input into the processor.
     .param("mix", 1.0) // units: ratio, range: 0..1, default: 1.0. Dry/wet balance; 0 is dry and 1 is fully processed.
@@ -24,31 +24,31 @@ define_synthdef("stereo_peak_filter")
         let dry_l = p.inputs["in"][0] * p.input_gain;
         let dry_r = p.inputs["in"][1] * p.input_gain;
         let cutoff = clip(p.cutoff, 30.0, 16000.0);
-        // `q`, `q_plus` and `q_minus` are direct 0..1 resonance amounts, as their
+        // `q` (0..1) and its `q_high_offset` / `q_low_offset` offsets are direct resonance amounts, as their
         // docstrings say: higher means a narrower, more emphasized peak. RLPF/BPF/RHPF
         // all take rq (reciprocal Q, LOWER = more resonance), so the offsets are summed
         // in the direct domain first and the whole thing is converted here — the ugen
         // owns the inversion, the parameter means what it is documented to mean.
         let q_res = clip(p.q, 0.0, 1.0);
-        let q_plus = clip(p.q_plus, -1.0, 1.0);
-        let q_minus = clip(p.q_minus, -1.0, 1.0);
-        let q_low_res = clip(q_res + q_minus * 0.35, 0.0, 1.0);
-        let q_high_res = clip(q_res + q_plus * 0.35, 0.0, 1.0);
+        let q_high_offset = clip(p.q_high_offset, -1.0, 1.0);
+        let q_low_offset = clip(p.q_low_offset, -1.0, 1.0);
+        let q_low_res = clip(q_res + q_low_offset * 0.35, 0.0, 1.0);
+        let q_high_res = clip(q_res + q_high_offset * 0.35, 0.0, 1.0);
         let q = clip(1.0 - q_res * 0.9, 0.05, 1.0);
         let q_low = clip(1.0 - q_low_res * 0.9, 0.05, 1.0);
         let q_high = clip(1.0 - q_high_res * 0.9, 0.05, 1.0);
-        let radiate = clip(p.radiate, 0.0, 1.0);
-        let smile = clip(p.smile, -1.0, 1.0);
-        let frown = clip(p.frown, -1.0, 1.0);
-        let spread = radiate * 0.35;
+        let stereo_spread = clip(p.stereo_spread, 0.0, 1.0);
+        let low_spread = clip(p.low_spread, -1.0, 1.0);
+        let high_spread = clip(p.high_spread, -1.0, 1.0);
+        let spread = stereo_spread * 0.35;
 
         let low_base = cutoff * (1.0 - spread * 0.5);
-        let low_offset = low_base * spread * smile;
+        let low_offset = low_base * spread * low_spread;
         let low_cut_a = clip(low_base - low_offset, 20.0, 18000.0);
         let low_cut_b = clip(low_base + low_offset, 20.0, 18000.0);
 
         let high_base = cutoff * (1.0 + spread * 0.5);
-        let high_offset = high_base * spread * frown;
+        let high_offset = high_base * spread * high_spread;
         let high_cut_a = clip(high_base - high_offset, 20.0, 18000.0);
         let high_cut_b = clip(high_base + high_offset, 20.0, 18000.0);
 

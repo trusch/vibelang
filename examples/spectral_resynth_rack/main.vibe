@@ -171,9 +171,9 @@ let stereo_peak_filter = voice("filt")
     .group("rack")
     .set_param("cutoff", 1700.0)
     .set_param("q", 0.34)
-    .set_param("radiate", 0.42)
-    .set_param("smile", 0.62)
-    .set_param("frown", -0.22)
+    .set_param("stereo_spread", 0.42)
+    .set_param("low_spread", 0.62)
+    .set_param("high_spread", -0.22)
     .set_param("mode", 0.0)
     .set_param("input_gain", 0.86)
     .set_param("mix", 0.88)
@@ -182,7 +182,7 @@ stereo_peak_filter.input("in").from(pan_mixer, "out");
 
 wobble.output("smooth").to_param(stereo_peak_filter, "cutoff").scale(3600.0).offset(1200.0);
 dual_function_generator.output("ch1").to_param(stereo_peak_filter, "q").scale(0.46).offset(0.20);
-cartesian_sequencer.output("x_gate").to_param(stereo_peak_filter, "radiate").scale(0.58).offset(0.18);
+cartesian_sequencer.output("x_gate").to_param(stereo_peak_filter, "stereo_spread").scale(0.58).offset(0.18);
 
 // ----- dual low-pass gate low-pass gate: Dual function generator opens it on every clock -----
 

@@ -355,7 +355,7 @@ fn the_fixed_instruments_convert_in_body_like_minimoog() {
     ] {
         assert!(
             stereo_peak_filter.contains(expected),
-            "stereo_peak_filter.vibe documents `q`/`q_plus`/`q_minus` as \"higher emphasizes \
+            "stereo_peak_filter.vibe documents `q`/`q_high_offset`/`q_low_offset` as \"higher emphasizes \
              a narrower frequency peak\", so all three have to be summed in the \
              direct domain and converted to rq here. Missing: {expected}"
         );

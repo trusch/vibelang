@@ -81,7 +81,7 @@ SOURCE LAYER
 
 MODULATION LAYER (kr)
   phase-locked clock -> cartesian sequencer clocks, dual function generator triggers, granular sampler clk, color delay repeats
-  cartesian sequencer  -> spectral analyzer oscillator pitch, granular sampler segment_select, stereo peak filter radiate
+  cartesian sequencer  -> spectral analyzer oscillator pitch, granular sampler segment_select, stereo peak filter stereo_spread
   dual function generator -> granular sampler grain_size/grain_overlap, spectral analyzer oscillator array_row/array_column, stereo peak filter Q, dual low-pass gate ctrl
   chaos random generator -> spectral analyzer oscillator partials, crossfade pan mixer fade, stereo peak filter cutoff, color delay color
 
@@ -100,7 +100,7 @@ These are the most useful parameters to edit while the patch is running (the fil
 | `wog` | `rate`, `depth_v`, `chaos` | Amount and speed of random drift across the whole rack. |
 | `env` | `rise1`, `fall1`, `rise4`, `fall4`, `cycle1`, `cycle4` | Envelope/LFO timing for grain, FM, Q, and gate movement. |
 | `blend` | `ch1_gain`, `ch2_gain`, `aux_gain`, `level` | Balance between the odd/sub channel and the even/granular channel. |
-| `filt` | `cutoff`, `q`, `radiate`, `mode`, `mix` | Brightness, stereo filter spread, resonance, and filter output flavor. |
+| `filt` | `cutoff`, `q`, `stereo_spread`, `mode`, `mix` | Brightness, stereo filter spread, resonance, and filter output flavor. |
 | `vca` | `ctrl1`, `ctrl2`, `strike_level`, `strike_decay` | Low-pass gate openness and pluck decay. |
 | `echo` | `time`, `range`, `repeats`, `stereo_offset`, `color`, `diffusion`, `mix` | Delay range, feedback, stereo time offset, tone, diffusion, and wet level. |
 
