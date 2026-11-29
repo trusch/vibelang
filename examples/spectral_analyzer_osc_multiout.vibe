@@ -14,7 +14,7 @@
 //   odd  ──► leads (mix bus)               ─► main bus
 //   even ──► fx_evens (reverb_jpverb)      ─► main bus
 //
-// Why this layout: with the spectral analyzer oscillator hardware-style decomposition, the
+// Why this layout: with the spectral analyzer oscillator's odd/even decomposition, the
 // even-bank harmonics are the "shimmery" partials that benefit from heavy
 // reverb, while the odd bank stays present and articulated. Sending only
 // `even` through the reverb bus keeps the fundamental tight and lets the

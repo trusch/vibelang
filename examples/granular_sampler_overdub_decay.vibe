@@ -1,6 +1,6 @@
 // Granular sampler overdub decay — feedback-style loop blur.
 //
-// On hardware, overdub feeds the recorded loop back into the Tape
+// Overdub recording feeds the recorded loop back into the Tape
 // at each pass with a configurable feedback level (the overdub amount):
 // at unity feedback the loop persists indefinitely; below unity each
 // pass attenuates, producing the classic tape-style decay.
@@ -10,7 +10,7 @@
 // non-destructive preview of the audible decay shape. The feedback value
 // controls the preview decay (dub_delay maps it to CombC decay time):
 //
-//      feedback = 0.0   →  no repeats        (full CCW, "live only")
+//      feedback = 0.0   →  no repeats        (dry signal only)
 //      feedback = 0.7   →  several decaying repeats
 //      feedback = 0.95  →  longer decay
 //

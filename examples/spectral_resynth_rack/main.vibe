@@ -6,7 +6,7 @@
 // stereo source material.
 //
 // Granular sampler records spectral analyzer oscillator's sine output into a scratch Tape through
-// its SOS input and granulates it. Its audio output is muted in this patch.
+// its overdub input and granulates it. Its audio output is muted in this patch.
 //
 // CV: Phase-locked clock clocks cartesian sequencer/dual function generator, chaos random generator roams, all of them shape
 // Spectral analyzer oscillator, granular sampler, crossfade pan mixer, stereo peak filter, dual low-pass gate and color delay params via scaled
@@ -30,7 +30,7 @@ group("rack").body(|| { });
 group("rack").gain(db(-1));
 
 // The granular sampler Tape is a four-second mono scratch buffer. It starts empty
-// and is recorded from spectral analyzer oscillator's sine output through the SOS input below.
+// and is recorded from spectral analyzer oscillator's sine output through the overdub input below.
 // (A file sample cannot be attached to granular sampler: its Tape must be mono and
 // writable, and file-sample buffer numbers are not readable from a script.)
 let sampler_tape = sampler::tape("resynth_sampler_tape", 192000, 1);

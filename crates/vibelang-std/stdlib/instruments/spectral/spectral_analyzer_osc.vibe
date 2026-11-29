@@ -1,6 +1,6 @@
 // Spectral analyzer oscillator — analysis/array analyzer plus additive bank.
 //
-// One public synthdef covers all three operating modes of one hardware-style
+// One public synthdef covers all three operating modes of one oscillator
 // side, switched at instantiation time via the `mode` param:
 //
 //   mode = 0.0   analysis live      analyze `analyze` and read live magnitudes
@@ -18,7 +18,7 @@
 // `array_buf`.
 //
 // Outputs: sine (clean fundamental), sub (saw at 0.5×freq, only in array),
-// odd / even (partial banks split as on hardware).
+// odd / even (odd- and even-numbered partial banks on separate ports).
 
 /// @vibelang-api export=import_callable_internal support=unsupported
 fn _spectral_analyzer_osc_write_mag(k, chain, f0_analyze, bin_spread, mag_buf, active) {

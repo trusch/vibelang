@@ -1,6 +1,6 @@
 // Granular sampler Speed-as-pitch — short segment played as a pitched chord.
 //
-// Hardware granular sampler under clock + grain overlap >= 11:00 enters Time Stretch mode,
+// With a clock patched and grain_overlap >= 0.46 the granular sampler enters time-stretch mode,
 // where the clock drives time and Speed becomes a pure pitch control,
 // decoupled from grain advance. The current synthdef includes the granular
 // and clock modes; this example keeps the simpler speed-chord patch.
@@ -21,7 +21,7 @@
 //     -7 ST         (rate 0.667) →  v ≈ 0.6934
 //     -12 ST        (rate 0.500) →  v ≈ 0.6300
 // The four voices below stack a major triad + octave (root, M3, P5, +1 oct)
-// off a unity reference of v ≈ 0.7937. With clocked Time Stretch enabled,
+// off a unity reference of v ≈ 0.7937. With clocked time stretch enabled,
 // these could all read at the same time-rate while being independently
 // pitched; this simpler speed patch advances each voice at a different
 // speed, so a longer segment will phase out of unison.

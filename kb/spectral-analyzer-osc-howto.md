@@ -116,9 +116,8 @@ b.run();
 ## Caveats
 
 analysis analysis uses FFT/BinData per harmonic and the oscillator generates a new
-additive-bank signal; the analyzed input is not passed through. Follow, Sync,
-audio-rate cross-FM, exact hardware Array formatting, and Spectranoise modes are
-not modeled by this synthdef. Use CV routes or direct params to drive sustained
+additive-bank signal; the analyzed input is not passed through. The synthdef has
+no pitch-follow, oscillator sync, audio-rate cross-FM or noise modes. Use CV routes or direct params to drive sustained
 spectral analyzer oscillator voices; do not layer `melody(...).on(spec)` over a running
 spectral analyzer oscillator voice.
 

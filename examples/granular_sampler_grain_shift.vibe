@@ -1,20 +1,20 @@
-// Granular sampler Story D — grain shift.
+// Granular sampler grain shift.
 //
-// Hardware granular sampler under (clock patched) ∧ (grain overlap < 11:00, ≈ 0.46) ∧
-// (grain size > full-CCW) enters Grain-Shift mode: each clock pulse
+// With a clock patched, grain_overlap < 0.46 and grain_size > 0.02 the
+// granular sampler enters grain-shift mode: each clock pulse
 // advances the playhead by exactly one Grain's worth of frames, in the
 // Speed-determined direction. Useful for chronological synchronous
 // granulation — clocked, pointillist scrubbing through the segment.
 //
-// In Story D the synthdef detects this regime from its inputs:
+// The synthdef detects this regime from its inputs:
 //   - `clock` rising edges → Schmidt-cleaned, k2a-promoted spawn trigger
 //   - `clock` patched      → amplitude follower thresholded > 0.02
 //   - `grain_size > 0.02` → granular path eligible
-//   - `grain_overlap < 0.46`     → grain shift (vs Time Stretch above the band)
+//   - `grain_overlap < 0.46`     → grain shift (vs time stretch above the band)
 //
 // Position advance per clock = `grain_dur_frames * sign(rate)`. With
 // `speed > 0` the playhead shifts forward; with `speed < 0`
-// it shifts backward; at exactly 0 (12:00 halt) the playhead stays put
+// it shifts backward; at exactly speed = 0 the playhead stays put
 // and each clock just retriggers the same Grain — a "stuck" effect.
 //
 // This example uses a moderate clock and small grain size so each pulse

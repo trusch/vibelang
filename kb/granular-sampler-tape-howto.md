@@ -4,7 +4,7 @@
 > `crates/vibelang-std/stdlib/instruments/sampler/granular_sampler.vibe` for
 > the as-shipped DSP details.
 
-The Story E "Tape persistence" goal — Tapes that survive hot-reload —
+The "Tape persistence" goal — Tapes that survive hot-reload —
 lives entirely at the script tier. There is **no** Rust-side Tape
 registry, **no** parallel `Tape` core type, and **no** new buffer
 allocator: the existing top-level `allocate_buffer(name, frames,

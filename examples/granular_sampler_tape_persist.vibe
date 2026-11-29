@@ -1,11 +1,11 @@
-// Granular sampler Story E example — Tape persistence (pure .vibe).
+// Granular sampler example — Tape persistence (pure .vibe).
 //
 // Demonstrates the script-tier Tape concept: an `allocate_buffer`-backed
 // persistent buffer that survives hot-reload, segment metadata stored as
 // a Rhai array on the Tape object, and a one-shot default-preset bake
 // via the `granular_sampler_tape_fill` synthdef.
 //
-// Why Story E lives here and not in Rust (as it once did): the
+// Why tape persistence lives here and not in Rust (as it once did): the
 // `allocate_buffer` Rhai API (commit 7a6eebe) already gives us
 // "script-allocated buffer that persists across hot-reload". A Tape is
 // just that buffer with a few helper functions wrapped around it. No

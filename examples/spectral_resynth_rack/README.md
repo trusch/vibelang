@@ -1,8 +1,6 @@
 # Spectral Resynth Rack Patch
 
-This example is a Eurorack-style rack patch built from the
-VibeLang stdlib modules. It is a musical approximation of the system topology,
-not a hardware, firmware, panel, or analog-circuit clone.
+This example is a modular rack patch built from the VibeLang stdlib modules.
 
 ## Run
 
@@ -58,7 +56,7 @@ RUST_LOG=info ./target/release/vibe examples/spectral_resynth_rack/main.vibe
 synthdef contains both the real FFT/BinData analyzer and the 64-partial additive
 bank; this demo runs it as an array oscillator (mode = 2.0) with the built-in
 fallback spectrum. Its clean sine is recorded into a four-second mono scratch
-Reel through granular sampler's SOS input, and granular sampler granulates that Reel.
+tape through granular sampler's `overdub` input, and granular sampler granulates that tape.
 
 spectral analyzer oscillator's odd, sub and even outputs and granular sampler's granular output feed
 crossfade pan mixer's four named inputs: channel 1 fades between odd and sub, channel 2
@@ -75,7 +73,7 @@ cable), so only color delay's output reaches the mix.
 ```text
 SOURCE LAYER
   spectral_analyzer_osc_voice (mode=2.0 array)
-                              --+--> sine ----> granular sampler SOS input (records the Reel)
+                              --+--> sine ----> granular sampler overdub input (records the tape)
                                 +--> odd -----> crossfade pan mixer ch1_a
                                 +--> sub -----> crossfade pan mixer ch1_b
                                 +--> even ----> crossfade pan mixer ch2_a
@@ -106,27 +104,24 @@ These are the most useful parameters to edit while the patch is running (the fil
 | `vca` | `ctrl1`, `ctrl2`, `strike_level`, `strike_decay` | Low-pass gate openness and pluck decay. |
 | `echo` | `time`, `range`, `repeats`, `stereo_offset`, `color`, `diffusion`, `mix` | Delay range, feedback, stereo time offset, tone, diffusion, and wet level. |
 
-## Honest Caveats
+## Limits
 
-The current implementation target is patch-semantic coverage: useful signal
-roles, named routing surfaces, stable imports, and musical behavior. It does
-not claim exact panel, firmware, storage, analog VCA/vactrol, Select
-Bus, capacitive-touch, or hidden-mode fidelity.
+The modules provide useful signal roles, named routing surfaces, stable
+imports, and musical behavior. What each one offers:
 
-- Granular sampler uses an evenly divided buffer-backed tape model. Exact card
-  workflows, marker storage, destructive tape behavior, and undocumented grain-overlap
-  edge modes are not modeled.
-- Spectral analyzer oscillator analysis/array behavior is a practical additive/analysis model. The FFT
-  analyzer, Array interpolation, dual-side storage, Sync behavior, Chaos/Noise
-  modes, and hardware Array format are approximated or deferred.
+- Granular sampler uses an evenly divided buffer-backed tape. Arbitrary segment
+  markers and file-backed tape storage are not available.
+- Spectral analyzer oscillator is one FFT/BinData analyzer plus a 64-partial
+  additive bank with bilinear array interpolation. It has no oscillator sync,
+  no noise modes, and one side per voice (instantiate two voices for a pair).
 - Dual function generator, phase-locked clock, cartesian sequencer, chaos random generator, pressure pads, and CV router are control-rate voices.
-  They preserve useful CV routing roles but not audio-rate patching, touch UI,
-  inter-module bus, firmware programming pages, or detailed analog response.
-- Crossfade pan mixer, stereo peak filter, dual low-pass gate, and color delay are named-input stereo processors with the
-  right musical roles. Analog headroom, Smile/hidden stereo peak filter circuits, vactrol
-  memory, separate dual low-pass gate channel outputs, color delay Hold/Flip/Tempo/microRate
-  ports, Rate Out, and firmware details are not exposed exactly.
-- Named spectral analyzer oscillator analysis and granular sampler SOS inputs must be patched
+  They provide CV routing roles at control rate only; audio-rate patching is
+  not available.
+- Crossfade pan mixer, stereo peak filter, dual low-pass gate, and color delay are named-input stereo
+  processors. The stereo peak filter exposes one selected output, the dual
+  low-pass gate exposes the stereo sum only, and the color delay has no
+  freeze, channel-swap or clock-sync ports.
+- Named spectral analyzer oscillator analysis and granular sampler overdub inputs must be patched
   explicitly. Unpatched named inputs are silent rather than falling back to a
   hardware input.
 

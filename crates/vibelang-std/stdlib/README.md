@@ -34,8 +34,8 @@ the implementation status and caveats, see the concise status note in
 
 | Module | Current caveats |
 |---|---|
-| Spectral analyzer oscillator | One public synthdef models a single side. Patch analysis audio into `analyze`; for dual-side patches, instantiate two voices and route/tune them explicitly. Exact hardware Array format, audio-rate cross-FM, Follow/Sync behavior, and Spectranoise modes are deferred. |
-| Granular sampler | Segments are evenly divided by `num_segments`; exact marker storage, destructive tape behavior, and grain-overlap edge modes are deferred. Whole-splice playback reads channel 0 and duplicates it, while the granular branch is stereo. SOS recording is inferred from `sos > 0.001`. |
+| Spectral analyzer oscillator | One public synthdef models a single side. Patch analysis audio into `analyze`; for dual-side patches, instantiate two voices and route/tune them explicitly. It has no audio-rate cross-FM, pitch-follow, oscillator sync or noise modes. |
+| Granular sampler | Segments are evenly divided by `num_segments`; arbitrary marker positions are not available. Whole-segment playback reads channel 0 and duplicates it, while the granular branch is stereo. Overdub recording is inferred from `overdub > 0.001`. |
 | Dual function generator | Control-rate approximation only. The shape params are musical curve morphs around `decay2_kr`, not segment-accurate analog response. Audio-rate use and physical patch input behavior are not modeled. |
 | Chaos random generator | Provides CV fanout from one shared chaos patch. Faithful PLL/two-VCO/ring-mod audio behavior, Disturb semantics, and high-rate audio noise behavior are deferred. |
 | Phase-locked clock | Emits ratio-derived gates from BPM. Tap programming, phase/program pages, mute/mod gestures, state banks, and inter-module bus behavior are not modeled. |
@@ -45,7 +45,7 @@ the implementation status and caveats, see the concise status note in
 | Crossfade pan mixer | Captures the practical mixer/crossfade/pan role. Analog VCA headroom, DC-coupled CV-router behavior, and panel gain staging are approximated by gain params and soft clipping. |
 | Stereo peak filter | Exposes one selected stereo filter output through `mode`; it does not provide simultaneous LP/BP/HP/Smile ports. Radiate and Smile are musical approximations, and the hidden strike/modulation circuit details are not modeled. |
 | Dual low-pass gate | Uses VCA plus one-pole lowpass envelopes without vactrol memory or analog saturation fidelity. It exposes the stereo sum only, not separate channel outputs. |
-| Color delay | Covers the broad delay/repeater role, but Hold, Flip, Tempo input, clock-rate input, and rate output are not exposed as ports. Tone color, diffusion and zone morphing are filtered feedback/diffusion approximations, not firmware clones. |
+| Color delay | Stereo feedback delay with tone color, allpass diffusion and an octave range shift. It has no freeze, channel-swap or clock-sync ports. |
 
 ## Library Components
 
