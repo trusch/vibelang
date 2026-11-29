@@ -9,7 +9,7 @@ This standard library provides a complete set of sounds for getting started with
 ## Spectral resynth rack catalogue
 
 These modules are practical Eurorack-style building blocks for the spectral
-resynth rack example. They are not firmware or analog-circuit clones. For
+resynth rack example. Each is defined by its own params and ports as listed below. For
 the implementation status and caveats, see the concise status note in
 [`../../../kb/spectral-resynth-rack-implementation-status.md`](../../../kb/spectral-resynth-rack-implementation-status.md).
 
@@ -36,15 +36,15 @@ the implementation status and caveats, see the concise status note in
 |---|---|
 | Spectral analyzer oscillator | One public synthdef models a single side. Patch analysis audio into `analyze`; for dual-side patches, instantiate two voices and route/tune them explicitly. It has no audio-rate cross-FM, pitch-follow, oscillator sync or noise modes. |
 | Granular sampler | Segments are evenly divided by `num_segments`; arbitrary marker positions are not available. Whole-segment playback reads channel 0 and duplicates it, while the granular branch is stereo. Overdub recording is inferred from `overdub > 0.001`. |
-| Dual function generator | Control-rate approximation only. The shape params are musical curve morphs around `decay2_kr`, not segment-accurate analog response. Audio-rate use and physical patch input behavior are not modeled. |
-| Chaos random generator | Provides CV fanout from one shared chaos patch. Faithful PLL/two-VCO/ring-mod audio behavior, Disturb semantics, and high-rate audio noise behavior are deferred. |
-| Phase-locked clock | Emits ratio-derived gates from BPM. Tap programming, phase/program pages, mute/mod gestures, state banks, and inter-module bus behavior are not modeled. |
-| Cartesian sequencer | Models a compact 4x4 CV/gate sequencer. Touch programming, snake/MESH traversal, quantizer/access pages, state recall, glide flags, and inter-module bus coordination are deferred. |
-| Pressure pads | Parameter-driven control surface, intended for MIDI/OSC/HID or script automation. It does not model capacitive sensing, plate response curves, or a hardware toggle output. |
-| CV router | Models CV math/normaling at kr. It does not model case power, physical multiples, LEDs, inter-module bus, headphone/line output hardware, or zone isolation. |
-| Crossfade pan mixer | Captures the practical mixer/crossfade/pan role. Analog VCA headroom, DC-coupled CV-router behavior, and panel gain staging are approximated by gain params and soft clipping. |
-| Stereo peak filter | Exposes one selected stereo filter output through `mode`; it does not provide simultaneous LP/BP/HP/Smile ports. Radiate and Smile are musical approximations, and the hidden strike/modulation circuit details are not modeled. |
-| Dual low-pass gate | Uses VCA plus one-pole lowpass envelopes without vactrol memory or analog saturation fidelity. It exposes the stereo sum only, not separate channel outputs. |
+| Dual function generator | Control rate only. The shape params morph curves around `decay2_kr`; segment timing is approximate. There is no audio-rate operation and no signal input to slew. |
+| Chaos random generator | Five kr outputs from one shared chaos patch. It has no audio-rate outputs, and the `perturb` input only offsets the stepped source. |
+| Phase-locked clock | Emits ratio-derived gates from `bpm`, with four fixed multiplier tables (`scene`) and per-channel shift and mute. There is no tap-tempo input and no storage of user-defined tables. |
+| Cartesian sequencer | A 4x4 CV/gate sequencer with cartesian, snake, free and seeded-random traversal and row/column masks. Notes are set by params only; there is no per-step glide and no stored-state recall. |
+| Pressure pads | Four pressure values and gates driven by params, intended for MIDI/OSC/HID or script automation. Pressure is taken as given: no sensing model, no response curve, no latching toggle output. |
+| CV router | CV scaling, offset, normalling and summing at kr. Four buses and one sum; nothing else. |
+| Crossfade pan mixer | Two crossfade/pan channels plus an aux input, mixed to stereo. Level control is by gain params with soft clipping at the output; there are no CV inputs. |
+| Stereo peak filter | One stereo output selected by `mode`; the low-pass, band-pass and high-pass responses are not available as separate ports. `stereo_spread`, `low_spread` and `high_spread` detune the filter pairs by fixed scaling factors. |
+| Dual low-pass gate | Each channel is a VCA plus a one-pole low-pass opened by `ctrlN` and the `trigN` envelope, with a linear attack and a single decay time. It exposes the stereo sum only, not separate channel outputs. |
 | Color delay | Stereo feedback delay with tone color, allpass diffusion and an octave range shift. It has no freeze, channel-swap or clock-sync ports. |
 
 ## Library Components
