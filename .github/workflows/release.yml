@@ -126,7 +126,7 @@ jobs:
         run: |
           name="vibe-${{ steps.version.outputs.version }}-${{ matrix.arch }}-linux${{ matrix.suffix }}"
           mkdir "$name"
-          cp target/release/vibe README.md RELEASE_NOTES.md "$name/"
+          cp target/release/vibe README.md RELEASE_NOTES.md LICENSE-MIT LICENSE-APACHE LICENSE-GPL "$name/"
           cp .github/release/INSTALL.md "$name/INSTALL.md"
           tar -czf "$name.tar.gz" "$name"
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
@@ -184,7 +184,7 @@ jobs:
         run: |
           name="vibe-${{ steps.version.outputs.version }}-x86_64-windows"
           mkdir "$name"
-          cp target/release/vibe.exe README.md RELEASE_NOTES.md "$name/"
+          cp target/release/vibe.exe README.md RELEASE_NOTES.md LICENSE-MIT LICENSE-APACHE LICENSE-GPL "$name/"
           cp .github/release/INSTALL.md "$name/INSTALL.md"
           7z a -tzip "$name.zip" "$name" > /dev/null
           sha256sum "$name.zip" > "$name.zip.sha256"

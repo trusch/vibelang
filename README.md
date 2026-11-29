@@ -386,7 +386,10 @@ Found a bug? Have an idea? [Open an issue](https://github.com/trusch/vibelang/is
 
 ## 📄 License
 
-The vibelang crates are licensed under MIT OR Apache-2.0.
+The vibelang crates are licensed under MIT OR Apache-2.0
+([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)). The prebuilt
+binaries include Ableton Link and are distributed under the GPL, version 2 or
+later ([LICENSE-GPL](LICENSE-GPL)).
 
 **Ableton Link builds are GPL.** The default `vibelang-cli` build enables
 the `link` feature, which compiles in the Ableton Link SDK through

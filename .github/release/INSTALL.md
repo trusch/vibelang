@@ -82,6 +82,6 @@ A guided tour runs in the browser at <https://vibelang.org/#/playground/tour/>.
 
 VibeLang's own code is licensed under MIT OR Apache-2.0. These binaries include
 Ableton Link, so the binaries are distributed under the GPL (version 2 or
-later); the source is this repository at the tag of the release. To get a
+later, `LICENSE-GPL` in the archive); the source is this repository at the tag of the release. To get a
 binary without Link under MIT/Apache terms, build from source as described in
 the License section of `README.md`.
