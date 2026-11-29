@@ -10,7 +10,7 @@
 //
 //   sine ─────────────────────────────────► main bus  (raw fundamental)
 //   sub  ─────────────────────────────────► main bus  (saw at 0.5×freq,
-//                                                      only audible in SAO)
+//                                                      only audible in array)
 //   odd  ──► leads (mix bus)               ─► main bus
 //   even ──► fx_evens (reverb_jpverb)      ─► main bus
 //
@@ -25,8 +25,8 @@
 // Array memory: `allocate_buffer("spec_arrays", 65536, 1)` registers a
 // top-level mono buffer with the runtime. The same call in a future
 // reload returns the same `bufnum`, so SC does NOT free the buffer
-// between reloads — any captured magnitudes (SAM-capture mode) stay
-// readable in SAO mode after editing the synthdef body.
+// between reloads — any captured magnitudes (analysis-capture mode) stay
+// readable in array mode after editing the synthdef body.
 
 import "stdlib/instruments/spectral/spectral_analyzer_osc.vibe";
 import "stdlib/effects/reverbs/reverb_jpverb.vibe";

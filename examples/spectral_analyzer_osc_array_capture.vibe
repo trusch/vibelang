@@ -1,5 +1,5 @@
 // Spectral analyzer oscillator Array capture — capture an Array from audio input, then play
-// it back as SAO.
+// it back as array.
 //
 // Walks through the full spectral analyzer oscillator Array workflow on a single side using
 // the public `spectral_analyzer_osc` synthdef:
@@ -12,11 +12,11 @@
 //              (two passes), filling the 8x8 grid over 8 bars.
 //
 //   Bar 8      Voice swap: `cap_osc` fades its amp to 0 AND its mode from
-//              1.0 (sam_capture) to 0.0 (sam_live), so the array writes
+//              1.0 (analysis_capture) to 0.0 (analysis_live), so the array writes
 //              stop and the captured spectrum is frozen. `play_osc`
-//              (mode = 2.0, SAO) fades its amp from 0 to 0.25.
+//              (mode = 2.0, array) fades its amp from 0 to 0.25.
 //
-//   Bars 8–15  SAO playback: `play_osc` reads the captured array via
+//   Bars 8–15  array playback: `play_osc` reads the captured array via
 //              bilinear interpolation across (slide, focus). A second
 //              pair of fades scans the captured Array in a different
 //              trajectory than the capture — diagonal vs. serpentine — so
@@ -49,7 +49,7 @@ let capture_demo = group("ArrayCapture").body(|| {
     source.output("out").to(analysis_only);
 
     // Capture leg: a single spectral analyzer oscillator voice analyzes `source` and writes
-    // the live magnitude bank into the SAO array buffer.
+    // the live magnitude bank into the array array buffer.
     let cap_fft = allocate_buffer("cap_fft", 2048, 1);
     let cap_mag = allocate_buffer("cap_mag", 64, 1);
 
@@ -69,7 +69,7 @@ let capture_demo = group("ArrayCapture").body(|| {
         .gain(db(-9));
     cap_osc.input("analyze").from(source, "out");
 
-    // Playback leg: pure SAO read of the captured array buffer.
+    // Playback leg: pure array read of the captured array buffer.
     let play_osc = voice("play_osc")
         .synth("spectral_analyzer_osc")
         .set_param("freq", 110.0)
@@ -136,7 +136,7 @@ let capture_demo = group("ArrayCapture").body(|| {
         .curve("linear")
         .apply();
     // Voice swap at bar 8: silence the capture leg AND switch its mode
-    // from sam_capture (1.0) to sam_live (0.0) so the array writes stop.
+    // from analysis_capture (1.0) to analysis_live (0.0) so the array writes stop.
     fade("cap_amp_off")
         .on_voice("cap_osc")
         .param("amp")
@@ -207,7 +207,7 @@ let capture_demo = group("ArrayCapture").body(|| {
 
 // 16-bar arrangement: capture in the first half, play back in the second.
 // The voice swap at bar 8 is a set of 1-bar step fades; the playback fades
-// start at bar 8 so the SAO scan begins immediately after the swap lands.
+// start at bar 8 so the array scan begins immediately after the swap lands.
 sequence("array_capture")
     .loop_bars(16)
     // Capture phase

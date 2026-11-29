@@ -56,7 +56,7 @@ RUST_LOG=info ./target/release/vibe examples/spectral_resynth_rack/main.vibe
 
 `main.vibe` instantiates one public spectral analyzer oscillator voice. The `spectral_analyzer_osc`
 synthdef contains both the real FFT/BinData analyzer and the 64-partial additive
-bank; this demo runs it as an SAO oscillator (mode = 2.0) with the built-in
+bank; this demo runs it as an array oscillator (mode = 2.0) with the built-in
 fallback spectrum. Its clean sine is recorded into a four-second mono scratch
 Reel through granular sampler's SOS input, and granular sampler granulates that Reel.
 
@@ -74,7 +74,7 @@ cable), so only color delay's output reaches the mix.
 
 ```text
 SOURCE LAYER
-  spectral_analyzer_osc_voice (mode=2.0 SAO)
+  spectral_analyzer_osc_voice (mode=2.0 array)
                               --+--> sine ----> granular sampler SOS input (records the Reel)
                                 +--> odd -----> crossfade pan mixer ch1_a
                                 +--> sub -----> crossfade pan mixer ch1_b
@@ -116,7 +116,7 @@ Bus, capacitive-touch, or hidden-mode fidelity.
 - Granular sampler uses an evenly divided buffer-backed tape model. Exact card
   workflows, marker storage, destructive tape behavior, and undocumented grain-overlap
   edge modes are not modeled.
-- Spectral analyzer oscillator SAM/SAO behavior is a practical additive/analysis model. The FFT
+- Spectral analyzer oscillator analysis/array behavior is a practical additive/analysis model. The FFT
   analyzer, Array interpolation, dual-side storage, Sync behavior, Chaos/Noise
   modes, and hardware Array format are approximated or deferred.
 - Dual function generator, phase-locked clock, cartesian sequencer, chaos random generator, pressure pads, and CV router are control-rate voices.

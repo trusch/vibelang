@@ -1,10 +1,10 @@
 // Spectral analyzer oscillator dual-side chord patch.
 //
-// Two SAO oscillators tuned a perfect fifth apart (B = A · 1.4983),
+// Two array oscillators tuned a perfect fifth apart (B = A · 1.4983),
 // fed by separate Array buffers and summed into a reverb wash. With the
 // previous `routing_mode` follow-helper gone, side B's frequency is
 // computed explicitly from side A's at script time. No analyzers needed
-// in SAO mode.
+// in array mode.
 
 import "stdlib/instruments/spectral/spectral_analyzer_osc.vibe";
 import "stdlib/effects/reverbs/reverb_jpverb.vibe";

@@ -1,14 +1,14 @@
-// Spectral analyzer oscillator drone — single SAO oscillator hello-world.
+// Spectral analyzer oscillator drone — single array oscillator hello-world.
 //
-// Uses the built-in SAO fallback spectrum (1/k harmonic series when the
+// Uses the built-in array fallback spectrum (1/k harmonic series when the
 // array buffer is empty), then routes the odd/even banks through a long
 // jpverb tail.
 //
-// SAO mode (mode = 2.0) reads from the array buffer with bilinear
+// array mode (mode = 2.0) reads from the array buffer with bilinear
 // (slide, focus) interpolation. With no captured spectrum loaded the
 // oscillator falls back to the 1/k partial weighting documented in
 // spectral_analyzer_osc.vibe — clean enough to drive a drone with.
-// No analyzer voice is needed in SAO mode.
+// No analyzer voice is needed in array mode.
 
 import "stdlib/instruments/spectral/spectral_analyzer_osc.vibe";
 import "stdlib/effects/reverbs/reverb_jpverb.vibe";

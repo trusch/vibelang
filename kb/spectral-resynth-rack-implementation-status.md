@@ -21,7 +21,7 @@ mode fidelity. Module-specific caveats are listed in the spectral resynth rack
 catalogue in
 [`../crates/vibelang-std/stdlib/README.md`](../crates/vibelang-std/stdlib/README.md#approximation-caveats).
 
-SAM analysis and granular sampler SOS recording now read declared named inputs
+analysis analysis and granular sampler SOS recording now read declared named inputs
 (`analyze`, `overdub`) instead of hardwired hardware input 0. Unpatched named
 inputs are silent, so legacy scripts that depended on implicit hardware input 0
 need an explicit input route.

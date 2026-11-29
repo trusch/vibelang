@@ -3,7 +3,7 @@
 //! Top-level audio-rate buffers that survive hot-reload. Use this when a
 //! synthdef needs persistent scratch memory whose contents must outlive
 //! synthdef recompiles — e.g. spectral_analyzer_osc's 65,536-float Array of stored
-//! magnitudes captured in SAM mode.
+//! magnitudes captured in analysis mode.
 //!
 //! ## Example
 //!

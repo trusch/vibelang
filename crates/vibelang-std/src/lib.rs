@@ -330,7 +330,7 @@ mod tests {
     }
 
     /// Regression for the spectral resynth rack: Spectral analyzer oscillator's public synthdef
-    /// owns both the FFT/BinData analyzer path and the SAM/SAO additive bank.
+    /// owns both the FFT/BinData analyzer path and the analysis/array additive bank.
     /// The old split analyzer/oscillator and Rhai helper files must not return
     /// as separate user-facing surfaces.
     #[test]
@@ -348,10 +348,10 @@ mod tests {
                     .get("instruments/spectral/spectral_analyzer_osc_oscillator.vibe")
                     .is_none()
                 && files
-                    .get("instruments/spectral/spectral_analyzer_osc_sam_oscillator.vibe")
+                    .get("instruments/spectral/spectral_analyzer_osc_analysis_oscillator.vibe")
                     .is_none()
                 && files
-                    .get("instruments/spectral/spectral_analyzer_osc_sao_oscillator.vibe")
+                    .get("instruments/spectral/spectral_analyzer_osc_array_oscillator.vibe")
                     .is_none()
                 && files
                     .get("instruments/spectral/spectral_analyzer_osc_side.vibe")
@@ -379,13 +379,13 @@ mod tests {
         );
         assert!(
             spectral_analyzer_osc.contains(".param(\"mode\", 0.0)"),
-            "spectral_analyzer_osc should expose a `mode` param (0 sam_live / 1 sam_capture / 2 sao)"
+            "spectral_analyzer_osc should expose a `mode` param (0 analysis_live / 1 analysis_capture / 2 array)"
         );
         assert!(
             spectral_analyzer_osc.contains("buf_rd_kr(1, mag_mem")
                 && spectral_analyzer_osc.contains("buf_wr_kr(")
                 && spectral_analyzer_osc.contains("base00"),
-            "spectral_analyzer_osc should retain SAM live/capture mag reads + SAO bilinear array reads"
+            "spectral_analyzer_osc should retain analysis live/capture mag reads + array bilinear array reads"
         );
     }
 
@@ -411,7 +411,7 @@ mod tests {
             .count();
         assert!(
             normalized_reads >= 4,
-            "all SAM partial-bank reads (odd seed/loop + even seed/loop) should apply mag_norm; found {normalized_reads}"
+            "all analysis partial-bank reads (odd seed/loop + even seed/loop) should apply mag_norm; found {normalized_reads}"
         );
     }
 }

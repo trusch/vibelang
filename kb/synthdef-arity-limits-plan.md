@@ -75,7 +75,7 @@ pub fn register_raw_fn<T: Variant + Clone>(
 
 ```
 Parameter folding (Rhai 10-arg body cap; spectral_analyzer_osc_side.vibe hits the same wall):
-- mode_a / mode_b dropped — both sides fixed at SAO with the Story A 1/k saw default.
+- mode_a / mode_b dropped — both sides fixed at array with the Story A 1/k saw default.
 - array_idx_a / array_idx_b dropped — implicit Array 0.
 - partials, slide, focus shared between sides.
 ```

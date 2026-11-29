@@ -1,7 +1,7 @@
 // Spectral resynth rack demo — single-synthdef spectral analyzer oscillator patch.
 //
 // The `spectral_analyzer_osc` stdlib synthdef includes the analyzer and the 64-partial
-// additive bank. This patch uses one sustained spectral analyzer oscillator voice in SAO
+// additive bank. This patch uses one sustained spectral analyzer oscillator voice in array
 // playback (mode = 2.0); its sine, sub, odd, and even outputs provide the
 // stereo source material.
 //
@@ -92,9 +92,9 @@ phase_locked_clock.output("ch2").to_param(cartesian_sequencer, "clock_y");
 phase_locked_clock.output("ch3").to_param(dual_function_generator, "trig1");
 phase_locked_clock.output("ch4").to_param(dual_function_generator, "trig4");
 
-// ----- spectral analyzer oscillator: SAO playback -----
+// ----- spectral analyzer oscillator: array playback -----
 //
-// With no Array buffer patched, SAO mode uses the synthdef's 1/k fallback
+// With no Array buffer patched, array mode uses the synthdef's 1/k fallback
 // spectrum. Cartesian sequencer/dual function generator/chaos random generator drive pitch, articulation, and brightness.
 
 let spec = voice("spectral_analyzer_osc_voice")

@@ -101,9 +101,9 @@ material, not the final tagged release notes.
   zombie state.
 - **BufWr UGen codegen**: BufWr's input ordering and num_outputs encoding
   were wrong; running synths could not write to server buffers. With the
-  codegen fix, spectral analyzer oscillator's inline SAM analyzer populates `mag_buf` for real
+  codegen fix, spectral analyzer oscillator's inline analysis analyzer populates `mag_buf` for real
   and buffer-bake flows actually capture audio.
-- **spectral analyzer oscillator SAM gain normalization**: Spectral analyzer oscillator's partial-bank sum is
+- **spectral analyzer oscillator analysis gain normalization**: Spectral analyzer oscillator's partial-bank sum is
   now unit-spectrum normalized at read time so analyzer-driven partial banks do
   not saturate the output bus.
 - **phase-locked clock gate generator**: replaces a narrow phase-window comparator

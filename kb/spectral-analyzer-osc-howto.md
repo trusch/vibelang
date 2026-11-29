@@ -1,7 +1,7 @@
 # Spectral analyzer oscillator How-To
 
 `stdlib/instruments/spectral/spectral_analyzer_osc.vibe` defines one public synthdef named
-`spectral_analyzer_osc`. Instantiate it with the normal voice API, patch SAM audio into
+`spectral_analyzer_osc`. Instantiate it with the normal voice API, patch analysis audio into
 `.input("analyze")`, route any of its four outputs, and keep the voice running
 as a sustained sound source.
 
@@ -31,9 +31,9 @@ spec.run();
 
 | Mode | Meaning | Typical patch |
 |---:|---|---|
-| `0.0` | SAM live | Analyze `analyze`, then resynthesize the live magnitude bank. |
-| `1.0` | SAM capture | Analyze `analyze`, resynthesize it, and write the magnitudes into `array_buf`. |
-| `2.0` | SAO playback | Read `array_buf` with `slide`/`focus` interpolation. |
+| `0.0` | analysis live | Analyze `analyze`, then resynthesize the live magnitude bank. |
+| `1.0` | analysis capture | Analyze `analyze`, resynthesize it, and write the magnitudes into `array_buf`. |
+| `2.0` | array playback | Read `array_buf` with `slide`/`focus` interpolation. |
 
 ## Inputs, Outputs, And Params
 
@@ -45,9 +45,9 @@ spec.run();
 | Buffer params | `fft_buf`, `mag_buf`, `array_buf` |
 | Analyzer params | `f0_analyze`, `active` |
 
-For SAM and SAM-capture patches, `fft_buf` and `mag_buf` are optional but useful
+For analysis and analysis-capture patches, `fft_buf` and `mag_buf` are optional but useful
 script-owned buffers. `fft_buf` keeps FFT-chain memory explicit, and `mag_buf`
-keeps the live magnitude bank stable across hot reload. `array_buf` stores SAO
+keeps the live magnitude bank stable across hot reload. `array_buf` stores array
 Array data.
 
 `freq` is the base tuning in Hz; `v_oct` is a 1V/oct exponential
@@ -115,7 +115,7 @@ b.run();
 
 ## Caveats
 
-SAM analysis uses FFT/BinData per harmonic and the oscillator generates a new
+analysis analysis uses FFT/BinData per harmonic and the oscillator generates a new
 additive-bank signal; the analyzed input is not passed through. Follow, Sync,
 audio-rate cross-FM, exact hardware Array formatting, and Spectranoise modes are
 not modeled by this synthdef. Use CV routes or direct params to drive sustained

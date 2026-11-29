@@ -6286,14 +6286,14 @@ mod tests {
     #[test]
     fn osc_diag_summarizes_large_payloads_without_dumping_contents() {
         let args = vec![
-            OscType::String("spectral_analyzer_osc_sam_oscillator".to_string()),
+            OscType::String("spectral_analyzer_osc_analysis_oscillator".to_string()),
             OscType::Blob(vec![0; 65_536]),
             OscType::Int(42),
         ];
 
         assert_eq!(
             ScsynthBackend::summarize_osc_args(&args),
-            "\"spectral_analyzer_osc_sam_oscillator\", blob(65536 bytes), 42"
+            "\"spectral_analyzer_osc_analysis_oscillator\", blob(65536 bytes), 42"
         );
     }
 
