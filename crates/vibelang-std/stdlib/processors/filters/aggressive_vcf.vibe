@@ -1,8 +1,7 @@
 // kind=processor | category=filters | flavor=aggressive_vcf | inputs=in:1 | outputs=out:1 | params=cutoff,resonance,mode,input_gain,cv1_amt,cv2_amt,cv1,cv2,drive,level
 //
 // Eurorack-style aggressive mono filter approximation.
-// This is a practical aggressive-colored model, not a clone of the original
-// K140UD12 IC behavior.
+// Resonant filter with input drive and a gritty, saturated character.
 //
 // mode: 0=LP12, 1=BP6.
 

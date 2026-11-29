@@ -41,7 +41,7 @@ define_synthdef("chaos_random_generator", |builder| {
         .param("bipolar", 1.0) // units: normalized, range: 0..1, default: 1.0. Bipolar switch; rounded values turn that mode off or on.
         .param("chaos", 0.5) // units: normalized, range: 0..1, default: 0.5. Chaos amount; higher values emphasize that named musical or electrical behavior.
         .param("excursion", 0.75) // units: normalized, range: 0..1, default: 0.75. Output excursion of the stepped and chaotic sources (amplitude 0.15..1.0); also scales how strongly the `perturb` input pushes the stepped source.
-        .param("vc_rate", 0.0) // units: Hz, range: 0..100, default: 0.0. Clock or modulation rate in Hz; higher values make motion faster.
+        .param("vc_rate", 0.0) // units: switch, range: 0..1, default: 0.0. Clock path switch; 1 forces the audio-rate clock and sample path, 0 selects it only when the rate is 20 Hz or higher.
         .body_map(|p| {
             let rate = p.rate.max(0.001);
             let depth = clip(p.depth_v / 10.0, 0.0, 1.0);

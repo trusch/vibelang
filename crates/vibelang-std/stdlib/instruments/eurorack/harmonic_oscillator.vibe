@@ -64,13 +64,13 @@ define_synthdef("harmonic_oscillator", |builder| {
         .param("harm7_cv_scale", 1.0) // units: linear, range: -1..1, default: 1.0. Harm7 Cv Scale amount; higher values emphasize that named musical or electrical behavior.
         .param("harm8_cv_scale", 1.0) // units: linear, range: -1..1, default: 1.0. Harm8 Cv Scale amount; higher values emphasize that named musical or electrical behavior.
         .param("center", 4.5) // units: harmonic, range: 1..8, default: 4.5. Focus center for the band or harmonic bank; higher moves emphasis upward.
-        .param("center_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Center CV input; bipolar values modulate the matching panel control.
+        .param("center_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Center CV input; bipolar values modulate the matching parameter.
         .param("center_cv_scale", 1.0) // units: linear, range: -1..1, default: 1.0. Center Cv Scale amount; higher values emphasize that named musical or electrical behavior.
         .param("width", 1.0) // units: ratio, range: 0..1, default: 1.0. Spread width; higher values distribute energy across a wider range.
-        .param("width_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Width CV input; bipolar values modulate the matching panel control.
+        .param("width_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Width CV input; bipolar values modulate the matching parameter.
         .param("width_cv_scale", 1.0) // units: linear, range: -1..1, default: 1.0. Width Cv Scale amount; higher values emphasize that named musical or electrical behavior.
         .param("tilt", 0.0) // units: normalized, range: 0..1, default: 0.0. Spectral tilt; negative favors lows and positive favors highs.
-        .param("tilt_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Tilt CV input; bipolar values modulate the matching panel control.
+        .param("tilt_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Tilt CV input; bipolar values modulate the matching parameter.
         .param("tilt_cv_scale", 1.0) // units: linear, range: -1..1, default: 1.0. Tilt Cv Scale amount; higher values emphasize that named musical or electrical behavior.
         .body_map(|p| {
             let env = envelope()

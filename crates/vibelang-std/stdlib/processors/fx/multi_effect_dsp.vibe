@@ -1,9 +1,7 @@
 // kind=processor | category=fx | flavor=multi_effect_dsp | inputs=in:2 | outputs=out:2 | params=program,param1,param2,rate,mix,cv_assign,cv,cv_amt
 //
 // Eurorack-style stereo multi-FX processor approximation.
-// The hardware is an FV-1 style 16-program effect module with four editable
-// controls per program and one assignable CV input. This VibeLang model keeps
-// the performance surface: program selects a wet algorithm, param1/param2/rate
+// Sixteen programs share one control surface: program selects a wet algorithm, param1/param2/rate
 // are generic program controls, mix is the global dry/wet, and cv_assign maps
 // the normalized signed cv input to program, param1, param2, or rate.
 //

@@ -413,9 +413,8 @@ Manual VS Code checks:
   `examples/spectral_resynth_rack/main.vibe` + `README.md`, plus `tmp-*.txt`).
   Release signing should start from an intentionally reviewed tree; this
   draft did not clean or classify those changes.
-- Spectral resynth rack is a patch-semantic approximation, not an exact clone of
-  hardware panel behavior, firmware, storage, analog circuits, inter-module bus,
-  capacitive touch, or hidden modes.
+- Spectral resynth rack modules are defined by their own params and ports; the
+  stdlib README lists what each one does not provide.
 - Control-rate named input jacks are not public yet; input routes cannot choose
   non-default source outputs; fan-in verbs such as `from_all` / `add_from` are
   still deferred.

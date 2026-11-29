@@ -8,7 +8,7 @@
 //
 // Engines use the source-current 24-engine enum:
 //
-//   Original 16 panel engines:
+//   Engines 0..15:
 //     0  virtual_analog       1  waveshaping
 //     2  fm                   3  grain
 //     4  additive             5  wavetable
@@ -18,7 +18,7 @@
 //     12 modal                13 bass_drum
 //     14 snare_drum           15 hi_hat
 //
-//   v1.2 additions:
+//   Engines 16..23:
 //     16 virtual_analog_vcf   17 phase_distortion
 //     18 6op_bank1            19 6op_bank2
 //     20 6op_bank3            21 wave_terrain
@@ -51,9 +51,9 @@ define_synthdef("macro_oscillator", |builder| {
         .param("morph", 0.5) // units: normalized, range: 0..1, default: 0.5. Morph macro; higher values move the model toward its brighter or more complex side.
         .param("trigger", 0.0) // units: trigger, range: 0..1, default: 0.0. Gate or trigger input; positive edges fire the event or advance the clock.
         .param("level", 0.7) // units: linear, range: 0..1, default: 0.7. Output level multiplier; higher is louder.
-        .param("fm_mod", 0.0) // units: normalized, range: 0..1, default: 0.0. Fm modulation input; bipolar values push that macro around its panel setting.
-        .param("timbre_mod", 0.0) // units: normalized, range: 0..1, default: 0.0. Timbre modulation input; bipolar values push that macro around its panel setting.
-        .param("morph_mod", 0.0) // units: normalized, range: 0..1, default: 0.0. Morph modulation input; bipolar values push that macro around its panel setting.
+        .param("fm_mod", 0.0) // units: normalized, range: 0..1, default: 0.0. Fm modulation input; bipolar values push that macro around its base value.
+        .param("timbre_mod", 0.0) // units: normalized, range: 0..1, default: 0.0. Timbre modulation input; bipolar values push that macro around its base value.
+        .param("morph_mod", 0.0) // units: normalized, range: 0..1, default: 0.0. Morph modulation input; bipolar values push that macro around its base value.
         .param("decay", 0.5) // units: seconds, range: 0..60, default: 0.5. Envelope time or level; higher values make that stage last longer or sustain higher.
         .param("lpg_colour", 0.5) // units: normalized, range: 0..1, default: 0.5. Lpg Colour amount; higher values emphasize that named musical or electrical behavior.
         .body_map(|p| {

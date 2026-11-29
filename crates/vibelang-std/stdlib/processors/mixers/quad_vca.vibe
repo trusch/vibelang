@@ -2,8 +2,8 @@
 //
 // Eurorack-style four-channel mono VCA/mixer.
 // The CV controls are normalized params: with cv_N at its default 0.0,
-// bias_N is the manual opening voltage; patched CV is represented by driving
-// cv_N from a kr source and is summed with the same bias_N.
+// bias_N alone sets how far the VCA is open; a kr source driving cv_N is
+// summed with bias_N.
 
 /// @vibelang-api export=import_callable_internal support=unsupported
 fn _quad_vca_gain(cv, bias, level, curve) {

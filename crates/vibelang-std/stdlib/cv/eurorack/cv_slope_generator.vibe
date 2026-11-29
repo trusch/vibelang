@@ -2,8 +2,8 @@
 //
 // Eurorack-style morphable function generator. The output morphs across
 // three waveform archetypes — slope (triangle), sine, pulse — under a single
-// `shape` knob. `slope` skews the timing asymmetry of the slope/pulse legs
-// (the slope generator's SLOPE control), so a triangle becomes a ramp-up/ramp-down pair with
+// `shape` param. `slope` skews the timing asymmetry of the slope/pulse legs,
+// so a triangle becomes a ramp-up/ramp-down pair with
 // adjustable rise:fall ratio, and a pulse becomes a variable-width gate.
 //
 // Params:

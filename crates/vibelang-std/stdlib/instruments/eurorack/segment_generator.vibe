@@ -8,8 +8,8 @@
 //   2 hold - `primary` is the held level while gate is high; gate fall releases.
 //   3 alt  - free oscillator at `primary * 10` Hz, `secondary` morphs shape.
 //
-// `seg_N_group_with_prev` encodes the jack-sensed chaining that the hardware
-// derives from patch state. Segment 1 always starts group 1; segments 2..6
+// `seg_N_group_with_prev` sets whether segment N chains onto the previous
+// segment's group. Segment 1 always starts group 1; segments 2..6
 // default to chaining. A break starts the next group, capped at group3.
 // `group1..group3` output the segment value selected by that group's current
 // stage counter. EOR/EOC are +5 V-style kr pulses scaled to 0.5 in the stdlib

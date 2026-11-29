@@ -42,10 +42,10 @@ define_synthdef("physical_model_voice", |builder| {
         .param("object_mode", 3.0) // units: selector, range: 0..N, default: 3.0. Selects mode, table, or step count.
         .param("saturation", 0.1) // units: normalized, range: 0..1, default: 0.1. Nonlinear drive amount; higher adds harmonic distortion and compression.
         .param("bitcrush", 0.0) // units: normalized, range: 0..1, default: 0.0. Nonlinear drive amount; higher adds harmonic distortion and compression.
-        .param("pitch_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Pitch CV input; bipolar values modulate the matching panel control.
-        .param("x_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. X CV input; bipolar values modulate the matching panel control.
-        .param("y_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Y CV input; bipolar values modulate the matching panel control.
-        .param("mod_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Mod CV input; bipolar values modulate the matching panel control.
+        .param("pitch_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Pitch CV input; bipolar values modulate the matching parameter.
+        .param("x_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. X CV input; bipolar values modulate the matching parameter.
+        .param("y_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Y CV input; bipolar values modulate the matching parameter.
+        .param("mod_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Mod CV input; bipolar values modulate the matching parameter.
         .param("pitch_cv_amt", 0.0) // units: linear, range: -1..1, default: 0.0. PITCH CV AMT attenuator; higher makes the matching CV modulation stronger.
         .param("x_cv_amt", 0.0) // units: linear, range: -1..1, default: 0.0. X CV AMT attenuator; higher makes the matching CV modulation stronger.
         .param("y_cv_amt", 0.0) // units: linear, range: -1..1, default: 0.0. Y CV AMT attenuator; higher makes the matching CV modulation stronger.

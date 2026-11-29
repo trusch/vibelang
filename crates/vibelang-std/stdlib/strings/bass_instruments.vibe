@@ -368,7 +368,7 @@ define_synthdef("acid_bass", |builder| {
         .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
         .param("cutoff", 400.0) // units: Hz, range: 20..20000, default: 400.0. Filter cutoff or tone point; higher keeps more high-frequency brightness.
         .param("resonance", 0.7) // units: resonance, range: 0..1, default: 0.7. Filter resonance amount; higher emphasizes a narrower frequency peak.
-        .param("env_mod", 0.8) // units: normalized, range: 0..1, default: 0.8. Env modulation input; bipolar values push that macro around its panel setting.
+        .param("env_mod", 0.8) // units: normalized, range: 0..1, default: 0.8. Env modulation input; bipolar values push that macro around its base value.
         .param("accent", 0.0) // units: normalized, range: 0..1, default: 0.0. Accent strength; higher values make the hit louder and brighter.
         .body(|freq, amp, gate, cutoff, resonance, env_mod, accent| {
             let env = envelope()

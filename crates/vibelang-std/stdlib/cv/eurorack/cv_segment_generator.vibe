@@ -1,15 +1,12 @@
 // kind=cv | category=sequencer | flavor=segment_generator | range=-10..+10V | params=clock_in,length,level_scale,level0..level5
 //
-// Eurorack-style 6-segment CV sequencer. The hardware module's
-// signature feature is auto-grouping: jack detection on each segment decides
-// whether the segment is a step, ramp, or hold. We can't sense jacks from a
-// .vibe file, so this synthdef ships the most commonly-used grouping —
-// six step-and-hold segments forming a contiguous staircase — with per-step
-// `level0..level5` parameters.
+// Eurorack-style 6-segment CV sequencer. The grouping is fixed: six
+// step-and-hold segments forming a contiguous staircase, with per-step
+// `level0..level5` parameters. Ramp and hold segment types are not available
+// here; see `instruments/eurorack/segment_generator.vibe` for those.
 //
 // To get ramped (slewed) transitions instead of hard steps, post-process this
-// output through `cv_slew` (lag_ud_kr smoother) — the equivalent of grouping
-// adjacent segment generator segments into a slope-detected ramp.
+// output through `cv_slew` (lag_ud_kr smoother).
 //
 // Params:
 //   clock_in    : rising edge advances the step counter by one segment.

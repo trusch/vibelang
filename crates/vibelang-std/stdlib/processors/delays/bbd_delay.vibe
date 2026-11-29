@@ -1,8 +1,8 @@
 // kind=processor | category=delays | flavor=bbd_delay | inputs=in:1 | outputs=out:1 | params=time,time_cv,time_cv_amt,feedback,feedback_cv,feedback_cv_amt,mix,mix_cv,mix_cv_amt,line_blend,color,lfo_rate,lfo_depth,clock_noise
 //
 // Eurorack-style mono analog delay approximation.
-// Models the module's dual BBD architecture as parallel 1024-stage and
-// 4096-stage delay lines: the long line uses the panel time, the short line
+// Two parallel delay lines stand in for a 1024-stage and a 4096-stage BBD:
+// the long line uses the `time` setting, the short line
 // runs at one quarter of it, and line_blend crossfades between them.
 // color and clock_noise are character controls: color darkens the BBD path,
 // while clock_noise adds a small filtered clock artifact into the wet signal.
@@ -11,13 +11,13 @@ define_synthdef("bbd_delay")
     .input("in", 1)
     .output("out", 1)
     .param("time", 200.0) // units: ms, range: 5..1500, default: 200.0. Delay or segment time; higher values make repeats arrive later.
-    .param("time_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Time CV input; bipolar values modulate the matching panel control.
+    .param("time_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Time CV input; bipolar values modulate the matching parameter.
     .param("time_cv_amt", 0.0) // units: linear, range: -1..1, default: 0.0. TIME CV AMT attenuator; higher makes the matching CV modulation stronger.
     .param("feedback", 0.4) // units: normalized, range: 0..1, default: 0.4. Feedback amount; higher gives longer repeats and can approach self-oscillation.
-    .param("feedback_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Feedback CV input; bipolar values modulate the matching panel control.
+    .param("feedback_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Feedback CV input; bipolar values modulate the matching parameter.
     .param("feedback_cv_amt", 0.0) // units: linear, range: -1..1, default: 0.0. FEEDBACK CV AMT attenuator; higher makes the matching CV modulation stronger.
     .param("mix", 0.5) // units: ratio, range: 0..1, default: 0.5. Dry/wet balance; 0 is dry and 1 is fully processed.
-    .param("mix_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Mix CV input; bipolar values modulate the matching panel control.
+    .param("mix_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Mix CV input; bipolar values modulate the matching parameter.
     .param("mix_cv_amt", 0.0) // units: linear, range: -1..1, default: 0.0. MIX CV AMT attenuator; higher makes the matching CV modulation stronger.
     .param("line_blend", 0.5) // units: normalized, range: 0..1, default: 0.5. Delay-line blend; 0 favors the short BBD line and 1 favors the long line.
     .param("color", 0.5) // units: normalized, range: 0..1, default: 0.5. Color macro; higher values move the model toward its brighter or more complex side.

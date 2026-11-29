@@ -42,7 +42,7 @@ define_synthdef("modular_vco", |builder| {
         .param("saw_shape", 0.0) // units: normalized, range: 0..1, default: 0.0. Saw Shape amount; higher values emphasize that named musical or electrical behavior.
         .param("fm", 0.0) // units: normalized, range: 0..1, default: 0.0. FM macro; higher moves that model axis toward its brighter or more open setting.
         .param("fm_mode", 1.0) // units: selector, range: 0..N, default: 1.0. Selects mode, table, or step count.
-        .param("fm_in", 0.0) // units: normalized, range: 0..1, default: 0.0. Fm In CV input; bipolar values modulate the matching panel control.
+        .param("fm_in", 0.0) // units: normalized, range: 0..1, default: 0.0. Fm In CV input; bipolar values modulate the matching parameter.
         .param("reset_mode", 0.0) // units: trigger, range: 0..1, default: 0.0. Reset mode selector; rounded values choose how sync resets the oscillator.
         .param("reset_trig", 0.0) // units: trigger, range: 0..1, default: 0.0. Gate or trigger input; positive edges fire the event or advance the clock.
         .param("lfo1_rate", 4.0) // units: Hz, range: 0..100, default: 4.0. Clock or modulation rate in Hz; higher values make motion faster.
@@ -50,7 +50,7 @@ define_synthdef("modular_vco", |builder| {
         .param("lfo2_rate", 0.5) // units: Hz, range: 0..100, default: 0.5. Clock or modulation rate in Hz; higher values make motion faster.
         .param("lfo2_depth", 0.0) // units: normalized, range: 0..1, default: 0.0. Modulation depth; higher values make the movement more pronounced.
         .param("pw_cv_amt", 0.0) // units: linear, range: -1..1, default: 0.0. PW CV AMT attenuator; higher makes the matching CV modulation stronger.
-        .param("pw_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Pw CV input; bipolar values modulate the matching panel control.
+        .param("pw_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Pw CV input; bipolar values modulate the matching parameter.
         .param("mix_sine", 0.5) // units: normalized, range: 0..1, default: 0.5. Mix Sine amount; higher values emphasize that named musical or electrical behavior.
         .param("mix_tri", 0.5) // units: normalized, range: 0..1, default: 0.5. Mix Tri amount; higher values emphasize that named musical or electrical behavior.
         .param("mix_saw", 0.5) // units: normalized, range: 0..1, default: 0.5. Mix Saw amount; higher values emphasize that named musical or electrical behavior.

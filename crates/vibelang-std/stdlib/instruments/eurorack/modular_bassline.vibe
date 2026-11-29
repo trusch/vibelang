@@ -39,7 +39,7 @@ define_synthdef("modular_bassline", |builder| {
         .param("sub_level", 0.3) // units: linear, range: 0..1, default: 0.3. Sub oscillator level; higher values add more low fundamental.
         .param("detune", 0.1) // units: normalized, range: 0..1, default: 0.1. Oscillator detune amount; higher spreads voices farther apart in pitch.
         .param("cutoff", 400.0) // units: Hz, range: 20..20000, default: 400.0. Filter cutoff or tone point; higher keeps more high-frequency brightness.
-        .param("cutoff_cv", 0.0) // units: semitones, range: -24..24, default: 0.0. Cutoff CV input; bipolar values modulate the matching panel control.
+        .param("cutoff_cv", 0.0) // units: semitones, range: -24..24, default: 0.0. Cutoff CV input; bipolar values modulate the matching parameter.
         .param("resonance", 0.6) // units: resonance, range: 0..1, default: 0.6. Filter resonance amount; higher emphasizes a narrower frequency peak.
         .param("filter_mode", 0.0) // units: selector, range: 0..N, default: 0.0. Selects mode, table, or step count.
         .param("vcf_decay", 0.3) // units: normalized, range: 0..1, default: 0.3. Envelope time or level; higher values make that stage last longer or sustain higher.
@@ -47,7 +47,7 @@ define_synthdef("modular_bassline", |builder| {
         .param("vca_decay", 0.4) // units: normalized, range: 0..1, default: 0.4. Envelope time or level; higher values make that stage last longer or sustain higher.
         .param("level", 0.8) // units: linear, range: 0..1, default: 0.8. Output level multiplier; higher is louder.
         .param("fm", 0.0) // units: normalized, range: 0..1, default: 0.0. FM macro; higher moves that model axis toward its brighter or more open setting.
-        .param("fm_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Fm CV input; bipolar values modulate the matching panel control.
+        .param("fm_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Fm CV input; bipolar values modulate the matching parameter.
         .param("cutoff_cv_amt", 0.0) // units: linear, range: 0..1, default: 0.0. CUTOFF CV AMT attenuator; higher makes the matching CV modulation stronger.
         .param("drive", 0.3) // units: normalized, range: 0..1, default: 0.3. Pre-filter drive; higher pushes the oscillator mix harder into the tanh stage (gain 1..8).
         .body_map(|p| {

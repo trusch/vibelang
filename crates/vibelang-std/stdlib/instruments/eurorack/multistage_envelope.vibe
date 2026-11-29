@@ -36,7 +36,7 @@ define_synthdef("multistage_envelope", |builder| {
         .param("address", 0.0) // units: normalized, range: 0..1, default: 0.0. Direct stage address used while `address_mode` is on; 0..1 maps to stages 1..8.
         .param("enable", 1.0) // units: normalized, range: 0..1, default: 1.0. Enable amount; higher values emphasize that named musical or electrical behavior.
         .param("sustain", 0.0) // units: normalized, range: 0..1, default: 0.0. Envelope time or level; higher values make that stage last longer or sustain higher.
-        .param("time_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Time CV input; bipolar values modulate the matching panel control.
+        .param("time_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Time CV input; bipolar values modulate the matching parameter.
         .param("clock_rate", 4.0) // units: Hz, range: 0..100, default: 4.0. Clock or modulation rate in Hz; higher values make motion faster.
         .param("time_cv_amt", 0.0) // units: linear, range: -1..1, default: 0.0. TIME CV AMT attenuator; higher makes the matching CV modulation stronger.
         .param("start", 1.0) // units: normalized, range: 0..1, default: 1.0. Start amount; higher values emphasize that named musical or electrical behavior.

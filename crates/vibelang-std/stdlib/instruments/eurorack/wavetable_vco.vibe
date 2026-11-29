@@ -1,7 +1,7 @@
 // Wavetable VCO - procedural wavetable oscillator.
 //
-// Approximation: the hardware stores 16 banks of 16 waves. This model builds
-// those cells from additive harmonic recipes, with bank/wave CV surf, wave
+// The table is 16 banks of 16 waves, each cell built from an additive harmonic
+// recipe, with bank/wave CV surf, wave
 // morph, bit-depth reduction, VCA level, and separate sub oscillator outputs.
 //
 // Public interface:
@@ -127,11 +127,11 @@ define_synthdef("wavetable_vco", |builder| {
         .param("sub1_level", 0.3) // units: linear, range: 0..1, default: 0.3. Sub1 Level amount; higher values emphasize that named musical or electrical behavior.
         .param("sub2_level", 0.2) // units: linear, range: 0..1, default: 0.2. Sub2 Level amount; higher values emphasize that named musical or electrical behavior.
         .param("bank_cv_amt", 0.0) // units: linear, range: -1..1, default: 0.0. BANK CV AMT attenuator; higher makes the matching CV modulation stronger.
-        .param("bank_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Bank CV input; bipolar values modulate the matching panel control.
+        .param("bank_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Bank CV input; bipolar values modulate the matching parameter.
         .param("wave_cv_amt", 0.0) // units: linear, range: -1..1, default: 0.0. WAVE CV AMT attenuator; higher makes the matching CV modulation stronger.
         .param("wave_cv", 0.0) // units: selector, range: 0..N, default: 0.0. Selects mode, table, or step count.
         .param("bitcrush_cv_amt", 0.0) // units: linear, range: -1..1, default: 0.0. BITCRUSH CV AMT attenuator; higher makes the matching CV modulation stronger.
-        .param("bitcrush_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Bitcrush CV input; bipolar values modulate the matching panel control.
+        .param("bitcrush_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Bitcrush CV input; bipolar values modulate the matching parameter.
         .body_map(|p| {
             let freq_hz = clip(p.freq, 0.001, 20000.0);
             let voct_on = clip(p.voct * 1000.0, 0.0, 1.0);

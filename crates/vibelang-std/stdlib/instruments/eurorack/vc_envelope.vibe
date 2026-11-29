@@ -62,10 +62,10 @@ define_synthdef("vc_envelope", |builder| {
         .param("decay_cv_amt", 0.0) // units: seconds, range: 0..60, default: 0.0. DECAY CV AMT attenuator; higher makes the matching CV modulation stronger.
         .param("sustain_cv_amt", 0.0) // units: linear, range: -1..1, default: 0.0. SUSTAIN CV AMT attenuator; higher makes the matching CV modulation stronger.
         .param("release_cv_amt", 0.0) // units: seconds, range: 0..60, default: 0.0. RELEASE CV AMT attenuator; higher makes the matching CV modulation stronger.
-        .param("attack_cv", 0.0) // units: seconds, range: 0..60, default: 0.0. Attack CV input; bipolar values modulate the matching panel control.
-        .param("decay_cv", 0.0) // units: seconds, range: 0..60, default: 0.0. Decay CV input; bipolar values modulate the matching panel control.
-        .param("sustain_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Sustain CV input; bipolar values modulate the matching panel control.
-        .param("release_cv", 0.0) // units: seconds, range: 0..60, default: 0.0. Release CV input; bipolar values modulate the matching panel control.
+        .param("attack_cv", 0.0) // units: seconds, range: 0..60, default: 0.0. Attack CV input; bipolar values modulate the matching parameter.
+        .param("decay_cv", 0.0) // units: seconds, range: 0..60, default: 0.0. Decay CV input; bipolar values modulate the matching parameter.
+        .param("sustain_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Sustain CV input; bipolar values modulate the matching parameter.
+        .param("release_cv", 0.0) // units: seconds, range: 0..60, default: 0.0. Release CV input; bipolar values modulate the matching parameter.
         .param("loop_gate", 0.0) // units: trigger, range: 0..1, default: 0.0. Gate or trigger input; positive edges fire the event or advance the clock.
         .body_map(|p| {
             let gate = _vc_envelope_gate(p.gate);

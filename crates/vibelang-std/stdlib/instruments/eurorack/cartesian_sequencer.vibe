@@ -38,8 +38,8 @@ define_synthdef("cartesian_sequencer", |builder| {
         .param("clock_x", 0.0) // units: normalized, range: 0..1, default: 0.0. Clock X input; rising edges advance that sequencer axis.
         .param("clock_y", 0.0) // units: normalized, range: 0..1, default: 0.0. Clock Y input; rising edges advance that sequencer axis.
         .param("reset", 0.0) // units: trigger, range: 0..1, default: 0.0. Gate or trigger input; positive edges fire the event or advance the clock.
-        .param("x_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. X CV input; bipolar values modulate the matching panel control.
-        .param("y_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Y CV input; bipolar values modulate the matching panel control.
+        .param("x_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. X CV input; bipolar values modulate the matching parameter.
+        .param("y_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Y CV input; bipolar values modulate the matching parameter.
         .param("cv_addr", 0.0) // units: normalized, range: 0..1, default: 0.0. Cv Addr; higher values scan farther through addressed stages.
         .param("mode", 0.0) // units: selector, range: 0..N, default: 0.0. Selects mode, table, or step count.
         .param("scale_mask", 2741.0) // units: selector, range: 0..N, default: 2741.0. Selects mode, table, or step count.

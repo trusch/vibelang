@@ -1,17 +1,17 @@
-// Dual function generator — practical multi-output control recreation.
+// Dual function generator — multi-output control-rate function generator.
 //
 // kr ports:
 //   ch1/ch4: triggered or cycling function channels.
 //   ch2/ch3: attenuverter/offset utility channels. Patch kr CV to `ch2`/`ch3`
-//            via `.to_param`/`.modulate_by`; `chN_scale` is a bipolar knob.
+//            via `.to_param`/`.modulate_by`; `chN_scale` is a bipolar gain.
 //   sum/or/inv: Eurorack-style combined outputs.
 //   eor1/eoc1/eor4/eoc4: 5 ms +5 V timing pulses.
 //
 // Params are intentionally direct CV patch points. `riseN_cv`/`fallN_cv`
 // bend the base segment times exponentially, and `shape1`/`shape4` are a
 // practical runtime curve morph: 0 = squared/log-like, 0.5 = Decay2's native
-// exponential, 1 = sqrt/exp-like. This is not a segment-accurate dual function generator curve
-// circuit, but it makes the shape controls musically useful with current UGens.
+// exponential, 1 = sqrt/exp-like. Segment timing under the shape morph is
+// approximate.
 //
 // Public interface:
 //   ch1/ch4        : kr function outputs, clipped -1..1.
@@ -26,7 +26,7 @@
 //   cycleN         : 0 one-shot trigger mode; >0 cycles at 1/(rise+fall).
 //   trigN          : 0/1 trigger input for channels 1 and 4.
 //   ch2/ch3        : direct utility CV inputs, usually mapped from another kr port.
-//   chN_scale      : 0..1 knob mapped to -1..+1 attenuverter gain.
+//   chN_scale      : 0..1 mapped to -1..+1 attenuverter gain.
 //   chN_offset     : DC offset added after scaling.
 
 define_synthdef("dual_function_generator", |builder| {
@@ -43,19 +43,19 @@ define_synthdef("dual_function_generator", |builder| {
         .output_kr("eor4")
         .output_kr("eoc4")
         .param("rise1", 0.05) // units: seconds, range: 0..60, default: 0.05. Rise 1 amount; higher values emphasize that named musical or electrical behavior.
-        .param("rise1_cv", 0.0) // units: seconds, range: 0..60, default: 0.0. Rise1 CV input; bipolar values modulate the matching panel control.
+        .param("rise1_cv", 0.0) // units: seconds, range: 0..60, default: 0.0. Rise1 CV input; bipolar values modulate the matching parameter.
         .param("rise1_cv_scale", 1.0) // units: seconds, range: 0..60, default: 1.0. Rise1 Cv Scale amount; higher values emphasize that named musical or electrical behavior.
         .param("fall1", 0.5) // units: seconds, range: 0..60, default: 0.5. Fall 1 amount; higher values emphasize that named musical or electrical behavior.
-        .param("fall1_cv", 0.0) // units: seconds, range: 0..60, default: 0.0. Fall1 CV input; bipolar values modulate the matching panel control.
+        .param("fall1_cv", 0.0) // units: seconds, range: 0..60, default: 0.0. Fall1 CV input; bipolar values modulate the matching parameter.
         .param("fall1_cv_scale", 1.0) // units: seconds, range: 0..60, default: 1.0. Fall1 Cv Scale amount; higher values emphasize that named musical or electrical behavior.
         .param("shape1", 0.5) // units: normalized, range: 0..1, default: 0.5. Shape 1 amount; higher values emphasize that named musical or electrical behavior.
         .param("cycle1", 0.0) // units: normalized, range: 0..1, default: 0.0. Cycle 1 amount; higher values emphasize that named musical or electrical behavior.
         .param("trig1", 0.0) // units: trigger, range: 0..1, default: 0.0. Trig 1 amount; higher values emphasize that named musical or electrical behavior.
         .param("rise4", 0.05) // units: seconds, range: 0..60, default: 0.05. Rise 4 amount; higher values emphasize that named musical or electrical behavior.
-        .param("rise4_cv", 0.0) // units: seconds, range: 0..60, default: 0.0. Rise4 CV input; bipolar values modulate the matching panel control.
+        .param("rise4_cv", 0.0) // units: seconds, range: 0..60, default: 0.0. Rise4 CV input; bipolar values modulate the matching parameter.
         .param("rise4_cv_scale", 1.0) // units: seconds, range: 0..60, default: 1.0. Rise4 Cv Scale amount; higher values emphasize that named musical or electrical behavior.
         .param("fall4", 0.5) // units: seconds, range: 0..60, default: 0.5. Fall 4 amount; higher values emphasize that named musical or electrical behavior.
-        .param("fall4_cv", 0.0) // units: seconds, range: 0..60, default: 0.0. Fall4 CV input; bipolar values modulate the matching panel control.
+        .param("fall4_cv", 0.0) // units: seconds, range: 0..60, default: 0.0. Fall4 CV input; bipolar values modulate the matching parameter.
         .param("fall4_cv_scale", 1.0) // units: seconds, range: 0..60, default: 1.0. Fall4 Cv Scale amount; higher values emphasize that named musical or electrical behavior.
         .param("shape4", 0.5) // units: normalized, range: 0..1, default: 0.5. Shape 4 amount; higher values emphasize that named musical or electrical behavior.
         .param("cycle4", 0.0) // units: normalized, range: 0..1, default: 0.0. Cycle 4 amount; higher values emphasize that named musical or electrical behavior.

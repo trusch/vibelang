@@ -18,7 +18,7 @@
 //                    source, for repeated-but-mutating rhythmic states.
 //
 // X scale table (`x_scale`, rounded and clipped to 0..5):
-//   0 chromatic / legacy `quant_steps`
+//   0 chromatic, `quant_steps` divisions per octave
 //   1 major-like 7 degrees per octave
 //   2 minor-like 7 degrees per octave
 //   3 pentatonic-like 5 degrees per octave
@@ -29,17 +29,15 @@
 //   `loop_t` and `loop_x` act as loop switches. Below 0.5 the relevant
 //   section keeps capturing fresh random values into a 32-cell shift register.
 //   Above 0.5 capture stops and the section replays the latest captured
-//   `length_t`/`length_x` cells as a repeating pattern. This is a firmware-
-//   grounded buffer-loop hint rather than an exact random sampler shift-register port:
-//   the .vibe UGen surface has fixed graph structure, so the loop is modeled
-//   with static latch cells plus a dynamic step selector.
+//   `length_t`/`length_x` cells as a repeating pattern. The loop is
+//   built from static latch cells plus a dynamic step selector, because the
+//   .vibe UGen graph has a fixed structure.
 //
-// Legacy compatibility:
-//   The original `clock`, `bias_t`, `spread_t`, `bias_x`, `spread_x`, `length`,
-//   and `quant_steps` params remain. New params are additive. `t_bias` offsets
-//   the old `bias_t` around its 0.5 default; `x_bias`/`x_spread` do the same
-//   for the old X controls. `length` continues to feed the non-looping X memory
-//   blend used by the earlier stdlib implementation.
+// Paired bias/spread params:
+//   `t_bias` is added to `bias_t` around its 0.5 default (effective bias =
+//   `bias_t + (t_bias - 0.5)`, clipped to 0..1); `x_bias`/`x_spread` offset
+//   `bias_x`/`spread_x` the same way. `length` sets the non-looping X memory
+//   blend: higher values mix more slowly-varying noise into each fresh X value.
 //
 // Public interface:
 //   t1/t2/t3       : audio-rate trigger outputs, +5 V-style gate pulses.

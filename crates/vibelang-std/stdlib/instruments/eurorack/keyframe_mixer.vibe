@@ -2,9 +2,8 @@
 //
 // Keyframe mixer - four-channel keyframe morpher / VCA mixer.
 //
-// The hardware stores many timestamped keyframes and panel settings. This
-// stdlib version exposes eight script-level keyframes per channel and a direct
-// `frame` scan position. Patch audio-rate CV into `in1..in4`; the ports are
+// Each channel has eight keyframes set by params (`kf_N_1..kf_N_8`), and `frame` is
+// the scan position across them. Patch audio-rate CV into `in1..in4`; the ports are
 // decimated to kr so `out1..out4` and `mix` can drive params through the normal
 // CV routing surface.
 //
@@ -122,7 +121,7 @@ define_synthdef("keyframe_mixer", |builder| {
         .output_kr("out4")
         .output_kr("mix")
         .param("frame", 0.0) // units: normalized, range: 0..1, default: 0.0. Frame amount; higher values emphasize that named musical or electrical behavior.
-        .param("frame_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Frame CV input; bipolar values modulate the matching panel control.
+        .param("frame_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Frame CV input; bipolar values modulate the matching parameter.
         .param("frame_cv_amt", 0.0) // units: linear, range: -1..1, default: 0.0. FRAME CV AMT attenuator; higher makes the matching CV modulation stronger.
         .param("level_1", 0.5) // units: linear, range: 0..1, default: 0.5. VCA channel 1 level; higher opens the amplifier further.
         .param("easing_1", 1.0) // units: normalized, range: 0..1, default: 1.0. Easing 1 amount; higher values emphasize that named musical or electrical behavior.

@@ -1,11 +1,10 @@
 // kind=cv | category=random | flavor=chaos_random_generator | range=-10..+10V | params=rate,mode,depth_v,bipolar
 //
-// Eurorack-style chaos source. The hardware module fans out three
-// CV streams simultaneously — Stepped, Smooth, and Wobble (the signature
-// "decaying sinusoid on every step"). The single-channel CV contract requires
-// one synthdef per jack, so this file exposes a `mode` selector to pick which
-// of the three streams to emit. Spawn three voices on the same `rate` to get
-// the full chaos random generator fan-out.
+// Eurorack-style chaos source with three CV streams: stepped, smooth, and
+// wobble (a decaying sinusoid on every step). The single-channel CV contract
+// allows one output per synthdef, so `mode` selects which of the three streams
+// this voice emits. Spawn three voices on the same `rate` to get all three
+// streams at once.
 //
 // Modes:
 //   0 = stepped : `lf_noise0_kr(rate)` — sample-and-hold staircase.

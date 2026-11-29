@@ -96,7 +96,7 @@ define_synthdef("sh101_acid", |builder| {
         .param("amp", 0.6) // units: linear, range: 0..1, default: 0.6. Output level multiplier; higher is louder.
         .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
         .param("resonance", 0.7) // units: resonance, range: 0..1, default: 0.7. Filter resonance amount; higher emphasizes a narrower frequency peak.
-        .param("env_mod", 0.8) // units: normalized, range: 0..1, default: 0.8. Env modulation input; bipolar values push that macro around its panel setting.
+        .param("env_mod", 0.8) // units: normalized, range: 0..1, default: 0.8. Env modulation input; bipolar values push that macro around its base value.
         .body(|freq, amp, gate, resonance, env_mod| {
             let env = envelope()
                 .asr(0.002, 1.0, 0.05)

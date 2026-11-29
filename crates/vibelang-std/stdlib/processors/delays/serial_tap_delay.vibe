@@ -34,7 +34,7 @@ define_synthdef("serial_tap_delay", |builder| {
         .output_kr("env7")
         .output_kr("env8")
         .param("delay_time", 80.0) // units: ms, range: 10..150, default: 80.0. Delay or segment time; higher values make repeats arrive later.
-        .param("delay_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Delay CV input; bipolar values modulate the matching panel control.
+        .param("delay_cv", 0.0) // units: normalized, range: 0..1, default: 0.0. Delay CV input; bipolar values modulate the matching parameter.
         .param("time_cv_amount", 0.0) // units: normalized, range: 0..1, default: 0.0. TIME CV AMOUNT attenuator; higher makes the matching CV modulation stronger.
         .param("input1_gain", 1.0) // units: linear, range: 0..1, default: 1.0. Input1 Gain trim; higher sends more of that input into the processor.
         .param("input2_gain", 0.5) // units: linear, range: 0..1, default: 0.5. Input2 Gain trim; higher sends more of that input into the processor.
