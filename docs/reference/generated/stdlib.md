@@ -1,6 +1,6 @@
 # Generated standard-library index
 
-> Generated from `api/public-api-manifest-current-v1.json`; edit stdlib source metadata and regenerate instead of editing this file.
+> Generated from `api/public-api-manifest-v1.json`; edit stdlib source metadata and regenerate instead of editing this file.
 
 The shipped tree contains **831 `.vibe` files**, **889 DSP definition occurrences / 889 unique names**, and **708 explicitly classified function declarations**: **595 supported public** and **113 import-callable internal/unsupported**.
 
