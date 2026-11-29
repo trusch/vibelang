@@ -573,8 +573,9 @@ Rack audit coverage is confirmed for the close-out sweep: parse/runtime/audio
 smoke coverage is provided by `scripts/rack_smoke_audio_audit.py`, with final
 close-out captures under `target/rack-audit/phase-b-isolated-plugins-20260516-005937`.
 The final in-band racks are `ambient_rack`, `dnb`, `performance_rack`, `lofi`,
-`minimal_techno`, `spectral_resynth_rack`, and `westcoast_rack`; `macro_rack` and
-`techno_rack` are tracked as known limitations outside the close-out band.
+`minimal_techno`, `spectral_resynth_rack`, and `westcoast_rack`; `techno_rack`
+is tracked as a known limitation outside the close-out band. `macro_rack` was
+removed from 0.5.0 (R5-RACK-1 in `REVIEW_TODO.md`).
 
 The harness isolates each rack's `XDG_DATA_HOME` under its audit work directory
 and automatically symlinks an existing user SuperCollider Extensions directory

@@ -285,7 +285,6 @@ spectral resynth rack-specific listening checks:
 Additional live examples:
 
 ```bash
-RUST_LOG=info ./target/release/vibe run --no-watch --no-api --no-jack-connect examples/macro_rack/main.vibe
 RUST_LOG=info ./target/release/vibe run --no-watch --no-api --no-jack-connect examples/westcoast_rack/main.vibe
 RUST_LOG=info ./target/release/vibe run --no-watch --no-api --no-jack-connect examples/techno_rack/main.vibe
 RUST_LOG=info ./target/release/vibe run --no-watch --no-api --no-jack-connect examples/performance_rack/main.vibe
