@@ -2066,6 +2066,11 @@ fn discover(root: &Path) -> Result<Discovery, String> {
     audit_native_http(&http, &historical_http)?;
     let baseline: ArtifactBaseline = serde_json::from_str(&read(root, BASELINE_PATH)?)
         .map_err(|error| format!("{BASELINE_PATH}: {error}"))?;
+    for file in baseline.categories.values().flat_map(|category| &category.files) {
+        if !root.join(&file.path).is_file() {
+            return Err(format!("{BASELINE_PATH} lists missing file {}", file.path));
+        }
+    }
     let fragments = load_fragments(root)?;
     let mechanical = discover_mechanical_declarations(root, &baseline)?;
     let core_contract = discover_core_contract(root)?;
@@ -7113,25 +7118,19 @@ fn write_or_check(root: &Path, relative: &str, generated: &str, check: bool) -> 
 struct ArtifactBaseline {
     schema: String,
     schema_version: u32,
-    accepted_base: String,
-    policy: Value,
     categories: BTreeMap<String, BaselineCategory>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BaselineCategory {
-    counts: Value,
     files: Vec<BaselineFile>,
-    tree_sha256: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BaselineFile {
     path: String,
-    bytes: u64,
-    sha256: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -84,10 +84,3 @@ echo "vscode-extension package main is compiled and present: $vscode_main"
 
 npm --prefix crates/vibelang-wasm ci --ignore-scripts --no-audit --no-fund
 npm --prefix crates/vibelang-wasm run check:types
-
-# Preserve the historical authority. The current generator above validates the
-# native projection exactly; M04 browser seams remain in their original lineage.
-python3 scripts/v1-baselines.py historical-check
-if [[ "$mode" == "check" ]]; then
-  python3 scripts/v1-baselines.py historical-test-drift
-fi

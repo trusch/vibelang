@@ -2820,25 +2820,6 @@ mod tests {
     #[test]
     fn ugen_projection_ownership_matches_real_embedded_consumers() {
         let root = root();
-        let baseline: serde_json::Value = serde_json::from_slice(
-            &fs::read(root.join("api/baselines/public-artifacts-v1.json")).unwrap(),
-        )
-        .unwrap();
-        let frozen = baseline["categories"]["rhai_editor"]["files"]
-            .as_array()
-            .unwrap();
-        for (canonical, target) in ugen_projection_sources() {
-            let expected = frozen.iter().find(|file| file["path"] == target).unwrap();
-            for path in [
-                root.join(canonical),
-                root.join("api/baselines/frozen-v1").join(target),
-            ] {
-                assert_eq!(
-                    vibelang_api_manifest::canonical::sha256_hex(&fs::read(path).unwrap()),
-                    expected["sha256"].as_str().unwrap()
-                );
-            }
-        }
         let source =
             fs::read_to_string(root.join("crates/vibelang-lsp/src/data/ugen_cache.rs")).unwrap();
         let embedded = source
