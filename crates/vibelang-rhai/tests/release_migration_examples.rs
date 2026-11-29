@@ -1141,16 +1141,16 @@ async fn corrected_granular_sampler_whole_example_uses_one_shared_scratch_buffer
     let buffer = *buffer;
     assert_eq!(
         (config.name.as_str(), config.frames, config.channels),
-        ("morph_reel", 48000, 1)
+        ("sampler_tape", 48000, 1)
     );
-    let morph = voice(&state, "morph");
+    let sampler = voice(&state, "sampler");
     let cv = voice(&state, "vs_lfo");
-    let fill = voice(&state, "granular_sampler_reel_fill_morph_reel");
-    assert_eq!(state.voices[&morph].params["bufnum"], buffer.raw() as f32);
+    let fill = voice(&state, "granular_sampler_tape_fill_sampler_tape");
+    assert_eq!(state.voices[&sampler].params["bufnum"], buffer.raw() as f32);
     assert_eq!(state.voices[&fill].params["bufnum"], buffer.raw() as f32);
     assert_eq!(
         state.param_routes_bend[&(cv, "out".into())],
-        [(ParamRouteTarget::Voice(morph), "vari_speed".into())]
+        [(ParamRouteTarget::Voice(sampler), "speed".into())]
     );
     assert_eq!(
         state.sequences.values().next().unwrap().length.to_f64(),
@@ -1162,7 +1162,7 @@ async fn corrected_granular_sampler_whole_example_uses_one_shared_scratch_buffer
         .calls()
         .iter()
         .any(|c| matches!(c, Call::Alloc(id, 48000, 1) if *id == buffer)));
-    assert_eq!(f.synths("granular_sampler_reel_fill").len(), 1);
+    assert_eq!(f.synths("granular_sampler_tape_fill").len(), 1);
     assert_eq!(f.synths("lfo_sine").len(), 1);
     assert_eq!(f.synths("hall_reverb").len(), 1);
     f.play(0.0).await;
@@ -1180,7 +1180,7 @@ async fn corrected_granular_sampler_whole_example_uses_one_shared_scratch_buffer
         .calls()
         .iter()
         .any(|c| matches!(c, Call::Alloc(..))
-            || matches!(c, Call::Synth(name, ..) if name == "granular_sampler_reel_fill")));
+            || matches!(c, Call::Synth(name, ..) if name == "granular_sampler_tape_fill")));
 }
 
 #[tokio::test]
@@ -1201,7 +1201,7 @@ async fn granular_sampler_loop_effect_requires_explicit_apply_and_uses_its_group
     assert_eq!(registered.effects.len(), 1);
     let (id, effect) = registered.effects.iter().next().unwrap();
     let (id, group) = (*id, effect.group);
-    assert_eq!(effect.name, "morph_verb");
+    assert_eq!(effect.name, "sampler_verb");
     assert_eq!(registered.groups[&group].effects, [id]);
     f.backend.clear();
     f.apply(registered).await;

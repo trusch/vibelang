@@ -1,20 +1,20 @@
-// Granular sampler Story B example — multi-splice reel with sequencer-driven
-// Organize selection.
+// Granular sampler Story B example — multi-segment tape with sequencer-driven
+// segment select selection.
 //
-// The Reel is divided into 4 evenly-spaced splices via num_splices=4. A
-// rising-saw LFO sweeps the Organize knob across [0, 1) at one cycle per
-// 8 bars, so each two-bar region selects a different splice. The synthdef
-// applies EOS-hold semantics (Latch on Organize at end-of-splice), so splice
+// The Tape is divided into 4 evenly-spaced segments via num_segments=4. A
+// rising-saw LFO sweeps the segment select knob across [0, 1) at one cycle per
+// 8 bars, so each two-bar region selects a different segment. The synthdef
+// applies end-of-segment-hold semantics (Latch on segment select at end-of-segment), so segment
 // switches do NOT chop the audio mid-grain — the playhead finishes the
-// current splice before jumping. Audible effect: a clean four-step splice
+// current segment before jumping. Audible effect: a clean four-step segment
 // rotation that mirrors the hardware granular sampler's behavior under a
-// 5 V analog sequencer driving Organize CV.
+// 5 V analog sequencer driving segment select CV.
 //
-// Generate a saw-wave Reel with a changing pitch: 384000 mono frames
+// Generate a saw-wave Tape with a changing pitch: 384000 mono frames
 // (8 s at 48 kHz), split into four 2 s regions. A separate fill LFO varies
-// pitch across the Reel so Organize selects different recorded material.
+// pitch across the Tape so segment select selects different recorded material.
 // These helpers use allocate_buffer's shared session ledger. Playback starts
-// while the Reel fills; durations above assume a 48 kHz backend. The bake
+// while the Tape fills; durations above assume a 48 kHz backend. The bake
 // runs again on each evaluation; set bake_default=false after the first fill
 // to retain scratch content across edits with the same name/frames/channels.
 // File-backed SampleHandle attachment to custom buffer params is unsupported;
@@ -37,29 +37,29 @@ fn held(bars) {
     text
 }
 
-let reel = sampler::reel("splices_reel", 384000, 1);
-// With splices_buf=0, the helper uses this count for even division.
-reel.splices = [0.0, 0.25, 0.5, 0.75];
+let tape = sampler::tape("segments_tape", 384000, 1);
+// With segments_buf=0, the helper uses this count for even division.
+tape.segments = [0.0, 0.25, 0.5, 0.75];
 let bake_default = true;
 if bake_default {
-    let fill_cv = voice("splice_fill_pitch")
+    let fill_cv = voice("segment_fill_pitch")
         .synth("lfo_saw")
         .set_param("rate", 0.125)
         .set_param("lo", 55.0)
         .set_param("hi", 440.0)
         .run();
-    let fill = sampler::reel_fill_preset(reel, 0)
+    let fill = sampler::tape_fill_preset(tape, 0)
         .set_param("freq", 55.0)
         .set_param("amp", 0.5)
         .run();
     fill_cv.output("out").to_param(fill, "freq");
 }
 
-// Sequencer-style Organize driver: rising saw over 8 bars at 110 BPM
-// (≈ 0.0573 Hz). Mapped to [0.0, 0.999] so floor(organize · 4) cycles
+// Sequencer-style segment select driver: rising saw over 8 bars at 110 BPM
+// (≈ 0.0573 Hz). Mapped to [0.0, 0.999] so floor(segment_select · 4) cycles
 // 0 → 1 → 2 → 3 → 0 across the loop without ever hitting 1.0 (which
-// would clip to splice 3, leaving 0 unvisited at the saw's reset edge).
-let organize_seq = voice("organize_seq")
+// would clip to segment 3, leaving 0 unvisited at the saw's reset edge).
+let segment_select_seq = voice("segment_select_seq")
     .synth("lfo_saw")
     .set_param("rate", 0.0573)    // 1 cycle per 8 bars at 110 BPM
     .set_param("lo", 0.0)
@@ -67,24 +67,24 @@ let organize_seq = voice("organize_seq")
     .set_param("phase", 0.0)
     .run();
 
-let splices = group("Splices").body(|| {
-    // Single voice — Story B's single-voice splice-select supersedes the
+let segments = group("Segments").body(|| {
+    // Single voice — Story B's single-voice segment-select supersedes the
     // four-voice idiom that granular_sampler_micromontage.vibe uses for tape cuts.
-    let v = voice("morph")
+    let v = voice("sampler")
         .synth("granular_sampler")
-        .set_param("vari_speed", 0.7937)   // ≈ unity rate (cube root of 0.5)
-        .set_param("slide", 0.0)
+        .set_param("speed", 0.7937)   // ≈ unity rate (cube root of 0.5)
+        .set_param("scan", 0.0)
         .gain(db(-3));
 
-    sampler::reel_attach(v, reel);
+    sampler::tape_attach(v, tape);
 
-    v.param("organize").modulate_by(organize_seq, "out");
+    v.param("segment_select").modulate_by(segment_select_seq, "out");
 
     // Single hold note keeps the synth instance alive; the sequencer-driven
-    // Organize modulation does the splice cycling internally.
-    melody("morph_hold").on(v).notes(held(8)).apply();
+    // segment select modulation does the segment cycling internally.
+    melody("sampler_hold").on(v).notes(held(8)).apply();
 
-    fx("morph_verb")
+    fx("sampler_verb")
         .synth("plate_reverb")
         .param("size", 0.6)
         .param("decay", 0.5)
@@ -94,5 +94,5 @@ let splices = group("Splices").body(|| {
 
 sequence("main")
     .loop_bars(8)
-    .clip(bars(0)..bars(8), melody("morph_hold"))
+    .clip(bars(0)..bars(8), melody("sampler_hold"))
     .start();

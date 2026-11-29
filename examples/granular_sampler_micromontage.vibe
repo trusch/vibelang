@@ -1,14 +1,14 @@
-// Granular sampler micromontage — tape-cut style splice sequencing.
+// Granular sampler micromontage — tape-cut style segment sequencing.
 //
-// Demonstrates Organize-based splice selection over an evenly divided Reel.
-// The synthdef commits Organize changes at EOS, so quick edits do not click in
-// the middle of a splice.
+// Demonstrates segment_select-based segment selection over an evenly divided Tape.
+// The synthdef commits segment select changes at end-of-segment, so quick edits do not click in
+// the middle of a segment.
 //
-// Generate a square-wave Reel with a changing pitch: 384000 mono frames
+// Generate a square-wave Tape with a changing pitch: 384000 mono frames
 // (8 s at 48 kHz). A running saw LFO sweeps the fill frequency over 8 s,
-// giving the eight equal splices different source pitches for the tape cuts.
+// giving the eight equal segments different source pitches for the tape cuts.
 // These helpers use allocate_buffer's shared session ledger. Playback starts
-// while the Reel fills; durations above assume a 48 kHz backend. The bake
+// while the Tape fills; durations above assume a 48 kHz backend. The bake
 // runs again on each evaluation; set bake_default=false after the first fill
 // to retain scratch content across edits with the same name/frames/channels.
 // File-backed SampleHandle attachment to custom buffer params is unsupported;
@@ -20,9 +20,9 @@ import "stdlib/cv/lfo/lfo_saw.vibe";
 
 set_tempo(110);
 
-let reel = sampler::reel("montage_reel", 384000, 1);
-// With splices_buf=0, the helper uses this count for even division.
-reel.splices = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875];
+let tape = sampler::tape("montage_tape", 384000, 1);
+// With segments_buf=0, the helper uses this count for even division.
+tape.segments = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875];
 let bake_default = true;
 if bake_default {
     let fill_cv = voice("montage_fill_pitch")
@@ -31,64 +31,64 @@ if bake_default {
         .set_param("lo", 110.0)
         .set_param("hi", 880.0)
         .run();
-    let fill = sampler::reel_fill_preset(reel, 1)
+    let fill = sampler::tape_fill_preset(tape, 1)
         .set_param("freq", 110.0)
         .set_param("amp", 0.5)
         .run();
     fill_cv.output("out").to_param(fill, "freq");
 }
 
-// Four equal-splice regions from an 8-splice Reel. Arbitrary marker positions
-// and WAV cue chunks are deferred; the current synthdef divides the Reel evenly.
-let splices = group("Splices").body(|| {
-    let a = voice("splice_a")
+// Four equal-segment regions from an 8-segment Tape. Arbitrary marker positions
+// and WAV cue chunks are deferred; the current synthdef divides the Tape evenly.
+let segments = group("Segments").body(|| {
+    let a = voice("segment_a")
         .synth("granular_sampler")
-        .set_param("organize", 0.00)
-        .set_param("vari_speed", 0.7937)         // ≈ unity rate (cube root of 0.5)
-        .set_param("slide", 0.0)
+        .set_param("segment_select", 0.00)
+        .set_param("speed", 0.7937)         // ≈ unity rate (cube root of 0.5)
+        .set_param("scan", 0.0)
         .set_param("amp", 0.55)
         .gain(db(-7));
 
-    sampler::reel_attach(a, reel);
+    sampler::tape_attach(a, tape);
 
-    let b = voice("splice_b")
+    let b = voice("segment_b")
         .synth("granular_sampler")
-        .set_param("organize", 0.25)
-        .set_param("vari_speed", 0.63)           // ≈ -12 ST (rate ≈ 0.5)
-        .set_param("slide", 0.25)
+        .set_param("segment_select", 0.25)
+        .set_param("speed", 0.63)           // ≈ -12 ST (rate ≈ 0.5)
+        .set_param("scan", 0.25)
         .set_param("amp", 0.55)
         .gain(db(-7));
 
-    sampler::reel_attach(b, reel);
+    sampler::tape_attach(b, tape);
 
-    let c = voice("splice_c")
+    let c = voice("segment_c")
         .synth("granular_sampler")
-        .set_param("organize", 0.62)
-        .set_param("vari_speed", -0.5)            // gentle reverse
-        .set_param("slide", 0.5)
+        .set_param("segment_select", 0.62)
+        .set_param("speed", -0.5)            // gentle reverse
+        .set_param("scan", 0.5)
         .set_param("amp", 0.55)
         .gain(db(-7));
 
-    sampler::reel_attach(c, reel);
+    sampler::tape_attach(c, tape);
 
-    let d = voice("splice_d")
+    let d = voice("segment_d")
         .synth("granular_sampler")
-        .set_param("organize", 0.87)
-        .set_param("vari_speed", 1.0)             // top forward (+12 ST)
-        .set_param("slide", 0.0)
+        .set_param("segment_select", 0.87)
+        .set_param("speed", 1.0)             // top forward (+12 ST)
+        .set_param("scan", 0.0)
         .set_param("amp", 0.55)
         .gain(db(-7));
 
-    sampler::reel_attach(d, reel);
+    sampler::tape_attach(d, tape);
 
-    // One short note per splice voice. The synthdef's EOS-hold means the
-    // selected Organize region is committed at the first wrap.
+    // One short note per segment voice. The synthdef's end-of-segment-hold means the
+    // selected segment select region is committed at the first wrap.
     melody("cut_a").on(a).notes("C3").apply();
     melody("cut_b").on(b).notes("C3").apply();
     melody("cut_c").on(c).notes("C3").apply();
     melody("cut_d").on(d).notes("C3").apply();
 
-    fx("splice_verb")
+    fx("segment_verb")
         .synth("plate_reverb")
         .param("size", 0.5)
         .param("decay", 0.4)
@@ -96,7 +96,7 @@ let splices = group("Splices").body(|| {
         .param("mix", 0.25).apply();
 });
 
-// Sequence the splices like a tape-cut score. Each clip is a single bar.
+// Sequence the segments like a tape-cut score. Each clip is a single bar.
 sequence("micromontage")
     .loop_bars(8)
     .clip(bars(0)..bars(1), melody("cut_a"))

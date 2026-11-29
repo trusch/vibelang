@@ -8,7 +8,7 @@ short status document.
 
 | Area | Modules | Status |
 |---|---|---|
-| Spectral/time-domain core | `spectral_analyzer_osc`, `granular_sampler` | Landed as practical audio instruments with named outputs, named SAM/SOS inputs, and buffer-backed workflows where needed. |
+| Spectral/time-domain core | `spectral_analyzer_osc`, `granular_sampler` | Landed as practical audio instruments with named outputs, named analysis/overdub inputs, and buffer-backed workflows where needed. |
 | Control and modulation | `dual_function_generator`, `chaos_random_generator`, `phase_locked_clock`, `cartesian_sequencer`, `pressure_pads`, `cv_router` | Landed as control-rate voices with patchable params and kr output ports for `.to_param(...)` / `.modulate_by(...)` workflows. |
 | Stereo processors | `crossfade_pan_mixer`, `stereo_peak_filter`, `dual_lowpass_gate`, `color_delay` | Landed as named-input processors for patching stereo signal paths around the core voices. |
 
@@ -22,7 +22,7 @@ catalogue in
 [`../crates/vibelang-std/stdlib/README.md`](../crates/vibelang-std/stdlib/README.md#approximation-caveats).
 
 SAM analysis and granular sampler SOS recording now read declared named inputs
-(`analyze`, `sos`) instead of hardwired hardware input 0. Unpatched named
+(`analyze`, `overdub`) instead of hardwired hardware input 0. Unpatched named
 inputs are silent, so legacy scripts that depended on implicit hardware input 0
 need an explicit input route.
 

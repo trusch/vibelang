@@ -1,29 +1,29 @@
-// Granular sampler Story C example — granular path with Gene-Size + Morph sweep.
+// Granular sampler Story C example — granular path with grain size + grain overlap sweep.
 //
 // Story C extends the synthdef with a `grain_buf_ar`-based granular branch
-// driven by two new params: `gene_size` (0..1, cubic-mapped to grain
-// duration in seconds) and `morph` (0..1, the spawn-cadence staircase
+// driven by two new params: `grain_size` (0..1, cubic-mapped to grain
+// duration in seconds) and `grain_overlap` (0..1, the spawn-cadence staircase
 // gap → 1:1 → 2:1 → 3:1 + per-grain pan → 4:1 + per-grain pitch-up).
 //
 // The example sweeps both controls slowly so a single hold note traces the
 // full character arc:
-//   gene_size: triangle 0.0 → 0.85 → 0.0 over 16 bars — opens from the
-//   whole-splice playback (Story A path), through long granular grains,
+//   grain_size: triangle 0.0 → 0.85 → 0.0 over 16 bars — opens from the
+//   whole-segment playback (Story A path), through long granular grains,
 //   into the click/pulsar regime, and back. The branch crossfade kicks in
-//   at gene_size = 0.02 with a 5 ms lag, so the transition into granular
+//   at grain_size = 0.02 with a 5 ms lag, so the transition into granular
 //   territory is audible but not abrupt.
 //
-//   morph: rising saw 0.0 → 1.0 over 8 bars (two cycles per gene_size
+//   grain_overlap: rising saw 0.0 → 1.0 over 8 bars (two cycles per grain_size
 //   sweep). This walks the spawn-cadence staircase twice — gap, seamless,
-//   2× overlap, 3× + panning, 4× + pitch-up — for each gene_size phase.
+//   2× overlap, 3× + panning, 4× + pitch-up — for each grain_size phase.
 //
-// At small gene_size the result is dense pulsar/dust; at moderate
-// gene_size with morph past 12:00 the source disintegrates into a panned
-// cloud; at morph past 2:30 random pitch-up adds the manual's "???*"
+// At small grain_size the result is dense pulsar/dust; at moderate
+// grain_size with grain_overlap past 12:00 the source disintegrates into a panned
+// cloud; at grain_overlap past 2:30 random pitch-up adds the manual's "???*"
 // chimera octaves. Generate 192000 mono frames of pink noise (4 s at
 // 48 kHz) as broadband material for the grain-size and overlap sweeps.
 // These helpers use allocate_buffer's shared session ledger. Playback starts
-// while the Reel fills; durations above assume a 48 kHz backend. The bake
+// while the Tape fills; durations above assume a 48 kHz backend. The bake
 // runs again on each evaluation; set bake_default=false after the first fill
 // to retain scratch content across edits with the same name/frames/channels.
 // File-backed SampleHandle attachment to custom buffer params is unsupported;
@@ -47,19 +47,19 @@ fn held(bars) {
     text
 }
 
-let reel = sampler::reel("granular_reel", 192000, 1);
+let tape = sampler::tape("granular_tape", 192000, 1);
 let bake_default = true;
 if bake_default {
-    sampler::reel_fill_preset(reel, 3)
+    sampler::tape_fill_preset(tape, 3)
         .set_param("freq", 110.0)
         .set_param("amp", 1.0)
         .run();
 }
 
-// Gene-Size LFO: triangle, 1 cycle per 16 bars at 96 BPM (≈ 0.025 Hz).
+// grain size LFO: triangle, 1 cycle per 16 bars at 96 BPM (≈ 0.025 Hz).
 // Range capped at 0.85 — beyond that the grain duration approaches the
 // 50 µs floor and the output becomes pulsar noise; useful but extreme.
-let gene_size_lfo = voice("gene_size_lfo")
+let grain_size_lfo = voice("grain_size_lfo")
     .synth("lfo_tri")
     .set_param("rate", 0.025)     // 1 cycle / 16 bars at 96 BPM
     .set_param("lo", 0.0)
@@ -67,11 +67,11 @@ let gene_size_lfo = voice("gene_size_lfo")
     .set_param("phase", 0.0)
     .run();
 
-// Morph LFO: rising saw, 1 cycle per 8 bars (2× faster than Gene-Size).
+// grain overlap LFO: rising saw, 1 cycle per 8 bars (2× faster than grain size).
 // Walks 0.0 → 1.0 → reset, traversing the full spawn-cadence staircase
-// twice during one Gene-Size sweep so the user hears each Morph regime
+// twice during one grain size sweep so the user hears each grain overlap regime
 // at multiple grain sizes.
-let morph_lfo = voice("morph_lfo")
+let grain_overlap_lfo = voice("grain_overlap_lfo")
     .synth("lfo_saw")
     .set_param("rate", 0.05)      // 1 cycle / 8 bars at 96 BPM
     .set_param("lo", 0.0)
@@ -80,20 +80,20 @@ let morph_lfo = voice("morph_lfo")
     .run();
 
 let granular = group("Granular").body(|| {
-    let v = voice("morph_grain")
+    let v = voice("sampler_grain")
         .synth("granular_sampler")
-        .set_param("vari_speed", 0.7937)      // ≈ unity rate (cube root of 0.5)
-        .set_param("slide", 0.0)
+        .set_param("speed", 0.7937)      // ≈ unity rate (cube root of 0.5)
+        .set_param("scan", 0.0)
         .gain(db(1));
 
-    sampler::reel_attach(v, reel);
+    sampler::tape_attach(v, tape);
 
-    v.param("gene_size").modulate_by(gene_size_lfo, "out");
-    v.param("morph").modulate_by(morph_lfo, "out");
+    v.param("grain_size").modulate_by(grain_size_lfo, "out");
+    v.param("grain_overlap").modulate_by(grain_overlap_lfo, "out");
 
     // One held note keeps the synth instance alive; the LFOs drive the
     // grain layer directly.
-    melody("morph_hold").on(v).notes(held(16)).apply();
+    melody("sampler_hold").on(v).notes(held(16)).apply();
 
     fx("granular_verb")
         .synth("plate_reverb")
@@ -105,5 +105,5 @@ let granular = group("Granular").body(|| {
 
 sequence("granular_main")
     .loop_bars(16)
-    .clip(bars(0)..bars(16), melody("morph_hold"))
+    .clip(bars(0)..bars(16), melody("sampler_hold"))
     .start();

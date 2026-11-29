@@ -1,11 +1,11 @@
-// Granular sampler Sound-On-Sound decay — feedback-style loop blur.
+// Granular sampler overdub decay — feedback-style loop blur.
 //
-// On hardware, Sound-On-Sound feeds the recorded loop back into the Reel
-// at each pass with a configurable feedback level (the SOS combo pot):
+// On hardware, overdub feeds the recorded loop back into the Tape
+// at each pass with a configurable feedback level (the overdub amount):
 // at unity feedback the loop persists indefinitely; below unity each
 // pass attenuates, producing the classic tape-style decay.
 //
-// The current granular_sampler synthdef includes an SOS recorder, but this example
+// The current granular_sampler synthdef includes an overdub recorder, but this example
 // layers a `dub_delay` feedback path onto the output as a controllable,
 // non-destructive preview of the audible decay shape. The feedback value
 // controls the preview decay (dub_delay maps it to CombC decay time):
@@ -14,14 +14,14 @@
 //      feedback = 0.7   →  several decaying repeats
 //      feedback = 0.95  →  longer decay
 //
-// To use the actual SOS recorder instead, raise the synthdef's `sos` param
-// above 0.001 and route a mono source into its named "sos" audio input.
+// To use the actual overdub recorder instead, raise the synthdef's `overdub` param
+// above 0.001 and route a mono source into its named "overdub" audio input.
 //
 // Generate 384000 mono frames of gated pink noise (8 s at 48 kHz).
 // The fill gate opens for 0.16 s every 2 s, giving each of the four
-// equal splices a short hit followed by space for the delay tail.
+// equal segments a short hit followed by space for the delay tail.
 // These helpers use allocate_buffer's shared session ledger. Playback starts
-// while the Reel fills; durations above assume a 48 kHz backend. The bake
+// while the Tape fills; durations above assume a 48 kHz backend. The bake
 // runs again on each evaluation; set bake_default=false after the first fill
 // to retain scratch content across edits with the same name/frames/channels.
 // File-backed SampleHandle attachment to custom buffer params is unsupported;
@@ -45,53 +45,53 @@ fn held(bars) {
     text
 }
 
-let reel = sampler::reel("sos_reel", 384000, 1);
-// With splices_buf=0, the helper uses this count for even division.
-reel.splices = [0.0, 0.25, 0.5, 0.75];
+let tape = sampler::tape("overdub_tape", 384000, 1);
+// With segments_buf=0, the helper uses this count for even division.
+tape.segments = [0.0, 0.25, 0.5, 0.75];
 let bake_default = true;
 if bake_default {
-    let fill_cv = voice("sos_fill_gate")
+    let fill_cv = voice("overdub_fill_gate")
         .synth("lfo_square")
         .set_param("rate", 0.5)
         .set_param("lo", 0.0)
         .set_param("hi", 1.0)
         .set_param("width", 0.08)
         .run();
-    let fill = sampler::reel_fill_preset(reel, 3)
+    let fill = sampler::tape_fill_preset(tape, 3)
         .set_param("freq", 110.0)
         .set_param("amp", 0.5)
         .run();
     fill_cv.output("out").to_param(fill, "amp");
 }
 
-let sos = group("SOS").body(|| {
-    // Unity playback (cube root of 0.5 ≈ 0.7937), short splice so each
+let overdub = group("Overdub").body(|| {
+    // Unity playback (cube root of 0.5 ≈ 0.7937), short segment so each
     // cycle hits the delay line at a predictable interval.
-    let v = voice("sos_src")
+    let v = voice("overdub_src")
         .synth("granular_sampler")
-        .set_param("organize", 0.0)
-        .set_param("vari_speed", 0.7937)
-        .set_param("slide", 0.0)
+        .set_param("segment_select", 0.0)
+        .set_param("speed", 0.7937)
+        .set_param("scan", 0.0)
         .set_param("amp", 0.5)
         .gain(db(3));
 
-    sampler::reel_attach(v, reel);
+    sampler::tape_attach(v, tape);
 
-    melody("sos_hold").on(v).notes(held(16)).apply();
+    melody("overdub_hold").on(v).notes(held(16)).apply();
 
     // Stand-in feedback path: the dub_delay's `feedback` parameter is
-    // a decay-time control, providing an SOS-style preview rather than
-    // writing back to the Reel. `time` matches the nominal 2 s splice
-    // length at 48 kHz; other backend rates change the splice duration.
-    fx("sos_loop")
+    // a decay-time control, providing an overdub-style preview rather than
+    // writing back to the Tape. `time` matches the nominal 2 s segment
+    // length at 48 kHz; other backend rates change the segment duration.
+    fx("overdub_loop")
         .synth("dub_delay")
         .param("time", 2.0)
-        .param("feedback", 0.78)        // ~ SOS pot at 2 o'clock
+        .param("feedback", 0.78)        // ~ overdub amount around 0.78
         .param("cutoff", 3500.0)        // tape-style top-end roll-off
         .param("mix", 0.65)
         .param("level", 1.0).apply();
 
-    fx("sos_room")
+    fx("overdub_room")
         .synth("hall_reverb")
         .param("size", 0.6)
         .param("decay", 0.55)
@@ -99,7 +99,7 @@ let sos = group("SOS").body(|| {
         .param("mix", 0.25).apply();
 });
 
-sequence("sos_main")
+sequence("overdub_main")
     .loop_bars(16)
-    .clip(bars(0)..bars(16), melody("sos_hold"))
+    .clip(bars(0)..bars(16), melody("overdub_hold"))
     .start();

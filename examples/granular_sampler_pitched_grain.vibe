@@ -1,17 +1,17 @@
-// Granular sampler Vari-Speed-as-pitch — short splice played as a pitched chord.
+// Granular sampler Speed-as-pitch — short segment played as a pitched chord.
 //
-// Hardware granular sampler under CLK + Morph >= 11:00 enters Time Stretch mode,
-// where the clock drives time and Vari-Speed becomes a pure pitch control,
+// Hardware granular sampler under clock + grain overlap >= 11:00 enters Time Stretch mode,
+// where the clock drives time and Speed becomes a pure pitch control,
 // decoupled from grain advance. The current synthdef includes the granular
-// and clock modes; this example keeps the simpler varispeed-chord patch.
+// and clock modes; this example keeps the simpler speed-chord patch.
 //
 // The synthdef also supports the underlying acoustic effect directly:
-// playing a short splice at a continuously variable rate transposes it.
-// This example layers four voices reading the same short splice at four
-// calibrated `vari_speed` values, producing a four-note chord whose tones
-// are each a varispeed-pitched copy of the same source slice.
+// playing a short segment at a continuously variable rate transposes it.
+// This example layers four voices reading the same short segment at four
+// calibrated `speed` values, producing a four-note chord whose tones
+// are each a speed-pitched copy of the same source slice.
 //
-// Vari-Speed → rate is an asymmetric cubic in the synthdef:
+// Speed → rate is an asymmetric cubic in the synthdef:
 //     rate = (v⁺)³ · 2.0   for v ≥ 0
 //     rate = (v⁻)³ · 4.4898 for v ≤ 0   (negative)
 // For positive v the inverse is v = (rate / 2)^(1/3); some useful values:
@@ -23,14 +23,14 @@
 // The four voices below stack a major triad + octave (root, M3, P5, +1 oct)
 // off a unity reference of v ≈ 0.7937. With clocked Time Stretch enabled,
 // these could all read at the same time-rate while being independently
-// pitched; this simpler varispeed patch advances each voice at a different
-// speed, so a longer splice will phase out of unison.
+// pitched; this simpler speed patch advances each voice at a different
+// speed, so a longer segment will phase out of unison.
 //
-// Generate a 220 Hz sine Reel: 96000 mono frames (2 s at 48 kHz), divided
-// into eight 0.25 s splices. Each splice holds 55 sine cycles at that rate
-// so the four Vari-Speed readers have a common pitched reference.
+// Generate a 220 Hz sine Tape: 96000 mono frames (2 s at 48 kHz), divided
+// into eight 0.25 s segments. Each segment holds 55 sine cycles at that rate
+// so the four Speed readers have a common pitched reference.
 // These helpers use allocate_buffer's shared session ledger. Playback starts
-// while the Reel fills; durations above assume a 48 kHz backend. The bake
+// while the Tape fills; durations above assume a 48 kHz backend. The bake
 // runs again on each evaluation; set bake_default=false after the first fill
 // to retain scratch content across edits with the same name/frames/channels.
 // File-backed SampleHandle attachment to custom buffer params is unsupported;
@@ -52,21 +52,21 @@ fn held(bars) {
     text
 }
 
-let reel = sampler::reel("chord_reel", 96000, 1);
-// With splices_buf=0, the helper uses this count for even division.
-reel.splices = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875];
+let tape = sampler::tape("chord_tape", 96000, 1);
+// With segments_buf=0, the helper uses this count for even division.
+tape.segments = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875];
 let bake_default = true;
 if bake_default {
-    sampler::reel_fill_preset(reel, 2)
+    sampler::tape_fill_preset(tape, 2)
         .set_param("freq", 220.0)
         .set_param("amp", 0.45)
         .run();
 }
 
-// Use the first region of an evenly divided Reel. Arbitrary splice markers are
-// not imported yet, so `num_splices` is the practical patching control.
+// Use the first region of an evenly divided Tape. Arbitrary segment markers are
+// not imported yet, so `num_segments` is the practical patching control.
 
-// Vari-Speed values calibrated to a major triad + octave above unity.
+// Speed values calibrated to a major triad + octave above unity.
 // Approximate equal-tempered intervals; finite cubic precision means
 // this is "tape-tuned", not micro-cent-accurate.
 let v_unison    = 0.7937;   // root, unity rate
@@ -77,39 +77,39 @@ let v_octave    = 1.0;      // +12 ST (rate 2.000)
 let chord = group("PitchedChord").body(|| {
     let v1 = voice("root")
         .synth("granular_sampler")
-        .set_param("organize", 0.0)
-        .set_param("vari_speed", v_unison)
+        .set_param("segment_select", 0.0)
+        .set_param("speed", v_unison)
         .set_param("amp", 0.4)
         .gain(db(-9));
 
-    sampler::reel_attach(v1, reel);
+    sampler::tape_attach(v1, tape);
 
     let v2 = voice("third")
         .synth("granular_sampler")
-        .set_param("organize", 0.0)
-        .set_param("vari_speed", v_major3)
+        .set_param("segment_select", 0.0)
+        .set_param("speed", v_major3)
         .set_param("amp", 0.35)
         .gain(db(-12));
 
-    sampler::reel_attach(v2, reel);
+    sampler::tape_attach(v2, tape);
 
     let v3 = voice("fifth")
         .synth("granular_sampler")
-        .set_param("organize", 0.0)
-        .set_param("vari_speed", v_perfect5)
+        .set_param("segment_select", 0.0)
+        .set_param("speed", v_perfect5)
         .set_param("amp", 0.35)
         .gain(db(-12));
 
-    sampler::reel_attach(v3, reel);
+    sampler::tape_attach(v3, tape);
 
     let v4 = voice("oct")
         .synth("granular_sampler")
-        .set_param("organize", 0.0)
-        .set_param("vari_speed", v_octave)
+        .set_param("segment_select", 0.0)
+        .set_param("speed", v_octave)
         .set_param("amp", 0.3)
         .gain(db(-15));
 
-    sampler::reel_attach(v4, reel);
+    sampler::tape_attach(v4, tape);
 
     melody("hold_root").on(v1).notes(held(8)).apply();
     melody("hold_third").on(v2).notes(held(8)).apply();

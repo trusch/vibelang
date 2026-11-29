@@ -79,12 +79,12 @@ SOURCE LAYER
                                 +--> odd -----> crossfade pan mixer ch1_a
                                 +--> sub -----> crossfade pan mixer ch1_b
                                 +--> even ----> crossfade pan mixer ch2_a
-  morph (granular, scratch Reel) ---> left ---> crossfade pan mixer ch2_b
+  sampler (granular, scratch tape) ---> left ---> crossfade pan mixer ch2_b
 
 MODULATION LAYER (kr)
   phase-locked clock -> cartesian sequencer clocks, dual function generator triggers, granular sampler clk, color delay repeats
-  cartesian sequencer  -> spectral analyzer oscillator pitch, granular sampler organize, stereo peak filter radiate
-  dual function generator -> granular sampler gene/morph, spectral analyzer oscillator slide/focus, stereo peak filter Q, dual low-pass gate ctrl
+  cartesian sequencer  -> spectral analyzer oscillator pitch, granular sampler segment_select, stereo peak filter radiate
+  dual function generator -> granular sampler grain_size/grain_overlap, spectral analyzer oscillator slide/focus, stereo peak filter Q, dual low-pass gate ctrl
   chaos random generator -> spectral analyzer oscillator partials, crossfade pan mixer fade, stereo peak filter cutoff, color delay color
 
 STEREO PROCESSOR CHAIN
@@ -97,7 +97,7 @@ These are the most useful parameters to edit while the patch is running (the fil
 
 | Voice | Params | What changes |
 |---|---|---|
-| `morph` | `organize`, `vari_speed`, `gene_size`, `slide`, `morph` | Source splice position, speed, grain size, and smear. |
+| `sampler` | `segment_select`, `speed`, `grain_size`, `scan`, `grain_overlap` | Source segment position, speed, grain size, and smear. |
 | `spectral_analyzer_osc_voice` | `freq`, `v_oct`, `partials`, `slide`, `focus`, `amp` | Tuning (Hz), 1V/oct transposition CV, partial density, articulation, and spectral motion. |
 | `wog` | `rate`, `depth_v`, `chaos` | Amount and speed of random drift across the whole rack. |
 | `env` | `rise1`, `fall1`, `rise4`, `fall4`, `cycle1`, `cycle4` | Envelope/LFO timing for grain, FM, Q, and gate movement. |
@@ -113,8 +113,8 @@ roles, named routing surfaces, stable imports, and musical behavior. It does
 not claim exact panel, firmware, storage, analog VCA/vactrol, Select
 Bus, capacitive-touch, or hidden-mode fidelity.
 
-- Granular sampler uses an evenly divided buffer-backed reel model. Exact microSD
-  workflows, marker storage, destructive reel behavior, and undocumented Morph
+- Granular sampler uses an evenly divided buffer-backed tape model. Exact card
+  workflows, marker storage, destructive tape behavior, and undocumented grain-overlap
   edge modes are not modeled.
 - Spectral analyzer oscillator SAM/SAO behavior is a practical additive/analysis model. The FFT
   analyzer, Array interpolation, dual-side storage, Sync behavior, Chaos/Noise

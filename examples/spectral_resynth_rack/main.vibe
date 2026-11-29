@@ -5,7 +5,7 @@
 // playback (mode = 2.0); its sine, sub, odd, and even outputs provide the
 // stereo source material.
 //
-// Granular sampler records spectral analyzer oscillator's sine output into a scratch Reel through
+// Granular sampler records spectral analyzer oscillator's sine output into a scratch Tape through
 // its SOS input and granulates it. Its audio output is muted in this patch.
 //
 // CV: Phase-locked clock clocks cartesian sequencer/dual function generator, chaos random generator roams, all of them shape
@@ -29,11 +29,11 @@ set_tempo(96);
 group("rack").body(|| { });
 group("rack").gain(db(-1));
 
-// The granular sampler Reel is a four-second mono scratch buffer. It starts empty
+// The granular sampler Tape is a four-second mono scratch buffer. It starts empty
 // and is recorded from spectral analyzer oscillator's sine output through the SOS input below.
-// (A file sample cannot be attached to granular sampler: its Reel must be mono and
+// (A file sample cannot be attached to granular sampler: its Tape must be mono and
 // writable, and file-sample buffer numbers are not readable from a script.)
-let morph_reel = sampler::reel("resynth_morph_reel", 192000, 1);
+let sampler_tape = sampler::tape("resynth_sampler_tape", 192000, 1);
 
 // ----- CV chain -----
 
@@ -117,29 +117,29 @@ dual_function_generator.output("ch1").to_param(spec, "slide").scale(0.44).offset
 dual_function_generator.output("ch4").to_param(spec, "focus").scale(0.48).offset(0.28);
 dual_function_generator.output("ch1").to_param(spec, "amp").scale(0.55).offset(0.20);
 
-// ----- granular sampler SOS/granular leg -----
+// ----- granular sampler overdub/granular leg -----
 
-let morph = voice("morph")
+let sampler_voice = voice("sampler")
     .synth("granular_sampler")
     .group("rack")
-    .set_param("organize", 0.0)
-    .set_param("sos", 0.5)
-    .set_param("vari_speed", 0.7937)
-    .set_param("slide", 0.0)
-    .set_param("gene_size", 0.10)
-    .set_param("morph", 0.38)
+    .set_param("segment_select", 0.0)
+    .set_param("overdub", 0.5)
+    .set_param("speed", 0.7937)
+    .set_param("scan", 0.0)
+    .set_param("grain_size", 0.10)
+    .set_param("grain_overlap", 0.38)
     .set_param("amp", 1.0)
     .set_param("auto_level", 0.0);
 
-sampler::reel_attach(morph, morph_reel);
+sampler::tape_attach(sampler_voice, sampler_tape);
 
-morph.input("sos").from(spec, "sine");
+sampler_voice.input("overdub").from(spec, "sine");
 
-cartesian_sequencer.output("cv").to_param(morph, "organize").scale(0.16).offset(0.22);
-wobble.output("smooth").to_param(morph, "slide").scale(0.38).offset(0.22);
-dual_function_generator.output("ch1").to_param(morph, "gene_size").scale(0.42).offset(0.18);
-dual_function_generator.output("ch4").to_param(morph, "morph").scale(0.32).offset(0.52);
-phase_locked_clock.output("ch5").to_param(morph, "clk");
+cartesian_sequencer.output("cv").to_param(sampler_voice, "segment_select").scale(0.16).offset(0.22);
+wobble.output("smooth").to_param(sampler_voice, "scan").scale(0.38).offset(0.22);
+dual_function_generator.output("ch1").to_param(sampler_voice, "grain_size").scale(0.42).offset(0.18);
+dual_function_generator.output("ch4").to_param(sampler_voice, "grain_overlap").scale(0.32).offset(0.52);
+phase_locked_clock.output("ch5").to_param(sampler_voice, "clock");
 
 // ----- crossfade pan mixer granular/spectral blend -----
 
@@ -157,7 +157,7 @@ let pan_mixer = voice("blend")
 pan_mixer.input("ch1_a").from(spec, "odd");
 pan_mixer.input("ch1_b").from(spec, "sub");
 pan_mixer.input("ch2_a").from(spec, "even");
-pan_mixer.input("ch2_b").from(morph, "left");
+pan_mixer.input("ch2_b").from(sampler_voice, "left");
 
 wobble.output("smooth").to_param(pan_mixer, "ch1_fade").scale(0.35).offset(0.34);
 dual_function_generator.output("ch1").to_param(pan_mixer, "ch2_fade").scale(0.45).offset(0.42);
@@ -224,7 +224,7 @@ echo.output("out").to_current_group();
 // default. Only the end of the chain should be audible, so every tap in
 // between is muted; the cables stay connected.
 spec.outputs(["sine", "sub", "odd", "even"]).mute();
-morph.outputs(["left", "right", "eosg"]).mute();
+sampler_voice.outputs(["left", "right", "end_gate"]).mute();
 pan_mixer.output("out").mute();
 stereo_peak_filter.output("out").mute();
 dual_lowpass_gate.output("out").mute();
@@ -244,7 +244,7 @@ phase_locked_clock.run();
 cartesian_sequencer.run();
 dual_function_generator.run();
 wobble.run();
-morph.run();
+sampler_voice.run();
 spec.run();
 pan_mixer.run();
 stereo_peak_filter.run();

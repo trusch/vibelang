@@ -1,4 +1,4 @@
-//! Seven complete shipped scratch-reel scripts, including same-session bake removal.
+//! Seven complete shipped scratch-tape scripts, including same-session bake removal.
 //! Recording backend calls qualify allocation/routing/scheduling intent, not PCM or sound.
 #![cfg(not(target_arch = "wasm32"))]
 
@@ -370,7 +370,7 @@ impl RuntimeTrace {
         };
         assert_eq!(
             *target,
-            state.input_route_synths[&(voice_id, "sos".into(), InputRouteSrc::Silent)],
+            state.input_route_synths[&(voice_id, "overdub".into(), InputRouteSrc::Silent)],
             "current creation target belongs to this reader"
         );
         assert_eq!(*action, AddAction::After);
@@ -405,7 +405,7 @@ struct Route<'a> {
 
 struct Case {
     path: &'static str,
-    reel: &'static str,
+    tape: &'static str,
     frames: u32,
     preset: f32,
     fill_freq: f32,
@@ -415,7 +415,7 @@ struct Case {
     controls: &'static [Voice],
     group: &'static str,
     readers: &'static [Reader],
-    splices: f32,
+    segments: f32,
     effects: &'static [Voice],
     bends: &'static [Route<'static>],
     tempo: f64,
@@ -457,7 +457,7 @@ fn assert_authored(case: &Case, authored: &ScriptState, bake: bool) -> BufferId 
     assert!(buffer.raw() > 0, "session has an unrelated reserved owner");
     assert_eq!(
         (config.name.as_str(), config.frames, config.channels),
-        (case.reel, case.frames, 1)
+        (case.tape, case.frames, 1)
     );
     assert!(authored.samples.is_empty() && authored.sfz_instruments.is_empty());
     assert!(authored.patterns.is_empty() && authored.recordings.is_empty());
@@ -469,7 +469,7 @@ fn assert_authored(case: &Case, authored: &ScriptState, bake: bool) -> BufferId 
         assert!(authored.midi_keyboard_routes.is_empty() && authored.midi_cc_routes.is_empty());
         assert!(authored.voices.values().all(|v| v.midi_output.is_none()));
     }
-    let fill_name = format!("granular_sampler_reel_fill_{}", case.reel);
+    let fill_name = format!("granular_sampler_tape_fill_{}", case.tape);
     let mut expected_names: HashSet<String> =
         case.readers.iter().map(|r| r.voice.name.into()).collect();
     expected_names.extend(case.controls.iter().map(|v| v.name.into()));
@@ -483,7 +483,7 @@ fn assert_authored(case: &Case, authored: &ScriptState, bake: bool) -> BufferId 
         let fill = voice(authored, &fill_name);
         expected_running.insert(fill);
         let config = &authored.voices[&fill];
-        assert_eq!(config.synthdef, "granular_sampler_reel_fill");
+        assert_eq!(config.synthdef, "granular_sampler_tape_fill");
         assert_eq!(authored.groups[&config.group].name, "");
         params(
             &config.params,
@@ -558,8 +558,8 @@ fn assert_authored(case: &Case, authored: &ScriptState, bake: bool) -> BufferId 
             &config.params,
             &[
                 ("bufnum", buffer.raw() as f32),
-                ("num_splices", case.splices),
-                ("splices_buf", 0.0),
+                ("num_segments", case.segments),
+                ("segments_buf", 0.0),
             ],
         );
         let melody = authored
@@ -655,7 +655,7 @@ async fn assert_materialized(case: &Case, f: &Fixture, authored: &ScriptState, b
     let calls = f.backend.calls();
     assert_eq!(state.buffers, authored.buffers);
     let buffer = *authored.buffers.keys().next().unwrap();
-    assert_eq!(state.buffer_ids.named(case.reel).unwrap(), buffer);
+    assert_eq!(state.buffer_ids.named(case.tape).unwrap(), buffer);
     assert!(!state.buffer_ids.is_uncertain(buffer));
     assert_eq!(state.groups.len(), authored.groups.len());
     assert_eq!(state.effects.len(), authored.effects.len());
@@ -719,9 +719,9 @@ async fn assert_materialized(case: &Case, f: &Fixture, authored: &ScriptState, b
         params(p, &[("out0", out.raw() as f32)]);
     }
     if bake {
-        let fill = &state.voices[&voice(authored, &format!("granular_sampler_reel_fill_{}", case.reel))];
+        let fill = &state.voices[&voice(authored, &format!("granular_sampler_tape_fill_{}", case.tape))];
         assert_eq!(fill.active_nodes.len(), 1);
-        let p = synth(&calls, fill.active_nodes[0], "granular_sampler_reel_fill");
+        let p = synth(&calls, fill.active_nodes[0], "granular_sampler_tape_fill");
         let buffer = *authored.buffers.keys().next().unwrap();
         params(
             p,
@@ -744,7 +744,7 @@ async fn assert_materialized(case: &Case, f: &Fixture, authored: &ScriptState, b
                 authored,
                 &Route {
                     source: cv.name,
-                    target: &format!("granular_sampler_reel_fill_{}", case.reel),
+                    target: &format!("granular_sampler_tape_fill_{}", case.tape),
                     param: case.fill_param.unwrap(),
                     baseline: 0.0,
                 },
@@ -755,15 +755,15 @@ async fn assert_materialized(case: &Case, f: &Fixture, authored: &ScriptState, b
         let id = voice(authored, reader.voice.name);
         let live = &state.voices[&id];
         assert_eq!(
-            state.input_routes[&(id, "sos".into())],
+            state.input_routes[&(id, "overdub".into())],
             [InputRouteSrc::Silent]
         );
-        let silent_node = state.input_route_synths[&(id, "sos".into(), InputRouteSrc::Silent)];
+        let silent_node = state.input_route_synths[&(id, "overdub".into(), InputRouteSrc::Silent)];
         let silent_bus = state.silent_ar_bus.expect("actual production silence bus");
         let input_bus = live
             .input_buses
             .iter()
-            .find(|(port, _)| port == "sos")
+            .find(|(port, _)| port == "overdub")
             .unwrap()
             .1;
         params(
@@ -877,8 +877,8 @@ async fn assert_score(
                         "bufnum",
                         authored.buffers.keys().next().unwrap().raw() as f32,
                     ),
-                    ("num_splices", case.splices),
-                    ("splices_buf", 0.0),
+                    ("num_segments", case.segments),
+                    ("segments_buf", 0.0),
                 ],
             );
             for (index, (_, bus)) in live.output_buses.iter().enumerate() {
@@ -886,7 +886,7 @@ async fn assert_score(
             }
             params(p, &[("gate", 1.0)]);
             let silent_router =
-                state.input_route_synths[&(id, "sos".into(), InputRouteSrc::Silent)];
+                state.input_route_synths[&(id, "overdub".into(), InputRouteSrc::Silent)];
             // Melody note-ons are time-tagged in every feature profile (96893c36).
             assert!(calls.iter().any(|c| matches!(c, Call::Synth(name, n, target, action, _, at)
                 if name == "granular_sampler" && *n == node && *target == silent_router && *action == AddAction::After
@@ -937,7 +937,7 @@ async fn run(case: Case) {
         first_calls
             .iter()
             .filter(|c| matches!(c,
-        Call::Synth(name, _, _, _, _, _) if name == "granular_sampler_reel_fill"))
+        Call::Synth(name, _, _, _, _, _) if name == "granular_sampler_tape_fill"))
             .count(),
         1
     );
@@ -949,11 +949,11 @@ async fn run(case: Case) {
         .iter()
         .position(|c| {
             matches!(c,
-        Call::Synth(name, _, _, _, _, _) if name == "granular_sampler_reel_fill")
+        Call::Synth(name, _, _, _, _, _) if name == "granular_sampler_tape_fill")
         })
         .unwrap();
     assert!(alloc_position < fill_position);
-    for name in ["granular_sampler", "granular_sampler_reel_fill"]
+    for name in ["granular_sampler", "granular_sampler_tape_fill"]
         .into_iter()
         .chain(case.effects.iter().map(|e| e.synth))
         .chain(
@@ -969,7 +969,7 @@ async fn run(case: Case) {
     }
     assert_materialized(&case, &f, &authored, true).await;
     assert_score(&case, &mut f, &authored, true, &mut trace).await;
-    let fill_id = voice(&authored, &format!("granular_sampler_reel_fill_{}", case.reel));
+    let fill_id = voice(&authored, &format!("granular_sampler_tape_fill_{}", case.tape));
     let (removed_nodes, root_nodes) = {
         let state = f.runtime.state().read().await;
         let mut nodes = state.voices[&fill_id].active_nodes.clone();
@@ -1024,7 +1024,7 @@ async fn run(case: Case) {
     )));
     assert!(!reload_calls
         .iter()
-        .any(|c| matches!(c, Call::Synth(name, _, _, _, _, _) if name == "granular_sampler_reel_fill")));
+        .any(|c| matches!(c, Call::Synth(name, _, _, _, _, _) if name == "granular_sampler_tape_fill")));
     if let Some(cv) = &case.fill_cv {
         assert!(!reload_calls.iter().any(|c| matches!(c, Call::Synth(name, _, _, _, p, _)
             if name == cv.synth && p.get("rate") == cv.params.iter().find(|(key, _)| *key == "rate").map(|(_, value)| value))));
@@ -1072,7 +1072,7 @@ async fn run(case: Case) {
 async fn time_stretch_whole_script_clock_pitch_and_bake_retirement() {
     run(Case {
         path: "examples/granular_sampler_time_stretch.vibe",
-        reel: "stretch_reel",
+        tape: "stretch_tape",
         frames: 192000,
         preset: 2.0,
         fill_freq: 110.0,
@@ -1094,19 +1094,19 @@ async fn time_stretch_whole_script_clock_pitch_and_bake_retirement() {
         group: "TimeStretch",
         readers: &[Reader {
             voice: Voice {
-                name: "morph_stretch",
+                name: "sampler_stretch",
                 synth: "granular_sampler",
                 params: &[
-                    ("slide", 0.0),
-                    ("vari_speed", 0.7937),
-                    ("gene_size", 0.4),
-                    ("morph", 0.6),
+                    ("scan", 0.0),
+                    ("speed", 0.7937),
+                    ("grain_size", 0.4),
+                    ("grain_overlap", 0.6),
                     ("amp", 0.2818383),
                 ],
             },
             melody: "stretch_hold",
         }],
-        splices: 1.0,
+        segments: 1.0,
         effects: &[Voice {
             name: "stretch_verb",
             synth: "hall_reverb",
@@ -1120,14 +1120,14 @@ async fn time_stretch_whole_script_clock_pitch_and_bake_retirement() {
         bends: &[
             Route {
                 source: "stretch_clock",
-                target: "morph_stretch",
-                param: "clk",
+                target: "sampler_stretch",
+                param: "clock",
                 baseline: 0.0,
             },
             Route {
                 source: "pitch_lfo",
-                target: "morph_stretch",
-                param: "vari_speed",
+                target: "sampler_stretch",
+                param: "speed",
                 baseline: 0.7937,
             },
         ],
@@ -1140,10 +1140,10 @@ async fn time_stretch_whole_script_clock_pitch_and_bake_retirement() {
 }
 
 #[tokio::test]
-async fn pitched_grain_whole_script_four_readers_share_eight_splices() {
+async fn pitched_grain_whole_script_four_readers_share_eight_segments() {
     run(Case {
         path: "examples/granular_sampler_pitched_grain.vibe",
-        reel: "chord_reel",
+        tape: "chord_tape",
         frames: 96000,
         preset: 2.0,
         fill_freq: 220.0,
@@ -1158,8 +1158,8 @@ async fn pitched_grain_whole_script_four_readers_share_eight_splices() {
                     name: "root",
                     synth: "granular_sampler",
                     params: &[
-                        ("organize", 0.0),
-                        ("vari_speed", 0.7937),
+                        ("segment_select", 0.0),
+                        ("speed", 0.7937),
                         ("amp", 0.3548134),
                     ],
                 },
@@ -1170,8 +1170,8 @@ async fn pitched_grain_whole_script_four_readers_share_eight_splices() {
                     name: "third",
                     synth: "granular_sampler",
                     params: &[
-                        ("organize", 0.0),
-                        ("vari_speed", 0.8593),
+                        ("segment_select", 0.0),
+                        ("speed", 0.8593),
                         ("amp", 0.25118864),
                     ],
                 },
@@ -1182,8 +1182,8 @@ async fn pitched_grain_whole_script_four_readers_share_eight_splices() {
                     name: "fifth",
                     synth: "granular_sampler",
                     params: &[
-                        ("organize", 0.0),
-                        ("vari_speed", 0.918),
+                        ("segment_select", 0.0),
+                        ("speed", 0.918),
                         ("amp", 0.25118864),
                     ],
                 },
@@ -1193,12 +1193,12 @@ async fn pitched_grain_whole_script_four_readers_share_eight_splices() {
                 voice: Voice {
                     name: "oct",
                     synth: "granular_sampler",
-                    params: &[("organize", 0.0), ("vari_speed", 1.0), ("amp", 0.17782794)],
+                    params: &[("segment_select", 0.0), ("speed", 1.0), ("amp", 0.17782794)],
                 },
                 melody: "hold_oct",
             },
         ],
-        splices: 8.0,
+        segments: 8.0,
         effects: &[Voice {
             name: "chord_verb",
             synth: "hall_reverb",
@@ -1227,7 +1227,7 @@ async fn pitched_grain_whole_script_four_readers_share_eight_splices() {
 async fn micromontage_whole_script_square_pitch_set_and_tape_cut_order() {
     run(Case {
         path: "examples/granular_sampler_micromontage.vibe",
-        reel: "montage_reel",
+        tape: "montage_tape",
         frames: 384000,
         preset: 1.0,
         fill_freq: 110.0,
@@ -1239,16 +1239,16 @@ async fn micromontage_whole_script_square_pitch_set_and_tape_cut_order() {
         }),
         fill_param: Some("freq"),
         controls: &[],
-        group: "Splices",
+        group: "Segments",
         readers: &[
             Reader {
                 voice: Voice {
-                    name: "splice_a",
+                    name: "segment_a",
                     synth: "granular_sampler",
                     params: &[
-                        ("organize", 0.0),
-                        ("vari_speed", 0.7937),
-                        ("slide", 0.0),
+                        ("segment_select", 0.0),
+                        ("speed", 0.7937),
+                        ("scan", 0.0),
                         ("amp", 0.4466836),
                     ],
                 },
@@ -1256,12 +1256,12 @@ async fn micromontage_whole_script_square_pitch_set_and_tape_cut_order() {
             },
             Reader {
                 voice: Voice {
-                    name: "splice_b",
+                    name: "segment_b",
                     synth: "granular_sampler",
                     params: &[
-                        ("organize", 0.25),
-                        ("vari_speed", 0.63),
-                        ("slide", 0.25),
+                        ("segment_select", 0.25),
+                        ("speed", 0.63),
+                        ("scan", 0.25),
                         ("amp", 0.4466836),
                     ],
                 },
@@ -1269,12 +1269,12 @@ async fn micromontage_whole_script_square_pitch_set_and_tape_cut_order() {
             },
             Reader {
                 voice: Voice {
-                    name: "splice_c",
+                    name: "segment_c",
                     synth: "granular_sampler",
                     params: &[
-                        ("organize", 0.62),
-                        ("vari_speed", -0.5),
-                        ("slide", 0.5),
+                        ("segment_select", 0.62),
+                        ("speed", -0.5),
+                        ("scan", 0.5),
                         ("amp", 0.4466836),
                     ],
                 },
@@ -1282,21 +1282,21 @@ async fn micromontage_whole_script_square_pitch_set_and_tape_cut_order() {
             },
             Reader {
                 voice: Voice {
-                    name: "splice_d",
+                    name: "segment_d",
                     synth: "granular_sampler",
                     params: &[
-                        ("organize", 0.87),
-                        ("vari_speed", 1.0),
-                        ("slide", 0.0),
+                        ("segment_select", 0.87),
+                        ("speed", 1.0),
+                        ("scan", 0.0),
                         ("amp", 0.4466836),
                     ],
                 },
                 melody: "cut_d",
             },
         ],
-        splices: 8.0,
+        segments: 8.0,
         effects: &[Voice {
-            name: "splice_verb",
+            name: "segment_verb",
             synth: "plate_reverb",
             params: &[
                 ("size", 0.5),
@@ -1324,37 +1324,37 @@ async fn micromontage_whole_script_square_pitch_set_and_tape_cut_order() {
 }
 
 #[tokio::test]
-async fn splices_whole_script_saw_pitch_set_and_organize_bend() {
+async fn segments_whole_script_saw_pitch_set_and_segment_select_bend() {
     run(Case {
-        path: "examples/granular_sampler_splices.vibe",
-        reel: "splices_reel",
+        path: "examples/granular_sampler_segments.vibe",
+        tape: "segments_tape",
         frames: 384000,
         preset: 0.0,
         fill_freq: 55.0,
         fill_amp: 0.5,
         fill_cv: Some(Voice {
-            name: "splice_fill_pitch",
+            name: "segment_fill_pitch",
             synth: "lfo_saw",
             params: &[("rate", 0.125), ("lo", 55.0), ("hi", 440.0)],
         }),
         fill_param: Some("freq"),
         controls: &[Voice {
-            name: "organize_seq",
+            name: "segment_select_seq",
             synth: "lfo_saw",
             params: &[("rate", 0.0573), ("lo", 0.0), ("hi", 0.999), ("phase", 0.0)],
         }],
-        group: "Splices",
+        group: "Segments",
         readers: &[Reader {
             voice: Voice {
-                name: "morph",
+                name: "sampler",
                 synth: "granular_sampler",
-                params: &[("vari_speed", 0.7937), ("slide", 0.0), ("amp", 0.7079458)],
+                params: &[("speed", 0.7937), ("scan", 0.0), ("amp", 0.7079458)],
             },
-            melody: "morph_hold",
+            melody: "sampler_hold",
         }],
-        splices: 4.0,
+        segments: 4.0,
         effects: &[Voice {
-            name: "morph_verb",
+            name: "sampler_verb",
             synth: "plate_reverb",
             params: &[
                 ("size", 0.6),
@@ -1364,24 +1364,24 @@ async fn splices_whole_script_saw_pitch_set_and_organize_bend() {
             ],
         }],
         bends: &[Route {
-            source: "organize_seq",
-            target: "morph",
-            param: "organize",
+            source: "segment_select_seq",
+            target: "sampler",
+            param: "segment_select",
             baseline: 0.0,
         }],
         tempo: 110.0,
         sequence: "main",
         beats: 32.0,
-        clips: &[("morph_hold", 0.0, 32.0)],
+        clips: &[("sampler_hold", 0.0, 32.0)],
     })
     .await;
 }
 
 #[tokio::test]
-async fn granular_whole_script_noise_gene_size_and_morph_bends() {
+async fn granular_whole_script_noise_grain_size_and_grain_overlap_bends() {
     run(Case {
         path: "examples/granular_sampler_granular.vibe",
-        reel: "granular_reel",
+        tape: "granular_tape",
         frames: 192000,
         preset: 3.0,
         fill_freq: 110.0,
@@ -1390,12 +1390,12 @@ async fn granular_whole_script_noise_gene_size_and_morph_bends() {
         fill_param: None,
         controls: &[
             Voice {
-                name: "gene_size_lfo",
+                name: "grain_size_lfo",
                 synth: "lfo_tri",
                 params: &[("rate", 0.025), ("lo", 0.0), ("hi", 0.85), ("phase", 0.0)],
             },
             Voice {
-                name: "morph_lfo",
+                name: "grain_overlap_lfo",
                 synth: "lfo_saw",
                 params: &[("rate", 0.05), ("lo", 0.0), ("hi", 1.0), ("phase", 0.0)],
             },
@@ -1403,13 +1403,13 @@ async fn granular_whole_script_noise_gene_size_and_morph_bends() {
         group: "Granular",
         readers: &[Reader {
             voice: Voice {
-                name: "morph_grain",
+                name: "sampler_grain",
                 synth: "granular_sampler",
-                params: &[("vari_speed", 0.7937), ("slide", 0.0), ("amp", 1.1220185)],
+                params: &[("speed", 0.7937), ("scan", 0.0), ("amp", 1.1220185)],
             },
-            melody: "morph_hold",
+            melody: "sampler_hold",
         }],
-        splices: 1.0,
+        segments: 1.0,
         effects: &[Voice {
             name: "granular_verb",
             synth: "plate_reverb",
@@ -1422,60 +1422,60 @@ async fn granular_whole_script_noise_gene_size_and_morph_bends() {
         }],
         bends: &[
             Route {
-                source: "gene_size_lfo",
-                target: "morph_grain",
-                param: "gene_size",
+                source: "grain_size_lfo",
+                target: "sampler_grain",
+                param: "grain_size",
                 baseline: 0.0,
             },
             Route {
-                source: "morph_lfo",
-                target: "morph_grain",
-                param: "morph",
+                source: "grain_overlap_lfo",
+                target: "sampler_grain",
+                param: "grain_overlap",
                 baseline: 0.0,
             },
         ],
         tempo: 96.0,
         sequence: "granular_main",
         beats: 64.0,
-        clips: &[("morph_hold", 0.0, 64.0)],
+        clips: &[("sampler_hold", 0.0, 64.0)],
     })
     .await;
 }
 
 #[tokio::test]
-async fn sos_decay_whole_script_noise_gate_set_and_ordered_delay_preview() {
+async fn overdub_decay_whole_script_noise_gate_set_and_ordered_delay_preview() {
     run(Case {
-        path: "examples/granular_sampler_sos_decay.vibe",
-        reel: "sos_reel",
+        path: "examples/granular_sampler_overdub_decay.vibe",
+        tape: "overdub_tape",
         frames: 384000,
         preset: 3.0,
         fill_freq: 110.0,
         fill_amp: 0.5,
         fill_cv: Some(Voice {
-            name: "sos_fill_gate",
+            name: "overdub_fill_gate",
             synth: "lfo_square",
             params: &[("rate", 0.5), ("lo", 0.0), ("hi", 1.0), ("width", 0.08)],
         }),
         fill_param: Some("amp"),
         controls: &[],
-        group: "SOS",
+        group: "Overdub",
         readers: &[Reader {
             voice: Voice {
-                name: "sos_src",
+                name: "overdub_src",
                 synth: "granular_sampler",
                 params: &[
-                    ("organize", 0.0),
-                    ("vari_speed", 0.7937),
-                    ("slide", 0.0),
+                    ("segment_select", 0.0),
+                    ("speed", 0.7937),
+                    ("scan", 0.0),
                     ("amp", 1.4125376),
                 ],
             },
-            melody: "sos_hold",
+            melody: "overdub_hold",
         }],
-        splices: 4.0,
+        segments: 4.0,
         effects: &[
             Voice {
-                name: "sos_loop",
+                name: "overdub_loop",
                 synth: "dub_delay",
                 params: &[
                     ("time", 2.0),
@@ -1486,7 +1486,7 @@ async fn sos_decay_whole_script_noise_gate_set_and_ordered_delay_preview() {
                 ],
             },
             Voice {
-                name: "sos_room",
+                name: "overdub_room",
                 synth: "hall_reverb",
                 params: &[
                     ("size", 0.6),
@@ -1498,18 +1498,18 @@ async fn sos_decay_whole_script_noise_gate_set_and_ordered_delay_preview() {
         ],
         bends: &[],
         tempo: 96.0,
-        sequence: "sos_main",
+        sequence: "overdub_main",
         beats: 64.0,
-        clips: &[("sos_hold", 0.0, 64.0)],
+        clips: &[("overdub_hold", 0.0, 64.0)],
     })
     .await;
 }
 
 #[tokio::test]
-async fn gene_shift_whole_script_square_gate_set_and_clock_bend() {
+async fn grain_shift_whole_script_square_gate_set_and_clock_bend() {
     run(Case {
-        path: "examples/granular_sampler_gene_shift.vibe",
-        reel: "shift_reel",
+        path: "examples/granular_sampler_grain_shift.vibe",
+        tape: "shift_tape",
         frames: 192000,
         preset: 1.0,
         fill_freq: 165.0,
@@ -1525,22 +1525,22 @@ async fn gene_shift_whole_script_square_gate_set_and_clock_bend() {
             synth: "cv_clock",
             params: &[("bpm", 110.0), ("division", 4.0)],
         }],
-        group: "GeneShift",
+        group: "GrainShift",
         readers: &[Reader {
             voice: Voice {
-                name: "morph_shift",
+                name: "sampler_shift",
                 synth: "granular_sampler",
                 params: &[
-                    ("slide", 0.0),
-                    ("vari_speed", 0.7937),
-                    ("gene_size", 0.2),
-                    ("morph", 0.2),
+                    ("scan", 0.0),
+                    ("speed", 0.7937),
+                    ("grain_size", 0.2),
+                    ("grain_overlap", 0.2),
                     ("amp", 0.7079458),
                 ],
             },
             melody: "shift_hold",
         }],
-        splices: 1.0,
+        segments: 1.0,
         effects: &[Voice {
             name: "shift_verb",
             synth: "plate_reverb",
@@ -1553,8 +1553,8 @@ async fn gene_shift_whole_script_square_gate_set_and_clock_bend() {
         }],
         bends: &[Route {
             source: "shift_clock",
-            target: "morph_shift",
-            param: "clk",
+            target: "sampler_shift",
+            param: "clock",
             baseline: 0.0,
         }],
         tempo: 110.0,
@@ -1570,13 +1570,13 @@ mod capture_lifetime_tests {
     use super::*;
     use vibelang_core::NodeId;
 
-    fn creation(node: NodeId, target: NodeId, definition: &str, organize: f32) -> Call {
+    fn creation(node: NodeId, target: NodeId, definition: &str, segment_select: f32) -> Call {
         Call::Synth(
             definition.into(),
             node,
             target,
             AddAction::After,
-            ParamMap::from([("organize".into(), organize)]),
+            ParamMap::from([("segment_select".into(), segment_select)]),
             None,
         )
     }
@@ -1584,29 +1584,29 @@ mod capture_lifetime_tests {
     #[test]
     fn current_capture_tracks_reused_id_across_reader_voices() {
         let node = NodeId::new(2048);
-        let splice_b_router = NodeId::new(2049);
-        let splice_d_router = NodeId::new(2050);
+        let segment_b_router = NodeId::new(2049);
+        let segment_d_router = NodeId::new(2050);
         let mut calls = vec![
-            creation(node, splice_b_router, "granular_sampler", 0.25),
+            creation(node, segment_b_router, "granular_sampler", 0.25),
             Call::Free(node),
             Call::Sync,
-            creation(node, splice_d_router, "granular_sampler", 0.87),
-            Call::Free(splice_b_router),
-            Call::Map(node, "clk".into(), 32),
+            creation(node, segment_d_router, "granular_sampler", 0.87),
+            Call::Free(segment_b_router),
+            Call::Map(node, "clock".into(), 32),
             Call::Set(node, "gate".into(), 1.0, None),
         ];
         let Call::Synth(_, _, _, _, current, _) = &calls[3] else {
             unreachable!()
         };
         assert!(std::ptr::eq(synth(&calls, node, "granular_sampler"), current));
-        params(synth(&calls, node, "granular_sampler"), &[("organize", 0.87)]);
+        params(synth(&calls, node, "granular_sampler"), &[("segment_select", 0.87)]);
 
         calls.extend([
             Call::Free(node),
             Call::Sync,
-            creation(node, splice_d_router, "granular_sampler", 0.62),
+            creation(node, segment_d_router, "granular_sampler", 0.62),
         ]);
-        params(synth(&calls, node, "granular_sampler"), &[("organize", 0.62)]);
+        params(synth(&calls, node, "granular_sampler"), &[("segment_select", 0.62)]);
     }
 
     #[test]
@@ -1620,8 +1620,8 @@ mod capture_lifetime_tests {
             creation(node, target, "granular_sampler", 0.25),
         ];
         let actual = synth(&calls, node, "granular_sampler");
-        params(actual, &[("organize", 0.25)]);
-        assert!(std::panic::catch_unwind(|| params(actual, &[("organize", 0.87)])).is_err());
+        params(actual, &[("segment_select", 0.25)]);
+        assert!(std::panic::catch_unwind(|| params(actual, &[("segment_select", 0.87)])).is_err());
     }
 
     #[test]
@@ -1652,7 +1652,7 @@ mod capture_lifetime_tests {
             creation(node, target, "lfo_saw", 0.25),
         ];
         assert!(std::panic::catch_unwind(|| synth(&calls, node, "granular_sampler")).is_err());
-        params(synth(&calls, node, "lfo_saw"), &[("organize", 0.25)]);
+        params(synth(&calls, node, "lfo_saw"), &[("segment_select", 0.25)]);
 
         calls.extend([Call::Free(node), Call::Group(node, target)]);
         assert!(std::panic::catch_unwind(|| synth(&calls, node, "granular_sampler")).is_err());
@@ -1670,7 +1670,7 @@ mod capture_lifetime_tests {
             let mut calls = vec![first, creation(node, target, "granular_sampler", 0.87)];
             assert!(std::panic::catch_unwind(|| synth(&calls, node, "granular_sampler")).is_err());
             calls.extend([Call::Free(node), creation(node, target, "granular_sampler", 0.62)]);
-            params(synth(&calls, node, "granular_sampler"), &[("organize", 0.62)]);
+            params(synth(&calls, node, "granular_sampler"), &[("segment_select", 0.62)]);
         }
     }
 }
@@ -1706,7 +1706,7 @@ mod runtime_trace_tests {
                 node,
                 first_target,
                 AddAction::After,
-                ParamMap::from([("organize".into(), 0.25)]),
+                ParamMap::from([("segment_select".into(), 0.25)]),
                 None,
             ),
             Call::Free(node),
@@ -1716,10 +1716,10 @@ mod runtime_trace_tests {
                 node,
                 target,
                 AddAction::After,
-                ParamMap::from([("organize".into(), 0.87)]),
+                ParamMap::from([("segment_select".into(), 0.87)]),
                 None,
             ),
-            Call::Map(node, "clk".into(), 32),
+            Call::Map(node, "clock".into(), 32),
         ];
         assert_eq!(
             trace_current_creation(&calls, node, "granular_sampler"),
@@ -1729,7 +1729,7 @@ mod runtime_trace_tests {
             trace_current_creation(&calls[..1], node, "granular_sampler"),
             (0, None)
         );
-        assert_eq!(trace_call(3, &calls[3]), "{\"record\":\"call\",\"index\":3,\"kind\":\"synth\",\"definition\":\"granular_sampler\",\"node\":2048,\"target\":2050,\"action\":\"After\",\"params\":{\"organize\":0.87},\"at_debug\":null}");
+        assert_eq!(trace_call(3, &calls[3]), "{\"record\":\"call\",\"index\":3,\"kind\":\"synth\",\"definition\":\"granular_sampler\",\"node\":2048,\"target\":2050,\"action\":\"After\",\"params\":{\"segment_select\":0.87},\"at_debug\":null}");
     }
 
     #[test]

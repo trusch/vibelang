@@ -1,145 +1,145 @@
-// Granular sampler Story A + B + C + D + E — Reel + Splice metadata + Granular
-//                                       path + Synchronization (CLK / EOSG
-//                                       modes) + Reel persistence.
+// Granular sampler Story A + B + C + D + E — Tape + Segment metadata + Granular
+//                                       path + Synchronization (clock / end gate
+//                                       modes) + Tape persistence.
 //
-// Multi-splice reel with continuous Vari-Speed playback, Organize-driven
-// splice selection (with EOS-hold semantics), Sound-On-Sound recording,
-// a `grain_buf_ar`-based granular layer with the full Morph staircase
+// Multi-segment tape with continuous Speed playback, segment_select-driven
+// segment selection (with end-of-segment-hold semantics), overdub recording,
+// a `grain_buf_ar`-based granular layer with the full grain overlap staircase
 // (gap → 1:1 → 2:1 → 3:1 + per-grain pan → 4:1 + per-grain pitch-up),
-// Story D's clocked playback modes (Gene Shift, Time Stretch) plus the
-// EOSG (End-of-Gene/Splice Gate) computation, and Story E's Reel
+// Story D's clocked playback modes (grain shift, Time Stretch) plus the
+// end gate (end-of-grain/segment gate) computation, and Story E's Tape
 // persistence model — a thin .vibe wrapper around `allocate_buffer`
-// so scratch/SOS-recorded content survives unchanged hot-reload.
+// so scratch/overdub-recorded content survives unchanged hot-reload.
 //
-// Story E — Reel persistence (script-tier, see `kb/granular-sampler-reel-howto.md`):
-//   The Reel is just a script-allocated buffer wired into the synthdef's
-//   `bufnum` param. `fn reel(name, frames, channels)` calls the existing
+// Story E — Tape persistence (script-tier, see `kb/granular-sampler-tape-howto.md`):
+//   The Tape is just a script-allocated buffer wired into the synthdef's
+//   `bufnum` param. `fn tape(name, frames, channels)` calls the existing
 //   `allocate_buffer` Rhai API (commit 7a6eebe) — the same name → same
 //   bufnum across reloads with unchanged name/frames/channels, using the
 //   shared session buffer ledger. File-backed SampleHandle attachment to
 //   custom synth buffer params is unsupported: its raw bufnum/buffer_id
-//   getters reject. These helpers allocate scratch Reels and can fill
-//   them with generated waveforms; they do not load a .wav into a Reel.
+//   getters reject. These helpers allocate scratch Tapes and can fill
+//   them with generated waveforms; they do not load a .wav into a Tape.
 //
-//   Splice metadata travels with the script as a Rhai array on the Reel
-//   object (`r.splices`) for authoring/bookkeeping. For uneven Splices,
-//   allocate a one-channel metadata buffer with `num_splices + 1` frames,
+//   Segment metadata travels with the script as a Rhai array on the Tape
+//   object (`r.segments`) for authoring/bookkeeping. For uneven Segments,
+//   allocate a one-channel metadata buffer with `num_segments + 1` frames,
 //   write normalized boundaries into it, sorted ascending with the final
-//   value exactly 1.0, and pass its bufnum to `splices_buf`:
-//     let sp = allocate_buffer("morph_splices", 5, 1);
+//   value exactly 1.0, and pass its bufnum to `segments_buf`:
+//     let sp = allocate_buffer("sampler_segments", 5, 1);
 //     set_buffer_data(sp, [0.0, 0.11, 0.37, 0.72, 1.0]);
-//     voice("morph").synth("granular_sampler")
-//         .set_param("num_splices", 4.0)
-//         .set_param("splices_buf", sp.bufnum);
-//   Leaving `splices_buf` at 0 preserves the even `num_splices` division.
+//     voice("sampler").synth("granular_sampler")
+//         .set_param("num_segments", 4.0)
+//         .set_param("segments_buf", sp.bufnum);
+//   Leaving `segments_buf` at 0 preserves the even `num_segments` division.
 //
-//   Default-array preset baking is the `granular_sampler_reel_fill` synthdef
+//   Default-array preset baking is the `granular_sampler_tape_fill` synthdef
 //   defined below: a one-shot fill that writes a generated waveform
-//   (saw / square / sine / noise / silence) into the Reel via
+//   (saw / square / sine / noise / silence) into the Tape via
 //   `record_buf_ar` with `loop=0` + `doneAction=2`. The fill voice frees
 //   itself when the buffer is full. Re-runs on every script execution
-//   that runs `sampler::reel_fill_preset(...).run()` — guard with a
+//   that runs `sampler::tape_fill_preset(...).run()` — guard with a
 //   bake flag during normal use so existing scratch content is retained.
 //
-// Splice model (Story B + custom metadata):
-//   With `splices_buf == 0`, the Reel is logically divided into
-//   `num_splices` evenly-spaced splices. For splice index i:
-//     start = i · BufFrames / num_splices,
-//     end   = (i+1) · BufFrames / num_splices.
-//   With `splices_buf > 0`, the synthdef instead reads normalized start/end
-//   boundaries from `splices_buf[i]` and `splices_buf[i+1]`, then scales them
-//   by BufFrames. The buffer is expected to hold `num_splices + 1` sorted
+// Segment model (Story B + custom metadata):
+//   With `segments_buf == 0`, the Tape is logically divided into
+//   `num_segments` evenly-spaced segments. For segment index i:
+//     start = i · BufFrames / num_segments,
+//     end   = (i+1) · BufFrames / num_segments.
+//   With `segments_buf > 0`, the synthdef instead reads normalized start/end
+//   boundaries from `segments_buf[i]` and `segments_buf[i+1]`, then scales them
+//   by BufFrames. The buffer is expected to hold `num_segments + 1` sorted
 //   offsets in [0, 1], with the final entry = 1.0.
 //
 // Selection logic (Story B):
-//   pending_idx = floor(organize · num_splices), clamped. committed_idx is
-//   Latch(pending_idx, trig=eos) — a knob turn re-paints the Splice LED
-//   immediately but the audible switch defers to end-of-splice. The
+//   pending_idx = floor(segment_select · num_segments), clamped. committed_idx is
+//   Latch(pending_idx, trig=segment_end) — a knob turn re-paints the Segment LED
+//   immediately but the audible switch defers to end-of-segment. The
 //   committed value is bounced through a 1-frame LocalBuf to break the
-//   committed → splice_len → phasor → eos → committed feedback loop.
+//   committed → segment_len → phasor → segment_end → committed feedback loop.
 //
-// EOS detection (Story B):
+// end-of-segment detection (Story B):
 //   The playback Phasor advances `rate · buf_rate_scale` per sample inside
-//   [0, splice_len). At a wrap, |Δphase| ≈ splice_len; in steady state,
-//   |Δphase| = |rate|. Threshold at splice_len/2 separates the two cleanly
-//   under any Vari-Speed direction. Decimated to kr for the Latch.
+//   [0, segment_len). At a wrap, |Δphase| ≈ segment_len; in steady state,
+//   |Δphase| = |rate|. Threshold at segment_len/2 separates the two cleanly
+//   under any Speed direction. Decimated to kr for the Latch.
 //
 // Granular path (Story C):
-//   Gene-Size in [0, 1] maps via cubic curve to gene_dur_sec ∈ [splice_len,
+//   grain size in [0, 1] maps via cubic curve to grain_dur_sec ∈ [segment_len,
 //   50 µs]. The granular branch uses `grain_buf_ar` (numChannels=2) with
 //   per-grain Tukey/Hanning envelope, cubic interpolation, and
-//   maxGrains=64 to bound CPU. Morph staircase is encoded as a piecewise
-//   spawn-rate factor (0.67 → 1 → 2 → 3 → flat → 4) divided by gene_dur
+//   maxGrains=64 to bound CPU. grain overlap staircase is encoded as a piecewise
+//   spawn-rate factor (0.67 → 1 → 2 → 3 → flat → 4) divided by grain_dur
 //   to get the Impulse spawn frequency, lagged 5 ms ("Dynamic Enveloping").
-//   Per-grain pan latches white-noise ramped in over Morph 0.55..0.85.
+//   Per-grain pan latches white-noise ramped in over grain overlap 0.55..0.85.
 //   Per-grain pitch-up multiplies rate by `1 + TRand(0, pitch_amt)` ramped
-//   in over Morph 0.85..1.0 with max +0.8 (≈ +10 ST). The whole-splice
-//   path (Story A's Phasor+BufRd) is preserved and used when Gene-Size is
+//   in over grain overlap 0.85..1.0 with max +0.8 (≈ +10 ST). The whole-segment
+//   path (Story A's Phasor+BufRd) is preserved and used when grain size is
 //   below a 0.02 threshold; transitions cross-fade over 5 ms via Lag on
 //   the active flag.
 //
 // Synchronization (Story D):
-//   The `clk` param accepts a kr-rate clock signal (e.g. cv_clock output
+//   The `clock` param accepts a kr-rate clock signal (e.g. cv_clock output
 //   at 0.5 amplitude = +5 V scale). Schmidt(0.05, 0.25) cleans it. The
 //   cleaned edge is shaped at audio rate with delay1+diff so GrainBuf sees
 //   a one-sample pulse, not a block-wide kr trigger. A timer gate rejects
 //   edges closer than the documented 18 Hz clock ceiling or faster than a
-//   32-active-grain budget for the current Gene-Size. CLK-patched detection
-//   uses `amplitude_kr(clk, 0.001, 1.5)` thresholded at 0.02 — the 1.5 s
+//   32-active-grain budget for the current grain size. clock-patched detection
+//   uses `amplitude_kr(clock, 0.001, 1.5)` thresholded at 0.02 — the 1.5 s
 //   release tolerates clocks down to ~0.7 Hz before deciding the patch is
 //   gone.
 //
-//   Mode select (kr, gated by clk_patched ∧ gene_size_n > 0.02):
-//     - Morph ≥ 0.46  →  Time Stretch  (clock drives time; rate = pitch)
-//     - Morph < 0.46  →  Gene Shift    (clock advances pos by ±gene_dur)
+//   Mode select (kr, gated by clock_patched ∧ grain_size_n > 0.02):
+//     - grain overlap ≥ 0.46  →  Time Stretch  (clock drives time; rate = pitch)
+//     - grain overlap < 0.46  →  grain shift    (clock advances pos by ±grain_dur)
 //   Outside this band the autonomous Impulse spawner (Story C) runs. The
 //   transition is cross-faded over 5 ms via Lag on the mode flags so a
 //   clock pluck-in isn't a hard click.
 //
 //   Spawn trigger blend:
-//     spawn = autonomous_impulse · auto_mode + clk_rising · clock_mode
-//   Both are audio-rate (clk_rising is k2a-promoted from kr).
+//     spawn = autonomous_impulse · auto_mode + clock_rising · clock_mode
+//   Both are audio-rate (clock_rising is k2a-promoted from kr).
 //
-//   Position advance (Stepper at clk_rising):
-//     Time Stretch:  step = +gene_dur_frames           (forward only)
-//     Gene Shift:    step = ±gene_dur_frames · sign(rate)
-//   Wraps at [0, splice_len_frames). In autonomous mode this Stepper is
+//   Position advance (Stepper at clock_rising):
+//     Time Stretch:  step = +grain_dur_frames           (forward only)
+//     grain shift:    step = ±grain_dur_frames · sign(rate)
+//   Wraps at [0, segment_len_frames). In autonomous mode this Stepper is
 //   inert (step=0 ⇒ no change). The output is XFADED with the Story A/C
-//   slide-offset, so autonomous mode preserves slide and clock modes use
+//   scan-offset, so autonomous mode preserves scan and clock modes use
 //   the accumulated offset.
 //
-//   EOSG (D1) is computed as `t_delay(spawn_trig, gene_dur_sec)` followed
+//   end gate (D1) is computed as `t_delay(spawn_trig, grain_dur_sec)` followed
 //   by a 5 ms `trig1` gate, scaled to 10 V, and exposed as a named kr output
-//   port (`eosg`) for CV-style routing.
+//   port (`end_gate`) for CV-style routing.
 //
 //   Clock-rate clamping (D4): fast edges are debounced in DSP. Out-of-range
-//   clocks above ~18 Hz, or above the current Gene-Size's active-grain budget,
+//   clocks above ~18 Hz, or above the current grain size's active-grain budget,
 //   are dropped rather than raising GrainBuf's maxGrains. Slow clocks still
 //   produce coarser stutter as on hardware.
 //
-// SOS recording (Story B, refactored for Story D):
-//   `rec_active` was dropped to free a synthdef slot for `clk` (Rhai 10-arg
-//   body cap). REC is now inferred from `sos > 0.001`:
-//     sos = 0      →  not recording (Reel plays back unchanged)
-//     sos > 0      →  SOS recording with that mix
-//   Recording writes the mono `sos` named input; an unpatched input is silent.
-//     recLevel = (1 - sos) · rec_active_internal
-//     preLevel =      sos  · rec_active_internal
-//   Trade-off: hardware "REC active, SOS = 0" overwrite mode requires a
-//   small sos > 0.001 to engage. The fully-CCW "live only" semantic is
-//   approximated by sos very close to 0. Forward-only at unit rate;
-//   loop=0 hard-stops at end-of-Reel. The recorder Phasor is independent
-//   of the playback Phasor so reverse Vari-Speed during SOS does not flip
+// overdub recording (Story B, refactored for Story D):
+//   `rec_active` was dropped to free a synthdef slot for `clock` (Rhai 10-arg
+//   body cap). REC is now inferred from `overdub > 0.001`:
+//     overdub = 0      →  not recording (Tape plays back unchanged)
+//     overdub > 0      →  overdub recording with that mix
+//   Recording writes the mono `overdub` named input; an unpatched input is silent.
+//     recLevel = (1 - overdub) · rec_active_internal
+//     preLevel =      overdub  · rec_active_internal
+//   Trade-off: hardware "REC active, overdub = 0" overwrite mode requires a
+//   small overdub > 0.001 to engage. The fully-CCW "live only" semantic is
+//   approximated by overdub very close to 0. Forward-only at unit rate;
+//   loop=0 hard-stops at end-of-Tape. The recorder Phasor is independent
+//   of the playback Phasor so reverse Speed during overdub does not flip
 //   the commit direction.
 //
 // Param budget — this synthdef uses `body_map` so the old 10-arg closure cap
 // no longer forces controls to be folded away. Still deferred across stories:
-//   - Story B's `shift_trig` and `splice_trig` (no runtime marker drops).
-//   - Story D's `rec_active` (folded into `sos > 0`, see above).
+//   - Story B's `shift_trig` and `segment_trig` (no runtime marker drops).
+//   - Story D's `rec_active` (folded into `overdub > 0`, see above).
 // Stereo: the granular path delivers true stereo via grain_buf_ar's
-// numChannels=2 + per-grain pan; the whole-splice branch still surfaces
-// channel-0 of the stereo Reel through BufRd (mono→duplicated). The
-// branch crossfade therefore widens at the Gene-Size 0.02 threshold.
+// numChannels=2 + per-grain pan; the whole-segment branch still surfaces
+// channel-0 of the stereo Tape through BufRd (mono→duplicated). The
+// branch crossfade therefore widens at the grain size 0.02 threshold.
 //
 // Auto-Level:
 //   `auto_level > 0.5` enables final-output normalization. A stereo peak
@@ -150,116 +150,116 @@
 
 define_synthdef("granular_sampler", |builder| {
     builder
-        .input("sos", 1)                   // 1ch — Sound-On-Sound recording source
+        .input("overdub", 1)                   // 1ch — overdub recording source
         .output("left")                    // 1ch — audio left
         .output("right")                   // 1ch — audio right
-        .output_kr("eosg")                 // 1ch kr — End-of-Splice/Gene gate
+        .output_kr("end_gate")                 // 1ch kr — End-of-Segment/Grain gate
         .param("bufnum", 0.0) // units: buffer, range: 0..N, default: 0.0. Selects source buffer number.
-        .param("num_splices", 1.0) // units: count, range: 1..256, default: 1.0. Num Splices amount; higher values emphasize that named musical or electrical behavior.
-        .param("splices_buf", 0.0) // units: buffer, range: 0..N, default: 0.0. Selects splice metadata buffer number.
-        .param("organize", 0.0) // units: normalized, range: 0..1, default: 0.0. Organize amount; higher values emphasize that named musical or electrical behavior.
-        .param("sos", 0.0) // units: normalized, range: 0..1, default: 0.0. Sos amount; higher values emphasize that named musical or electrical behavior.
-        .param("clk", 0.0) // units: trigger, range: 0..1, default: 0.0. Clk amount; higher values emphasize that named musical or electrical behavior.
-        .param("vari_speed", 0.0) // units: ratio, range: -4..4, default: 0.0. Vari Speed amount; higher values emphasize that named musical or electrical behavior.
-        .param("slide", 0.0) // units: normalized, range: 0..1, default: 0.0. Trombone slide position; higher values lower the tube resonance.
-        .param("gene_size", 0.0) // units: normalized, range: 0..1, default: 0.0. Gene Size; higher values use a larger buffer, room, or grain window.
-        .param("morph", 0.0) // units: normalized, range: 0..1, default: 0.0. Morph macro; higher values move the model toward its brighter or more complex side.
+        .param("num_segments", 1.0) // units: count, range: 1..256, default: 1.0. Number of segments the tape is divided into.
+        .param("segments_buf", 0.0) // units: buffer, range: 0..N, default: 0.0. Selects segment metadata buffer number.
+        .param("segment_select", 0.0) // units: normalized, range: 0..1, default: 0.0. Segment selector; 0..1 scans across the segments, committed at end of segment.
+        .param("overdub", 0.0) // units: normalized, range: 0..1, default: 0.0. Overdub mix; above 0.001 recording is on, higher keeps more of the existing loop.
+        .param("clock", 0.0) // units: trigger, range: 0..1, default: 0.0. Clock input; rising edges drive grain shift or time stretch.
+        .param("speed", 0.0) // units: ratio, range: -4..4, default: 0.0. Playback speed and direction; 0 is stopped.
+        .param("scan", 0.0) // units: normalized, range: 0..1, default: 0.0. Start offset inside the selected segment.
+        .param("grain_size", 0.0) // units: normalized, range: 0..1, default: 0.0. Grain length; 0 plays the whole segment, higher values shorten the grain.
+        .param("grain_overlap", 0.0) // units: normalized, range: 0..1, default: 0.0. Grain overlap staircase: gap, 1:1, 2:1, 3:1 with pan, 4:1 with pitch scatter; also picks the clock mode at 0.46.
         .param("amp", 0.5) // units: linear, range: 0..1, default: 0.5. Output level multiplier; higher is louder.
         .param("auto_level", 0.0) // units: linear, range: 0..1, default: 0.0. Auto Level amount; higher values emphasize that named musical or electrical behavior.
         .param("play_gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
         .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
         .body_map(|p| {
             let bufnum = p.bufnum;
-            let num_splices = p.num_splices;
-            let splices_buf = p.splices_buf;
-            let organize = p.organize;
-            let sos = p.sos;
-            let clk = p.clk;
-            let vari_speed = p.vari_speed;
-            let slide = p.slide;
-            let gene_size = p.gene_size;
-            let morph = p.morph;
+            let num_segments = p.num_segments;
+            let segments_buf = p.segments_buf;
+            let segment_select = p.segment_select;
+            let overdub = p.overdub;
+            let clock = p.clock;
+            let speed = p.speed;
+            let scan = p.scan;
+            let grain_size = p.grain_size;
+            let grain_overlap = p.grain_overlap;
             let amp = p.amp;
             let auto_level = p.auto_level;
             let play_gate = p.play_gate;
             let gate = p.gate;
 
-            // --- Reel buffer info ----------------------------------------------
+            // --- Tape buffer info ----------------------------------------------
             let buf_n = buf_frames_kr(bufnum);
             let buf_scale = buf_rate_scale_kr(bufnum);
             let buf_sr = buf_sample_rate_kr(bufnum);
 
-            // --- Splice metadata buffers ---------------------------------------
+            // --- Segment metadata buffers ---------------------------------------
             // Single 1-frame committed-idx feedback cell; clear_buf_ir zeroes it
-            // at synth init so the first block starts at splice 0.
+            // at synth init so the first block starts at segment 0.
             let committed_buf = local_buf_ir(1, 1.0);
             let _z2 = clear_buf_ir(committed_buf);
-            // --- Vari-Speed → rate ---------------------------------------------
+            // --- Speed → rate ---------------------------------------------
             // Asymmetric cubic per the manual's "12 up / 26 down" spec; smooth
             // through zero, finer-near-center, no dead-zone needed.
-            let v_pos = vari_speed.max(0.0);
-            let v_neg = vari_speed.min(0.0);
+            let v_pos = speed.max(0.0);
+            let v_neg = speed.min(0.0);
             let rate = (v_pos * v_pos * v_pos) * 2.0
                      + (v_neg * v_neg * v_neg) * 4.4898;
 
-            // --- Splice selection (Organize) -----------------------------------
-            // max_idx = num_splices - 1, floored at 0.
-            let max_idx = (num_splices - 1.0).max(0.0);
-            // Clamp shy of 1.0 so floor(organize · num_splices) lands inside
-            // [0, num_splices-1] without ever hitting num_splices itself.
-            let organize_pos = clip(organize, 0.0, 0.99999) * num_splices;
-            let organize_idx = floor(organize_pos);
+            // --- Segment selection (segment select) -----------------------------------
+            // max_idx = num_segments - 1, floored at 0.
+            let max_idx = (num_segments - 1.0).max(0.0);
+            // Clamp shy of 1.0 so floor(segment_select · num_segments) lands inside
+            // [0, num_segments-1] without ever hitting num_segments itself.
+            let segment_select_pos = clip(segment_select, 0.0, 0.99999) * num_segments;
+            let segment_select_idx = floor(segment_select_pos);
             // Use clip_kr UGen (Dynamic arity) since max_idx is a NodeRef —
             // the hand-rolled clip(NodeRef, f64, f64) helper rejects that.
-            let pending_idx = clip_kr(organize_idx, 0.0, max_idx);
+            let pending_idx = clip_kr(segment_select_idx, 0.0, max_idx);
 
-            // --- Committed splice idx feedback (one-block latency) -------------
+            // --- Committed segment idx feedback (one-block latency) -------------
             let committed_idx = buf_rd_kr(1.0, committed_buf, 0.0, 1.0, 0.0);
 
-            // Splice bounds: even spacing by default.
-            let num_splices_safe = num_splices.max(1.0);
-            let even_len_frames = buf_n / num_splices_safe;
+            // Segment bounds: even spacing by default.
+            let num_segments_safe = num_segments.max(1.0);
+            let even_len_frames = buf_n / num_segments_safe;
             let even_start_frame = committed_idx * even_len_frames;
-            let splice_len_frames = even_len_frames;
-            let splice_start_frame = even_start_frame;
-            let splice_offset = slide * splice_len_frames;
+            let segment_len_frames = even_len_frames;
+            let segment_start_frame = even_start_frame;
+            let segment_offset = scan * segment_len_frames;
 
-            // --- Whole-splice playback path (Story A — Phasor + BufRd) ---------
-            // Audio-rate read position is splice_start + slide_offset + phase,
-            // wrapped within splice_len. BufRd cubic interpolation; mono read
+            // --- Whole-segment playback path (Story A — Phasor + BufRd) ---------
+            // Audio-rate read position is segment_start + scan_offset + phase,
+            // wrapped within segment_len. BufRd cubic interpolation; mono read
             // (channel 0) duplicated below.
-            let phase = phasor_ar(0.0, rate * buf_scale, 0.0, splice_len_frames, 0.0);
-            let read_pos = splice_start_frame
-                         + wrap_ar(phase + splice_offset, 0.0, splice_len_frames);
-            // The Reel is mono: GrainBuf and the SOS RecordBuf below only work
+            let phase = phasor_ar(0.0, rate * buf_scale, 0.0, segment_len_frames, 0.0);
+            let read_pos = segment_start_frame
+                         + wrap_ar(phase + segment_offset, 0.0, segment_len_frames);
+            // The Tape is mono: GrainBuf and the overdub RecordBuf below only work
             // on one-channel buffers, and a BufRd whose channel count differs
             // from the buffer's is silent.
             let raw = buf_rd_ar(1.0, bufnum, read_pos, 1.0, 4.0);
 
-            // --- EOS detection (kr) --------------------------------------------
+            // --- end-of-segment detection (kr) --------------------------------------------
             let phase_prev = delay1_ar(phase);
             let phase_diff = phase - phase_prev;
             let abs_diff = abs(phase_diff);
-            let wrap_excess = abs_diff - splice_len_frames * 0.5;
-            let eos_trig_ar = sign(wrap_excess).max(0.0);
-            let eos_trig = a2k_kr(eos_trig_ar);
+            let wrap_excess = abs_diff - segment_len_frames * 0.5;
+            let segment_end_trig_ar = sign(wrap_excess).max(0.0);
+            let segment_end_trig = a2k_kr(segment_end_trig_ar);
 
-            // Latch pending_idx on rising EOS, write back to feedback cell.
-            let new_committed = latch_kr(pending_idx, eos_trig);
+            // Latch pending_idx on rising end-of-segment, write back to feedback cell.
+            let new_committed = latch_kr(pending_idx, segment_end_trig);
             let _wrote_committed = buf_wr_kr(new_committed, committed_buf, 0.0, 0);
 
-            // --- Gene-Size mapping (C1) ----------------------------------------
-            // gene_dur_sec = mix(splice_len_sec, 50µs, gene_size_n^3).
+            // --- grain size mapping (C1) ----------------------------------------
+            // grain_dur_sec = mix(segment_len_sec, 50µs, grain_size_n^3).
             // Cubic shape: most of the knob travel is in long-grain territory;
             // sub-millisecond pulsar grains live in the last quarter turn.
-            let gene_size_n = clip(gene_size, 0.0, 1.0);
-            let gs_cubed = gene_size_n.pow(3.0);
-            let splice_len_sec = splice_len_frames / buf_sr.max(1.0);
-            let gene_min_sec = 50.0e-6;
-            let gene_dur_sec = splice_len_sec * (1.0 - gs_cubed)
-                             + gene_min_sec * gs_cubed;
+            let grain_size_n = clip(grain_size, 0.0, 1.0);
+            let gs_cubed = grain_size_n.pow(3.0);
+            let segment_len_sec = segment_len_frames / buf_sr.max(1.0);
+            let grain_min_sec = 50.0e-6;
+            let grain_dur_sec = segment_len_sec * (1.0 - gs_cubed)
+                             + grain_min_sec * gs_cubed;
 
-            // --- Morph staircase (C3) ------------------------------------------
+            // --- grain overlap staircase (C3) ------------------------------------------
             // Piecewise spawn-rate factor mirroring the manual's panel arc:
             //   0.00..0.25  : 0.67 → 1.00   (gap-of-silence closing)
             //   0.25..0.50  : 1.00 → 2.00   (overlap, second instance enters)
@@ -268,67 +268,67 @@ define_synthdef("granular_sampler", |builder| {
             //   0.70..0.85  : 3.00 → 4.00   (fourth instance enters)
             //   0.85..1.00  : 4.00 + per-grain pitch-up (see C5)
             // Each segment is a clipped ramp summed onto a 0.67 baseline.
-            let morph_n = clip(morph, 0.0, 1.0);
-            let r0 = clip(morph_n * 4.0, 0.0, 1.0) * 0.33;
-            let r1 = clip((morph_n - 0.25) * 4.0, 0.0, 1.0);
-            let r2 = clip((morph_n - 0.50) * 20.0, 0.0, 1.0);
-            let r3 = clip((morph_n - 0.70) * 6.6667, 0.0, 1.0);
+            let grain_overlap_n = clip(grain_overlap, 0.0, 1.0);
+            let r0 = clip(grain_overlap_n * 4.0, 0.0, 1.0) * 0.33;
+            let r1 = clip((grain_overlap_n - 0.25) * 4.0, 0.0, 1.0);
+            let r2 = clip((grain_overlap_n - 0.50) * 20.0, 0.0, 1.0);
+            let r3 = clip((grain_overlap_n - 0.70) * 6.6667, 0.0, 1.0);
             let spawn_rate_factor = 0.67 + r0 + r1 + r2 + r3;
 
-            // spawn_rate_hz = factor / gene_dur_sec, clamped to a sane ceiling
-            // so the tiniest gene_dur (~50 µs) doesn't push Impulse past audio
+            // spawn_rate_hz = factor / grain_dur_sec, clamped to a sane ceiling
+            // so the tiniest grain_dur (~50 µs) doesn't push Impulse past audio
             // rate. 4 kHz is well above any rhythmic spawn density and still
             // safely below Nyquist concerns at 48 kHz.
-            let raw_rate_hz = spawn_rate_factor / gene_dur_sec.max(1.0e-6);
+            let raw_rate_hz = spawn_rate_factor / grain_dur_sec.max(1.0e-6);
             let spawn_rate_hz = clip(raw_rate_hz, 0.05, 4000.0);
             // 5 ms lag on spawn rate — vibelang's stand-in for the manual's
             // "Dynamic Enveloping" smoothing of grain-rate parameter jumps.
             let smoothed_rate = lag_kr(spawn_rate_hz, 0.005);
 
-            // --- Story D: CLK input + mode detection ---------------------------
-            // Schmidt cleans the kr CLK (cv_clock outputs ≈ 0.5 amplitude at
+            // --- Story D: clock input + mode detection ---------------------------
+            // Schmidt cleans the kr clock (cv_clock outputs ≈ 0.5 amplitude at
             // +5 V; threshold 0.25 with 0.05 hysteresis catches it cleanly).
-            let clk_clean = schmidt_kr(clk, 0.05, 0.25);
-            let clk_prev = delay1_kr(clk_clean);
-            let clk_raw_rising_kr = (clk_clean - clk_prev).max(0.0);
+            let clock_clean = schmidt_kr(clock, 0.05, 0.25);
+            let clock_prev = delay1_kr(clock_clean);
+            let clock_raw_rising_kr = (clock_clean - clock_prev).max(0.0);
 
             // Reject clock storms before they reach GrainBuf. The fixed floor
             // mirrors the documented 18 Hz Time-Stretch ceiling; the dynamic
             // term keeps external-clock overlap under 32 active grains.
-            let clk_min_period = (gene_dur_sec / 32.0).max(1.0 / 18.0);
-            let clk_period = timer_kr(clk_raw_rising_kr);
-            let clk_rate_safe = in_range_kr(clk_period, clk_min_period, 9999.0);
-            let clk_rising_kr = clk_raw_rising_kr * clk_rate_safe;
+            let clock_min_period = (grain_dur_sec / 32.0).max(1.0 / 18.0);
+            let clock_period = timer_kr(clock_raw_rising_kr);
+            let clock_rate_safe = in_range_kr(clock_period, clock_min_period, 9999.0);
+            let clock_rising_kr = clock_raw_rising_kr * clock_rate_safe;
 
             // Shape the accepted edge at audio rate so GrainBuf cannot see a
             // control-block-wide trigger after k2a promotion.
-            let clk_clean_ar = k2a_ar(clk_clean);
-            let clk_edge_ar = (clk_clean_ar - delay1_ar(clk_clean_ar)).max(0.0);
-            let clk_rising_ar = clk_edge_ar * k2a_ar(clk_rate_safe);
+            let clock_clean_ar = k2a_ar(clock_clean);
+            let clock_edge_ar = (clock_clean_ar - delay1_ar(clock_clean_ar)).max(0.0);
+            let clock_rising_ar = clock_edge_ar * k2a_ar(clock_rate_safe);
 
-            // CLK-patched: amplitude follower with a 1.5 s release tolerates
+            // clock-patched: amplitude follower with a 1.5 s release tolerates
             // clock periods up to ~1.4 s (≈ 0.7 Hz) before declaring "no
             // clock" — covers the Time-Stretch range (1/3.5 s to 18 Hz)
             // comfortably. Threshold 0.02 with ×100 gain → near-binary.
-            let clk_env = amplitude_kr(clk, 0.001, 1.5);
-            let clk_patched = clip((clk_env - 0.02) * 100.0, 0.0, 1.0);
+            let clock_env = amplitude_kr(clock, 0.001, 1.5);
+            let clock_patched = clip((clock_env - 0.02) * 100.0, 0.0, 1.0);
 
             // Granular eligibility for clock modes (must be > 0.02 to enter
-            // the granular path; otherwise the whole-splice path runs and
-            // CLK is ignored).
-            let granular_eligible = clip((gene_size_n - 0.02) * 1000.0, 0.0, 1.0);
+            // the granular path; otherwise the whole-segment path runs and
+            // clock is ignored).
+            let granular_eligible = clip((grain_size_n - 0.02) * 1000.0, 0.0, 1.0);
 
-            // Morph 11:00 ≈ 0.46 splits the two clock modes.
-            let morph_above_46 = clip((morph_n - 0.46) * 1000.0, 0.0, 1.0);
-            let stretch_mode = clk_patched * granular_eligible * morph_above_46;
-            let shift_mode   = clk_patched * granular_eligible * (1.0 - morph_above_46);
+            // grain overlap 11:00 ≈ 0.46 splits the two clock modes.
+            let grain_overlap_above_46 = clip((grain_overlap_n - 0.46) * 1000.0, 0.0, 1.0);
+            let stretch_mode = clock_patched * granular_eligible * grain_overlap_above_46;
+            let shift_mode   = clock_patched * granular_eligible * (1.0 - grain_overlap_above_46);
             let clock_mode   = stretch_mode + shift_mode;
             let auto_mode    = 1.0 - clock_mode;
 
             // --- Spawn trigger blend (Story D) ---------------------------------
-            // Autonomous Impulse runs in auto_mode; CLK rising edge runs in
+            // Autonomous Impulse runs in auto_mode; clock rising edge runs in
             // clock_mode. Lag on the mode flags so the crossover is glitch-
-            // free (5 ms — same time-constant as the gene-size branch
+            // free (5 ms — same time-constant as the grain-size branch
             // crossfade and the spawn-rate "Dynamic Enveloping" lag).
             let auto_trig_ar = impulse_ar(smoothed_rate, 0.0);
             // Smooth at control rate, then promote: an audio-rate Lag fed a
@@ -336,49 +336,49 @@ define_synthdef("granular_sampler", |builder| {
             let auto_mode_ar = k2a_ar(lag_kr(auto_mode, 0.005));
             let clock_mode_ar = 1.0 - auto_mode_ar;
             let spawn_trig = auto_trig_ar * auto_mode_ar
-                           + clk_rising_ar * clock_mode_ar;
+                           + clock_rising_ar * clock_mode_ar;
             let spawn_trig_kr = a2k_kr(spawn_trig);
 
             // --- Per-grain pan (C4) --------------------------------------------
-            // pan_amount ramps 0..1 across Morph 0.55..0.85.
-            let pan_amount = clip((morph_n - 0.55) * 3.3333, 0.0, 1.0);
+            // pan_amount ramps 0..1 across grain overlap 0.55..0.85.
+            let pan_amount = clip((grain_overlap_n - 0.55) * 3.3333, 0.0, 1.0);
             let pan_raw = white_noise_kr() * pan_amount;
             let grain_pan = latch_kr(pan_raw, spawn_trig_kr);
 
             // --- Per-grain pitch-up (C5) ---------------------------------------
-            // pitch_amount ramps 0..0.8 across Morph 0.85..1.0. TRand returns
+            // pitch_amount ramps 0..0.8 across grain overlap 0.85..1.0. TRand returns
             // a fresh random in [0, pitch_amount] on each rising trigger and
             // holds until the next — already per-grain latched by definition.
-            let pitch_amount = clip((morph_n - 0.85) * 6.6667, 0.0, 1.0) * 0.8;
+            let pitch_amount = clip((grain_overlap_n - 0.85) * 6.6667, 0.0, 1.0) * 0.8;
             let pitch_rand = t_rand_kr(0.0, pitch_amount, spawn_trig_kr);
             let grain_rate = rate * (1.0 + pitch_rand);
 
             // --- Story D: Position advance for clock modes ---------------------
-            // gene_dur in frames; signed step = +gene_dur in Time Stretch,
-            // ±gene_dur · sign(rate) in Gene Shift, 0 otherwise.
-            let gene_dur_frames = gene_dur_sec * buf_sr;
+            // grain_dur in frames; signed step = +grain_dur in Time Stretch,
+            // ±grain_dur · sign(rate) in grain shift, 0 otherwise.
+            let grain_dur_frames = grain_dur_sec * buf_sr;
             let v_sign = sign(rate);
-            let pos_step = stretch_mode * gene_dur_frames
-                         + shift_mode   * gene_dur_frames * v_sign;
+            let pos_step = stretch_mode * grain_dur_frames
+                         + shift_mode   * grain_dur_frames * v_sign;
 
-            // Stepper accumulates pos_step at every CLK rising edge; wraps
-            // within [0, splice_len_frames). In auto_mode pos_step = 0, so
+            // Stepper accumulates pos_step at every clock rising edge; wraps
+            // within [0, segment_len_frames). In auto_mode pos_step = 0, so
             // the accumulator is inert and the offset stays at 0.
-            let pos_acc = stepper_kr(clk_rising_kr, 0.0,
-                                     0.0, splice_len_frames,
+            let pos_acc = stepper_kr(clock_rising_kr, 0.0,
+                                     0.0, segment_len_frames,
                                      pos_step, 0.0);
 
-            // Mix offset: auto mode uses Story A/C slide_offset; clock modes
+            // Mix offset: auto mode uses Story A/C scan_offset; clock modes
             // use the Stepper accumulator. Lagged 5 ms to avoid clicks at
             // mode transitions.
             let mode_blend = lag_kr(clock_mode, 0.005);
-            let mixed_offset = splice_offset * (1.0 - mode_blend)
+            let mixed_offset = segment_offset * (1.0 - mode_blend)
                              + pos_acc * mode_blend;
 
             // --- Granular branch (C2) ------------------------------------------
-            // Grain start position = splice_start + offset, expressed as a
-            // fraction of the whole Reel (grain_buf_ar takes pos in [0,1]).
-            let grain_start_frame = splice_start_frame + mixed_offset;
+            // Grain start position = segment_start + offset, expressed as a
+            // fraction of the whole Tape (grain_buf_ar takes pos in [0,1]).
+            let grain_start_frame = segment_start_frame + mixed_offset;
             let grain_pos_norm = grain_start_frame / buf_n.max(1.0);
 
             // grain_buf_ar(numChannels, trigger, dur, sndbuf, rate, pos,
@@ -388,10 +388,10 @@ define_synthdef("granular_sampler", |builder| {
             let grain = grain_buf_ar(
                 2.0,                  // numChannels
                 spawn_trig,           // trigger (ar)
-                gene_dur_sec,         // dur (seconds, per-grain)
+                grain_dur_sec,         // dur (seconds, per-grain)
                 bufnum,               // sndbuf
-                grain_rate,           // rate (vari-speed × pitch-up; pitch in stretch)
-                grain_pos_norm,       // pos in reel
+                grain_rate,           // rate (speed × pitch-up; pitch in stretch)
+                grain_pos_norm,       // pos in tape
                 4.0,                  // interp = cubic
                 grain_pan,            // pan (per-grain via Latch)
                 -1.0,                 // envbufnum = default Hann
@@ -402,37 +402,37 @@ define_synthdef("granular_sampler", |builder| {
             let grain_r = grain_channels[1];
 
             // --- Branch crossfade (C6) -----------------------------------------
-            // Gene-Size below 0.02 routes to the whole-splice path (cheaper and
+            // grain size below 0.02 routes to the whole-segment path (cheaper and
             // bit-identical to a single-grain-per-cycle granular at full size).
             // The crossfade is a hard switch lagged by 5 ms to avoid clicks.
-            let granular_active = clip((gene_size_n - 0.02) * 1000.0, 0.0, 1.0);
+            let granular_active = clip((grain_size_n - 0.02) * 1000.0, 0.0, 1.0);
             let smooth_active = k2a_ar(lag_kr(granular_active, 0.005));
             let mix_l = raw * (1.0 - smooth_active) + grain_l * smooth_active;
             let mix_r = raw * (1.0 - smooth_active) + grain_r * smooth_active;
 
-            // --- Story D: EOSG (D1) --------------------------------------------
-            // Clocked mode: spawn_trig delayed by gene_dur, then a
-            // 5 ms gate, scaled to 10 V. Steady under Vari-Speed because
-            // gene_dur_sec is in time, not samples (manual §3c).
-            let eosg_pulse = t_delay_ar(spawn_trig, gene_dur_sec);
-            let eosg_out = a2k_kr(trig1_ar(eosg_pulse, 0.005) * 10.0);
+            // --- Story D: end gate (D1) --------------------------------------------
+            // Clocked mode: spawn_trig delayed by grain_dur, then a
+            // 5 ms gate, scaled to 10 V. Steady under Speed because
+            // grain_dur_sec is in time, not samples (manual §3c).
+            let end_gate_pulse = t_delay_ar(spawn_trig, grain_dur_sec);
+            let end_gate_out = a2k_kr(trig1_ar(end_gate_pulse, 0.005) * 10.0);
 
-            // --- SOS RecordBuf (Story B, refactored) ---------------------------
-            // Recording active iff sos > 0.001 (rec_active param dropped to
-            // make room for clk). Forward-only at unit rate; loop=0 hard-
-            // stops at end-of-Reel. The recorder Phasor is independent of
-            // the playback Phasor so reverse Vari-Speed during SOS does not
+            // --- overdub RecordBuf (Story B, refactored) ---------------------------
+            // Recording active iff overdub > 0.001 (rec_active param dropped to
+            // make room for clock). Forward-only at unit rate; loop=0 hard-
+            // stops at end-of-Tape. The recorder Phasor is independent of
+            // the playback Phasor so reverse Speed during overdub does not
             // flip the commit direction.
-            let rec_active_internal = clip((sos - 0.001) * 10000.0, 0.0, 1.0);
+            let rec_active_internal = clip((overdub - 0.001) * 10000.0, 0.0, 1.0);
             let rec_pos = phasor_ar(0.0, 1.0, 0.0, buf_n, 0.0);
-            let in_mono = p.inputs["sos"];
-            let sos_norm = clip(sos, 0.0, 1.0);
+            let in_mono = p.inputs["overdub"];
+            let overdub_norm = clip(overdub, 0.0, 1.0);
             let _rec = record_buf_ar(
                 in_mono,
                 bufnum,
                 rec_pos,
-                (1.0 - sos_norm) * rec_active_internal,    // recLevel
-                sos_norm * rec_active_internal,            // preLevel (loop feedback)
+                (1.0 - overdub_norm) * rec_active_internal,    // recLevel
+                overdub_norm * rec_active_internal,            // preLevel (loop feedback)
                 rec_active_internal,                       // run
                 0.0,                                       // loop=0 (hard-stop at end)
                 1.0,                                       // trigger
@@ -460,22 +460,22 @@ define_synthdef("granular_sampler", |builder| {
             let left  = pre_left * auto_gain;
             let right = pre_right * auto_gain;
 
-            [left, right, eosg_out]
+            [left, right, end_gate_out]
         })
 });
 
 // =====================================================================
-// Story E — Reel persistence: helpers + default-preset fill synthdef
+// Story E — Tape persistence: helpers + default-preset fill synthdef
 // =====================================================================
 //
-// The Reel concept is a thin script-tier wrapper around `allocate_buffer`.
+// The Tape concept is a thin script-tier wrapper around `allocate_buffer`.
 // The runtime's reload diff treats unchanged `(name, frames, channels)`
 // tuples as no-ops, so the SC buffer is reused across hot-reload and any
-// SOS-recorded content stays intact.
+// overdub-recorded content stays intact.
 //
-// Splice metadata is stored as a Rhai array on the Reel object map.
-// `reel_attach(voice, reel)` wires `bufnum`, `num_splices`, and
-// `splices_buf` onto the granular_sampler voice. Leaving `splices_buf` at 0
+// Segment metadata is stored as a Rhai array on the Tape object map.
+// `tape_attach(voice, tape)` wires `bufnum`, `num_segments`, and
+// `segments_buf` onto the granular_sampler voice. Leaving `segments_buf` at 0
 // keeps the even-spacing fallback.
 
 // One-shot fill synthdef. Writes a generated waveform (saw/square/sine/
@@ -484,12 +484,12 @@ define_synthdef("granular_sampler", |builder| {
 // Body args: 4 — well under the 10-arg Rhai cap.
 //
 //   preset:  0 → saw, 1 → square, 2 → sine, 3 → pink noise, ≥4 → silence.
-//   freq:    fundamental of the generated waveform (Hz). The Reel is so
+//   freq:    fundamental of the generated waveform (Hz). The Tape is so
 //            long that "fundamental" is more about loop period inside the
-//            reel than pitch — pick something that gives a useful number
-//            of cycles per Reel (e.g. 110 Hz × 8 s ≈ 880 cycles).
+//            tape than pitch — pick something that gives a useful number
+//            of cycles per Tape (e.g. 110 Hz × 8 s ≈ 880 cycles).
 //   amp:     output amplitude written into the buffer (0..1).
-define_synthdef("granular_sampler_reel_fill", |builder| {
+define_synthdef("granular_sampler_tape_fill", |builder| {
     builder
         .param("bufnum", 0.0) // units: buffer, range: 0..N, default: 0.0. Selects source buffer number.
         .param("preset", 0.0) // units: selector, range: 0..N, default: 0.0. Selects preset variation.
@@ -510,7 +510,7 @@ define_synthdef("granular_sampler_reel_fill", |builder| {
 
             // A CV-driven `freq` reads 0 until its source has written the
             // control bus. Band-limited oscillators at 0 Hz produce enormous
-            // values, which would be baked into the start of the Reel.
+            // values, which would be baked into the start of the Tape.
             let freq = freq.max(20.0);
             let saw_sig   = saw_ar(freq);
             let sq_sig    = pulse_ar(freq, 0.5);
@@ -525,7 +525,7 @@ define_synthdef("granular_sampler_reel_fill", |builder| {
             // Write linearly from frame 0; loop=0 + doneAction=2 means
             // the recorder fills the buffer once then frees this synth.
             // Mono input writes channel 0 of each frame (mirrors the
-            // SOS recorder in the main granular_sampler synthdef).
+            // overdub recorder in the main granular_sampler synthdef).
             record_buf_ar(val, bufnum, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 2.0);
 
             // Silent stereo output — synthdefs need to return signals.
@@ -533,66 +533,66 @@ define_synthdef("granular_sampler_reel_fill", |builder| {
         })
 });
 
-// `reel(name, frames, channels)` — allocate a persistent Reel buffer.
+// `tape(name, frames, channels)` — allocate a persistent Tape buffer.
 //
 // Returns a Rhai object map with:
 //   .name      — the script-side name (also the allocate_buffer key)
 //   .bufnum    — SC buffer number, feed to set_param("bufnum", r.bufnum)
 //   .frames    — buffer length in frames (float)
 //   .channels  — channel count (1 or 2)
-//   .splices_buf — optional metadata-buffer bufnum for uneven Splices.
-//   .splices   — Rhai array of normalized splice positions (0..1).
-//                Initially empty; set with `r.splices = [...]` or
-//                `r.splices.push(pos)`. Length is what gets written
-//                into the synthdef's `num_splices` param by reel_attach;
-//                for `splices_buf`, allocate/write `len + 1` boundaries.
+//   .segments_buf — optional metadata-buffer bufnum for uneven Segments.
+//   .segments   — Rhai array of normalized segment positions (0..1).
+//                Initially empty; set with `r.segments = [...]` or
+//                `r.segments.push(pos)`. Length is what gets written
+//                into the synthdef's `num_segments` param by tape_attach;
+//                for `segments_buf`, allocate/write `len + 1` boundaries.
 //
 // 8.35M frames × 1 channel ≈ 8 MB at 32-bit float — large but within the
 // scsynth `-b 4096` script-buffer pool. For shorter loops, pick a smaller
 // frame count (e.g. 480000 = 10 s @ 48 kHz).
 /// @vibelang-api export=public support=supported
-fn reel(name, frames, channels) {
+fn tape(name, frames, channels) {
     let buf = allocate_buffer(name, frames, channels);
     return #{
         name: name,
         bufnum: buf.bufnum,
         frames: frames.to_float(),
         channels: channels,
-        splices_buf: 0.0,
-        splices: [],
+        segments_buf: 0.0,
+        segments: [],
     };
 }
 
-// `reel_attach(voice, reel)` — wire a Reel onto a granular_sampler voice.
+// `tape_attach(voice, tape)` — wire a Tape onto a granular_sampler voice.
 //
-// Sets `bufnum` from the Reel's allocate_buffer handle, `num_splices`
-// from `reel.splices.len()` (clamped to ≥ 1 — a Reel without explicit
-// splices is a single-splice whole-Reel reader), and `splices_buf` from
-// `reel.splices_buf` (0 means even spacing).
+// Sets `bufnum` from the Tape's allocate_buffer handle, `num_segments`
+// from `tape.segments.len()` (clamped to ≥ 1 — a Tape without explicit
+// segments is a single-segment whole-Tape reader), and `segments_buf` from
+// `tape.segments_buf` (0 means even spacing).
 // Returns the voice for chaining.
 /// @vibelang-api export=public support=supported
-fn reel_attach(voice, reel) {
-    let n_splices = reel.splices.len();
-    if n_splices < 1 {
-        n_splices = 1;
+fn tape_attach(voice, tape) {
+    let n_segments = tape.segments.len();
+    if n_segments < 1 {
+        n_segments = 1;
     }
     return voice
-        .set_param("bufnum", reel.bufnum)
-        .set_param("num_splices", n_splices.to_float())
-        .set_param("splices_buf", reel.splices_buf);
+        .set_param("bufnum", tape.bufnum)
+        .set_param("num_segments", n_segments.to_float())
+        .set_param("segments_buf", tape.segments_buf);
 }
 
-// `reel_fill_preset(reel, preset)` — bake a default waveform into the Reel.
+// `tape_fill_preset(tape, preset)` — bake a default waveform into the Tape.
 //
-// Returns a `granular_sampler_reel_fill` voice; call .run() to write a saw / square
-// / sine / pink-noise / silence pattern into the Reel buffer, then frees
+// Returns a `granular_sampler_tape_fill` voice; call .run() to write a saw / square
+// / sine / pink-noise / silence pattern into the Tape buffer, then frees
 // itself when the buffer is full (doneAction=2 on the inner record_buf_ar).
 //
 // The bake repeats on each evaluation that runs the fill. To retain
-// scratch/SOS content across edits, gate the call behind a flag:
+// scratch/overdub content across edits, gate the call behind a flag:
 //
 //     let bake_default = false;
-//     if bake_default { sampler::reel_fill_preset(r, 0).run(); }
+//     if bake_default { sampler::tape_fill_preset(r, 0).run(); }
 //
 // Import this module as sampler before calling its namespaced helpers.
 // Set the flag true for an initial fill; readers start while it fills.
@@ -602,33 +602,33 @@ fn reel_attach(voice, reel) {
 //   1 → square   (odd-harmonic-only, hollow grain texture)
 //   2 → sine     (single-harmonic — useful for clean "pure tone" baseline)
 //   3 → pink noise (broadband — useful for granular texture without pitch)
-//   4 → silence  (explicitly clears the Reel via near-zero amp)
+//   4 → silence  (explicitly clears the Tape via near-zero amp)
 /// @vibelang-api export=public support=supported
-fn reel_fill_preset(reel, preset) {
-    let voice_name = "granular_sampler_reel_fill_" + reel.name;
+fn tape_fill_preset(tape, preset) {
+    let voice_name = "granular_sampler_tape_fill_" + tape.name;
     return voice(voice_name)
-        .synth("granular_sampler_reel_fill")
-        .set_param("bufnum", reel.bufnum)
+        .synth("granular_sampler_tape_fill")
+        .set_param("bufnum", tape.bufnum)
         .set_param("preset", preset.to_float());
 }
 
-// Scratch/generated Reels: see `examples/granular_sampler_loop.vibe`.
+// Scratch/generated Tapes: see `examples/granular_sampler_loop.vibe`.
 //
 //     import "stdlib/instruments/sampler/granular_sampler.vibe" as sampler;
-//     let r = sampler::reel("morph_reel", 48000, 1);
+//     let r = sampler::tape("sampler_tape", 48000, 1);
 //     let bake_default = true;
-//     if bake_default { sampler::reel_fill_preset(r, 0).run(); }
-//     let v = voice("morph").synth("granular_sampler");
-//     sampler::reel_attach(v, r).run();
+//     if bake_default { sampler::tape_fill_preset(r, 0).run(); }
+//     let v = voice("sampler").synth("granular_sampler");
+//     sampler::tape_attach(v, r).run();
 //
 // The shared allocator reserves a stable scratch buffer for the name.
 // Keeping name/frames/channels unchanged retains its contents on reload;
 // running the fill again overwrites them. Set bake_default=false after
 // the initial fill to retain recorded content during subsequent edits.
-// The mono fill writes channel 0; use a one-channel Reel for these presets.
+// The mono fill writes channel 0; use a one-channel Tape for these presets.
 // File SampleHandle.bufnum/buffer_id access is rejected, and .on(sample)
 // selects file playback rather than attaching a file to granular_sampler's
-// custom bufnum parameter. No public file-backed Reel helper is provided.
+// custom bufnum parameter. No public file-backed Tape helper is provided.
 
 //
 // # Usage: `granular_sampler`
@@ -639,25 +639,25 @@ fn reel_fill_preset(reel, preset) {
 // let granular_sampler = voice("doc_granular_sampler")
 //     .synth("granular_sampler")
 //     .set_param("bufnum", 0.0)
-//     .set_param("num_splices", 8.0)
-//     .set_param("splices_buf", 1.0)
-//     .set_param("organize", 0.0);
+//     .set_param("num_segments", 8.0)
+//     .set_param("segments_buf", 1.0)
+//     .set_param("segment_select", 0.0);
 // granular_sampler.outputs(["left", "right"]).to_main();
-// granular_sampler.outputs(["eosg"]).mute();
+// granular_sampler.outputs(["end_gate"]).mute();
 // granular_sampler.run();
 // ```
 //
-// # Usage: `granular_sampler_reel_fill`
+// # Usage: `granular_sampler_tape_fill`
 //
 // ```rhai
 // import "stdlib/instruments/sampler/granular_sampler.vibe" as granular_sampler;
 //
-// let granular_sampler_reel_fill = voice("doc_granular_sampler_reel_fill")
-//     .synth("granular_sampler_reel_fill")
+// let granular_sampler_tape_fill = voice("doc_granular_sampler_tape_fill")
+//     .synth("granular_sampler_tape_fill")
 //     .set_param("bufnum", 0.0)
 //     .set_param("preset", 0.0)
 //     .set_param("freq", 440.0)
 //     .set_param("amp", 0.5);
-// granular_sampler_reel_fill.output("out").to_main();
-// granular_sampler_reel_fill.run();
+// granular_sampler_tape_fill.output("out").to_main();
+// granular_sampler_tape_fill.run();
 // ```

@@ -270,7 +270,7 @@ spectral resynth rack-specific listening checks:
 - Confirm granular sampler dry layer, spectral analyzer oscillator odd/even partial banks, crossfade pan mixer,
   stereo peak filter, dual low-pass gate, and color delay contribute audible changes when their documented
   parameters are edited.
-- While watch mode is running, edit `granular_sampler_reel.organize`,
+- While watch mode is running, edit `granular_sampler_tape_persist segment_select`,
   `spectral_analyzer_osc_voice.partials`, `stereo_peak_filter_filter.cutoff`, and
   `color_delay_space.mix`; expected outcome is hot-reload without killing audio
   and a clear timbral change for each edit.
