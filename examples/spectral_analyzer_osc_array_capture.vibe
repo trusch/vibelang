@@ -28,16 +28,27 @@
 // in the script.
 
 import "stdlib/instruments/spectral/spectral_analyzer_osc.vibe";
-import "stdlib/utility/test_tones.vibe";
 import "stdlib/effects/reverbs/reverb_jpverb.vibe";
 
 set_tempo(80);
 
 let arr = allocate_buffer("array_capture_arrays", 65536, 1);
 
+// Mono analysis source: `spectral_analyzer_osc` declares `.input("analyze", 1)`
+// and input widths must match, so the stereo-expanded `test_saw` port does not fit.
+define_synthdef("cap_mono_saw", |builder| {
+    builder
+        .output("out")
+        .param("freq", 110.0)
+        .param("amp", 0.2)
+        .body_map(|p| {
+            [saw_ar(p.freq) * p.amp]
+        })
+});
+
 let capture_demo = group("ArrayCapture").body(|| {
     let source = voice("cap_source")
-        .synth("test_saw")
+        .synth("cap_mono_saw")
         .set_param("freq", 110.0)
         .set_param("amp", 0.20);
     // The saw is an analysis source only — it must reach `cap_osc.analyze`
