@@ -1,7 +1,0 @@
-{
-  "schema": "vibelang-current-projection-provenance",
-  "schema_version": 1,
-  "artifact": "vscode-extension/src/data/rhai-api.json",
-  "artifact_sha256": "2991468418bf6687985f10ccea02ca141a643e055ce2514249073f3943d79c3a",
-  "authority_sha256": "9eb12e39730d480055809f163f1f953309fefd08bb6fc4fb7b5a985f1b5f72d5"
-}

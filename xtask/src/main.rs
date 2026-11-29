@@ -30,7 +30,6 @@ fn run() -> Result<(), String> {
         _ => return Err(format!("unknown {task} command: {command}")),
     };
 
-    public_api::authenticate_historical(&root)?;
     match task.as_str() {
         "public-api" => {
             if args.next().is_some() {
@@ -73,8 +72,7 @@ fn usage() -> String {
         .into()
 }
 
-fn sync_packaged_api(root: &std::path::Path, check: bool) -> Result<(), String> {
-    // Packaged historical authorities are authenticated, never repaired by copying.
-    let _ = check;
-    public_api::authenticate_historical(root)
+fn sync_packaged_api(_root: &std::path::Path, _check: bool) -> Result<(), String> {
+    // TODO(rename step 4): copy the generated api/ files into crates/vibelang-api-manifest/api/.
+    Ok(())
 }

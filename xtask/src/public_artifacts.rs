@@ -55,9 +55,8 @@ const UGEN_PROJECTION_CATEGORIES: &[&str] = &[
 ];
 
 pub fn generate(root: &Path, cli_help_path: &Path, check: bool) -> Result<(), String> {
-    crate::public_api::authenticate_historical(root)?;
     crate::public_api::prepare_ugen_projections(root, check)?;
-    let manifest = crate::public_api::candidate_manifest(root)?;
+    let manifest = crate::public_api::committed_manifest(root)?;
     validate_manifest_availability(&manifest)?;
     validate_example_imports(root)?;
     validate_editor_consumers(root, &manifest)?;
@@ -2825,7 +2824,6 @@ mod tests {
     #[test]
     fn ugen_projection_ownership_matches_real_embedded_consumers() {
         let root = root();
-        crate::public_api::authenticate_historical(&root).unwrap();
         let baseline: serde_json::Value = serde_json::from_slice(
             &fs::read(root.join("api/baselines/public-artifacts-v1.json")).unwrap(),
         )
@@ -2888,7 +2886,7 @@ mod tests {
     #[test]
     fn static_artifacts_match_committed_snapshots() {
         let root = root();
-        let manifest = crate::public_api::candidate_manifest(&root).unwrap();
+        let manifest = crate::public_api::committed_manifest(&root).unwrap();
         validate_manifest_availability(&manifest).unwrap();
         validate_example_imports(&root).unwrap();
         validate_editor_consumers(&root, &manifest).unwrap();

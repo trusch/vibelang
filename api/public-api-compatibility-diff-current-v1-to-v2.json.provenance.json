@@ -1,7 +1,0 @@
-{
-  "schema": "vibelang-current-projection-provenance",
-  "schema_version": 1,
-  "artifact": "api/public-api-compatibility-diff-current-v1-to-v2.json",
-  "artifact_sha256": "9bd5cdfb01b9d9ebe0ede279c0ee63995fde394217b252ddb2ad0ae1ab4f9ac9",
-  "authority_sha256": "9eb12e39730d480055809f163f1f953309fefd08bb6fc4fb7b5a985f1b5f72d5"
-}

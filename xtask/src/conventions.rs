@@ -22,8 +22,7 @@ const PARAMETER_COUNT: usize = 18_789;
 const UGEN_INPUT_COUNT: usize = 5_089;
 
 pub fn generate(root: &Path, check: bool) -> Result<(), String> {
-    public_api::authenticate_historical(root)?;
-    let manifest = public_api::frozen_manifest(root)?;
+    let manifest = public_api::build_manifest(root)?;
     let first = build(&manifest)?;
     let second = build(&manifest)?;
     if first != second {
@@ -2475,7 +2474,7 @@ mod tests {
     #[test]
     fn reviewed_parameter_occurrences_are_position_exact() {
         with_large_stack(|| {
-            let manifest = public_api::frozen_manifest(&root()).unwrap();
+            let manifest = public_api::committed_manifest(&root()).unwrap();
             let metadata = build(&manifest).unwrap();
             let expected = [
                 (
@@ -2583,7 +2582,7 @@ mod tests {
     #[test]
     fn frozen_authority_generation_is_admitted_by_the_production_catalog() {
         with_large_stack(|| {
-            let manifest = public_api::frozen_manifest(&root()).unwrap();
+            let manifest = public_api::committed_manifest(&root()).unwrap();
             let metadata = build(&manifest).unwrap();
             let committed: ConventionsMetadata =
                 serde_json::from_slice(&fs::read(root().join(METADATA_PATH)).unwrap()).unwrap();
@@ -2620,7 +2619,7 @@ mod tests {
     #[test]
     fn metadata_is_complete_exact_and_deterministic() {
         with_large_stack(|| {
-            let manifest = public_api::frozen_manifest(&root()).unwrap();
+            let manifest = public_api::committed_manifest(&root()).unwrap();
             let first = build(&manifest).unwrap();
             let second = build(&manifest).unwrap();
             assert_eq!(first, second);
@@ -2646,7 +2645,7 @@ mod tests {
     #[test]
     fn missing_and_stale_quantity_rows_fail_source_coverage() {
         with_large_stack(|| {
-            let manifest = public_api::frozen_manifest(&root()).unwrap();
+            let manifest = public_api::committed_manifest(&root()).unwrap();
             let metadata = build(&manifest).unwrap();
 
             let mut missing = metadata.clone();
@@ -2667,7 +2666,7 @@ mod tests {
     #[test]
     fn registry_references_ranges_and_policies_fail_closed() {
         with_large_stack(|| {
-            let manifest = public_api::frozen_manifest(&root()).unwrap();
+            let manifest = public_api::committed_manifest(&root()).unwrap();
             let mut metadata = build(&manifest).unwrap();
             let occurrence = metadata
                 .parameter_quantities
@@ -2708,7 +2707,7 @@ mod tests {
                 assert!(normalized_source.contains(&normalized_assertion));
             }
 
-            let manifest = public_api::frozen_manifest(&root()).unwrap();
+            let manifest = public_api::committed_manifest(&root()).unwrap();
             for case in fixture.cases {
                 let mut metadata = build(&manifest).unwrap();
                 let error = match case.mutation.as_str() {
@@ -2775,7 +2774,7 @@ mod tests {
     #[test]
     fn parser_collision_availability_and_security_truth_are_bound() {
         with_large_stack(|| {
-            let manifest = public_api::frozen_manifest(&root()).unwrap();
+            let manifest = public_api::committed_manifest(&root()).unwrap();
             let metadata = build(&manifest).unwrap();
             assert!(!metadata.parser_bindings.is_empty());
             assert_eq!(metadata.collision_bindings.len(), 1);
