@@ -74,7 +74,8 @@ define_synthdef("seeded_grain_processor", |builder| {
 
             let position = clip(p.time + time_mod, 0.0, 1.0);
             let pitch = clip(p.pitch + pitch_mod, -24.0, 24.0);
-            let size = clip(p.size + size_mod, 0.0, 1.0);
+            // Keep the effective MiClouds size above zero, including after spread.
+            let size = clip(p.size + size_mod, 0.05, 1.0);
             let texture = clip(p.shape, 0.0, 1.0);
             let density = clip(p.density, 0.0, 1.0);
             let dry_wet = clip(p.dry_wet, 0.0, 1.0);

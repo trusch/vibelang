@@ -9,12 +9,6 @@ This section lists what is open or limited in 0.5.0.
 
 Open items:
 
-- [ ] **R5-RACK-1** `seeded_grain_processor` crashes scsynth 3.14.1 when its
-  `size` reaches 0.0: segfault in `MiClouds_next` (mi-UGens); 0.05 runs. The
-  `examples/macro_rack` project, which drove `size` with an audio-rate cable
-  and crashed about 3 s after start, was removed from 0.5.0 for this reason
-  (last present at 60b83e6f). Candidate fix: keep `size` above zero at control
-  rate inside the module; unverified. Restore the example once fixed
 - [ ] **R5-API-1** `api/http-api-snapshot-v1.json` is still generator input (it
   selects which `/v2` routes are kept) and not regenerated from source; the
   `cli-help` / `http-routes` current/non-current pairs and the literal
@@ -34,6 +28,18 @@ Open items:
   node count) does not know `OffsetOut`. Ordinary scripts are unaffected. No
   scsynth run has measured the sample accuracy itself, and no test covers
   `.output_tr` together with `offset_out`
+
+Resolved items:
+
+- [x] **R5-RACK-1** `seeded_grain_processor` clamps the effective MiClouds
+  grain size to 0.05–1.0 after modulation and spread. The public `size`
+  control still accepts 0.0–1.0. The MiClouds binding sends controls first
+  and the mono signal to both native audio inputs. Isolated scsynth 3.14.1
+  runs kept the synth live and produced finite, nonzero stereo audio for
+  literal zero, CV driven to zero, and size 0.5. The bounded baseline runs
+  stayed live with saturated output. The original `MiClouds_next` crash
+  occurred about 3 seconds into `examples/macro_rack`, removed from 0.5.0
+  and last present at 60b83e6f.
 
 Known limitations:
 

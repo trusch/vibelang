@@ -1,11 +1,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use async_trait::async_trait;
 use vibelang_core::compat::Instant;
 use vibelang_core::message::{ReloadMessage, SynthDefMessage};
 use vibelang_core::{AddAction, Backend, BufferId, BufferInfo, NodeId, ParamMap, Runtime};
+use vibelang_dsp::{DspDefinitionIr, Input, Rate, SynthDefBuilderHandle};
 use vibelang_rhai::ScriptEngine;
 
 #[derive(Debug)]
@@ -190,6 +191,93 @@ async fn assert_snippet_spawns(script: &str, synthdef: &str) {
         creates.iter().any(|name| name == synthdef),
         "expected {synthdef} node spawn, got {creates:?}",
     );
+}
+
+#[test]
+fn seeded_grain_processor_bounds_effective_native_miclouds_size() {
+    let _registry = registry_lock();
+    let definition = Arc::new(Mutex::new(None::<DspDefinitionIr>));
+    let captured = Arc::clone(&definition);
+    let mut engine = ScriptEngine::new();
+    engine.engine_mut().register_fn(
+        "body_map",
+        move |builder: SynthDefBuilderHandle,
+              body: rhai::FnPtr|
+              -> Result<(), Box<rhai::EvalAltResult>> {
+            let compiled = builder
+                .build_detached_body_map(body)
+                .map_err(|err| Box::<rhai::EvalAltResult>::from(err.to_string()))?;
+            *captured.lock().unwrap() = Some(compiled);
+            Ok(())
+        },
+    );
+    engine.setup_module_resolver(project_root().join("crates/vibelang-std"));
+    engine
+        .execute(r#"import "stdlib/instruments/eurorack/seeded_grain_processor.vibe";"#)
+        .expect("compile the shipped seeded grain processor");
+
+    let definition = definition
+        .lock()
+        .unwrap()
+        .take()
+        .expect("compiled synthdef");
+    assert_eq!(definition.name(), "seeded_grain_processor");
+    let graph = definition.graph();
+    let size_param = graph
+        .params
+        .iter()
+        .find(|param| param.name == "size")
+        .unwrap();
+    assert_eq!(size_param.default, [0.5]);
+    let clouds = graph
+        .nodes
+        .iter()
+        .find(|node| node.name == "MiClouds")
+        .unwrap();
+    assert_eq!(clouds.inputs.len(), 16, "14 controls and two audio inputs");
+
+    let Input::Node {
+        node_id,
+        output_index: 0,
+    } = clouds.inputs[2]
+    else {
+        panic!("the native size input must be a control-rate clamp");
+    };
+    let clamp = &graph.nodes[node_id as usize];
+    assert_eq!(clamp.name, "Clip");
+    assert_eq!(clamp.rate, Rate::Control);
+    let [Input::Node {
+        node_id,
+        output_index: 0,
+    }, Input::Constant(min), Input::Constant(max)] = clamp.inputs.as_slice()
+    else {
+        panic!("expected a clamp on the effective size");
+    };
+    assert_eq!((*min, *max), (0.05, 1.0));
+    let sum = &graph.nodes[*node_id as usize];
+    assert_eq!(sum.name, "BinaryOpUGen");
+    assert_eq!(
+        sum.special_index, 0,
+        "size and spread must be added before clamping"
+    );
+    assert!(matches!(
+        sum.inputs.as_slice(),
+        [Input::Node { node_id: 0, output_index }, Input::Node { .. }]
+            if *output_index as usize == size_param.index
+    ));
+
+    let [Input::Node {
+        node_id: left,
+        output_index: left_out,
+    }, Input::Node {
+        node_id: right,
+        output_index: right_out,
+    }] = &clouds.inputs[14..]
+    else {
+        panic!("the last two native inputs must carry audio");
+    };
+    assert_eq!((left, left_out), (right, right_out));
+    assert_eq!(graph.nodes[*left as usize].rate, Rate::Audio);
 }
 
 #[tokio::test(flavor = "current_thread")]

@@ -604,7 +604,16 @@ fn main() {
             } else {
                 writeln!(f, "    let inputs = vec![").unwrap();
             }
-            for (input, param_name) in inputs.iter().zip(param_names.iter()) {
+            let input_order: Vec<_> = if name == "MiClouds" {
+                // The server takes controls first, then its audio channels.
+                // Supply both channels explicitly to avoid the plugin's mono copy.
+                (1..inputs.len()).chain([0, 0]).collect()
+            } else {
+                (0..inputs.len()).collect()
+            };
+            for index in input_order {
+                let input = &inputs[index];
+                let param_name = &param_names[index];
                 if output_shape_input == Some(input.name.as_str()) {
                     continue;
                 }
