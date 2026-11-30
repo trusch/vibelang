@@ -3,7 +3,9 @@
 VibeLang 0.5.0 is a feature release of the native runtime and the `vibe` CLI.
 It reworks routing and modulation, unifies loopers, adds Ableton Link and
 changes group naming and CLI defaults. Scripts written for v0.4.0 need the
-[migration steps](#migrating-from-v040) below.
+[migration steps](#migrating-from-v040) below. Linux x86_64 and ARM64 are
+the release targets. The x86_64 Windows archive is a CLI-startup preview.
+See the [Windows manual scsynth instructions](https://github.com/trusch/vibelang/blob/v0.5.0/.github/release/INSTALL.md#windows-preview).
 
 Not covered by this release:
 
@@ -13,7 +15,7 @@ Not covered by this release:
   only.
 - Rack audio quality. Levels of the example racks were not re-measured for
   0.5.0.
-- Platforms other than Linux.
+- Native audio qualification outside Linux.
 - The separate v2 Builder/Ref/revision API. It is planned for 0.6.
 
 ## Highlights
@@ -23,7 +25,7 @@ Not covered by this release:
   or adds to its authored value (BEND). This replaces `modulator(...)`.
 - **Selected inputs and additive sends.** A named audio input selects one
   source port. Repeated `.to(group)` sends add destinations.
-- **Sample-accurate synth starts.** `.offset_out()` on a synthdef writes its
+- **OffsetOut mode.** `.offset_out()` on a synthdef writes its
   audio outputs with `OffsetOut`; control and trigger outputs keep `Out.kr`.
 - **Unified MIDI/audio loopers.** One `looper(name)` records MIDI or audio,
   hands-free or from a footswitch or pads.
@@ -34,6 +36,59 @@ Not covered by this release:
   canonical paths without an implicit `main/` prefix.
 - **Error recovery.** A failed reload or edit is reported, the music keeps
   playing and the next reload reconciles.
+
+## Upgrading from a 0.5.0 prerelease
+
+The final binary checks an extraction revision in addition to the package
+version. On Linux the cache is at
+`${XDG_DATA_HOME:-$HOME/.local/share}/vibelang/stdlib`. The first run that needs
+the stdlib moves an outdated 0.5.0 cache intact into a numbered sibling backup
+such as `stdlib-backup-0.5.0-1/stdlib` and activates a fresh copy. VibeLang logs
+the backup path. Later runs keep edits to an already current cache.
+
+Copy your custom modules from the backup to a project or a separate include
+directory. To import `stdlib/...` from an include directory, place your files
+under its `stdlib/` subdirectory and pass its parent with `vibe run -I <dir>`.
+Use a diff to reapply edits to bundled files against their new versions.
+Project scripts and assets stay in your project. The usual 0.4.0 upgrade
+refreshes bundled files in place and keeps files outside their paths. Save
+edits to 0.4.0 bundled files before running the new binary.
+
+To refresh the cache manually, close VibeLang and editor language servers,
+move the `stdlib` directory to an unused backup path next to it, and start
+VibeLang again. To roll back with your previous binary, close those processes,
+move the current `stdlib` to a different unused backup path, and move the
+saved prerelease `stdlib` back into the original location. Keep both copies
+until you have recovered any local edits.
+
+### Renamed stdlib modules and controls
+
+Update imports, synth IDs and parameter names in your projects. The renamed
+modules have no compatibility aliases. Paths in this table start at `stdlib/`.
+The synth or effect ID in each row follows the filename.
+
+| Prerelease import | 0.5.0 import |
+|---|---|
+| `instruments/sampler/morphagene.vibe` | `instruments/sampler/granular_sampler.vibe` |
+| `instruments/spectral/spectraphon.vibe` | `instruments/spectral/spectral_analyzer_osc.vibe` |
+| `processors/delays/mimeophon.vibe` | `processors/delays/color_delay.vibe` |
+| `processors/filters/bark_filter.vibe` | `processors/filters/critical_band_filter.vibe` |
+| `instruments/eurorack/beads.vibe` | `instruments/eurorack/seeded_grain_processor.vibe` |
+| `effects/granular/clouds_processor.vibe` | `effects/granular/granular_texture_processor.vibe` |
+
+- Granular sampler controls now use `num_splices` → `num_segments`,
+  `splices_buf` → `segments_buf`, `organize` → `segment_select`,
+  `sos` → `overdub`, `clk` → `clock`, `vari_speed` → `speed`,
+  `slide` → `scan`, `gene_size` → `grain_size`, and `morph` → `grain_overlap`.
+  The helper functions are now `tape`, `tape_attach` and `tape_fill_preset`.
+- Spectral analyzer oscillator uses `slide` → `array_row` and
+  `focus` → `array_column`. The resynthesizer example moved to
+  `examples/spectral_resynth_rack`.
+- Color delay uses `zone` → `range`, `skew` → `stereo_offset`, and
+  `halo` → `diffusion`.
+
+See the [stdlib rename diff](https://github.com/trusch/vibelang/commit/3cd13ec7e947ad0a2413bac570c909bde646e2b6)
+for the other module and parameter changes.
 
 ## Migrating from v0.4.0
 
@@ -95,7 +150,7 @@ trigger routes conflict on the same target parameter. Direction therefore
 changes semantics. Both CV verbs support `.scale(...)` and `.offset(...)`.
 One kr port can drive distinct target parameters. ar sources require the
 explicit `.to_param_audio(...)` conversion; tr sources use `.to_trigger(...)`
-with no shaping or fan-in. See [routing](kb/voice-multioutput-howto.md).
+with no shaping or fan-in. See the [routing guide](https://github.com/trusch/vibelang/blob/v0.5.0/kb/voice-multioutput-howto.md).
 
 Clients using the removed legacy `/modulators` HTTP route family must stop
 creating/querying a separate modulator entity. Author the CV voice and its
@@ -199,7 +254,7 @@ channel magnitudes, including antiphase stereo. Audio loopers work without the
 MIDI sources and button bindings need it. Audio undo/discard of written overdubs and input-latency
 compensation are unavailable; buffer sizing assumes 48 kHz, so capacity is
 halved at 96 kHz. Synthdef-body replacement drops live audio-loop playback.
-See [looper how-to](kb/looper-howto.md).
+See the [looper how-to](https://github.com/trusch/vibelang/blob/v0.5.0/kb/looper-howto.md).
 
 ### Samples, MIDI and SFZ
 
@@ -366,7 +421,7 @@ stops only when the runtime itself has shut down.
 
 Play state is not exchanged when peers first merge into a session (Link SDK
 behaviour); press play or stop once on either side after connecting. See
-[kb/link-howto.md](kb/link-howto.md).
+the [Link how-to](https://github.com/trusch/vibelang/blob/v0.5.0/kb/link-howto.md).
 
 ## MIDI/audio latency compensation
 
@@ -379,7 +434,7 @@ behaviour); press play or stop once on either side after connecting. See
   changes. `vibe run --midi-latency off` disables it, `--midi-latency 12.5`
   fixes it in milliseconds (max 500). Missing measurements keep the last
   value (0 ms after 60 s); without JACK/PipeWire the compensation is 0 ms. See
-  [docs/reference/midi.md](docs/reference/midi.md#output-latency-compensation).
+  the [MIDI reference](https://github.com/trusch/vibelang/blob/v0.5.0/docs/reference/midi.md#output-latency-compensation).
 - **Clock-following devices start on the bar grid** - `send_start()` on a
   device with `enable_clock()` sends Start right before the clock tick on the
   next bar line (the same bar reload-started patterns begin on), instead of at
@@ -388,7 +443,7 @@ behaviour); press play or stop once on either side after connecting. See
   already running untouched; while the transport is stopped the transport
   Start starts every clock device. Devices without clock output still get
   Start immediately. See
-  [docs/reference/midi.md](docs/reference/midi.md#clock-and-transport).
+  the [MIDI reference](https://github.com/trusch/vibelang/blob/v0.5.0/docs/reference/midi.md#clock-and-transport).
 
 ## Named-Input Processors
 

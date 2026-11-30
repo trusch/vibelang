@@ -2,21 +2,31 @@
 
 ## Linux: one line
 
-```sh
-curl -fsSL https://vibelang.org/install.sh | sh
-```
-
-The script downloads the `vibe` binary that fits your machine, checks its
-checksum and puts it into `~/.local/bin`. It needs no root and changes nothing
-else. To read it first: <https://vibelang.org/install.sh>.
-
-Options: `VIBE_VERSION=0.5.0` for a specific version, `VIBE_INSTALL_DIR=/some/dir`
-for another place, `VIBE_FLAVOR=portable` or `pipewire` to choose the build
-yourself:
+`install.sh` is attached to the published v0.5.0 GitHub release.
 
 ```sh
-curl -fsSL https://vibelang.org/install.sh | VIBE_INSTALL_DIR=/usr/local/bin sh
+curl -fsSL https://github.com/trusch/vibelang/releases/download/v0.5.0/install.sh | VIBE_VERSION=0.5.0 sh
 ```
+
+The script checks the download checksum and runs the staged binary to verify
+startup and the requested version. It then replaces `vibe` in one rename.
+A failed check leaves an existing `vibe` intact. If another `vibe` is first
+on your PATH, the script reports the path. Use the installed executable directly
+or put its directory first on your PATH and run `hash -r` in your shell.
+
+The default install directory needs no root privileges. The script can use
+your package manager to install missing SuperCollider, JACK support and ALSA
+packages as root.
+
+| Environment variable | Values |
+|---|---|
+| `VIBE_VERSION` | Release version, for example `0.5.0`. If omitted, the script looks up the latest published GitHub release. |
+| `VIBE_INSTALL_DIR` | Destination directory, default `$HOME/.local/bin`. |
+| `VIBE_FLAVOR` | `portable` or `pipewire`. If omitted, the script picks the build. |
+| `VIBE_INSTALL_DEPS` | `ask` prompts via the terminal when packages are missing and skips package changes without a terminal. `yes` requests package installation. `no` skips package changes. The default is `ask`. |
+
+Use `VIBE_INSTALL_DEPS=no` to install only the binary without prompting. The
+staged binary still needs its runtime libraries to pass the startup check.
 
 ## Downloads
 
@@ -28,25 +38,28 @@ curl -fsSL https://vibelang.org/install.sh | VIBE_INSTALL_DIR=/usr/local/bin sh
 | `vibe-<version>-aarch64-linux-pipewire.tar.gz` | as the second, plus PipeWire-native MIDI 2.0 input | as above |
 | `vibe-<version>-x86_64-windows.zip` | 64-bit Windows, **preview** | see below |
 
-The portable build has every feature except PipeWire-native MIDI 2.0 input;
-MIDI through ALSA, which PipeWire also provides, works in both. The install
-script takes the pipewire build when the system is new enough and the portable
-build otherwise.
+Both Linux builds have ALSA MIDI. The PipeWire build adds PipeWire-native MIDI
+2.0 input. When selecting the PipeWire build, the installer checks glibc 2.39 or
+newer and looks for the shared library and a linked version of 1.0 or newer in
+`pw-cli --version` or `pipewire --version`. Automatic selection falls back to
+the portable build when these checks cannot confirm compatibility.
 
 By hand:
 
 ```sh
-sha256sum -c vibe-0.5.0-x86_64-linux.tar.gz.sha256
-tar -xzf vibe-0.5.0-x86_64-linux.tar.gz
-install -m 755 vibe-0.5.0-x86_64-linux/vibe ~/.local/bin/vibe
-vibe --version
+sha256sum -c vibe-0.5.0-x86_64-linux.tar.gz.sha256 &&
+    tar -xzf vibe-0.5.0-x86_64-linux.tar.gz &&
+    reported=$(./vibe-0.5.0-x86_64-linux/vibe --version) &&
+    test "$reported" = "vibe 0.5.0" &&
+    mkdir -p "$HOME/.local/bin" &&
+    install -m 755 vibe-0.5.0-x86_64-linux/vibe "$HOME/.local/bin/vibe"
 ```
 
 ## What you need on the machine
 
 - **SuperCollider** (`scsynth`), which makes the sound.
 - **PipeWire** with its JACK support, or **JACK**.
-- The ALSA library (`libasound2`), which a desktop Linux already has.
+- The ALSA runtime library (`libasound.so.2`) and the C++ runtime (`libstdc++.so.6`).
 - For samples from web addresses: `curl`, and `unzip` and `ffmpeg` for archives and other formats.
 
 | Distribution | Command |
@@ -55,14 +68,28 @@ vibe --version
 | Fedora | `sudo dnf install supercollider pipewire-jack-audio-connection-kit` |
 | Arch | `sudo pacman -S supercollider pipewire-jack` |
 
-The standard library of sounds is inside the binary and is unpacked on first start.
+The embedded standard library is unpacked when VibeLang first needs it. On Linux,
+it uses `${XDG_DATA_HOME:-$HOME/.local/share}/vibelang/stdlib`. If you used a
+0.5.0 prerelease, see the [cache upgrade and rollback instructions](https://github.com/trusch/vibelang/blob/v0.5.0/RELEASE_NOTES.md#upgrading-from-a-050-prerelease).
 
 ## Windows (preview)
 
-The Windows binary is built and starts, but sound output on Windows has not
-been tested for this release. It needs SuperCollider for Windows with `scsynth`
-on the `PATH`. Unpack the zip and run `vibe.exe` from a terminal. Reports are
-welcome at <https://github.com/trusch/vibelang/issues>.
+The x86_64 Windows preview covers CLI startup. Audio on Windows remains
+unqualified. Install SuperCollider for Windows, unpack the zip, and start
+`scsynth.exe` manually. In PowerShell, substitute your actual SuperCollider
+path and leave this terminal open.
+
+```powershell
+& 'C:\Program Files\SuperCollider-<version>\scsynth.exe' -u 57110
+```
+
+In another terminal, run from the unpacked archive directory with your script.
+
+```powershell
+.\vibe.exe run --no-boot --scsynth-addr 127.0.0.1:57110 .\beat.vibe
+```
+
+Report preview issues on [GitHub](https://github.com/trusch/vibelang/issues).
 
 ## First run
 
@@ -80,8 +107,9 @@ A guided tour runs in the browser at <https://vibelang.org/#/playground/tour/>.
 
 ## Licence
 
-VibeLang's own code is licensed under MIT OR Apache-2.0. These binaries include
-Ableton Link, so the binaries are distributed under the GPL (version 2 or
-later, `LICENSE-GPL` in the archive); the source is this repository at the tag of the release. To get a
-binary without Link under MIT/Apache terms, build from source as described in
-the License section of `README.md`.
+VibeLang's own code is licensed under MIT OR Apache-2.0. These binaries use
+the MIT option for VibeLang and include Ableton Link under GPL version 2 or
+later (`LICENSE-GPL` in the archive). The source and Link-free build
+instructions are in the [v0.5.0 README](https://github.com/trusch/vibelang/blob/v0.5.0/README.md#-license).
+The [rusty_link 0.4.9 source archive](https://static.crates.io/crates/rusty_link/rusty_link-0.4.9.crate)
+includes the Link SDK pinned by `Cargo.lock`.

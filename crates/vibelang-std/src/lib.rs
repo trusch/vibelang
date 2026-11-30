@@ -27,15 +27,20 @@
 //! # Installation
 //!
 //! When installed via `cargo install vibelang-cli`, the stdlib is automatically
-//! extracted to `~/.local/share/vibelang/stdlib/` (Linux/macOS) or the equivalent
-//! user data directory on Windows.
+//! extracted into the user's data directory under `vibelang/stdlib/`.
 
 use include_dir::{include_dir, Dir};
-use std::path::PathBuf;
+use std::fs;
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 /// Embedded stdlib directory (compiled into the binary)
 static STDLIB_DIR: Dir = include_dir!("$CARGO_MANIFEST_DIR/stdlib");
+
+const STDLIB_VERSION: &str = env!("CARGO_PKG_VERSION");
+// Bump when a cache needs replacing without a package version change.
+const EXTRACTION_REVISION: &str = "1";
 
 /// Cached stdlib path
 static STDLIB_PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -47,7 +52,7 @@ static STDLIB_PATH: OnceLock<PathBuf> = OnceLock::new();
 /// cached path.
 ///
 /// The stdlib is extracted to:
-/// - Linux: `~/.local/share/vibelang/stdlib/`
+/// - Linux: `${XDG_DATA_HOME:-$HOME/.local/share}/vibelang/stdlib/`
 /// - macOS: `~/Library/Application Support/vibelang/stdlib/`
 /// - Windows: `C:\Users\<User>\AppData\Roaming\vibelang\stdlib\`
 ///
@@ -77,70 +82,121 @@ fn get_stdlib_install_path() -> PathBuf {
 }
 
 /// Ensure the stdlib is extracted to the target path.
-fn ensure_stdlib_extracted(target_path: &PathBuf) {
+fn ensure_stdlib_extracted(target_path: &Path) {
     if let Err(e) = refresh_stdlib(target_path) {
         eprintln!("Warning: Failed to extract stdlib: {}", e);
         eprintln!("You may need to manually specify stdlib path with -I flag");
     }
 }
 
-fn refresh_stdlib(target_path: &PathBuf) -> std::io::Result<bool> {
-    // Check if stdlib already exists and has content
-    if target_path.exists() && target_path.join("index.vibe").exists() {
-        // Stdlib already extracted, check version
-        let version_file = target_path.join(".version");
-        let current_version = env!("CARGO_PKG_VERSION");
+fn marker_matches(target_path: &Path, name: &str, expected: &str) -> bool {
+    fs::read_to_string(target_path.join(name)).is_ok_and(|value| value.trim() == expected)
+}
 
-        if let Ok(installed_version) = std::fs::read_to_string(&version_file) {
-            if installed_version.trim() == current_version {
-                // Same version, no need to re-extract
-                return Ok(false);
-            }
-        }
-
-        // Different version or no version file, re-extract
-        eprintln!(
-            "Updating stdlib to version {} in {}",
-            current_version,
-            target_path.display()
-        );
-    } else {
-        eprintln!("Extracting stdlib to {}", target_path.display());
+fn refresh_stdlib(target_path: &Path) -> io::Result<bool> {
+    if target_path.join("index.vibe").is_file()
+        && marker_matches(target_path, ".version", STDLIB_VERSION)
+        && marker_matches(target_path, ".revision", EXTRACTION_REVISION)
+    {
+        return Ok(false);
     }
 
-    // Extract the embedded stdlib
-    extract_stdlib(target_path)?;
+    let data_dir = target_path.parent().expect("stdlib has a data directory");
+    fs::create_dir_all(data_dir)?;
+    // Hold the lock through both renames and the marker check so another CLI
+    // cannot extract into the gap between backing up and activating the cache.
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(data_dir.join(".stdlib-extract.lock"))?;
+    lock.lock()?;
+
+    let same_version = marker_matches(target_path, ".version", STDLIB_VERSION);
+    let same_revision = marker_matches(target_path, ".revision", EXTRACTION_REVISION);
+    let has_index = target_path.join("index.vibe").is_file();
+    if same_version && same_revision && has_index {
+        return Ok(false);
+    }
+
+    if same_version && !same_revision {
+        migrate_stdlib(target_path, data_dir)?;
+    } else {
+        if has_index {
+            eprintln!(
+                "Updating stdlib to version {STDLIB_VERSION} in {}",
+                target_path.display()
+            );
+        } else {
+            eprintln!("Extracting stdlib to {}", target_path.display());
+        }
+        extract_stdlib(target_path)?;
+    }
+    eprintln!("Stdlib extracted successfully");
     Ok(true)
 }
 
-/// Extract the embedded stdlib to the target directory.
-fn extract_stdlib(target_path: &PathBuf) -> std::io::Result<()> {
-    // Create the target directory
-    std::fs::create_dir_all(target_path)?;
+fn migrate_stdlib(target: &Path, data_dir: &Path) -> io::Result<()> {
+    let mut suffix = 1;
+    let backup_dir = loop {
+        let path = data_dir.join(format!("stdlib-backup-{STDLIB_VERSION}-{suffix}"));
+        match fs::create_dir(&path) {
+            Ok(()) => break path,
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => suffix += 1,
+            Err(error) => return Err(error),
+        }
+    };
+    let staged = backup_dir.join("staged");
+    let backup = backup_dir.join("stdlib");
+    if let Err(error) =
+        extract_stdlib(&staged).and_then(|()| activate_stdlib(target, &staged, &backup))
+    {
+        let _ = fs::remove_dir_all(&staged);
+        let _ = fs::remove_dir(&backup_dir);
+        return Err(error);
+    }
+    eprintln!("Previous stdlib saved in {}", backup.display());
+    Ok(())
+}
 
-    // Extract all files recursively
+fn activate_stdlib(target: &Path, staged: &Path, backup: &Path) -> io::Result<()> {
+    fs::rename(target, backup)?;
+    if let Err(error) = fs::rename(staged, target) {
+        if let Err(restore_error) = fs::rename(backup, target) {
+            return Err(io::Error::other(format!(
+                "{error}; could not restore the previous stdlib from {}: {restore_error}",
+                backup.display()
+            )));
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// Extract the embedded stdlib to the target directory.
+fn extract_stdlib(target_path: &Path) -> io::Result<()> {
+    fs::create_dir_all(target_path)?;
     extract_dir(&STDLIB_DIR, target_path)?;
 
-    // Write version file
-    let version_file = target_path.join(".version");
-    std::fs::write(version_file, env!("CARGO_PKG_VERSION"))?;
-
-    eprintln!("Stdlib extracted successfully");
+    // Write the package version last so incomplete upgrades can be retried.
+    fs::write(target_path.join(".revision"), EXTRACTION_REVISION)?;
+    fs::write(target_path.join(".version"), STDLIB_VERSION)?;
     Ok(())
 }
 
 /// Recursively extract a directory.
-fn extract_dir(dir: &Dir, target_path: &PathBuf) -> std::io::Result<()> {
+fn extract_dir(dir: &Dir, target_path: &Path) -> io::Result<()> {
     // Extract files in this directory
     for file in dir.files() {
         let file_path = target_path.join(file.path());
 
         // Create parent directories if needed
         if let Some(parent) = file_path.parent() {
-            std::fs::create_dir_all(parent)?;
+            fs::create_dir_all(parent)?;
         }
 
-        std::fs::write(&file_path, file.contents())?;
+        fs::write(&file_path, file.contents())?;
     }
 
     // Recursively extract subdirectories
@@ -419,7 +475,6 @@ mod tests {
 #[cfg(test)]
 mod extraction_upgrade_tests {
     use super::*;
-    use std::fs;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     struct InstallDir(PathBuf);
@@ -432,18 +487,19 @@ mod extraction_upgrade_tests {
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
-            fs::create_dir(&path).unwrap();
-            Self(path)
+            let stdlib = path.join("stdlib");
+            fs::create_dir_all(&stdlib).unwrap();
+            Self(stdlib)
         }
     }
 
     impl Drop for InstallDir {
         fn drop(&mut self) {
-            fs::remove_dir_all(&self.0).unwrap();
+            fs::remove_dir_all(self.0.parent().unwrap()).unwrap();
         }
     }
 
-    fn assert_embedded_bytes(target: &PathBuf, dir: &Dir) {
+    fn assert_embedded_bytes(target: &Path, dir: &Dir) {
         for file in dir.files() {
             assert_eq!(fs::read(target.join(file.path())).unwrap(), file.contents());
         }
@@ -472,6 +528,7 @@ mod extraction_upgrade_tests {
             fs::read_to_string(install.0.join(".version")).unwrap(),
             "0.5.0"
         );
+        assert!(marker_matches(&install.0, ".revision", EXTRACTION_REVISION));
         assert_eq!(
             fs::read_to_string(install.0.join("user/custom.vibe")).unwrap(),
             "user owned"
@@ -483,12 +540,15 @@ mod extraction_upgrade_tests {
     }
 
     #[test]
-    fn same_version_keeps_local_edits_and_does_not_repair_missing_modules() {
+    fn same_revision_keeps_local_edits_and_does_not_repair_missing_modules() {
         let install = InstallDir::new();
         assert!(refresh_stdlib(&install.0).unwrap());
         fs::write(install.0.join("index.vibe"), "local edit").unwrap();
         let looper = install.0.join("processors/loopers/looper_audio.vibe");
         fs::remove_file(&looper).unwrap();
+        let lock = install.0.parent().unwrap().join(".stdlib-extract.lock");
+        fs::remove_file(&lock).unwrap();
+        fs::create_dir(&lock).unwrap();
 
         assert!(!refresh_stdlib(&install.0).unwrap());
         assert_eq!(
@@ -496,6 +556,71 @@ mod extraction_upgrade_tests {
             "local edit"
         );
         assert!(!looper.exists());
+    }
+
+    #[test]
+    fn legacy_same_version_moves_intact_to_a_unique_backup() {
+        let install = InstallDir::new();
+        let data = install.0.parent().unwrap();
+        let existing = data.join("stdlib-backup-0.5.0-1");
+        fs::create_dir(&existing).unwrap();
+        fs::write(existing.join("keep.vibe"), "other backup").unwrap();
+        let legacy_name = "instruments/sampler/morphagene.vibe";
+        fs::create_dir_all(install.0.join("instruments/sampler")).unwrap();
+        fs::write(install.0.join(legacy_name), "old module").unwrap();
+        fs::write(install.0.join("index.vibe"), "edited bundled file").unwrap();
+        fs::write(install.0.join("custom.vibe"), "local module").unwrap();
+        fs::write(install.0.join(".version"), "0.5.0\n").unwrap();
+
+        assert!(refresh_stdlib(&install.0).unwrap());
+        assert_embedded_bytes(&install.0, &STDLIB_DIR);
+        assert!(marker_matches(&install.0, ".revision", EXTRACTION_REVISION));
+        assert!(!install.0.join(legacy_name).exists());
+        assert!(!install.0.join("custom.vibe").exists());
+        let backup = data.join("stdlib-backup-0.5.0-2/stdlib");
+        for (file, contents) in [
+            (legacy_name, "old module"),
+            ("index.vibe", "edited bundled file"),
+            ("custom.vibe", "local module"),
+            (".version", "0.5.0\n"),
+        ] {
+            assert_eq!(fs::read_to_string(backup.join(file)).unwrap(), contents);
+        }
+        assert_eq!(
+            fs::read_to_string(existing.join("keep.vibe")).unwrap(),
+            "other backup"
+        );
+        fs::write(install.0.join("index.vibe"), "new local edit").unwrap();
+        assert!(!refresh_stdlib(&install.0).unwrap());
+        assert_eq!(
+            fs::read_to_string(install.0.join("index.vibe")).unwrap(),
+            "new local edit"
+        );
+        assert!(!data.join("stdlib-backup-0.5.0-3").exists());
+    }
+
+    #[test]
+    fn failed_legacy_activation_restores_cache_and_refresh_can_retry() {
+        let install = InstallDir::new();
+        let data = install.0.parent().unwrap();
+        fs::write(install.0.join("index.vibe"), "old local edit").unwrap();
+        fs::write(install.0.join(".version"), "0.5.0").unwrap();
+        let backup = data.join("backup");
+
+        assert!(activate_stdlib(&install.0, &data.join("missing-stage"), &backup).is_err());
+        assert!(!backup.exists());
+        assert_eq!(
+            fs::read_to_string(install.0.join("index.vibe")).unwrap(),
+            "old local edit"
+        );
+        assert!(!install.0.join(".revision").exists());
+
+        assert!(refresh_stdlib(&install.0).unwrap());
+        assert_embedded_bytes(&install.0, &STDLIB_DIR);
+        assert_eq!(
+            fs::read_to_string(data.join("stdlib-backup-0.5.0-1/stdlib/index.vibe")).unwrap(),
+            "old local edit"
+        );
     }
 
     #[test]

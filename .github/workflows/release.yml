@@ -125,9 +125,10 @@ jobs:
         shell: bash
         run: |
           name="vibe-${{ steps.version.outputs.version }}-${{ matrix.arch }}-linux${{ matrix.suffix }}"
-          mkdir "$name"
-          cp target/release/vibe README.md RELEASE_NOTES.md LICENSE-MIT LICENSE-APACHE LICENSE-GPL "$name/"
+          mkdir -p "$name/landing-page/assets"
+          cp target/release/vibe README.md RELEASE_NOTES.md REVIEW_TODO.md LICENSE-MIT LICENSE-APACHE LICENSE-GPL "$name/"
           cp .github/release/INSTALL.md "$name/INSTALL.md"
+          cp landing-page/assets/logo.svg landing-page/assets/logo_dark.svg "$name/landing-page/assets/"
           tar -czf "$name.tar.gz" "$name"
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
           echo "name=$name" >> "$GITHUB_OUTPUT"
@@ -183,9 +184,10 @@ jobs:
         shell: bash
         run: |
           name="vibe-${{ steps.version.outputs.version }}-x86_64-windows"
-          mkdir "$name"
-          cp target/release/vibe.exe README.md RELEASE_NOTES.md LICENSE-MIT LICENSE-APACHE LICENSE-GPL "$name/"
+          mkdir -p "$name/landing-page/assets"
+          cp target/release/vibe.exe README.md RELEASE_NOTES.md REVIEW_TODO.md LICENSE-MIT LICENSE-APACHE LICENSE-GPL "$name/"
           cp .github/release/INSTALL.md "$name/INSTALL.md"
+          cp landing-page/assets/logo.svg landing-page/assets/logo_dark.svg "$name/landing-page/assets/"
           7z a -tzip "$name.zip" "$name" > /dev/null
           sha256sum "$name.zip" > "$name.zip.sha256"
           echo "name=$name" >> "$GITHUB_OUTPUT"
@@ -200,9 +202,11 @@ jobs:
 
   draft-release:
     name: Draft GitHub release
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [linux, windows]
     runs-on: ubuntu-latest
+    concurrency:
+      group: draft-release-${{ github.ref }}
     permissions:
       contents: write
     steps:
@@ -211,17 +215,21 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Create or update the draft release
+      - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp .github/release/install.sh dist/install.sh
           ls -l dist
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" dist/* \
-              --draft \
-              --title "VibeLang ${GITHUB_REF_NAME#v}" \
-              --notes-file .github/release/INSTALL.md
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq '.isDraft'); then
+            if [ "$draft" = true ]; then
+              echo "::notice::Draft already exists. To regenerate assets, remove the unpublished draft and rerun."
+            else
+              echo "::notice::Release already published. Existing assets retained."
+            fi
+            exit 0
           fi
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --draft --verify-tag \
+            --title "VibeLang ${GITHUB_REF_NAME#v}" \
+            --notes-file .github/release/INSTALL.md

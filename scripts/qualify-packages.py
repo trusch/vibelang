@@ -335,6 +335,50 @@ def installed_upgrade(binary, stage, env, embedded):
                                                 "archive_bytes_checked": True, "same_version_retained": True}))
 
 
+def installed_prerelease_upgrade(binary, stage, env, embedded):
+    case = stage / "prerelease-upgrade"
+    data = case / "data"
+    install = data / "vibelang" / "stdlib"
+    stale = "instruments/sampler/morphagene.vibe"
+    legacy = {".version": VERSION + "\n", "index.vibe": "local edit",
+              "custom.vibe": "user module", stale: "legacy module"}
+    for path, contents in legacy.items():
+        destination = install / path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(contents)
+    env = {**env, "XDG_DATA_HOME": str(data), "XDG_CONFIG_HOME": str(case / "config"),
+           "XDG_CACHE_HOME": str(case / "cache")}
+
+    lock = install.parent / ".stdlib-extract.lock"
+    lock.mkdir()
+    lsp_refresh(binary, case, env, "blocked")
+    require("Failed to extract stdlib" in (case / "blocked.stderr").read_text(),
+            "blocked migration was not reported")
+    for path, contents in legacy.items():
+        require((install / path).read_text() == contents, f"blocked migration changed {path}")
+    require(not (install / ".revision").exists(), "blocked migration marked current")
+    lock.rmdir()
+
+    lsp_refresh(binary, case, env, "retry")
+    backup = install.parent / f"stdlib-backup-{VERSION}-1" / "stdlib"
+    for path, contents in legacy.items():
+        require((backup / path).read_text() == contents, f"prerelease backup changed {path}")
+    for path in ("index.vibe", "instruments/sampler/granular_sampler.vibe",
+                 "processors/delays/color_delay.vibe", "processors/filters/critical_band_filter.vibe"):
+        require((install / path).read_bytes() == embedded[f"stdlib/{path}"],
+                f"prerelease upgrade installed the wrong file: {path}")
+    require(not (install / stale).exists(), "legacy module still active")
+    require((install / ".version").read_text() == VERSION, "prerelease upgrade version missing")
+    require((install / ".revision").read_text().strip(), "prerelease upgrade revision missing")
+
+    (install / "index.vibe").write_text("same-revision edit")
+    lsp_refresh(binary, case, env, "same-revision")
+    require((install / "index.vibe").read_text() == "same-revision edit",
+            "same-revision extraction repeated")
+    require(list(install.parent.glob("stdlib-backup-*")) == [backup.parent],
+            "relaunch created another backup")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", required=True, type=Path)
@@ -424,6 +468,7 @@ def main():
         thread.join()
     guard(stage, target)
     installed_upgrade(stage / "install/bin/vibe", stage, env, std_files)
+    installed_prerelease_upgrade(stage / "install/bin/vibe", stage, env, std_files)
     run_logged("independent-installed", [*independent, "--phase", "installed"],
                stage, env, stage, target)
     guard(stage, target)

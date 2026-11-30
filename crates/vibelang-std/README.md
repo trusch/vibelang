@@ -117,20 +117,17 @@ let kick = voice("kick").synth("kick_808").gain(db(-6));
 
 The stdlib is automatically extracted to:
 
-- **Linux**: `~/.local/share/vibelang/stdlib/`
+- **Linux**: `${XDG_DATA_HOME:-$HOME/.local/share}/vibelang/stdlib/`
 - **macOS**: `~/Library/Application Support/vibelang/stdlib/`
 - **Windows**: `C:\Users\<User>\AppData\Roaming\vibelang\stdlib\`
 
 ## API
 
 ```rust
-use vibelang_std::{stdlib_path, ensure_stdlib_extracted, embedded_stdlib};
+use vibelang_std::{stdlib_path, embedded_stdlib};
 
 // Get the stdlib path (extracts if needed)
-let path = stdlib_path()?;
-
-// Force extraction
-ensure_stdlib_extracted()?;
+let path = stdlib_path();
 
 // Access embedded files directly
 let dir = embedded_stdlib();
@@ -138,10 +135,11 @@ let dir = embedded_stdlib();
 
 ## Version Management
 
-The stdlib is re-extracted automatically when:
-- The version changes (checked via `.version` file)
-- Files are missing
-- User deletes the directory
+The stdlib is extracted when its index or version marker is missing, or the
+package version changes. A stale extraction revision within the same package
+version triggers a fresh extraction and preserves the prior directory in a
+numbered sibling backup. A matching version and revision with an existing
+index keeps the cache as-is.
 
 ## Customization
 
