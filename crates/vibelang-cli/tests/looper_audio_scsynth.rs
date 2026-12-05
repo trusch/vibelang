@@ -745,3 +745,60 @@ fn antiphase_stereo_onset_and_silence_work_in_the_real_looper_graph() {
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn render_rejects_descending_fractional_timestamps_before_launching_engine() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut score = Vec::new();
+    for time in [0.0, 0.75, 0.5] {
+        let packet = encoder::encode(&OscPacket::Bundle(OscBundle {
+            timetag: time_tag(time),
+            content: vec![OscPacket::Message(n_set(1000, "amp", 0.0))],
+        }))
+        .unwrap();
+        score.extend_from_slice(&(packet.len() as u32).to_be_bytes());
+        score.extend_from_slice(&packet);
+    }
+
+    let score_path = dir.path().join("score files π.vibescore");
+    let mut archive = tar::Builder::new(File::create(&score_path).unwrap());
+    let mut header = tar::Header::new_gnu();
+    header.set_size(score.len() as u64);
+    header.set_mode(0o644);
+    header.set_cksum();
+    archive
+        .append_data(&mut header, "score.osc", score.as_slice())
+        .unwrap();
+    drop(archive.into_inner().unwrap());
+
+    let wav_path = dir.path().join("existing.wav");
+    fs::write(&wav_path, "existing output").unwrap();
+    let engine = dir.path().join("scsynth");
+    fs::write(&engine, "#!/bin/sh\n: > engine-launched\nexit 29\n").unwrap();
+    fs::set_permissions(&engine, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_vibe"))
+        .current_dir(dir.path())
+        .env("PATH", dir.path())
+        .arg("render")
+        .arg(score_path)
+        .arg(&wav_path)
+        .output()
+        .unwrap();
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        stderr.contains(
+            "Invalid score.osc: bundle 3 timestamp 0.5000000000 s \
+             precedes bundle 2 timestamp 0.7500000000 s"
+        ),
+        "{stderr}"
+    );
+    assert!(stderr.contains("Re-export the score"), "{stderr}");
+    assert!(!dir.path().join("engine-launched").exists());
+    assert_eq!(fs::read(wav_path).unwrap(), b"existing output");
+}

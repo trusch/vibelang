@@ -4,7 +4,7 @@
 //! using SuperCollider's non-realtime (NRT) mode.
 //!
 //! The `.vibescore` format is a tar archive containing:
-//! - `score.osc`: OSC events for playback
+//! - `score.osc`: NRT OSC bundles in nondecreasing elapsed time from zero
 //! - `synthdefs/*.scsyndef`: Individual synthdef files
 //! - `samples/*.wav`: Sample files referenced by b_allocRead
 
@@ -14,6 +14,8 @@ use std::io::{BufReader, Read, Write};
 use std::path::Path;
 use std::process::Command;
 use tar::Archive;
+
+const OSC_TICKS_PER_SECOND: i64 = 1 << 32;
 
 /// Arguments for the render command
 pub struct RenderArgs {
@@ -203,8 +205,11 @@ fn run_scsynth_nrt(
     Ok(())
 }
 
-/// Create an OSC bundle with /d_loadDir command at time 0.
-fn create_loaddir_bundle(synthdef_dir: &Path) -> Result<Vec<u8>> {
+fn write_loaddir_bundle(
+    writer: &mut impl Write,
+    synthdef_dir: &Path,
+    first_timetag: Option<i64>,
+) -> Result<()> {
     use rosc::{encoder, OscBundle, OscMessage, OscPacket, OscTime, OscType};
 
     let dir_path = synthdef_dir.to_string_lossy().to_string();
@@ -214,13 +219,25 @@ fn create_loaddir_bundle(synthdef_dir: &Path) -> Result<Vec<u8>> {
         args: vec![OscType::String(dir_path)],
     };
 
+    // Keep the legacy setup time when possible. scsynth executes equal times in file order.
+    let timetag = first_timetag
+        .unwrap_or(OSC_TICKS_PER_SECOND)
+        .min(OSC_TICKS_PER_SECOND);
     let bundle = OscPacket::Bundle(OscBundle {
-        timetag: OscTime::from((1u32, 0u32)), // Time 0 (we use 1 as base)
+        timetag: OscTime::from(((timetag >> 32) as u32, timetag as u32)),
         content: vec![OscPacket::Message(message)],
     });
 
-    encoder::encode(&bundle)
-        .map_err(|e| anyhow::anyhow!("Failed to encode /d_loadDir bundle: {}", e))
+    let encoded = encoder::encode(&bundle)
+        .map_err(|e| anyhow::anyhow!("Failed to encode /d_loadDir bundle: {}", e))?;
+    write_score_packet(writer, &encoded)?;
+    log::debug!("       Added /d_loadDir for {}", synthdef_dir.display());
+    Ok(())
+}
+
+fn write_score_packet(writer: &mut impl Write, packet: &[u8]) -> std::io::Result<()> {
+    writer.write_all(&(packet.len() as i32).to_be_bytes())?;
+    writer.write_all(packet)
 }
 
 /// Extract a bundled .vibescore archive to a temporary directory.
@@ -305,16 +322,12 @@ fn add_loaddir_to_score(
     let output_file = File::create(output_path)?;
     let mut writer = std::io::BufWriter::new(output_file);
 
-    // Write /d_loadDir bundle first
-    let loaddir_bundle = create_loaddir_bundle(synthdef_dir)?;
-    writer.write_all(&(loaddir_bundle.len() as i32).to_be_bytes())?;
-    writer.write_all(&loaddir_bundle)?;
-    log::debug!("       Added /d_loadDir for {}", synthdef_dir.display());
-
     let samples_dir_str = samples_dir.to_string_lossy().to_string();
+    let mut previous_bundle = None;
+    let mut wrote_setup = false;
 
-    // Copy the rest of the score, resolving sample paths and skipping empty bundles
-    loop {
+    // Rewrite the score, resolving sample paths and skipping empty bundles.
+    for bundle_number in 1_usize.. {
         let mut len_buf = [0u8; 4];
         match reader.read_exact(&mut len_buf) {
             Ok(_) => {}
@@ -336,34 +349,44 @@ fn add_loaddir_to_score(
         let mut bundle_data = vec![0u8; len as usize];
         reader.read_exact(&mut bundle_data)?;
 
-        // Decode, process, and re-encode the bundle
-        match rosc::decoder::decode_udp(&bundle_data) {
-            Ok((_, packet)) => {
-                // Check if empty bundle
-                let is_empty = if let rosc::OscPacket::Bundle(ref bundle) = packet {
-                    bundle.content.is_empty()
-                } else {
-                    false
-                };
-
-                if !is_empty {
-                    // Resolve {SAMPLES_DIR} placeholders
-                    let processed_packet = resolve_sample_paths(&packet, &samples_dir_str);
-
-                    // Re-encode the packet
-                    let encoded = rosc::encoder::encode(&processed_packet)
-                        .map_err(|e| anyhow::anyhow!("Failed to encode OSC packet: {}", e))?;
-
-                    writer.write_all(&(encoded.len() as i32).to_be_bytes())?;
-                    writer.write_all(&encoded)?;
+        // Check the signed 32.32 timestamp from the outer bundle header before filtering.
+        let timetag = bundle_data
+            .strip_prefix(b"#bundle\0")
+            .and_then(|bytes| bytes.get(..8)?.try_into().ok())
+            .map(i64::from_be_bytes);
+        if let Some(timetag) = timetag {
+            if let Some((previous_number, previous_timetag)) = previous_bundle {
+                if timetag < previous_timetag {
+                    let seconds = timetag as f64 / OSC_TICKS_PER_SECOND as f64;
+                    let previous_seconds = previous_timetag as f64 / OSC_TICKS_PER_SECOND as f64;
+                    anyhow::bail!(
+                        "Invalid score.osc: bundle {bundle_number} timestamp {seconds:.10} s \
+                         precedes bundle {previous_number} timestamp {previous_seconds:.10} s. \
+                         Re-export the score with bundles in nondecreasing timestamp order."
+                    );
                 }
             }
-            Err(_) => {
-                // If we can't decode, just copy as-is
-                writer.write_all(&len.to_be_bytes())?;
-                writer.write_all(&bundle_data)?;
-            }
+            previous_bundle = Some((bundle_number, timetag));
         }
+
+        let encoded = match rosc::decoder::decode_udp(&bundle_data) {
+            Ok((_, rosc::OscPacket::Bundle(bundle))) if bundle.content.is_empty() => continue,
+            Ok((_, packet)) => {
+                let processed_packet = resolve_sample_paths(&packet, &samples_dir_str);
+                rosc::encoder::encode(&processed_packet)
+                    .map_err(|e| anyhow::anyhow!("Failed to encode OSC packet: {}", e))?
+            }
+            Err(_) => bundle_data,
+        };
+        if !wrote_setup {
+            write_loaddir_bundle(&mut writer, synthdef_dir, timetag)?;
+            wrote_setup = true;
+        }
+        write_score_packet(&mut writer, &encoded)?;
+    }
+
+    if !wrote_setup {
+        write_loaddir_bundle(&mut writer, synthdef_dir, None)?;
     }
 
     writer.flush()?;
@@ -455,4 +478,102 @@ fn convert_with_ffmpeg(input: &Path, output: &Path, format: &str) -> Result<()> 
 
     log::info!("       Converted to {}", format);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rosc::{encoder, OscBundle, OscMessage, OscPacket, OscType};
+
+    fn rewrite_score(packets: &[Vec<u8>]) -> Vec<Vec<u8>> {
+        let dir = tempfile::tempdir().unwrap();
+        let input_path = dir.path().join("score.osc");
+        let output_path = dir.path().join("rewritten.osc");
+        let mut input = File::create(&input_path).unwrap();
+        for packet in packets {
+            write_score_packet(&mut input, packet).unwrap();
+        }
+        input.write_all(&0_i32.to_be_bytes()).unwrap();
+        drop(input);
+
+        add_loaddir_to_score(
+            &input_path,
+            Path::new("synthdefs"),
+            Path::new("sample library"),
+            &output_path,
+        )
+        .unwrap();
+        let bytes = fs::read(output_path).unwrap();
+        let mut remaining = bytes.as_slice();
+        let mut output = Vec::new();
+        while !remaining.is_empty() {
+            let len = u32::from_be_bytes(remaining[..4].try_into().unwrap()) as usize;
+            let (packet, rest) = remaining[4..].split_at(len);
+            output.push(packet.to_vec());
+            remaining = rest;
+        }
+        output
+    }
+
+    fn bundle(time: (u32, u32), address: &str, args: Vec<OscType>) -> Vec<u8> {
+        encoder::encode(&OscPacket::Bundle(OscBundle {
+            timetag: time.into(),
+            content: vec![OscPacket::Message(OscMessage {
+                addr: address.into(),
+                args,
+            })],
+        }))
+        .unwrap()
+    }
+
+    fn loaddir(time: (u32, u32)) -> Vec<u8> {
+        bundle(
+            time,
+            "/d_loadDir",
+            vec![OscType::String("synthdefs".into())],
+        )
+    }
+
+    #[test]
+    fn prepends_setup_without_retiming_or_reordering_score_bundles() {
+        for (start, setup) in [
+            ((0, 0), (0, 0)),
+            ((0, 1 << 31), (0, 1 << 31)),
+            ((1, 0), (1, 0)),
+            ((2, 0), (1, 0)),
+        ] {
+            let read = |path: &str| {
+                bundle(
+                    start,
+                    "/b_allocRead",
+                    vec![OscType::Int(0), OscType::String(path.into())],
+                )
+            };
+            let start_synth = bundle(start, "/s_new", vec![OscType::String("tone".into())]);
+            let end = bundle((2, 1 << 30), "/n_free", vec![OscType::Int(1000)]);
+            assert_eq!(
+                rewrite_score(&[
+                    read("{SAMPLES_DIR}/tone.wav"),
+                    start_synth.clone(),
+                    end.clone()
+                ]),
+                [
+                    loaddir(setup),
+                    read("sample library/tone.wav"),
+                    start_synth,
+                    end
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn preserves_setup_for_a_score_with_only_empty_bundles() {
+        let empty = encoder::encode(&OscPacket::Bundle(OscBundle {
+            timetag: (0, 0).into(),
+            content: vec![],
+        }))
+        .unwrap();
+        assert_eq!(rewrite_score(&[empty]), [loaddir((1, 0))]);
+    }
 }
