@@ -116,8 +116,8 @@ pub fn analyze_document(
 
     // Parse imports, synthdef refs, effect refs, variable definitions
     parse_imports(content, file_path, import_paths, &mut result);
-    parse_synthdef_refs(content, &mut result);
     parse_effect_refs(content, &mut result);
+    parse_synthdef_refs(content, &mut result);
     parse_variable_defs(content, &mut result);
     parse_local_synthdefs(content, &mut result);
     parse_local_effects(content, &mut result);
@@ -219,34 +219,26 @@ fn parse_imports(
 }
 
 /// Try to resolve an import path to an absolute path.
-fn resolve_import(
+pub(crate) fn resolve_import(
     import_path: &str,
     file_path: Option<&PathBuf>,
     import_paths: &[PathBuf],
 ) -> Option<PathBuf> {
-    let path_with_ext = if import_path.ends_with(".vibe") {
-        import_path.to_string()
-    } else {
-        format!("{}.vibe", import_path)
-    };
-
-    // Try relative to current file first
-    if let Some(base) = file_path.and_then(|p| p.parent()) {
-        let candidate = base.join(&path_with_ext);
-        if candidate.exists() {
-            return Some(candidate);
-        }
-    }
-
-    // Try import paths
-    for import_dir in import_paths {
-        let candidate = import_dir.join(&path_with_ext);
-        if candidate.exists() {
-            return Some(candidate);
-        }
-    }
-
-    None
+    let source_dir = file_path.and_then(|path| path.parent());
+    source_dir
+        .into_iter()
+        .chain(import_paths.iter().map(PathBuf::as_path))
+        .find_map(|base| {
+            let resolve = |path: &str| {
+                let mut candidate = base.join(path);
+                candidate.set_extension("vibe");
+                candidate.is_file().then_some(candidate)
+            };
+            resolve(import_path).or_else(|| {
+                let tail = import_path.strip_prefix("stdlib:")?;
+                resolve(&format!("stdlib/{tail}"))
+            })
+        })
 }
 
 /// Parse synthdef references from .synth("name") and .on("name") calls.
@@ -262,6 +254,12 @@ fn parse_synthdef_refs(content: &str, result: &mut AnalysisResult) {
             }
             for cap in re.captures_iter(line) {
                 if let Some(name_match) = cap.get(1) {
+                    if result.effect_refs.iter().any(|effect| {
+                        effect.range.start.line == line_num as u32
+                            && effect.range.start.character == name_match.start() as u32
+                    }) {
+                        continue;
+                    }
                     result.synthdef_refs.push(SynthdefRef {
                         name: name_match.as_str().to_string(),
                         range: Range {
@@ -283,29 +281,26 @@ fn parse_synthdef_refs(content: &str, result: &mut AnalysisResult) {
 
 /// Parse effect references from fx().synth("name") calls.
 fn parse_effect_refs(content: &str, result: &mut AnalysisResult) {
-    let fx_synth_pattern =
-        regex::Regex::new(r#"fx\s*\([^)]*\)[^.]*\.synth\s*\(\s*["']([^"']+)["']\s*\)"#).ok();
-
-    if let Some(re) = fx_synth_pattern {
-        for (line_num, line) in content.lines().enumerate() {
-            for cap in re.captures_iter(line) {
-                if let Some(name_match) = cap.get(1) {
-                    result.effect_refs.push(EffectRef {
-                        name: name_match.as_str().to_string(),
-                        range: Range {
-                            start: Position {
-                                line: line_num as u32,
-                                character: name_match.start() as u32,
-                            },
-                            end: Position {
-                                line: line_num as u32,
-                                character: name_match.end() as u32,
-                            },
-                        },
-                    });
-                }
-            }
-        }
+    let pattern =
+        regex::Regex::new(r#"\bfx\s*\([^)]*\)\s*\.synth\s*\(\s*["']([^"']+)["']\s*\)"#).unwrap();
+    for capture in pattern.captures_iter(content) {
+        let name = capture.get(1).unwrap();
+        let before = &content[..name.start()];
+        let line = before.bytes().filter(|byte| *byte == b'\n').count() as u32;
+        let column = before.rsplit('\n').next().unwrap_or("").len() as u32;
+        result.effect_refs.push(EffectRef {
+            name: name.as_str().to_string(),
+            range: Range {
+                start: Position {
+                    line,
+                    character: column,
+                },
+                end: Position {
+                    line,
+                    character: column + name.len() as u32,
+                },
+            },
+        });
     }
 }
 

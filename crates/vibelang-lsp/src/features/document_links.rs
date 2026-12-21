@@ -190,25 +190,10 @@ fn resolve_import_path(
     file_path: Option<&PathBuf>,
     import_paths: &[PathBuf],
 ) -> Option<Url> {
-    // Try relative to current file first
-    if let Some(current) = file_path {
-        if let Some(parent) = current.parent() {
-            let resolved = parent.join(import_path);
-            if resolved.exists() {
-                return Url::from_file_path(&resolved).ok();
-            }
-        }
-    }
-
-    // Try import paths
-    for base in import_paths {
-        let resolved = base.join(import_path);
-        if resolved.exists() {
-            return Url::from_file_path(&resolved).ok();
-        }
-    }
-
-    None
+    let resolved = crate::analysis::resolve_import(import_path, file_path, import_paths)?;
+    let target =
+        vibelang_std::deprecated_import_file(&resolved).map_or(resolved, |(target, _)| target);
+    Url::from_file_path(target).ok()
 }
 
 /// Resolve a relative path to a file URI.

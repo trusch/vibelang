@@ -97,6 +97,11 @@ impl VibeLangServer {
             for synthdef_ref in &analysis.synthdef_refs {
                 if !known_synthdefs.contains(&synthdef_ref.name)
                     && !analysis.local_synthdefs.contains(&synthdef_ref.name)
+                    && !is_known_stdlib_alias(
+                        vibelang_std::DefinitionKind::Synth,
+                        &synthdef_ref.name,
+                        &known_synthdefs,
+                    )
                 {
                     all_diagnostics.push(Diagnostic {
                         range: synthdef_ref.range,
@@ -116,6 +121,11 @@ impl VibeLangServer {
             for effect_ref in &analysis.effect_refs {
                 if !known_effects.contains(&effect_ref.name)
                     && !analysis.local_effects.contains(&effect_ref.name)
+                    && !is_known_stdlib_alias(
+                        vibelang_std::DefinitionKind::Effect,
+                        &effect_ref.name,
+                        &known_effects,
+                    )
                 {
                     all_diagnostics.push(Diagnostic {
                         range: effect_ref.range,
@@ -294,6 +304,15 @@ impl VibeLangServer {
         }
         *self.validation_engine.write().unwrap() = Some(engine);
     }
+}
+
+fn is_known_stdlib_alias(
+    kind: vibelang_std::DefinitionKind,
+    name: &str,
+    known: &HashSet<String>,
+) -> bool {
+    vibelang_std::definition_alias(kind, name)
+        .is_some_and(|alias| known.contains(alias.canonical_name))
 }
 
 #[tower_lsp::async_trait]

@@ -110,7 +110,7 @@ fx("dub").synth("tape_delay")
 
 ### Acid Bass Sweep
 ```rhai
-fx("acid").synth("moog_filter")
+fx("acid").synth("ladder_lowpass_24")
     .param("cutoff", 200.0)
     .param("resonance", 3.5)
     .param("mix", 1.0)
@@ -555,7 +555,7 @@ fx("lofi_verb").synth("reverb")
 
 ### Techno / Electronic
 ```rhai
-fx("techno_filter").synth("moog_filter")
+fx("techno_filter").synth("ladder_lowpass_24")
     .param("cutoff", 800.0)
     .param("resonance", 2.8)
     .param("mix", 1.0)

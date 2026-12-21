@@ -150,7 +150,7 @@ A comprehensive music theory toolkit providing functions for scales, chords, pro
 - `sub_harmonic.vibe` - Sub with rich harmonic series (Techno, House)
 
 #### Acid Bass (10 sounds)
-- `acid_303_classic.vibe` - Classic 303 with resonant filter sweep (Acid House, Techno)
+- `acid_classic.vibe` - Classic acid bass with resonant filter sweep (Acid House, Techno)
 - `acid_squelchy.vibe` - Squelchy, high resonance (Acid Techno)
 - `acid_distorted.vibe` - Distorted, aggressive acid (Industrial, Hard Techno)
 - `acid_bubbly.vibe` - Bubbly, playful resonance (Acid House)

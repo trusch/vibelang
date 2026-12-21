@@ -40,7 +40,64 @@ static STDLIB_DIR: Dir = include_dir!("$CARGO_MANIFEST_DIR/stdlib");
 
 const STDLIB_VERSION: &str = env!("CARGO_PKG_VERSION");
 // Bump when a cache needs replacing without a package version change.
-const EXTRACTION_REVISION: &str = "1";
+const EXTRACTION_REVISION: &str = "2";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DefinitionKind {
+    Synth,
+    Effect,
+}
+
+#[derive(Debug)]
+pub struct DefinitionAlias {
+    pub kind: DefinitionKind,
+    pub legacy_name: &'static str,
+    pub canonical_name: &'static str,
+    pub legacy_path: &'static str,
+    pub canonical_path: &'static str,
+}
+
+pub const DEFINITION_ALIASES: &[DefinitionAlias] = &[
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "acid_303_classic",
+        canonical_name: "acid_classic",
+        legacy_path: "bass/acid/acid_303_classic.vibe",
+        canonical_path: "bass/acid/acid_classic.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Effect,
+        legacy_name: "moog_filter",
+        canonical_name: "ladder_lowpass_24",
+        legacy_path: "effects/filters/moog_filter.vibe",
+        canonical_path: "effects/filters/ladder_lowpass_24.vibe",
+    },
+];
+
+pub fn definition_alias(kind: DefinitionKind, name: &str) -> Option<&'static DefinitionAlias> {
+    DEFINITION_ALIASES
+        .iter()
+        .find(|alias| alias.kind == kind && alias.legacy_name == name)
+}
+
+pub fn shipped_source(path: &str) -> Option<&'static str> {
+    STDLIB_DIR.get_file(path)?.contents_utf8()
+}
+
+/// Resolve an extracted alias marker to its sibling in the same stdlib tree.
+/// A project or include path can still provide an ordinary file at this name.
+pub fn deprecated_import_file(path: &Path) -> Option<(PathBuf, &'static DefinitionAlias)> {
+    let alias = DEFINITION_ALIASES.iter().find(|alias| {
+        alias.legacy_path != alias.canonical_path && path.ends_with(alias.legacy_path)
+    })?;
+    let marker = shipped_source(alias.legacy_path)?;
+    if fs::read_to_string(path).ok()?.as_str() != marker {
+        return None;
+    }
+    let levels = Path::new(alias.legacy_path).components().count();
+    let canonical = path.ancestors().nth(levels)?.join(alias.canonical_path);
+    Some((canonical, alias))
+}
 
 /// Cached stdlib path
 static STDLIB_PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -597,6 +654,32 @@ mod extraction_upgrade_tests {
             "new local edit"
         );
         assert!(!data.join("stdlib-backup-0.5.0-3").exists());
+    }
+
+    #[test]
+    fn previous_revision_activates_versioned_aliases_and_keeps_old_files_in_backup() {
+        let install = InstallDir::new();
+        fs::write(install.0.join("index.vibe"), "previous index").unwrap();
+        fs::write(install.0.join(".version"), STDLIB_VERSION).unwrap();
+        fs::write(install.0.join(".revision"), "1").unwrap();
+        for alias in DEFINITION_ALIASES {
+            let path = install.0.join(alias.legacy_path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "previous module").unwrap();
+        }
+        assert!(refresh_stdlib(&install.0).unwrap());
+        for alias in DEFINITION_ALIASES {
+            let old = install.0.join(alias.legacy_path);
+            let canonical = install.0.join(alias.canonical_path);
+            let (target, redirect) = deprecated_import_file(&old).unwrap();
+            assert_eq!(target, canonical);
+            assert_eq!(redirect.canonical_name, alias.canonical_name);
+            assert!(canonical.is_file());
+            let backup = install.0.parent().unwrap().join(format!(
+                "stdlib-backup-{STDLIB_VERSION}-1/stdlib/{}", alias.legacy_path,
+            ));
+            assert_eq!(fs::read_to_string(backup).unwrap(), "previous module");
+        }
     }
 
     #[test]

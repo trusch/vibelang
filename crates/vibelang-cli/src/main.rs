@@ -904,7 +904,11 @@ async fn main() -> Result<()> {
             Ok(())
         }
         #[cfg(feature = "lsp")]
-        Commands::Lsp => vibelang_lsp::run_lsp_server().await,
+        Commands::Lsp => {
+            // Validate imported definitions without opening an audio connection.
+            vibelang_dsp::set_deploy_callback(|_| Ok(()));
+            vibelang_lsp::run_lsp_server().await
+        }
     }
 }
 
@@ -1465,14 +1469,17 @@ async fn run_simple_mode(
         require_applied(terminal)?;
         anyhow::bail!("startup candidate completed before script evaluation");
     }
-    let output = match execute_script(
-        &handle,
-        &file,
-        &include_paths,
-        &ext_config,
-        &mut initial_pending,
-        &buffer_ids,
-    ) {
+    let mut stdlib_warnings = vibelang_rhai::StdlibWarningSession::default();
+    let output = match stdlib_warnings.evaluate(|| {
+        execute_script(
+            &handle,
+            &file,
+            &include_paths,
+            &ext_config,
+            &mut initial_pending,
+            &buffer_ids,
+        )
+    }) {
         Ok(output) => output,
         Err(error) => {
             let terminal =
@@ -1655,14 +1662,16 @@ async fn run_simple_mode(
                         // returns; block_in_place hands the queue to another
                         // thread first.
                         match tokio::task::block_in_place(|| {
-                            execute_script(
-                                &handle_clone,
-                                &file_clone,
-                                &include_paths_clone,
-                                &ext_config_clone,
-                                &mut pending,
-                                &reload_buffer_ids,
-                            )
+                            stdlib_warnings.evaluate(|| {
+                                execute_script(
+                                    &handle_clone,
+                                    &file_clone,
+                                    &include_paths_clone,
+                                    &ext_config_clone,
+                                    &mut pending,
+                                    &reload_buffer_ids,
+                                )
+                            })
                         }) {
                             Ok(output) => {
                                 if let Err(error) =
@@ -2374,6 +2383,75 @@ mod receipt_tests {
             ReceiptState::Accepted { .. }
         ));
         assert!(tracked.initial_receipt.revision.is_some());
+    }
+
+    #[test]
+    fn unchanged_watch_reload_does_not_repeat_stdlib_deprecations() {
+        use std::io::{self, Write};
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Clone, Default)]
+        struct Log(Arc<Mutex<Vec<u8>>>);
+        impl Write for Log {
+            fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+                self.0.lock().unwrap().write(data)
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+        vibelang_dsp::set_deploy_callback(|_| Ok(()));
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("watch.vibe");
+        let legacy = r#"
+            import "stdlib/bass/acid/acid_303_classic.vibe";
+            import "stdlib/effects/filters/moog_filter.vibe";
+            voice("bass").on("acid_303_classic");
+            fx("filter").synth("moog_filter").apply();
+        "#;
+        let canonical = legacy
+            .replace("acid_303_classic", "acid_classic")
+            .replace("moog_filter", "ladder_lowpass_24");
+        let mut warnings = vibelang_rhai::StdlibWarningSession::default();
+        for (mode, source, expected) in [
+            (CliMode::Startup, legacy, 4),
+            (CliMode::Watch, legacy, 4),
+            (CliMode::Watch, canonical.as_str(), 4),
+            (CliMode::Watch, legacy, 8),
+        ] {
+            let runtime = Runtime::new(CarrierBackend);
+            let handle = runtime.handle();
+            std::fs::write(&file, source).unwrap();
+            let mut pending = begin_cli_reload(&handle, &file, mode).unwrap();
+            warnings
+                .evaluate(|| {
+                    execute_script(
+                        &handle,
+                        &file,
+                        &[],
+                        &ExtensionSettings::default(),
+                        &mut pending,
+                        &vibelang_core::traits::BufferAllocator::default(),
+                    )
+                })
+                .unwrap();
+            let entries = log.0.lock().unwrap();
+            let entries = std::str::from_utf8(&entries).unwrap();
+            assert_eq!(
+                entries.matches("Deprecated stdlib").count(),
+                expected,
+                "{entries}"
+            );
+        }
     }
 
     #[tokio::test]

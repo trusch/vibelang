@@ -676,10 +676,29 @@ pub(crate) fn finish_evaluation() -> Result<Candidate, FoundationError> {
         }
         commit_fragment(fragment)?;
         EVALUATION.with(|state| {
-            let state = state
+            let mut state = state
                 .borrow_mut()
                 .take()
                 .ok_or(FoundationError::NoActiveEvaluation)?;
+            for alias in vibelang_std::DEFINITION_ALIASES {
+                let (kind, noun) = match alias.kind {
+                    vibelang_std::DefinitionKind::Synth => {
+                        (vibelang_dsp::DspDefinitionKind::SynthDef, "synth")
+                    }
+                    vibelang_std::DefinitionKind::Effect => {
+                        (vibelang_dsp::DspDefinitionKind::Effect, "FX")
+                    }
+                };
+                if state.draft.resolve_dsp_alias(
+                    kind,
+                    alias.canonical_path,
+                    alias.legacy_name,
+                    alias.canonical_name,
+                    &state.references,
+                )? {
+                    crate::stdlib_compat::warn(noun, alias.legacy_name, alias.canonical_name);
+                }
+            }
             state.draft.finish(&state.references).map_err(|error| {
                 if let CandidateError::UnresolvedReference(address) = &error {
                     if !matches!(address.kind(), EntityKind::Voice | EntityKind::Pattern | EntityKind::Melody | EntityKind::Group | EntityKind::Fade | EntityKind::Sequence | EntityKind::Effect) { return error.into(); }
@@ -1001,6 +1020,7 @@ pub struct BuilderBase {
     identity: EvaluationIdentity,
     address: LogicalAddress,
     source: SourceAnchor,
+    shipped_dsp_module: Option<&'static str>,
     configuration: BTreeMap<String, Arc<[u8]>>,
 }
 
@@ -1015,6 +1035,7 @@ impl BuilderBase {
             identity,
             address: address.erase(),
             source,
+            shipped_dsp_module: None,
             configuration: BTreeMap::new(),
         }
     }
@@ -1035,6 +1056,11 @@ impl BuilderBase {
         }
         self.configuration.insert(field, canonical_value.into());
         Ok(self)
+    }
+
+    pub(crate) fn with_shipped_dsp_module(mut self, module: Option<&'static str>) -> Self {
+        self.shipped_dsp_module = module;
+        self
     }
 
     #[must_use]
@@ -1102,7 +1128,8 @@ impl BuilderBase {
             self.source,
             lifecycle,
             payload,
-        );
+        )
+        .with_shipped_dsp_module(self.shipped_dsp_module);
         let mut fragment = CandidateFragment::default().declaration(declaration);
         for (dependency, source) in references {
             dependency.validate(&self.identity)?;

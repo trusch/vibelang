@@ -8,7 +8,7 @@ A comprehensive collection of audio effects for the Vibelang standard library. A
 - **lowpass** - Resonant low pass filter
 - **highpass** - Resonant high pass filter  
 - **bandpass** - Band pass filter
-- **moog_filter** - Classic Moog 24dB/oct ladder filter with self-oscillation
+- **ladder_lowpass_24** - 24 dB/oct ladder low-pass filter with self-oscillation
 - **comb_filter** - Comb filter for metallic/robotic sounds
 - **formant_filter** - Vowel-like formant filtering
 
@@ -88,14 +88,14 @@ group("Synths").body(|| {
 
 ```rhai
 // Moog filter with modulation
-let moog = group.add_effect("moog", "moog_filter", #{
+let ladder = group.add_effect("ladder", "ladder_lowpass_24", #{
     cutoff: 500.0,
     resonance: 3.0,
     mix: 1.0
 });
 
 // Sweep the filter over time
-moog.fade("cutoff").to(3000.0).over("8bar").apply();
+ladder.fade("cutoff").to(3000.0).over("8bar").apply();
 ```
 
 ### Modulation Chain

@@ -362,10 +362,10 @@ mod native_coherence {
             })
             .unwrap();
         f.apply(authored).await;
-        assert_eq!(f.synths("moog_filter").len(), 1);
+        assert_eq!(f.synths("ladder_lowpass_24").len(), 1);
         let effect_node = f.runtime.state().read().await.effects[&fx].node_id;
-        assert_eq!(f.synths("moog_filter")[0].0, effect_node);
-        assert_eq!(f.synths("moog_filter")[0].1["cutoff"], 200.0);
+        assert_eq!(f.synths("ladder_lowpass_24")[0].0, effect_node);
+        assert_eq!(f.synths("ladder_lowpass_24")[0].1["cutoff"], 200.0);
         let (node, on) = note(&f, lead, "lead_saw", 57).await;
         tokio::time::sleep(Duration::from_millis(450)).await;
         f.runtime.tick().await;
@@ -424,7 +424,10 @@ mod native_coherence {
         };
         f.runtime.tick().await;
         note(&f, lead, "lead_saw", 57).await; // still exactly one A3 dispatch
-        assert!(f.synths("moog_filter").is_empty(), "FX is not recreated");
+        assert!(
+            f.synths("ladder_lowpass_24").is_empty(),
+            "FX is not recreated"
+        );
         let state = f.runtime.state().read().await;
         assert_eq!(
             state.active_fades.len(),

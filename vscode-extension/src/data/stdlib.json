@@ -2,37 +2,6 @@
   "version": "source-v1",
   "synthdefs": [
     {
-      "name": "acid_303_classic",
-      "type": "instrument",
-      "description": "Genre: Acid House, Techno | Character: Classic 303 with resonant filter sweep",
-      "category": "bass",
-      "subcategory": "acid",
-      "importPath": "stdlib/bass/acid/acid_303_classic.vibe",
-      "sourcePath": "bass/acid/acid_303_classic.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 110
-        },
-        {
-          "name": "amp",
-          "default": 0.7
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "cutoff",
-          "default": 1200
-        },
-        {
-          "name": "res",
-          "default": 0.7
-        }
-      ]
-    },
-    {
       "name": "acid_aggressive",
       "type": "instrument",
       "description": "Genre: Hard Acid, Industrial | Character: Aggressive, fast sweep",
@@ -75,6 +44,37 @@
         {
           "name": "gate",
           "default": 1
+        }
+      ]
+    },
+    {
+      "name": "acid_classic",
+      "type": "instrument",
+      "description": "Genre: Acid House, Techno | Character: Classic acid bass with resonant filter sweep",
+      "category": "bass",
+      "subcategory": "acid",
+      "importPath": "stdlib/bass/acid/acid_classic.vibe",
+      "sourcePath": "bass/acid/acid_classic.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.7
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "cutoff",
+          "default": 1200
+        },
+        {
+          "name": "res",
+          "default": 0.7
         }
       ]
     },
@@ -8119,6 +8119,33 @@
       ]
     },
     {
+      "name": "ladder_lowpass_24",
+      "type": "effect",
+      "description": "kind=fx | category=filter | flavor=ladder | stereo=true | params=cutoff,resonance,mix,level",
+      "category": "effects",
+      "subcategory": "filters",
+      "importPath": "stdlib/effects/filters/ladder_lowpass_24.vibe",
+      "sourcePath": "effects/filters/ladder_lowpass_24.vibe",
+      "params": [
+        {
+          "name": "cutoff",
+          "default": 1000
+        },
+        {
+          "name": "resonance",
+          "default": 2.5
+        },
+        {
+          "name": "mix",
+          "default": 1
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
       "name": "lowpass",
       "type": "effect",
       "description": "kind=fx | category=filter | flavor=lowpass | stereo=true | params=cutoff,resonance,mix,level",
@@ -8134,33 +8161,6 @@
         {
           "name": "resonance",
           "default": 0.5
-        },
-        {
-          "name": "mix",
-          "default": 1
-        },
-        {
-          "name": "level",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "moog_filter",
-      "type": "effect",
-      "description": "kind=fx | category=filter | flavor=moog | stereo=true | params=cutoff,resonance,mix,level",
-      "category": "effects",
-      "subcategory": "filters",
-      "importPath": "stdlib/effects/filters/moog_filter.vibe",
-      "sourcePath": "effects/filters/moog_filter.vibe",
-      "params": [
-        {
-          "name": "cutoff",
-          "default": 1000
-        },
-        {
-          "name": "resonance",
-          "default": 2.5
         },
         {
           "name": "mix",

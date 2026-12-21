@@ -58,7 +58,7 @@ const RQ_SLOTS: &[(&str, usize)] = &[
 /// an `rq` slot without converting, as `stdlib_relative_path :: param`.
 ///
 /// Frozen. Each entry is a real inversion of the same kind that was fixed in
-/// `acid_303_classic.vibe` and `stereo_peak_filter.vibe`; they are listed rather than fixed
+/// `acid_classic.vibe` and `stereo_peak_filter.vibe`; they are listed rather than fixed
 /// because each one moves a shipped default and needs its own downstream
 /// re-tune. **Removing an entry is the fix — adding one is a regression.**
 const KNOWN_INVERSIONS: &[&str] = &[
@@ -339,10 +339,10 @@ fn the_fixed_instruments_convert_in_body_like_minimoog() {
         "minimoog.vibe is the reference shape for this convention; it moved"
     );
 
-    let acid = std::fs::read_to_string(root.join("bass/acid/acid_303_classic.vibe")).unwrap();
+    let acid = std::fs::read_to_string(root.join("bass/acid/acid_classic.vibe")).unwrap();
     assert!(
         acid.contains("rlpf_ar(osc, mod_cutoff, 1.0 - res * 0.9)"),
-        "acid_303_classic.vibe:8 documents `res` as \"higher values emphasize \
+        "acid_classic.vibe:8 documents `res` as \"higher values emphasize \
          the cutoff peak\". It must convert to rq in the body -- passing `res` \
          straight to rlpf_ar inverts it against its own docstring."
     );

@@ -54,7 +54,7 @@ pattern("beat")
 ### Bass Line
 ```rhai
 // Load acid bass
-let bass = voice("bass").synth("acid_303_classic").gain(db(-6));
+let bass = voice("bass").synth("acid_classic").gain(db(-6));
 
 melody("bassline")
     .on(bass)
@@ -94,7 +94,7 @@ Each sound is in its own `.vibe` file:
 ```
 stdlib/
 ├── drums/kicks/kick_808.vibe
-├── bass/acid/acid_303_classic.vibe
+├── bass/acid/acid_classic.vibe
 ├── leads/synth/lead_saw.vibe
 └── ...
 ```

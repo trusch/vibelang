@@ -272,7 +272,9 @@ fn get_import_completions(
                             ..Default::default()
                         });
                     }
-                } else if path.extension().is_some_and(|e| e == "vibe") {
+                } else if path.extension().is_some_and(|e| e == "vibe")
+                    && vibelang_std::deprecated_import_file(&path).is_none()
+                {
                     // Suggest .vibe file
                     if let Some(name) = path.file_stem().and_then(|n| n.to_str()) {
                         items.push(CompletionItem {

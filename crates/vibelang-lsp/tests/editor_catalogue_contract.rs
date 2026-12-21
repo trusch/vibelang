@@ -268,3 +268,86 @@ fn public_context_detection_selects_looper_and_definition_builder_catalogues() {
             .any(|item| item.label == required));
     }
 }
+
+#[test]
+fn deprecated_gear_paths_validate_and_link_without_completion_entries() {
+    use vibelang_lsp::analysis::analyze_document;
+    use vibelang_lsp::features::document_links::get_document_links;
+    use vibelang_lsp::validation::ValidationEngine;
+
+    vibelang_dsp::set_deploy_callback(|_| Ok(()));
+    let stdlib = root().join("crates/vibelang-std");
+    let paths = vec![stdlib.clone(), stdlib.join("stdlib")];
+    let legacy = r#"
+        import "stdlib:bass/acid/acid_303_classic";
+        import "stdlib/effects/filters/moog_filter.vibe";
+        voice("bass").on("acid_303_classic");
+        fx("filter")
+            .synth("moog_filter")
+            .apply();
+    "#;
+    let analysis = analyze_document(legacy, None, &paths);
+    assert!(
+        analysis.semantic_diagnostics.is_empty(),
+        "{:?}",
+        analysis.semantic_diagnostics
+    );
+    assert!(analysis.synthdef_refs.is_empty());
+    assert_eq!(analysis.effect_refs[0].name, "moog_filter");
+    let links = get_document_links(legacy, None, &paths);
+    let linked: Vec<_> = links
+        .iter()
+        .map(|link| link.target.as_ref().unwrap().path())
+        .collect();
+    assert!(linked
+        .iter()
+        .any(|path| path.ends_with("bass/acid/acid_classic.vibe")));
+    assert!(linked
+        .iter()
+        .any(|path| path.ends_with("effects/filters/ladder_lowpass_24.vibe")));
+
+    let mut validator = ValidationEngine::new();
+    for path in paths {
+        validator.add_import_path(path);
+    }
+    let report = validator.validate_with_context(legacy, None);
+    assert!(report.is_valid, "{:?}", report.all_diagnostics());
+    assert_eq!(
+        report
+            .warnings
+            .iter()
+            .filter(|diagnostic| diagnostic.message.starts_with("Deprecated stdlib"))
+            .count(),
+        4
+    );
+    let canonical = legacy
+        .replace("acid_303_classic", "acid_classic")
+        .replace("moog_filter", "ladder_lowpass_24");
+    let report = validator.validate_with_context(&canonical, None);
+    assert!(report.is_valid, "{:?}", report.all_diagnostics());
+    assert!(!report
+        .warnings
+        .iter()
+        .any(|diagnostic| diagnostic.message.starts_with("Deprecated stdlib")));
+
+    let suggestions = get_completions(
+        &CompletionContext::ImportPath,
+        &HashSet::new(),
+        &HashSet::new(),
+        &[
+            stdlib.join("stdlib/bass/acid"),
+            stdlib.join("stdlib/effects/filters"),
+        ],
+        None,
+        None,
+    );
+    for alias in vibelang_std::DEFINITION_ALIASES {
+        let basename = |path: &'static str| path.rsplit('/').next().unwrap();
+        assert!(suggestions
+            .iter()
+            .any(|item| item.label == basename(alias.canonical_path)));
+        assert!(!suggestions
+            .iter()
+            .any(|item| item.label == basename(alias.legacy_path)));
+    }
+}

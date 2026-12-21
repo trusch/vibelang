@@ -477,10 +477,12 @@ fn target_param_defaults(
     target: ParamRouteTarget,
     target_synth: &str,
 ) -> std::collections::HashMap<String, f32> {
-    match target {
-        ParamRouteTarget::Voice(_) => get_synthdef_param_defaults(target_synth),
-        ParamRouteTarget::Effect(_) => get_effect_param_defaults(target_synth),
-    }
+    use vibelang_std::DefinitionKind;
+    let (kind, defaults): (_, fn(&str) -> _) = match target {
+        ParamRouteTarget::Voice(_) => (DefinitionKind::Synth, get_synthdef_param_defaults),
+        ParamRouteTarget::Effect(_) => (DefinitionKind::Effect, get_effect_param_defaults),
+    };
+    defaults(crate::stdlib_compat::selection(kind, target_synth))
 }
 
 /// User-facing noun for a param-route target, so errors name what the script
@@ -504,7 +506,7 @@ fn install_param_route(
     conflict_verb: &str,
 ) -> Result<(), Box<EvalAltResult>> {
     let src_synth = source_synthdef_name(source_voice);
-    let src_outputs = get_synthdef_outputs(&src_synth).unwrap_or_default();
+    let src_outputs = source_outputs(&src_synth).unwrap_or_default();
     match src_outputs.iter().find(|p| p.name == source_port) {
         Some(p) if p.rate == validation.required_rate() => {}
         Some(p) => return Err(validation.source_rate_error(&source_port, &src_synth, p.rate)),
@@ -584,7 +586,7 @@ fn ensure_group_source(
 ) -> Result<(), Box<EvalAltResult>> {
     let synth = source_synthdef_name(source_id);
     // Unknown synthdefs retain the selector's legacy audio-port fallback.
-    let Some(outputs) = get_synthdef_outputs(&synth) else {
+    let Some(outputs) = source_outputs(&synth) else {
         return Ok(());
     };
     match outputs.iter().find(|output| output.name == port) {
@@ -606,8 +608,15 @@ fn ensure_group_source(
     }
 }
 
+fn source_outputs(synth: &str) -> Option<Vec<OutputPort>> {
+    get_synthdef_outputs(crate::stdlib_compat::selection(
+        vibelang_std::DefinitionKind::Synth,
+        synth,
+    ))
+}
+
 fn source_outputs_for_input_source(synth: &str) -> Vec<OutputPort> {
-    get_synthdef_outputs(synth).unwrap_or_else(|| {
+    source_outputs(synth).unwrap_or_else(|| {
         vec![OutputPort {
             name: "out".to_string(),
             channels: 2,

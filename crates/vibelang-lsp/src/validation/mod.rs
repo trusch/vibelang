@@ -193,7 +193,24 @@ impl ValidationEngine {
         match engine.compile(script) {
             Ok(_ast) => {
                 // Script parsed successfully, now try to execute
-                match engine.execute(script) {
+                let mut stdlib_warnings = vibelang_rhai::StdlibWarningSession::default();
+                let evaluation = stdlib_warnings.evaluate(|| engine.execute(script));
+                let mut deprecations: Vec<_> = stdlib_warnings.deprecations().collect();
+                deprecations.sort_by_key(|warning| (warning.kind, warning.old));
+                for warning in deprecations {
+                    let spelling = warning.old.strip_suffix(".vibe").unwrap_or(warning.old);
+                    let location = script.lines().enumerate().find_map(|(line, text)| {
+                        text.find(spelling).map(|column| (line, column))
+                    });
+                    let (line, column) = location.unwrap_or_default();
+                    result.warnings.push(create_diagnostic(
+                        line as u32,
+                        column as u32,
+                        &warning.to_string(),
+                        DiagnosticSeverity::WARNING,
+                    ));
+                }
+                match evaluation {
                     Ok(state) => {
                         // Execution succeeded
                         result.warnings.extend(check_state_warnings(&state));

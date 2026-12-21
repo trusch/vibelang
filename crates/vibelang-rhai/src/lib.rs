@@ -25,6 +25,8 @@
 
 pub mod api;
 pub mod context;
+mod stdlib_compat;
+pub use stdlib_compat::{StdlibDeprecation, StdlibWarningSession};
 pub mod engine;
 pub mod error;
 pub mod foundation;
