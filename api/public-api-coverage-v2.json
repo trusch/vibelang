@@ -1,7 +1,7 @@
 {
   "schema": "https://vibelang.org/schemas/public-api-coverage/v2",
   "schema_version": 2,
-  "contract_digest": "34320054dda241393daeebd2c7f972f017c9a197199bc3b3ec59b023c6ede7db",
+  "contract_digest": "f3ae6e3937ea40608b5f11f2de5024a34ef6698570a1e11f90c334c12672ef19",
   "totals": {
     "entries": 5547,
     "overloads": 15263,
@@ -268,21 +268,6 @@
       "node_ids_sha256": "dfbe9f22d0447d605b22a24e15c18840e075aabb0f0cd09322ae2d7c8fb62d34"
     },
     {
-      "id": "v1:source:026543eea6a524b9",
-      "path": "crates/vibelang-std/stdlib/synths/memorymoog.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 6,
-      "node_ids": [
-        "v1:entry:151f22172350cb1e",
-        "v1:entry:3c6b5c6221a10cb3",
-        "v1:entry:8d93dc79a764a9db",
-        "v1:overload:5ca406bc1fabe367",
-        "v1:overload:94826f2a1561a845",
-        "v1:overload:ce923217fa28e1f5"
-      ],
-      "node_ids_sha256": "f5bc979599d928206ba7f3b555ffa8e3aa55546914cd0174b7a1df9f9b9228be"
-    },
-    {
       "id": "v1:source:026a59f83173a676",
       "path": "crates/vibelang-std/stdlib/bass/genre/bass_house.vibe",
       "kind": "mechanical_declaration",
@@ -314,6 +299,17 @@
         "v1:overload:525121a90d1df793"
       ],
       "node_ids_sha256": "3c8e671cae18b209918b487f1145f7d53d52158b167fccf0c76973ba461b1569"
+    },
+    {
+      "id": "v1:source:0341dfd87feb4e5a",
+      "path": "crates/vibelang-std/stdlib/pads/analog/pad_analog_brass.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:db4ee2186970d062",
+        "v1:overload:5e2fb5c505ffb6a4"
+      ],
+      "node_ids_sha256": "6bdea1483ab2bf1f63fe38a87e2c88ca54a39582ac328f7011f6bb929a1f78c4"
     },
     {
       "id": "v1:source:034f44dd4a1ec880",
@@ -739,23 +735,6 @@
       "node_ids_sha256": "3d81df1e299b58da00b25f36524c9b1b123b7fbd58889c6039cf33c421fdd2d2"
     },
     {
-      "id": "v1:source:03b924f29d621d04",
-      "path": "crates/vibelang-std/stdlib/synths/prophet.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 8,
-      "node_ids": [
-        "v1:entry:8e44c1718ad44cab",
-        "v1:entry:c00536685c2cbdbe",
-        "v1:entry:db0888ebc7fe8186",
-        "v1:entry:dc0f0231cb389b05",
-        "v1:overload:1f8940dba9548aa2",
-        "v1:overload:2f70e4ee7a921b27",
-        "v1:overload:5c1c11b892cf8618",
-        "v1:overload:f8f46446bf44ea94"
-      ],
-      "node_ids_sha256": "413ff1ab35576f0d8d4e53e24c9155f81d9389816445793d135521824536d237"
-    },
-    {
       "id": "v1:source:03bbe0363de63c7b",
       "path": "crates/vibelang-std/stdlib/drums/percussion/clave.vibe",
       "kind": "mechanical_declaration",
@@ -810,6 +789,21 @@
       "node_ids_sha256": "4bf5df131c156a72332e1a0aa021278904cd3e1e0d04614f5cad1a7452238656"
     },
     {
+      "id": "v1:source:0535749c533f07ba",
+      "path": "crates/vibelang-std/stdlib/synths/driven_mono.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 6,
+      "node_ids": [
+        "v1:entry:02e4e710ac54c2a9",
+        "v1:entry:2df11eb816b777a0",
+        "v1:entry:4d3115b67b9a1ae4",
+        "v1:overload:0eacb40c26794f49",
+        "v1:overload:47ebab3199505723",
+        "v1:overload:7e36e9797073608a"
+      ],
+      "node_ids_sha256": "2b256f9b7aa1ba39fce8d3ab824c335231a43ad7c3cfde9f8d22b58752ee29d3"
+    },
+    {
       "id": "v1:source:0553af1130db09b1",
       "path": "crates/vibelang-std/stdlib/drums/snares/snare_909.vibe",
       "kind": "mechanical_declaration",
@@ -819,23 +813,6 @@
         "v1:overload:7159fb7044a052f2"
       ],
       "node_ids_sha256": "3bceed5890eec3bfa8e40e9fb0779fbfe89a3400e617dd6fb704816098a52d2e"
-    },
-    {
-      "id": "v1:source:0599abcfa578b865",
-      "path": "crates/vibelang-std/stdlib/synths/arp.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 8,
-      "node_ids": [
-        "v1:entry:1900b70b1eea3288",
-        "v1:entry:1fde2713cf0c93fe",
-        "v1:entry:26a02f87b2e19d09",
-        "v1:entry:6cd19e07de555040",
-        "v1:overload:7b162817729e76e4",
-        "v1:overload:a5351abae0e0368f",
-        "v1:overload:b837778eeb907356",
-        "v1:overload:c485476de91edd7d"
-      ],
-      "node_ids_sha256": "3fa4f738f1beda17ba1c3e24b9f68e2b61bbfec243ccae4793e2f6ae7f649d92"
     },
     {
       "id": "v1:source:05bd121f52e2875c",
@@ -1260,17 +1237,6 @@
       "node_ids_sha256": "f050a19ecafeb0b76da2a71ad63600868adabb8902c2cd3b55281de652c536c0"
     },
     {
-      "id": "v1:source:09317492767581d0",
-      "path": "crates/vibelang-std/stdlib/leads/classic/lead_ms20.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:e4349d5864157429",
-        "v1:overload:52fec974f9355b12"
-      ],
-      "node_ids_sha256": "699d64e5653570bd502c68a72a8bfbe364d21d6181c1f119e4ccf02961dec937"
-    },
-    {
       "id": "v1:source:09544edc2b48ccdd",
       "path": "crates/vibelang-std/stdlib/effects/filters/bandpass.vibe",
       "kind": "mechanical_declaration",
@@ -1326,6 +1292,21 @@
       "node_ids_sha256": "a4edbe0d4953899822795b65c330309797049f44a5042c01773a0fe69deef8f9"
     },
     {
+      "id": "v1:source:09f212381dcce7d8",
+      "path": "crates/vibelang-std/stdlib/synths/triple_osc_mono.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 6,
+      "node_ids": [
+        "v1:entry:389bc0cc6f6021b8",
+        "v1:entry:7862f71553868cff",
+        "v1:entry:a41e9cc29ad6349c",
+        "v1:overload:20beddefe103bcff",
+        "v1:overload:243916826cc9fee8",
+        "v1:overload:40077c211eda6645"
+      ],
+      "node_ids_sha256": "7a349b539916871891c68a49efb9b616d180ac83a298c75bb9a8ab6485f42fae"
+    },
+    {
       "id": "v1:source:0ad3941df6766d86",
       "path": "crates/vibelang-std/stdlib/drums/latin/cabasa.vibe",
       "kind": "mechanical_declaration",
@@ -1335,6 +1316,21 @@
         "v1:overload:fbf7c1b61481c836"
       ],
       "node_ids_sha256": "dc195f4ac5c29abded359ee722e9b5c4597ea23fdfb9353b19eee00a58374190"
+    },
+    {
+      "id": "v1:source:0ad9f20911abb3ec",
+      "path": "crates/vibelang-std/stdlib/synths/pwm_mono.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 6,
+      "node_ids": [
+        "v1:entry:27c6052bf75f4c43",
+        "v1:entry:c380274627f3435c",
+        "v1:entry:e1c063a6dd2bd1d4",
+        "v1:overload:1c6e24a66b588f87",
+        "v1:overload:bc4ceca5419612cf",
+        "v1:overload:f8ba418c9847add7"
+      ],
+      "node_ids_sha256": "7db3103213e67f3137b4c6b5854c93eacc4655e50fe4df4c22dab727b62ba5f1"
     },
     {
       "id": "v1:source:0afb1fb1fd2ee3fc",
@@ -1367,6 +1363,17 @@
       "node_ids_sha256": "324381dfa0fe8af96e7e281ed1212ac574e1672ff3f5e5ee55207ff045ce63cb"
     },
     {
+      "id": "v1:source:0baedeb1c734cb6f",
+      "path": "crates/vibelang-std/stdlib/bass/synth/bass_mono_sub.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:131c2da704a598fc",
+        "v1:overload:87ecf0b732f5bbdf"
+      ],
+      "node_ids_sha256": "c6b2638d6754c9329bc11b8e967d9b2864a294103cf4fb31b420b63327fcea2f"
+    },
+    {
       "id": "v1:source:0c4c109699ca50cd",
       "path": "crates/vibelang-std/stdlib/cv/envelopes/cv_slew.vibe",
       "kind": "mechanical_declaration",
@@ -1376,6 +1383,17 @@
         "v1:overload:e5ec2875445cdb6b"
       ],
       "node_ids_sha256": "ecf8533892e84839c30eac7753a730341395f74784d3f1dd418273e2f8512a09"
+    },
+    {
+      "id": "v1:source:0cbc569e6dbbf64f",
+      "path": "crates/vibelang-std/stdlib/world/handpan.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:229feac3713a924a",
+        "v1:overload:7414444130f426e8"
+      ],
+      "node_ids_sha256": "e3fbd695360834623bfb2539a37d45ffeeccff1b94ef123f0978ed8686f81612"
     },
     {
       "id": "v1:source:0cd3c16335fcf3b0",
@@ -1554,17 +1572,6 @@
         "v1:overload:23811a613a7dd526"
       ],
       "node_ids_sha256": "c7ddfaa7d0bd2bb6c0defd83ac9375e6d1e6022ff3229a24088fae177e89d11d"
-    },
-    {
-      "id": "v1:source:0fc1d329f98985d9",
-      "path": "crates/vibelang-std/stdlib/keys/hammond_organ.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:09dd6db34b4a8130",
-        "v1:overload:18dfb99bd280beda"
-      ],
-      "node_ids_sha256": "1d120ff186297f063923b680f4aa71aba023e0380c6d60813adfd31ffe672e37"
     },
     {
       "id": "v1:source:0fd62d631b6da86f",
@@ -16022,21 +16029,6 @@
       "node_ids_sha256": "661407e0a28605b641547d4cc1d2a2089c731e72ece148f5d60a9b1095f3f0f7"
     },
     {
-      "id": "v1:source:1114a0e72325a760",
-      "path": "crates/vibelang-std/stdlib/synths/cs80.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 6,
-      "node_ids": [
-        "v1:entry:1f3fbd765cf7cd53",
-        "v1:entry:e6645e55d2a14026",
-        "v1:entry:ea74b880dbc9a58d",
-        "v1:overload:37307b53f12ddd33",
-        "v1:overload:4dbffb2df95d5759",
-        "v1:overload:64589889bc2a15ec"
-      ],
-      "node_ids_sha256": "cbc5968de30e3f3c77d713f5d063a1aa9a5563bebd36585e3d998ed51b8eac28"
-    },
-    {
       "id": "v1:source:11240b59c7bd591a",
       "path": "crates/vibelang-std/stdlib/instruments/eurorack/clock_synced_envelope.vibe",
       "kind": "mechanical_declaration",
@@ -16283,6 +16275,17 @@
       "node_ids_sha256": "f9ed2fb94434a46e869777f6f5c25a3817eebf9f528855288b743636af01d209"
     },
     {
+      "id": "v1:source:120a38272d3aad1f",
+      "path": "crates/vibelang-std/stdlib/keys/reed_ep.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:54d519a4e66818fa",
+        "v1:overload:40dc451747345c67"
+      ],
+      "node_ids_sha256": "207f4dab6fad36b467bf76e4f2e59e3c3fb7a4245a31418f28e818e6e86adbe4"
+    },
+    {
       "id": "v1:source:120d0a92f95e8040",
       "path": "crates/vibelang-std/stdlib/bass/sub/sub_deep.vibe",
       "kind": "mechanical_declaration",
@@ -16454,23 +16457,15 @@
       "node_ids_sha256": "df4c33439d51289e0b829a65aeac23aa6f4968c693fbe8e22d1f55505a8848a8"
     },
     {
-      "id": "v1:source:164e924ef81d227d",
-      "path": "crates/vibelang-std/stdlib/synths/dx7.vibe",
+      "id": "v1:source:1664e4790b71a27d",
+      "path": "crates/vibelang-std/stdlib/pads/analog/pad_pwm_chorus.vibe",
       "kind": "mechanical_declaration",
-      "node_count": 10,
+      "node_count": 2,
       "node_ids": [
-        "v1:entry:5c93b907b6c503f0",
-        "v1:entry:76c98f37bfcacfcd",
-        "v1:entry:772fb4fc95a779dd",
-        "v1:entry:b4fd695a24db26b3",
-        "v1:entry:e8c966481d974306",
-        "v1:overload:064710ebaf8095ac",
-        "v1:overload:19ca8f2890ec9f9f",
-        "v1:overload:60156638c345924f",
-        "v1:overload:8a64b52f6774071c",
-        "v1:overload:93490e0b5ba3dab4"
+        "v1:entry:44608977bbc76edd",
+        "v1:overload:4ad0826581f5d6ae"
       ],
-      "node_ids_sha256": "6a413db8ba9b3f8c6a9524a668b43f29ad3329a96e1d2787b51379a4456bc2ff"
+      "node_ids_sha256": "9334ca5adb6ab44caa1416ebf154e9ed183d638f14a13f2ef62879c490d9a01c"
     },
     {
       "id": "v1:source:16b671a511298e79",
@@ -16524,23 +16519,11 @@
       "node_ids_sha256": "ff71df98a41772105818d862a357433e050fce32d9f2df23040df970592c5734"
     },
     {
-      "id": "v1:source:17958f55942c42cc",
-      "path": "crates/vibelang-std/stdlib/bass/synth/bass_dx7.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:598dc3472c7998e9",
-        "v1:overload:2c67568ec3508429"
-      ],
-      "node_ids_sha256": "5ac548cc8797d56630d575565c2db172a8963280730d9d90c3c0fdaaa50d1b35"
-    },
-    {
       "id": "v1:source:179d1098b996697a",
       "path": "crates/vibelang-std/stdlib/brass/brass_realistic.vibe",
       "kind": "mechanical_declaration",
       "node_count": 20,
       "node_ids": [
-        "v1:entry:3111b10f97d904ab",
         "v1:entry:4153181c3d1b06dc",
         "v1:entry:41e07f707c93e6aa",
         "v1:entry:4efc47191bb4a48c",
@@ -16548,20 +16531,21 @@
         "v1:entry:7578ab6f66645712",
         "v1:entry:8b199650b6f7e4c9",
         "v1:entry:98e944cbc128f4d7",
+        "v1:entry:9d7974b49595c4dc",
         "v1:entry:c2f3d0b82e3a315c",
         "v1:entry:d8452760ec628ebc",
         "v1:overload:16b49d410042b21e",
         "v1:overload:17a1bade0d4de77f",
         "v1:overload:359e2d36bbce5dcb",
+        "v1:overload:4a0a2a75298502a3",
         "v1:overload:5b173fcf9c089440",
-        "v1:overload:81db8e183678aa8d",
         "v1:overload:b32ec7dc2569bccc",
         "v1:overload:b85dfb98aac31b6e",
         "v1:overload:be988a9e829f4baa",
         "v1:overload:d4b271c7ec4e2323",
         "v1:overload:e196ab38ec073808"
       ],
-      "node_ids_sha256": "ee1a7fd72894c417a635a7b2b64b02ed11f2721f49e7a124c45827bbbc07b470"
+      "node_ids_sha256": "25489777090e7428a1392337a8954995d504f2aaf864c7f57591a11b06f485bf"
     },
     {
       "id": "v1:source:17c161d9422e11ff",
@@ -17169,28 +17153,6 @@
       "node_ids_sha256": "dd9ca8318f99add662ded012e32cc622f1d33ba9083d6ea9cf4a804e7e739012"
     },
     {
-      "id": "v1:source:1c8810f262176683",
-      "path": "crates/vibelang-std/stdlib/bass/synth/bass_101.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:7cdc78ff54b8084a",
-        "v1:overload:3da6dcc8229f4173"
-      ],
-      "node_ids_sha256": "486f62e27e89a63309e20a6e83b4374e383b68065a94fe473cbf64fc3c8455e1"
-    },
-    {
-      "id": "v1:source:1cbd0fc18f33c2bb",
-      "path": "crates/vibelang-std/stdlib/bass/synth/bass_juno.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:a2f4c5e4f4a0fae4",
-        "v1:overload:2ddad68bc53903ae"
-      ],
-      "node_ids_sha256": "c8b800d513b8b80784513d5881dddcb601bf1978e2667e446760369344f0f9bb"
-    },
-    {
       "id": "v1:source:1cda562d10a3c79a",
       "path": "crates/vibelang-std/stdlib/pads/ambient/pad_dark.vibe",
       "kind": "mechanical_declaration",
@@ -17319,6 +17281,21 @@
         "v1:type:83d665cbbb1ee3a1"
       ],
       "node_ids_sha256": "349bc7b6f3eee0d2439b511e01c3ac07533c3aabc28aa82d134b8e3bde80d3dc"
+    },
+    {
+      "id": "v1:source:1d470b22872a270f",
+      "path": "crates/vibelang-std/stdlib/synths/triple_osc_poly.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 6,
+      "node_ids": [
+        "v1:entry:63f3a25d34837502",
+        "v1:entry:c08ed33c41deb57d",
+        "v1:entry:db42865fe910d56c",
+        "v1:overload:21b1d677e7b80923",
+        "v1:overload:66d1cfa082efcd6b",
+        "v1:overload:874484cce81aed39"
+      ],
+      "node_ids_sha256": "ba596299085f2d5981c1b8389a3b6093b981be3a4e150a2026ff5f79cc2d5b82"
     },
     {
       "id": "v1:source:1d96eeb4a01bace1",
@@ -18917,6 +18894,17 @@
       "node_ids_sha256": "476f9260c7a44f099ef570e9a34a0d4be4cb3b2b5a8f067e8c083465e1a86d69"
     },
     {
+      "id": "v1:source:2630191d8d9efc76",
+      "path": "crates/vibelang-std/stdlib/drums/machines/snare_lofi_analog.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:1c756bfc0368750f",
+        "v1:overload:611cae55b42a7b86"
+      ],
+      "node_ids_sha256": "c8c5b7ecdf939258c32b803b7addbe73c8528dee65dfff3310db34d2e36bc7c4"
+    },
+    {
       "id": "v1:source:265c8089d121f9f4",
       "path": "crates/vibelang-rhai/src/api/recording.rs",
       "kind": "mechanical_declaration",
@@ -19064,34 +19052,6 @@
       "node_ids_sha256": "64861ea28a6975b0b102b1e230cf1624e2f2e6587e71dc9d3836d04b39c3669b"
     },
     {
-      "id": "v1:source:2685efc8569b6ce5",
-      "path": "crates/vibelang-std/stdlib/synths/sh101.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 8,
-      "node_ids": [
-        "v1:entry:3e8ea6569902b9fd",
-        "v1:entry:525957dab6cb2c86",
-        "v1:entry:85b865b043d4c8eb",
-        "v1:entry:f4df7f2847b79265",
-        "v1:overload:27918404267bef5d",
-        "v1:overload:27b11560fc4f22bf",
-        "v1:overload:73dc973e876ac876",
-        "v1:overload:9d2f5db511d127d5"
-      ],
-      "node_ids_sha256": "2b9a990c94b2a388b92378b857691bc7969643c9a360fa6f7027908cb45651a2"
-    },
-    {
-      "id": "v1:source:26dff14c5e02fa1a",
-      "path": "crates/vibelang-std/stdlib/leads/classic/lead_juno_hoover.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:5e87bcc1ef484625",
-        "v1:overload:3f06b04f74a7778a"
-      ],
-      "node_ids_sha256": "217da01cf714399288bd70b6ae0794f635a6120eee26736e0d22d8e60881544c"
-    },
-    {
       "id": "v1:source:26e7de7e01a7d68c",
       "path": "crates/vibelang-std/stdlib/cinematic/impact_cinematic.vibe",
       "kind": "mechanical_declaration",
@@ -19101,6 +19061,17 @@
         "v1:overload:4dfc14244c4268bd"
       ],
       "node_ids_sha256": "1a0ba7c2a99eec56425b66b96702ff60f015fa22461c99c0ec88b3be6822d948"
+    },
+    {
+      "id": "v1:source:26ec32a0ac2e0bc5",
+      "path": "crates/vibelang-std/stdlib/keys/tape_choir.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:a7661adc8fef6492",
+        "v1:overload:9bfcf564e02d5f2a"
+      ],
+      "node_ids_sha256": "a024b1a73e1d15aa440fd4f7b88f612f29b3e8b63f6a75cf3662cea675fc7f35"
     },
     {
       "id": "v1:source:2706e657ac1c273d",
@@ -19202,6 +19173,17 @@
       "node_ids_sha256": "d5b154aa57d2b4bac82eba92ef14d29fbd6ab7acca8c9400a717fdc1bc21fa2a"
     },
     {
+      "id": "v1:source:29d65f6066a6484c",
+      "path": "crates/vibelang-std/stdlib/effects/modulation/chorus_stereo_modes.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:a45c1a7fda86b456",
+        "v1:overload:5bea3af5f0b95a2d"
+      ],
+      "node_ids_sha256": "9bc6e47fcaf02362f8eaa8d65f00e2590b9ead01ceb55c26c369a08e84aea1db"
+    },
+    {
       "id": "v1:source:29d9b2400f1ae34d",
       "path": "crates/vibelang-std/stdlib/bass/genre/bass_drill.vibe",
       "kind": "mechanical_declaration",
@@ -19244,6 +19226,17 @@
         "v1:overload:eae3330446c951a5"
       ],
       "node_ids_sha256": "38c6cc4b2ccc38ece0fa515b3f656487e227d1ee1948de161ba9391880f74559"
+    },
+    {
+      "id": "v1:source:2af6012adfc3ce47",
+      "path": "crates/vibelang-std/stdlib/leads/classic/lead_fm_bell.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:521f34ee81d0484c",
+        "v1:overload:8650066845145c24"
+      ],
+      "node_ids_sha256": "37e37819510876fb3b0ea206b60cc578377141e5da9555d6ebc040a37736a36e"
     },
     {
       "id": "v1:source:2afcbc5e2685db96",
@@ -19395,6 +19388,17 @@
       "node_ids_sha256": "1efb8038d33d6326bd604ff2a94a8389240acefb5178c6bc7240feaddb427198"
     },
     {
+      "id": "v1:source:2b80cc596406fa03",
+      "path": "crates/vibelang-std/stdlib/bass/synth/bass_fm_punch.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:05a5cf8dbe18448c",
+        "v1:overload:1aa7737cf3dec508"
+      ],
+      "node_ids_sha256": "f80663728983d6a3fc68b8e41e2fd407c3b72ccc5e1adfa716d1bc52906564ff"
+    },
+    {
       "id": "v1:source:2b9b0d81a250eda9",
       "path": "crates/vibelang-std/stdlib/drums/snares/snare_808.vibe",
       "kind": "mechanical_declaration",
@@ -19404,17 +19408,6 @@
         "v1:overload:bc5456bb87f4beac"
       ],
       "node_ids_sha256": "f7c6ee9f215367b07ff3710e53d5e860ce9bb47138d2a69d6c4af6a28871b320"
-    },
-    {
-      "id": "v1:source:2c397b3c5782e0ed",
-      "path": "crates/vibelang-std/stdlib/drums/machines/volca_kick.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:67b35fe36c3bbfc2",
-        "v1:overload:e8ca0fddc8cf6f13"
-      ],
-      "node_ids_sha256": "7e87b5507438d03f8bfa6847006854f8a548d03575e8c6ceb3c6c0fe292f5854"
     },
     {
       "id": "v1:source:2c967468baa368a9",
@@ -19538,6 +19531,17 @@
       "node_ids_sha256": "f0cf444e6e914e66083bbf3ea87c3e8b1f865883fbcf70a2798c347bede1e128"
     },
     {
+      "id": "v1:source:2ffbd53a319c9178",
+      "path": "crates/vibelang-std/stdlib/effects/filters/eq_console_three_band.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:86f030423cdc55cf",
+        "v1:overload:bb995b2b7fb7b535"
+      ],
+      "node_ids_sha256": "4b8505ae5e6555ccba6f9d9d476e10c7760696bb8aa0d15386d2604801c1c8e5"
+    },
+    {
       "id": "v1:source:30373883bdddabf8",
       "path": "crates/vibelang-std/stdlib/drums/latin/conga_low.vibe",
       "kind": "mechanical_declaration",
@@ -19580,6 +19584,23 @@
         "v1:overload:be19d59dc09f8d99"
       ],
       "node_ids_sha256": "5a2fbcb4b9d481674e4faf080fdbc7e076c44dffc171a70572061e3fa8339076"
+    },
+    {
+      "id": "v1:source:3120fcf313baee4f",
+      "path": "crates/vibelang-std/stdlib/synths/detuned_analog_poly.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 8,
+      "node_ids": [
+        "v1:entry:686ba3b6aff6ad60",
+        "v1:entry:8ce5bb3d2bbb4fe5",
+        "v1:entry:aa674269cb2ac314",
+        "v1:entry:da2aaf309bed1adc",
+        "v1:overload:3dd0a31e81efc6c4",
+        "v1:overload:67e977ad20847088",
+        "v1:overload:747c576ce4cc2872",
+        "v1:overload:86b06440e0ec512b"
+      ],
+      "node_ids_sha256": "0bfa04c79727a177b3ef699d284c6a59cf9a4a13a75011f7acff9d2de1e26c22"
     },
     {
       "id": "v1:source:3131979d47b332fb",
@@ -19846,15 +19867,15 @@
       "node_ids_sha256": "263809db1e4ac4153b977f5447a300e03cbc9bf92715756dab8c7a27e4c926b3"
     },
     {
-      "id": "v1:source:325f1ed0714296f7",
-      "path": "crates/vibelang-std/stdlib/bass/synth/bass_moog.vibe",
+      "id": "v1:source:327316532497fe9f",
+      "path": "crates/vibelang-std/stdlib/drums/machines/kick_sampler_punch.vibe",
       "kind": "mechanical_declaration",
       "node_count": 2,
       "node_ids": [
-        "v1:entry:d261205346e39714",
-        "v1:overload:0d96342f45a601a7"
+        "v1:entry:50fccb2ef9032e2c",
+        "v1:overload:d89e7e36aa4f6f41"
       ],
-      "node_ids_sha256": "f44372a52abafb57378e39db10158166b45d2e41bbd26a6dde3934b0dd3879ea"
+      "node_ids_sha256": "1e2625382a6de93aa0c579faf35739bacf5fe1480d1bfd57763d764b2c5e3a85"
     },
     {
       "id": "v1:source:327d388b90dbaf39",
@@ -19906,17 +19927,6 @@
       "node_ids_sha256": "d4f5cf604b6c29d73e5e5dfc77f0e5a53d50172fdda3e4e61c197c3518c98437"
     },
     {
-      "id": "v1:source:32eb3a1360ad32fe",
-      "path": "crates/vibelang-std/stdlib/pads/analog/pad_cs80.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:1bcac790b4f1842e",
-        "v1:overload:630b55725ee52279"
-      ],
-      "node_ids_sha256": "2f950a4322f50ec62e06edfe087bd99d28de3e7e7889f11211faecbc543ffcc5"
-    },
-    {
       "id": "v1:source:33d8f848f7d115b0",
       "path": "crates/vibelang-std/stdlib/bass/fm/fm_bass_evolving.vibe",
       "kind": "mechanical_declaration",
@@ -19926,21 +19936,6 @@
         "v1:overload:c19ef99485f705fe"
       ],
       "node_ids_sha256": "35010aa010a239878a7f7e862d46219e6c7ff7c3948781d2ab1d3e0b76e46b18"
-    },
-    {
-      "id": "v1:source:33dc085a4c0d7d20",
-      "path": "crates/vibelang-std/stdlib/synths/ms20.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 6,
-      "node_ids": [
-        "v1:entry:21cac608ba679dd6",
-        "v1:entry:8c8bcb11fa05e175",
-        "v1:entry:9c67b87b12ff43de",
-        "v1:overload:43bd2e8bb04bf056",
-        "v1:overload:5f04cda48101c7ea",
-        "v1:overload:7430791d8b6b59fa"
-      ],
-      "node_ids_sha256": "0da34f215cac11181bcfc46c4888c40a3980cd469ae14205cac5bf6dfc0470aa"
     },
     {
       "id": "v1:source:34142af07af973ae",
@@ -20051,17 +20046,6 @@
         "v1:overload:8598d26819d5eaee"
       ],
       "node_ids_sha256": "0c735e70952358edbd7e973155192f820bf28256de9eb268bc037d505ea688cd"
-    },
-    {
-      "id": "v1:source:36a5c2718d88db36",
-      "path": "crates/vibelang-std/stdlib/drums/machines/dmx_snare.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:1c627b495705b25f",
-        "v1:overload:94b7ce388e795c6a"
-      ],
-      "node_ids_sha256": "5a2ea89ee0bd023bdbd4b2caede9c856797839f42a377aa8797828116f248273"
     },
     {
       "id": "v1:source:36ac6a401ceaf6cd",
@@ -20217,28 +20201,6 @@
       "node_ids_sha256": "d2ce6b51dac5e55e361164ab1154b80d89de17c489bd4dc853a4064f579a9bd1"
     },
     {
-      "id": "v1:source:37249f51f604ba45",
-      "path": "crates/vibelang-std/stdlib/effects/modulation/dimension_chorus.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:d8372dda41615c83",
-        "v1:overload:deb9478c9be91770"
-      ],
-      "node_ids_sha256": "030507ff356f6f9a10f929f034e33bc15f9d233503f564ad09118f71bb971354"
-    },
-    {
-      "id": "v1:source:37443d991d4bc4b6",
-      "path": "crates/vibelang-std/stdlib/effects/filters/moog_filter.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:bd0cc2db51452a45",
-        "v1:overload:8b2aaafc5eb6e30d"
-      ],
-      "node_ids_sha256": "ebf05a0d786ca3e9b5399da5990e15867e18ddd55e43675a93f851695012026a"
-    },
-    {
       "id": "v1:source:3787ef96d17142ae",
       "path": "crates/vibelang-std/stdlib/drums/kicks/kick_jungle.vibe",
       "kind": "mechanical_declaration",
@@ -20248,17 +20210,6 @@
         "v1:overload:6a74d064d270435e"
       ],
       "node_ids_sha256": "9e635fd5c337063d443e63bf97c221cad571b3d5cc4ea833a298fc3e055216d8"
-    },
-    {
-      "id": "v1:source:37e5bd5dfa9ba0bd",
-      "path": "crates/vibelang-std/stdlib/drums/machines/dmx_kick.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:0002c6e95d407c5a",
-        "v1:overload:237e73d2826ddccf"
-      ],
-      "node_ids_sha256": "f11165521826fca499a2bc1e35f71796c8c020c5adb93dc2671217929ce0fbd7"
     },
     {
       "id": "v1:source:3813433cad1cb02e",
@@ -20532,17 +20483,6 @@
       "node_ids_sha256": "0e3a2b280543e08c7193386ea59c89cdfee869a5478f20ecc4e0538540bcfee1"
     },
     {
-      "id": "v1:source:390006f19217fb40",
-      "path": "crates/vibelang-std/stdlib/drums/machines/cr78_kick.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:2acb212d34e1fef1",
-        "v1:overload:95aaa3c8265b8f10"
-      ],
-      "node_ids_sha256": "93f3d68c2cf0508511c1e225a47b813d397932c71dc7a78be33e8fb83ee25981"
-    },
-    {
       "id": "v1:source:390554e43d615111",
       "path": "crates/vibelang-sfz/Cargo.toml",
       "kind": "mechanical_declaration",
@@ -20573,6 +20513,17 @@
         "v1:overload:7cf5861aa1d1b12d"
       ],
       "node_ids_sha256": "f9a0988ff12d3178f1e3b19aebdc4e039ef887eec53f0ef6784431dfbe0d09f5"
+    },
+    {
+      "id": "v1:source:3ae4ce22b1a2d506",
+      "path": "crates/vibelang-std/stdlib/drums/machines/snare_digital_morph.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:91b10c716207f187",
+        "v1:overload:2563a10b9281ad13"
+      ],
+      "node_ids_sha256": "cd33ee20cdf366009cee11292fdb351b9110e00078f6539c7f55a2da6d1827d7"
     },
     {
       "id": "v1:source:3b1bba0939167fe4",
@@ -20662,26 +20613,26 @@
       "kind": "mechanical_declaration",
       "node_count": 18,
       "node_ids": [
+        "v1:entry:4f1e87217d223163",
         "v1:entry:662e697f58404d6f",
         "v1:entry:677a69a0e2933055",
         "v1:entry:6b1e7111923375fc",
         "v1:entry:6f7e084c5d42575a",
         "v1:entry:73bcd26c42b97cef",
-        "v1:entry:7b6652146b27234f",
         "v1:entry:aa618eebd15dc625",
         "v1:entry:cfb7db8d6ff72548",
-        "v1:entry:e94e27bbadf618e5",
+        "v1:entry:d9f03682ff89fb29",
+        "v1:overload:00bfb5558fc6845a",
         "v1:overload:046ef4cc2b6f6c73",
-        "v1:overload:0c158ff2bbbab59d",
+        "v1:overload:4662b67c93c5101c",
         "v1:overload:6d686c7e910b78af",
-        "v1:overload:ac385bc4b801fa86",
         "v1:overload:b73ae171b50fcda4",
         "v1:overload:bf2302853abb066e",
         "v1:overload:cab4f4b8611a87c7",
         "v1:overload:ec9508bf2af69d0f",
         "v1:overload:f4b6a2a03310e09d"
       ],
-      "node_ids_sha256": "eb668ff0c8c0d210b7adc565a56bacdb0fbf74ebc854e3441c2fcad3faa3f5a3"
+      "node_ids_sha256": "73f10c73564e805fda240fefca8c4fd06f95122f66d3860978c39d329dde56fe"
     },
     {
       "id": "v1:source:3c730f18f654ca6d",
@@ -21063,6 +21014,17 @@
         "v1:overload:7531a2494152ed42"
       ],
       "node_ids_sha256": "ba2e0a12c47b0ad9e25f5ee47e2596e4f65685b6c3be2b00ea7c201b05011bc4"
+    },
+    {
+      "id": "v1:source:419b3e5b32e6cfcf",
+      "path": "crates/vibelang-std/stdlib/effects/pitch/pitch_snap.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:09c463b686820f13",
+        "v1:overload:d883c847ffcb7d97"
+      ],
+      "node_ids_sha256": "3b974a043add19a554c9a7ece12c3feedee573ab201ea9247da69a5d28aa4126"
     },
     {
       "id": "v1:source:419e0795a69dac44",
@@ -21627,6 +21589,17 @@
         "v1:overload:fb7814c7d7ce197f"
       ],
       "node_ids_sha256": "f345e5d86ec92882568af091819e9d7c6060e693adc43add2874d7d2de763066"
+    },
+    {
+      "id": "v1:source:4a5a60b607aaedf4",
+      "path": "crates/vibelang-std/stdlib/drums/machines/snare_analog_synth.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:6334ebfc7a896f7b",
+        "v1:overload:a03e21eb93a8e6b2"
+      ],
+      "node_ids_sha256": "390e706ce3065044491974054a206e3f1f1f769a40bd8a5fe60f8cd63cf13d9a"
     },
     {
       "id": "v1:source:4a62ab9827c84d06",
@@ -23666,17 +23639,6 @@
       "node_ids_sha256": "ff3f8cdb27dc136c3a4171a826e5e6d2c381e56456f87b70daa2ace60d0c7abf"
     },
     {
-      "id": "v1:source:4e8f471e32210442",
-      "path": "crates/vibelang-std/stdlib/drums/machines/machinedrum_snare.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:fe4707cb346eaeff",
-        "v1:overload:c54b4401a02c6bdc"
-      ],
-      "node_ids_sha256": "8bc59d3e88826d9267fe06d937dc6284a2edd097a04164cafbe47ffce485de36"
-    },
-    {
       "id": "v1:source:4ede9b300600d354",
       "path": "crates/vibelang-std/stdlib/effects/dynamics/sidechain.vibe",
       "kind": "mechanical_declaration",
@@ -24227,17 +24189,6 @@
       "node_ids_sha256": "f2b429cffce56a9ffa80178726925e1ded5c7fc72967dc303d28000106bd76bb"
     },
     {
-      "id": "v1:source:52a20ffd6effcc4a",
-      "path": "crates/vibelang-std/stdlib/drums/machines/sp1200_kick.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:b1b2e27d0d06c5a3",
-        "v1:overload:ffa920d523a32373"
-      ],
-      "node_ids_sha256": "422ccde3b2408dbb948621d720d0fe8504c9c37dd056e0ab1c229f0128a27c48"
-    },
-    {
       "id": "v1:source:52d6123edf843e0a",
       "path": "crates/vibelang-std/stdlib/effects/modulation/chorus.vibe",
       "kind": "mechanical_declaration",
@@ -24247,6 +24198,17 @@
         "v1:overload:b4d20d80bf068276"
       ],
       "node_ids_sha256": "5dbf05a27ed6e2d25cfbae78a92df3c6515739817c4f09dfae3ffd7c87304c7c"
+    },
+    {
+      "id": "v1:source:52fba60b50d33f4b",
+      "path": "crates/vibelang-std/stdlib/leads/classic/lead_cinematic_brass.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:e4e9a26f37438424",
+        "v1:overload:a23f36faecf868c2"
+      ],
+      "node_ids_sha256": "0dce563544c78d12f36752ee8f7c1b68de6b231fcc9a4a341e7887fab23d2109"
     },
     {
       "id": "v1:source:533754995b98c0c0",
@@ -24479,6 +24441,17 @@
         "v1:overload:c2a6124ba10864de"
       ],
       "node_ids_sha256": "03295b4bb8089fa4b21282db8424cc58c808e7a9351f0fcd7a9eebca31fca3a3"
+    },
+    {
+      "id": "v1:source:564d4dd7fa32104d",
+      "path": "crates/vibelang-std/stdlib/bass/synth/bass_driven_dual_filter.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:2d5d078066eb593e",
+        "v1:overload:4398484781fb01c4"
+      ],
+      "node_ids_sha256": "d4d2396a346031e52ac1b28f1a586d35487f1b84d40b518f276cbc529f8f786b"
     },
     {
       "id": "v1:source:5675086600d217fb",
@@ -24935,6 +24908,17 @@
         "v1:overload:1800d9b1b672d658"
       ],
       "node_ids_sha256": "8ab32b84a734fee7dc3c682b19014aa0a7641944bed4ed71b138a4ed9c2eb58d"
+    },
+    {
+      "id": "v1:source:5a43b1ad984e05b0",
+      "path": "crates/vibelang-std/stdlib/keys/organ_drawbar_percussion.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:2854d842aac894af",
+        "v1:overload:6bfdbe6b022e10e2"
+      ],
+      "node_ids_sha256": "36b84ce1d94dd8c6564807ddce1eb4764a9911eea49c285fa385426d8bab8255"
     },
     {
       "id": "v1:source:5a784aede2329a82",
@@ -25823,6 +25807,28 @@
       "node_ids_sha256": "f2771594bc91e854374eb1b9f59c2c79efb5a0ce67c5ef1ca4918cdc94b71502"
     },
     {
+      "id": "v1:source:5c25824a1a806dc4",
+      "path": "crates/vibelang-std/stdlib/leads/classic/lead_resonant_saw.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:aefa83f6081f6fad",
+        "v1:overload:f60fee6e3dcf1066"
+      ],
+      "node_ids_sha256": "9f0d0407460af01547eb1ade0dcb29bf9750266d3f739416ab395102e9ecd4a6"
+    },
+    {
+      "id": "v1:source:5c303c3b66fd2614",
+      "path": "crates/vibelang-std/stdlib/keys/tine_ep_bright.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:d104012fde8afe4f",
+        "v1:overload:48ee847482aaeb01"
+      ],
+      "node_ids_sha256": "d3096d8bb8834feb6768fa85b2516ff6c4254afa1bd370619e49e9d90a26ef37"
+    },
+    {
       "id": "v1:source:5cbc99f70b1c34ac",
       "path": "crates/vibelang-std/stdlib/theory/progressions.vibe",
       "kind": "mechanical_declaration",
@@ -26088,6 +26094,25 @@
         "v1:overload:0ecf535123bd4092"
       ],
       "node_ids_sha256": "58e5608c0dbaee645b46cb5ae3071f92fe06b3903a314f71d7b001c1711d5c54"
+    },
+    {
+      "id": "v1:source:5ea6849a11bd1a0d",
+      "path": "crates/vibelang-std/stdlib/modern/modern_modulated.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 10,
+      "node_ids": [
+        "v1:entry:2bea228d9a9f85b5",
+        "v1:entry:4f3652e3b8d5ed46",
+        "v1:entry:55032e2c85245aac",
+        "v1:entry:c307c2c9e18e421c",
+        "v1:entry:fa7cf44453f2fe83",
+        "v1:overload:7a25d58707bbd072",
+        "v1:overload:7ef14627a6991385",
+        "v1:overload:9ccc2b4cf44c42e9",
+        "v1:overload:c6edda5e7d9d2035",
+        "v1:overload:dd3d6d01b2929973"
+      ],
+      "node_ids_sha256": "5e1ad37b2896c8fa875a28f152086f05fc8a000c8b0775b7cf076bc6bfa43d2c"
     },
     {
       "id": "v1:source:5eb7ee5fa6700ebf",
@@ -26947,17 +26972,6 @@
       "node_ids_sha256": "c80347063381eca86f872a0033553a7595c781e4b812b8808ef2a408f74a686c"
     },
     {
-      "id": "v1:source:5f31a9e8da0a1206",
-      "path": "crates/vibelang-std/stdlib/drums/machines/volca_snare.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:bfe05c9a617c1e57",
-        "v1:overload:aa763b5bc2c22b1e"
-      ],
-      "node_ids_sha256": "251c24ef2be96a930e59a6c8f60bf717eadbf3dd9542a4d85625fd3d81ebfbc3"
-    },
-    {
       "id": "v1:source:5f544e8f8fe8599f",
       "path": "crates/vibelang-std/stdlib/instruments/spectral/spectral_analyzer_osc.vibe",
       "kind": "mechanical_declaration",
@@ -27175,17 +27189,6 @@
       "node_ids_sha256": "970051341ee31e7fe2a955614064a65c01765bc9a1e18bdd07019d3cf94675ab"
     },
     {
-      "id": "v1:source:60d83cc9a2ab547f",
-      "path": "crates/vibelang-std/stdlib/pads/analog/pad_jupiter.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:71921555f314807f",
-        "v1:overload:4e6e49f55badea40"
-      ],
-      "node_ids_sha256": "58e630fdbcad49401c3c9ab79f0d5da50daea7d282b9ccb15f6f4f818f5ee0ee"
-    },
-    {
       "id": "v1:source:619ebdfb8b980913",
       "path": "crates/vibelang-dsp/ugen_manifests/sc3_ncanalysis.json",
       "kind": "mechanical_declaration",
@@ -27295,6 +27298,17 @@
         "v1:overload:fed10fba35429396"
       ],
       "node_ids_sha256": "783c710403b15df57645835e06ea1bc563a11ef242695e1c3ffb6949daa44d73"
+    },
+    {
+      "id": "v1:source:61d187ed8987510d",
+      "path": "crates/vibelang-std/stdlib/effects/modulation/rotary_dual_rotor.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:b822c770584ebaab",
+        "v1:overload:4141afab610b46b3"
+      ],
+      "node_ids_sha256": "c79fdca65752621f63055e494ae75647e5f455e8bc0c7eb79f00f3afebcb196a"
     },
     {
       "id": "v1:source:623131966aa79add",
@@ -27959,15 +27973,15 @@
       "node_ids_sha256": "245976f15cfe6bb71e407579772be31bbf08e2c2bf0b890194e7fad34e42797b"
     },
     {
-      "id": "v1:source:6ad603fe3a58649f",
-      "path": "crates/vibelang-std/stdlib/drums/machines/sp1200_snare.vibe",
+      "id": "v1:source:6a9edd7c2a25e1a6",
+      "path": "crates/vibelang-std/stdlib/leads/classic/lead_driven_dual_filter.vibe",
       "kind": "mechanical_declaration",
       "node_count": 2,
       "node_ids": [
-        "v1:entry:74ed83cc8d46443c",
-        "v1:overload:b12853f57181483e"
+        "v1:entry:226d3fe397da3533",
+        "v1:overload:23fb257e7ea6bf8e"
       ],
-      "node_ids_sha256": "45ed84acb40229c74626edb141c1573c4477dc9464a08c4e01001dd66d5c3930"
+      "node_ids_sha256": "e6c4e665cc78e633d91a6e0095f44db62e01d4043714e2a96fd11cebab6eaae1"
     },
     {
       "id": "v1:source:6b35eb3a89d6ddc0",
@@ -27979,25 +27993,6 @@
         "v1:overload:e9889075fe138590"
       ],
       "node_ids_sha256": "d251e4a1c2713e3518110173e3130b8726fb71fb01a75d8ed2f2afb020ce92f7"
-    },
-    {
-      "id": "v1:source:6b8f3a9e19c35f70",
-      "path": "crates/vibelang-std/stdlib/modern/serum_style.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 10,
-      "node_ids": [
-        "v1:entry:0b28373bfb2b29bc",
-        "v1:entry:3b52aa5f0151f345",
-        "v1:entry:94e74e1a1daf10a4",
-        "v1:entry:b133e8976a62263f",
-        "v1:entry:edbb69a9fe62ba20",
-        "v1:overload:108e050b3c57305e",
-        "v1:overload:19d1a7aaf7503614",
-        "v1:overload:22c79e9d93014110",
-        "v1:overload:27ab17481e1fb3e5",
-        "v1:overload:b26a9ce7348c974b"
-      ],
-      "node_ids_sha256": "ddee67ac2423326a46f11a3032b8b12d93074bdebfbe75eacf00948752de0b42"
     },
     {
       "id": "v1:source:6bb487297d9738d9",
@@ -28024,6 +28019,23 @@
       "node_ids_sha256": "84bc30ad4275d9ec029a77a458f793a2cb05bd4336882978fbbc3b85d2aa3c1f"
     },
     {
+      "id": "v1:source:6ce2c1ffbe51eae6",
+      "path": "crates/vibelang-std/stdlib/synths/modular_string_synths.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 8,
+      "node_ids": [
+        "v1:entry:00808dc286a8c0b6",
+        "v1:entry:30112856f9457e5e",
+        "v1:entry:a56f552d48d3677d",
+        "v1:entry:de946417e2a64c5a",
+        "v1:overload:43114a4e0628dc8f",
+        "v1:overload:7268d22a8eda01ec",
+        "v1:overload:e8d9de91d1539200",
+        "v1:overload:f883ce20aefe503d"
+      ],
+      "node_ids_sha256": "aeb48aea177881d052c4020d0f6f5eba7fe91a61c45e97673b64ac97e64b901a"
+    },
+    {
       "id": "v1:source:6cf098c02c5e8bb7",
       "path": "crates/vibelang-std/stdlib/bass/sub/sub_filtered.vibe",
       "kind": "mechanical_declaration",
@@ -28044,6 +28056,23 @@
         "v1:overload:04b2605ee5e6cc97"
       ],
       "node_ids_sha256": "3e8b44c22e3ca3335f959ee77aca8c57684609c1cdd3dcd4745bd44ddc3c1bb5"
+    },
+    {
+      "id": "v1:source:6dc7d9321815a93c",
+      "path": "crates/vibelang-std/stdlib/synths/chorused_poly.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 8,
+      "node_ids": [
+        "v1:entry:48f25ee659d5f399",
+        "v1:entry:54f6513122f54a2f",
+        "v1:entry:5f3503c5a5e50865",
+        "v1:entry:ee6ae0b5fa97d0be",
+        "v1:overload:5df689de0dc9b131",
+        "v1:overload:c5128531f9a9cb2d",
+        "v1:overload:c8d61999e95f84c3",
+        "v1:overload:e97fd4b411da6778"
+      ],
+      "node_ids_sha256": "737cf9a6521dc9bdd0868f407193eedb1f855cb9d91d4e3478b62ecccf115366"
     },
     {
       "id": "v1:source:6e0f941a26365c6a",
@@ -28124,17 +28153,6 @@
       "node_ids_sha256": "788724928dd2269ebcfa50648011e4ada96e9413a2db566e044bbb1b00a725d4"
     },
     {
-      "id": "v1:source:6f81c5032bb71f46",
-      "path": "crates/vibelang-std/stdlib/pads/analog/pad_prophet.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:b4bb45b1f27d5432",
-        "v1:overload:85995579cfff4ca4"
-      ],
-      "node_ids_sha256": "fdaa46ebbd0659dd423d390eea1e1749a7bc067814ad2c4bdf0a636d7157422f"
-    },
-    {
       "id": "v1:source:6fcf0e4bc3d63580",
       "path": "crates/vibelang-std/stdlib/effects/utility/dc_blocker.vibe",
       "kind": "mechanical_declaration",
@@ -28144,6 +28162,17 @@
         "v1:overload:e96f07eddd76fa16"
       ],
       "node_ids_sha256": "6c3d120d06d095f24c33d015d59bd90fb8d5926c6f085fc64d08615bae9e349c"
+    },
+    {
+      "id": "v1:source:6fd6a9d88f904403",
+      "path": "crates/vibelang-std/stdlib/drums/machines/kick_analog_deep.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:c4389bc3e3ee3fec",
+        "v1:overload:964ca751496f6b0b"
+      ],
+      "node_ids_sha256": "fa6caa640eef5c8e84dd9981acb428aadedecc351db1b0449bb6a7d1260350eb"
     },
     {
       "id": "v1:source:7021e38b9cbf88e7",
@@ -28163,17 +28192,6 @@
         "v1:overload:fc019527a46dfc96"
       ],
       "node_ids_sha256": "07c50566c1653e868f9326625290114bdd7a71b571a9f802303f126eed692784"
-    },
-    {
-      "id": "v1:source:7069ba9a42e222bf",
-      "path": "crates/vibelang-std/stdlib/keys/wurlitzer.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:ca4e85c2994393c2",
-        "v1:overload:04049f1e8902f678"
-      ],
-      "node_ids_sha256": "659d3ec162b2ef08eb4d02524b2cbdd629cd4e47132327d6856913fce0c0c571"
     },
     {
       "id": "v1:source:706fb45bfa7ad638",
@@ -28285,6 +28303,17 @@
         "v1:overload:ef3d4a944b4209f8"
       ],
       "node_ids_sha256": "fb96fc78a2c339a29a7e292176db1b9babb01fe7a86664f716efa6025ec168ed"
+    },
+    {
+      "id": "v1:source:717eae95f45cf6d4",
+      "path": "crates/vibelang-std/stdlib/leads/classic/lead_pwm_hoover.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:40592d83f706604d",
+        "v1:overload:51c44b594dd2d5b0"
+      ],
+      "node_ids_sha256": "6f342db6e83e88c53f52f013d3d94f1aa34070e9b4e83d9cb31043cb60f6c66c"
     },
     {
       "id": "v1:source:7219e42f283c3f71",
@@ -28453,6 +28482,17 @@
       "node_ids_sha256": "f443207f1b3e65a12f4976993be3d4c1e6138ef83b44253af67e244f25fb156d"
     },
     {
+      "id": "v1:source:743a4a478b5bb436",
+      "path": "crates/vibelang-std/stdlib/bass/acid/acid_classic.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:6aa5d7afad3404dc",
+        "v1:overload:b0d9e97803271b93"
+      ],
+      "node_ids_sha256": "48cb921dd42910f553319540f542e884fa9fe0a1738bbf4584b077623e1c03c5"
+    },
+    {
       "id": "v1:source:747e4ae111432350",
       "path": "crates/vibelang-dsp/ugen_manifests/sc3_chaos.json",
       "kind": "mechanical_declaration",
@@ -28561,17 +28601,6 @@
         "v1:type:e1ac31ae3981c09b"
       ],
       "node_ids_sha256": "4e1a598a8cf6d1d46da63bdebb010256f2e6746e295deec4e42439a3d588b8b0"
-    },
-    {
-      "id": "v1:source:764978c5f31555cb",
-      "path": "crates/vibelang-std/stdlib/drums/machines/mpc_snare.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:42e315e31956f39e",
-        "v1:overload:0555bfc4997e2f9b"
-      ],
-      "node_ids_sha256": "ff9a044ca49b34f99d41b3bdd4c2268a2eb9d7c55b72770fb3e33b13e4cdf83a"
     },
     {
       "id": "v1:source:76c33dadea1e60c8",
@@ -28698,15 +28727,15 @@
       "node_ids_sha256": "2ede8310a6c7dd795a8d8431411e94ac7c0bb7d5e053637a5a48fa1cf22e0cb0"
     },
     {
-      "id": "v1:source:776a3be9fead5a8a",
-      "path": "crates/vibelang-std/stdlib/drums/machines/linn_snare.vibe",
+      "id": "v1:source:772d8b3dcdf8c0d6",
+      "path": "crates/vibelang-std/stdlib/pads/analog/pad_cinematic_analog.vibe",
       "kind": "mechanical_declaration",
       "node_count": 2,
       "node_ids": [
-        "v1:entry:0d7fa70df257e75d",
-        "v1:overload:36256d85bed6c71a"
+        "v1:entry:2afa93371f372ea2",
+        "v1:overload:c8ada3bdb7987968"
       ],
-      "node_ids_sha256": "b3d40056c23a764f3d20c72114e900d752b025ebadea225b3ca9bc85900ff039"
+      "node_ids_sha256": "0a66f368817f525be81eb17769ce30eb0b18a16fbc61c0f5dafc96e72c2320a6"
     },
     {
       "id": "v1:source:7853d71ba73304ec",
@@ -28718,17 +28747,6 @@
         "v1:overload:dc7b72b3439a380e"
       ],
       "node_ids_sha256": "bcdcf687604c1a400fe1fc0212fc0f1b057e48160da5e434ea6310ab274d5f32"
-    },
-    {
-      "id": "v1:source:787beb332995f9d5",
-      "path": "crates/vibelang-std/stdlib/leads/classic/lead_sh101.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:497086654a8bc08e",
-        "v1:overload:1b37044335582949"
-      ],
-      "node_ids_sha256": "b5cb57e2e5f203a0f2880df292dec4c65b0a90c6224b61d94f76dad3929f58e3"
     },
     {
       "id": "v1:source:78a1465a342fa4d0",
@@ -28827,17 +28845,6 @@
       "node_ids_sha256": "b24a57f00638fd982673dc4c944883c5be19709e04ae2e89ceffe8861d4c4ef7"
     },
     {
-      "id": "v1:source:797476d2b1f9a72d",
-      "path": "crates/vibelang-std/stdlib/leads/classic/lead_dx7.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:d503b5720a754cde",
-        "v1:overload:8f1bab6325344a96"
-      ],
-      "node_ids_sha256": "43f99eaaaa995376317389474f113542e0d6c212ce5fcb968d8c2f79fc4a482b"
-    },
-    {
       "id": "v1:source:79781cdbff3dc800",
       "path": "crates/vibelang-std/stdlib/pads/movement/pad_random.vibe",
       "kind": "mechanical_declaration",
@@ -28917,6 +28924,17 @@
       "node_ids_sha256": "85ba829da01ae72c3eb09023d858376ff6db55a6a35b40e8dd4962a6dac6196a"
     },
     {
+      "id": "v1:source:7c336a39988b292e",
+      "path": "crates/vibelang-std/stdlib/drums/machines/kick_digital_percussive.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:8ed8e4d379ef1fff",
+        "v1:overload:4653aeaca4b45957"
+      ],
+      "node_ids_sha256": "91e8caa172461fa37b5472d2121d194bb8edd253bfc83939fc7dac9c3995b029"
+    },
+    {
       "id": "v1:source:7c5d06fca3e80d44",
       "path": "crates/vibelang-std/stdlib/brass/trombone.vibe",
       "kind": "mechanical_declaration",
@@ -28952,17 +28970,6 @@
       "node_ids_sha256": "6fe92635db85fe833ce60cc3a5da133ff0b38a8a97dcb09826085f0c10a0054c"
     },
     {
-      "id": "v1:source:7cb93a8e18d428b4",
-      "path": "crates/vibelang-std/stdlib/leads/classic/lead_prophet.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:5b39c9607759fbb3",
-        "v1:overload:b2322b75432f3c16"
-      ],
-      "node_ids_sha256": "7f1f64b501f8c46b097a4fcdc2f5ce4236ec034f9079276510a4a6d4765190d0"
-    },
-    {
       "id": "v1:source:7ce9f3a5993d0019",
       "path": "landing-page/src/audio/package.json",
       "kind": "mechanical_declaration",
@@ -28982,6 +28989,17 @@
         "v1:overload:b3e9b931d0fe5602"
       ],
       "node_ids_sha256": "35544cf998060226b0ba1ee12c8904cc17fbb1486aa6c9d419afb47dabd7f28e"
+    },
+    {
+      "id": "v1:source:7d2a14ae5f2fa32e",
+      "path": "crates/vibelang-std/stdlib/leads/classic/lead_poly_saw.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:00b8cfafa9b25977",
+        "v1:overload:18b2234bc92155ea"
+      ],
+      "node_ids_sha256": "ef4730550b615327fa1033f0f2366a2091da9305e95651aa71c2826eb671fcfe"
     },
     {
       "id": "v1:source:7d5ddec40aab034b",
@@ -29581,6 +29599,17 @@
         "v1:overload:a78857c8898684c5"
       ],
       "node_ids_sha256": "80c1a170de18e9e4afe5355873e05356ccc32ef6088048d902ff89a2655f772e"
+    },
+    {
+      "id": "v1:source:7f7105ab08759b5f",
+      "path": "crates/vibelang-std/stdlib/drums/machines/kick_electro_tight.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:99f2cfa2d91148d0",
+        "v1:overload:4bcd11c274c26f66"
+      ],
+      "node_ids_sha256": "fbec8b688d7fda1bf2225e6724bbd58f671f6ec5d23a6cc40ce14bcbe5f8ca47"
     },
     {
       "id": "v1:source:7f7c978b0314e745",
@@ -31287,6 +31316,17 @@
       "node_ids_sha256": "230db14a223be9197481b39c853cc328f47f16ac14f816014395defc768e0418"
     },
     {
+      "id": "v1:source:859e4515c88fa255",
+      "path": "crates/vibelang-std/stdlib/effects/filters/eq_low_push_pull.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:c0512a7e2541dac0",
+        "v1:overload:41d8d005a8fc9ba3"
+      ],
+      "node_ids_sha256": "bbd6a63a115afb93ddb330a6f7718ccbc38f6e2d7b8423ef05d58937bcb79c50"
+    },
+    {
       "id": "v1:source:860208029311811a",
       "path": "crates/vibelang-std/stdlib/instruments/eurorack/keyframe_mixer.vibe",
       "kind": "mechanical_declaration",
@@ -31388,17 +31428,6 @@
       "node_ids_sha256": "dd85be0d7df45a1e7846778f7d51f2e7228f0e616a4bde55a6eb45e4b0610543"
     },
     {
-      "id": "v1:source:8751f8b85867a222",
-      "path": "crates/vibelang-std/stdlib/pads/analog/pad_juno.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:3e404faf12a6b6ce",
-        "v1:overload:03c0554c9ab6ce4c"
-      ],
-      "node_ids_sha256": "2da644807be8bc3cbc09132d66690d57fde1b7d9e5892c393c34455780888b18"
-    },
-    {
       "id": "v1:source:875404b72d22bf8f",
       "path": "crates/vibelang-dsp/Cargo.toml",
       "kind": "mechanical_declaration",
@@ -31452,21 +31481,6 @@
         "v1:overload:7d3fbeac97fbdedd"
       ],
       "node_ids_sha256": "4fae4091683dca26b7547733c8b94f9edbb3afe1fc49d1d1917fc3cd6370b445"
-    },
-    {
-      "id": "v1:source:87dcbf08d914df35",
-      "path": "crates/vibelang-std/stdlib/synths/minimoog.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 6,
-      "node_ids": [
-        "v1:entry:5baea91b11017ade",
-        "v1:entry:8d53eee6bc12869b",
-        "v1:entry:a358d991688d2d8d",
-        "v1:overload:11c687d907d70e2a",
-        "v1:overload:35fdeaea30a51ff5",
-        "v1:overload:fb576c15d7a7ce40"
-      ],
-      "node_ids_sha256": "063ae441f99a78501d6d4a55df296e09f62c458edb2e697d04563b3389e9bd80"
     },
     {
       "id": "v1:source:8803a5c9e4e68c70",
@@ -31598,21 +31612,6 @@
       "node_ids_sha256": "c11ecb65ba30970e9169b04f345c614add330237b0ef7dcb794c61bcf7e328a0"
     },
     {
-      "id": "v1:source:8922570e3bf17d58",
-      "path": "crates/vibelang-std/stdlib/synths/odyssey.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 6,
-      "node_ids": [
-        "v1:entry:3e985e589ce7f7f2",
-        "v1:entry:5302905c5cf94cbe",
-        "v1:entry:5e7063e11a85ae2d",
-        "v1:overload:c32975485b51bd94",
-        "v1:overload:cab822f440ab0121",
-        "v1:overload:f7fe8cecbb1aab09"
-      ],
-      "node_ids_sha256": "26177715f1016ab4ea5bcccbef1cf7ceb81a06b267553243192295ed3661263c"
-    },
-    {
       "id": "v1:source:895359672f7477f3",
       "path": "crates/vibelang-std/stdlib/bass/acid/acid_resonant_sweep.vibe",
       "kind": "mechanical_declaration",
@@ -31665,34 +31664,6 @@
         "v1:overload:5be58e3fc15f7666"
       ],
       "node_ids_sha256": "3fef5a55ef326ee2d54946992da11338a3f986d4b0354a8c23ec5ddc08856454"
-    },
-    {
-      "id": "v1:source:8a6e68b95efc8ccf",
-      "path": "crates/vibelang-std/stdlib/synths/oberheim.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 8,
-      "node_ids": [
-        "v1:entry:1d8a3b406901d8d9",
-        "v1:entry:88d50f752e3d862b",
-        "v1:entry:c5cf7594c0252231",
-        "v1:entry:fb6ecbaa0e71fd08",
-        "v1:overload:520e09c526a42e3a",
-        "v1:overload:6072823fe0f78fa8",
-        "v1:overload:871dae1ef5ffb25c",
-        "v1:overload:f92c8e836344f401"
-      ],
-      "node_ids_sha256": "c74ddd06041f7d91aa6d0a5023675882e46ed2ae2293cd00eb631fd68c9aa566"
-    },
-    {
-      "id": "v1:source:8aa0392824cdfc87",
-      "path": "crates/vibelang-std/stdlib/keys/clavinet.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:b0ecc8282034be88",
-        "v1:overload:eb7c49c3312fcc10"
-      ],
-      "node_ids_sha256": "ed4992506808df6a35c98c28027330e2e9828a2a4044945dde46400c0eec86bb"
     },
     {
       "id": "v1:source:8aa68b8f8f3d93e3",
@@ -31882,6 +31853,17 @@
         "v1:overload:feaea87e90d3feba"
       ],
       "node_ids_sha256": "68bb31679edbf3d6ee915a8119cccebcca2f3f04ec3342e319cf0cd098431fc9"
+    },
+    {
+      "id": "v1:source:8c0cd9d6e9f9431f",
+      "path": "crates/vibelang-std/stdlib/drums/machines/kick_lofi_sampler.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:ec547bf99a2da8a2",
+        "v1:overload:fefc53fd99053eec"
+      ],
+      "node_ids_sha256": "7185deba3fcb3ab453e7fa2c1b7f0f62082d97a14b764880b080a738261e52e8"
     },
     {
       "id": "v1:source:8ca7e2077f6a13f1",
@@ -32130,17 +32112,6 @@
       "node_ids_sha256": "beee5d3babe438940ce9c15c9b6b8e45555a653c945d926cababa9d94bec2327"
     },
     {
-      "id": "v1:source:8e12162f27b9a110",
-      "path": "crates/vibelang-std/stdlib/leads/classic/lead_cs80.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:7939ff8d57b7f679",
-        "v1:overload:cd004294b0388545"
-      ],
-      "node_ids_sha256": "7aad3076b2ba9d659f00ea32f5638a48c8b2f0cc1122cbd164b8c25425eb5878"
-    },
-    {
       "id": "v1:source:8e2b2aeea7a6a8a6",
       "path": "crates/vibelang-std/stdlib/effects/dynamics/comp_vca.vibe",
       "kind": "mechanical_declaration",
@@ -32161,6 +32132,17 @@
         "v1:overload:0eda1d0b8815c29b"
       ],
       "node_ids_sha256": "f53d49ca75fa9edbed926d734752b7fac4ab4e271476aa5f9b43627edcfe6943"
+    },
+    {
+      "id": "v1:source:8e76b13f4f3a18b4",
+      "path": "crates/vibelang-std/stdlib/leads/classic/lead_dual_osc_buzz.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:3eeb1d68b4b59caf",
+        "v1:overload:2bd9795392e66830"
+      ],
+      "node_ids_sha256": "20f4b8d9c3c1631510fd72499081c04238d4fcc321faea025dff0c4f4758a91a"
     },
     {
       "id": "v1:source:8e7dc4250dedffdc",
@@ -33102,26 +33084,15 @@
       "node_ids_sha256": "0ddd25a1b782d5f2ce8d977aa9c76b787b320ed7c68a1d8626efb9d519c6e14e"
     },
     {
-      "id": "v1:source:919839998ccb577e",
-      "path": "crates/vibelang-std/stdlib/drums/machines/tempest_kick.vibe",
+      "id": "v1:source:91abdb701e9d3ade",
+      "path": "crates/vibelang-std/stdlib/pads/analog/pad_wide_dual_osc.vibe",
       "kind": "mechanical_declaration",
       "node_count": 2,
       "node_ids": [
-        "v1:entry:7c6773218ad99645",
-        "v1:overload:5d67089bbe455678"
+        "v1:entry:96a066ac1b840be2",
+        "v1:overload:5d6e5e0f217f044f"
       ],
-      "node_ids_sha256": "61e5460054dfcbeecf84d99cb87e5e6fd37dcd57da6de456f4b802dfddf4ca40"
-    },
-    {
-      "id": "v1:source:91a499fd679d6ada",
-      "path": "crates/vibelang-std/stdlib/effects/filters/eq_pultec_low.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:c4c5fefd6a073069",
-        "v1:overload:f5285729afd93fd8"
-      ],
-      "node_ids_sha256": "24accf5110e2c3a5119c58dd4287853c263815649801cfc44a2e4a0dbe1f1631"
+      "node_ids_sha256": "f8c6fbac0751b8b37854333fb617ea6077adbe8fc1cea5bc00cdf0ea097bf432"
     },
     {
       "id": "v1:source:9213b31ccd85821b",
@@ -33133,6 +33104,17 @@
         "v1:overload:77595cc876a356b9"
       ],
       "node_ids_sha256": "6484c156bb46d51089c72e9d43648d59fbd37ed2484083a319c1f72af17a5e4d"
+    },
+    {
+      "id": "v1:source:9246d2591f5fbf8c",
+      "path": "crates/vibelang-std/stdlib/bass/synth/bass_dual_saw_punch.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:0d7c8168b27ea98b",
+        "v1:overload:ef36cbae9e4f21fb"
+      ],
+      "node_ids_sha256": "80f0300d93b97f27430f82878b6f68b736f9de21298d435dcf72c35053e0b98a"
     },
     {
       "id": "v1:source:92c0197cc525977e",
@@ -33892,19 +33874,19 @@
       "node_ids_sha256": "7d8ff4274161c8d5f915aa6d5d9eb32f3a3efa11942857df09e2cbe88488c8ad"
     },
     {
-      "id": "v1:source:9b24bda231bd7d93",
-      "path": "crates/vibelang-std/stdlib/synths/ppg_wave.vibe",
+      "id": "v1:source:9af76d774ebbde73",
+      "path": "crates/vibelang-std/stdlib/synths/dual_osc_analog.vibe",
       "kind": "mechanical_declaration",
       "node_count": 6,
       "node_ids": [
-        "v1:entry:0ac47e70627a4d32",
-        "v1:entry:62b9ec833766b417",
-        "v1:entry:c0a17eccba4a4c89",
-        "v1:overload:67868fe318314991",
-        "v1:overload:b0034e03c60ff7e8",
-        "v1:overload:fe628dbb2c12a6a7"
+        "v1:entry:7476a7489d2b1e3c",
+        "v1:entry:a0527f3947bc33e8",
+        "v1:entry:f61903ca838ada47",
+        "v1:overload:bc39f2e971899535",
+        "v1:overload:e9cf64d725eb26d8",
+        "v1:overload:f8f0956f154822eb"
       ],
-      "node_ids_sha256": "4593b4e1a51c6eb85470dfda8d7ce59ee0acd2108ed1de191181b00338447eb1"
+      "node_ids_sha256": "6a6b3fb5612ee97af8777715a9c80cb46f357a148c9f70d7cf6b43a50548627b"
     },
     {
       "id": "v1:source:9b27b98a0765978e",
@@ -34083,6 +34065,17 @@
         "v1:overload:ccecfdaa43d4c194"
       ],
       "node_ids_sha256": "7f4a3b5fe3e09af6103814f50be80b42bee44d1ecd9d690c42cb79936c49e5f4"
+    },
+    {
+      "id": "v1:source:9dc44d2a9e990c20",
+      "path": "crates/vibelang-std/stdlib/drums/machines/snare_electro_cut.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:18cd0c3751c0a66d",
+        "v1:overload:071ca2d443b4d9d3"
+      ],
+      "node_ids_sha256": "7e69984a14a37d915a27b4896df3d900097147cbab0e4f8b0f816ee341e5ca0e"
     },
     {
       "id": "v1:source:9de05348c44a0235",
@@ -34766,6 +34759,17 @@
       "node_ids_sha256": "573b78da4a3db5182775811e0a69f38cc2df56445cc3b08f6985b1aea9ebd157"
     },
     {
+      "id": "v1:source:a05c80f630ef6111",
+      "path": "crates/vibelang-std/stdlib/drums/machines/kick_lofi_analog.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:01e5adf4edef1402",
+        "v1:overload:2e5b92e28734ed4e"
+      ],
+      "node_ids_sha256": "dde7a5babf912a7521b93a0c76a874c3aef4f3b355001b2ae97250dccf01c819"
+    },
+    {
       "id": "v1:source:a0cf43f569da97d8",
       "path": "crates/vibelang-std/stdlib/drums/breakbeats/break_amen.vibe",
       "kind": "mechanical_declaration",
@@ -34777,17 +34781,6 @@
       "node_ids_sha256": "a3d1bfbf1e9d1129a65b0fb52b5cf59f3356cd404d9cf87ab7862f8fdd1caf95"
     },
     {
-      "id": "v1:source:a19f131dd211547b",
-      "path": "crates/vibelang-std/stdlib/bass/acid/acid_303_classic.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:f6a5d0cd22816695",
-        "v1:overload:5294bdbe5ff0efa6"
-      ],
-      "node_ids_sha256": "cba1b42141fb95affa275253a1d0ce6c2d077c39a52f5c7f04d196895b572b09"
-    },
-    {
       "id": "v1:source:a23a575da175659a",
       "path": "crates/vibelang-std/stdlib/leads/modern/lead_complextro.vibe",
       "kind": "mechanical_declaration",
@@ -34797,6 +34790,21 @@
         "v1:overload:c4eee2b94017767f"
       ],
       "node_ids_sha256": "ba9b983ed031304da99457d29a9eb687eafd4d9ae786f2b68d5cccab02800cd4"
+    },
+    {
+      "id": "v1:source:a23bc1b5097b7b03",
+      "path": "crates/vibelang-std/stdlib/synths/chorus_analog.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 6,
+      "node_ids": [
+        "v1:entry:5973a54bcb7933fd",
+        "v1:entry:5df9ba3ef0614f7f",
+        "v1:entry:fa9d4b10d53866c4",
+        "v1:overload:2af4ddb3f8a669c1",
+        "v1:overload:6e90064469231f93",
+        "v1:overload:e3d8b299fccfc05f"
+      ],
+      "node_ids_sha256": "0ca4877dca986ba0e27f0d10535266f7ad9fa9e43b75af514ba0e8faffcbd5a2"
     },
     {
       "id": "v1:source:a2526b7b3cdc1c9e",
@@ -35609,6 +35617,17 @@
       "node_ids_sha256": "9df8c75b081c65fb8e995da4992c955764f5bb3439b370cb5f437b893e38db68"
     },
     {
+      "id": "v1:source:a419ca1fab3b2f1e",
+      "path": "crates/vibelang-std/stdlib/drums/machines/snare_lofi_sampler.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:541c53e207a7cf21",
+        "v1:overload:93d7353aa5a1815f"
+      ],
+      "node_ids_sha256": "35b2b7e6028903edec8cfad1cf746743f4c546fa06837e2fc88d1e26797d8352"
+    },
+    {
       "id": "v1:source:a43fae8e26b0e2f3",
       "path": "crates/vibelang-std/stdlib/modern/synthwave.vibe",
       "kind": "mechanical_declaration",
@@ -35954,6 +35973,17 @@
         "v1:overload:e72d77c6aecb5d5a"
       ],
       "node_ids_sha256": "92925b82b7f14fe36f7352eb8663cfe3db10dcbee3f1f80bf3194bdc377e884e"
+    },
+    {
+      "id": "v1:source:a9c0cd93af044c09",
+      "path": "crates/vibelang-std/stdlib/bass/synth/bass_detuned_resonant.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:d3a1b18fd0227a0e",
+        "v1:overload:ca6e94cd02369a3c"
+      ],
+      "node_ids_sha256": "35b0c950d8aaac342c85b042dde2db23bc170b377759b3a589b7e8ce6af27033"
     },
     {
       "id": "v1:source:a9f2353af31ace3a",
@@ -36670,6 +36700,25 @@
         "v1:overload:f4270a3b03908688"
       ],
       "node_ids_sha256": "7ad31e6eadaa99a87b1c4a88a48c5df7ab25286241cf465db6539645c6b9f33f"
+    },
+    {
+      "id": "v1:source:ad0c422ec911c987",
+      "path": "crates/vibelang-std/stdlib/synths/fm_classics.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 10,
+      "node_ids": [
+        "v1:entry:154713ecb65700c9",
+        "v1:entry:5d5e7182b6c3417a",
+        "v1:entry:636ec136284cdcc6",
+        "v1:entry:774bacffb8694154",
+        "v1:entry:8f00908fc206e251",
+        "v1:overload:2dac44c75f0c3797",
+        "v1:overload:8e349e3770e36777",
+        "v1:overload:a186986250ae97bb",
+        "v1:overload:a535e4f7d581d5b0",
+        "v1:overload:c48aeff97b4c1b9b"
+      ],
+      "node_ids_sha256": "78927dd90e08f25b047f68b25872d77132806833b093904058fb1701fc2153ca"
     },
     {
       "id": "v1:source:ad5c72c66bb5f07b",
@@ -37805,17 +37854,6 @@
       "node_ids_sha256": "d75d8022da7aa70750aae2a1d21fc05b194515e24d13eab9e09e7aaef9543358"
     },
     {
-      "id": "v1:source:b0a3d759d612ed8d",
-      "path": "crates/vibelang-std/stdlib/bass/synth/bass_prophet.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:65626279f4afff00",
-        "v1:overload:61e2f4ff294b2211"
-      ],
-      "node_ids_sha256": "159f565faac40365f4429a68ede36bdcc8c7938f4a06de8bdbd41baa894bc72c"
-    },
-    {
       "id": "v1:source:b0ae34ebc2c8799e",
       "path": "crates/vibelang-std/stdlib/theory/melodies/national_anthems.vibe",
       "kind": "mechanical_declaration",
@@ -37907,17 +37945,6 @@
         "v1:overload:ef380c5a81bc3d28"
       ],
       "node_ids_sha256": "cb73ef5c71252ba67f614b44fc7dc34840b721e8c1fe29ce46e1b65b7bf4cc05"
-    },
-    {
-      "id": "v1:source:b1c94d82c77cdcb0",
-      "path": "crates/vibelang-std/stdlib/leads/classic/lead_moog.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:4e28e7f4dde3e501",
-        "v1:overload:9ddf93ca57dccbec"
-      ],
-      "node_ids_sha256": "c817890eb044ea6b84f0ed47786ee46e8fa1053196097d5d66cfe6ab457bedbf"
     },
     {
       "id": "v1:source:b2bedb700d96e432",
@@ -38345,15 +38372,15 @@
       "node_ids_sha256": "a61cf55ad1f8f9f7fccc204431db3bb43842b7ce86036693f57988080cf93319"
     },
     {
-      "id": "v1:source:b35e4893066753d2",
-      "path": "crates/vibelang-std/stdlib/effects/filters/eq_neve_1073.vibe",
+      "id": "v1:source:b37fe00e130a5920",
+      "path": "crates/vibelang-std/stdlib/drums/machines/snare_sampler_balanced.vibe",
       "kind": "mechanical_declaration",
       "node_count": 2,
       "node_ids": [
-        "v1:entry:e45521eebd216b67",
-        "v1:overload:6176fe12b1596c78"
+        "v1:entry:44af89c40ede8e1f",
+        "v1:overload:b589173cde5506c9"
       ],
-      "node_ids_sha256": "0fb4be5f14934be64e509974c96bafab3ded22152e620ed31f8c05c7df10f848"
+      "node_ids_sha256": "a821e69b6c7af742e019f7d7fdefcc025c0efa23090c8c380c76a9821e50645b"
     },
     {
       "id": "v1:source:b3b01422e83fc623",
@@ -38593,17 +38620,6 @@
         "v1:overload:f6f53808548b0d93"
       ],
       "node_ids_sha256": "9d9d65cbc19eb13ba69354c07d4cc673c2abf1ab2659354c791426374cb24a5f"
-    },
-    {
-      "id": "v1:source:b4bfdc3a4cc82674",
-      "path": "crates/vibelang-std/stdlib/keys/mellotron_flute.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:a0e0773742cfe925",
-        "v1:overload:926db90c912fba62"
-      ],
-      "node_ids_sha256": "e082c92a45e55dca95821110bdc0ad09ccdff7a75666b11ec2321c56a0eb2d51"
     },
     {
       "id": "v1:source:b4cc0c298fdc5278",
@@ -40276,17 +40292,6 @@
       "node_ids_sha256": "7a6377c69cb2dc63cba5c4deb553bb0917c2449f02e529358983a15cbc1291bc"
     },
     {
-      "id": "v1:source:ba64513a5a2f6cab",
-      "path": "crates/vibelang-std/stdlib/drums/machines/tempest_snare.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:ab5b763604730b22",
-        "v1:overload:b1654c2323bdfff3"
-      ],
-      "node_ids_sha256": "d8ebf285061ca77223eb4a83ab9a00a577016ec88085387656aa1186af570ef9"
-    },
-    {
       "id": "v1:source:ba859ff85fd0644a",
       "path": "crates/vibelang-std/stdlib/drums/snares/snare_filtered.vibe",
       "kind": "mechanical_declaration",
@@ -40351,17 +40356,6 @@
         "v1:overload:d312f578a7610fb1"
       ],
       "node_ids_sha256": "da62c41a8b76575b3f2c7a5efd13372615864bd6da903ad9765320a4ac426d83"
-    },
-    {
-      "id": "v1:source:bae09de633cff2c4",
-      "path": "crates/vibelang-std/stdlib/world/hang_drum.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:db4d4a2315feefd9",
-        "v1:overload:b8718cd7ada74673"
-      ],
-      "node_ids_sha256": "835c2064282a97b353f75ab53fce487c60e151595e31df659df6bf7abdc92129"
     },
     {
       "id": "v1:source:bb409cdf839fb89d",
@@ -40502,6 +40496,17 @@
       "node_ids_sha256": "321c6044bc7ba3e5a2d13ce957b14a2ec47bfd7018eacf91e2b385f5a6542ed6"
     },
     {
+      "id": "v1:source:bd487d0a2eb8f5a7",
+      "path": "crates/vibelang-std/stdlib/drums/machines/snare_sample_style_crisp.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:7e17f9380e4e6be0",
+        "v1:overload:60751c4e8dd6c3e0"
+      ],
+      "node_ids_sha256": "c3e3ac82549e7834a20036cf4c3d6d0f43967fd1572ef9eb21ba7f8e8709257b"
+    },
+    {
       "id": "v1:source:bd4e679f316cdf81",
       "path": "crates/vibelang-std/stdlib/drums/kicks/kick_lofi.vibe",
       "kind": "mechanical_declaration",
@@ -40568,17 +40573,6 @@
       "node_ids_sha256": "02e4f0c19296479c6b94e39837bd162b783d12a8ff226749356f98e0de5d360c"
     },
     {
-      "id": "v1:source:bf8ed4338eb2c385",
-      "path": "crates/vibelang-std/stdlib/keys/rhodes_bright.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:e193dc0d2a8e87f8",
-        "v1:overload:de9edb6f1f62eacb"
-      ],
-      "node_ids_sha256": "6fa14249e3e2264fd77495eaf5aff4954e48caf94ee5001ed6a3cfae0cbf2db7"
-    },
-    {
       "id": "v1:source:bfacb2bcb687ea04",
       "path": "crates/vibelang-std/stdlib/instruments/eurorack/step_sequencer.vibe",
       "kind": "mechanical_declaration",
@@ -40610,6 +40604,17 @@
         "v1:overload:6b89330c89bb18d8"
       ],
       "node_ids_sha256": "7f0df4cff788a1709de1c039547f1a5c5b059221fdce1550a60fc85994bd0479"
+    },
+    {
+      "id": "v1:source:c072b17b4bc1f596",
+      "path": "crates/vibelang-std/stdlib/keys/electric_clavichord.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:c2f09e0b2c9ea023",
+        "v1:overload:cb1f0f0b9bfd2c60"
+      ],
+      "node_ids_sha256": "158a0e4da419edec610cd31b094099844c96a5a3900e54d72f5dc6e20f4c5fab"
     },
     {
       "id": "v1:source:c0ce1ff3fac74864",
@@ -40678,17 +40683,6 @@
         "v1:overload:a061cd9aac11950a"
       ],
       "node_ids_sha256": "db1d683902e708ba1b9e7363c0f97f9e43096cf5a8d6094580b7d83b833d1c18"
-    },
-    {
-      "id": "v1:source:c2010591dcc5d1e9",
-      "path": "crates/vibelang-std/stdlib/drums/machines/linn_kick.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:b006508d0b54f97c",
-        "v1:overload:d17d3e23c47a524c"
-      ],
-      "node_ids_sha256": "374d417857b7fd4dcd575c2453b9b81bb9bea81a40b56c836675549031dfe047"
     },
     {
       "id": "v1:source:c2644f2d9793c394",
@@ -41552,17 +41546,6 @@
       "node_ids_sha256": "f09f62a34dcb76061b8d8c48271198c9cab3b545d1231111849fc0727759f758"
     },
     {
-      "id": "v1:source:c95816059291931e",
-      "path": "crates/vibelang-std/stdlib/drums/machines/mpc_kick.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:3c0861d9cf54fe39",
-        "v1:overload:153e72bd1178be21"
-      ],
-      "node_ids_sha256": "a4d94034d688fdeb1af8e6ead35500553b36045d0fe27fc16de35024ee9aca43"
-    },
-    {
       "id": "v1:source:c9683881471841d8",
       "path": "crates/vibelang-dsp/ugen_manifests/sc3_concat.json",
       "kind": "mechanical_declaration",
@@ -41639,17 +41622,6 @@
         "v1:overload:c619461a9002fe04"
       ],
       "node_ids_sha256": "14617ab29610a9ac666ffd02e41b00dd186c2638fa4a68c7814d626c1b1437b3"
-    },
-    {
-      "id": "v1:source:c9eff3f7a6fe57d1",
-      "path": "crates/vibelang-std/stdlib/drums/machines/cr78_snare.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:44e2b7aef76e2de6",
-        "v1:overload:e1ca1cf4d95e0528"
-      ],
-      "node_ids_sha256": "eee3f332b320d1a8e759ca02c33c0bb9f4faa3974c207fa07b0d8cc010b9e433"
     },
     {
       "id": "v1:source:ca4aa4c7828e70e0",
@@ -42423,17 +42395,6 @@
       "node_ids_sha256": "fa5625324d55f22c29c4baab545656cb6345d0285531d8c0fff09ed98f956de4"
     },
     {
-      "id": "v1:source:ce83110088a40951",
-      "path": "crates/vibelang-std/stdlib/pads/analog/pad_oberheim.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:d319b83f7b103275",
-        "v1:overload:730065b912c1be09"
-      ],
-      "node_ids_sha256": "427375df7a279c01891112f6b0e2df67661e9681219ec6c1ec49655e2c51866f"
-    },
-    {
       "id": "v1:source:ce8a937905d3d1dd",
       "path": "api/contract/runtime.toml",
       "kind": "semantic_fragment",
@@ -42494,7 +42455,6 @@
       "kind": "semantic_fragment",
       "node_count": 25,
       "node_ids": [
-        "v1:entry:0002c6e95d407c5a",
         "v1:entry:0f5038c96f022550",
         "v1:entry:15bb258521292b7d",
         "v1:entry:40d347df797c29ee",
@@ -42506,6 +42466,7 @@
         "v1:entry:8a75e2d905061fd4",
         "v1:entry:8f6b387b97db8400",
         "v1:entry:94934ad9ece7066f",
+        "v1:entry:99f2cfa2d91148d0",
         "v1:entry:9bcd756b5d0eb092",
         "v1:entry:9d056dc395615934",
         "v1:entry:abdbde1270ca0150",
@@ -42520,39 +42481,7 @@
         "v1:entry:fe0f89b41969de18",
         "v1:entry:fe4066b2394e5659"
       ],
-      "node_ids_sha256": "4ab6883bafe7abf1d3ee0bb89abd8f40af2ceeb586cd64dd8ecd405721dd145f"
-    },
-    {
-      "id": "v1:source:d0a72b4266e58798",
-      "path": "crates/vibelang-std/stdlib/synths/juno.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 8,
-      "node_ids": [
-        "v1:entry:23ec0feb12bb0b1a",
-        "v1:entry:7c1e1dbc1daa311a",
-        "v1:entry:8188a70818860e1a",
-        "v1:entry:e0dc6ff838efc90f",
-        "v1:overload:8cb9309e4642c106",
-        "v1:overload:aa53d790eb08aefc",
-        "v1:overload:b4764b7ec3405dfc",
-        "v1:overload:ba365119baf9801e"
-      ],
-      "node_ids_sha256": "4123ea169a51d4e21d6ee66b6636f018159a61555b38f348c2244692c6ee2786"
-    },
-    {
-      "id": "v1:source:d10340c2df0d1c50",
-      "path": "crates/vibelang-std/stdlib/synths/tb303.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 6,
-      "node_ids": [
-        "v1:entry:357a227722794045",
-        "v1:entry:403e6b0636461cfe",
-        "v1:entry:d047109c3bf794fa",
-        "v1:overload:380c8cf1331c692d",
-        "v1:overload:bea9d6978eca1a71",
-        "v1:overload:d21a39b3bcc5af83"
-      ],
-      "node_ids_sha256": "f674bb5c707488ae19e9d6833b47a04e52b49ab81e152601b7ec7f1e79707334"
+      "node_ids_sha256": "730e1fe0ed92b70f2394e3323ee7748beebebdd4775511cf7002807993cbc6af"
     },
     {
       "id": "v1:source:d1238317d7535574",
@@ -42607,6 +42536,17 @@
         "v1:overload:c7f6c286c5035998"
       ],
       "node_ids_sha256": "8e2436bcb147bab787e0950274aca06486d97a11c592b44c6a4bd90ef1c4061f"
+    },
+    {
+      "id": "v1:source:d227000f457b1a3a",
+      "path": "crates/vibelang-std/stdlib/pads/analog/pad_detuned_strings.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:c6381a6f5c497a0a",
+        "v1:overload:bb5e1b1d8cbe105f"
+      ],
+      "node_ids_sha256": "e8b64944cdbb26cd24d558e4bbee2ae3ce50635285dda7608c4f573a4f247920"
     },
     {
       "id": "v1:source:d2744d0dd960e2db",
@@ -42688,17 +42628,6 @@
       "node_ids_sha256": "2ba0e0d73a2e6b264cae081dde55990706770e6fa900ce862d83f6e1f9b469a5"
     },
     {
-      "id": "v1:source:d4309f98c68a7e38",
-      "path": "crates/vibelang-std/stdlib/keys/mellotron_strings.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:09d43b846b6e9765",
-        "v1:overload:61fcca4e39d644ac"
-      ],
-      "node_ids_sha256": "aa033d97205252d0201a645cd9b564c4ca8e3c106b6ba57df944d1be4b8dd054"
-    },
-    {
       "id": "v1:source:d44b2a2c395d81a9",
       "path": "crates/vibelang-std/stdlib/effects/spatial/haas.vibe",
       "kind": "mechanical_declaration",
@@ -42763,6 +42692,32 @@
         "v1:overload:5d4668a834b710cb"
       ],
       "node_ids_sha256": "20372d3cae02fb72b4507d11529d3ed4177a49523a1e81231c33c2b4c7b05735"
+    },
+    {
+      "id": "v1:source:d53a059c0f9e9ffa",
+      "path": "crates/vibelang-std/stdlib/keys/tape_strings.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:f6a145148c3fcb21",
+        "v1:overload:9fe994dcef72e43e"
+      ],
+      "node_ids_sha256": "e601b3f15fad14e5d5f9b3cdbe04af5ddb467be4d72f9a7ebe460a27277997c2"
+    },
+    {
+      "id": "v1:source:d5832d617b91bfb5",
+      "path": "crates/vibelang-std/stdlib/synths/acid_mono.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 6,
+      "node_ids": [
+        "v1:entry:6e449e31789f7cc1",
+        "v1:entry:b689a00f7e20a9de",
+        "v1:entry:ca1e1e554bae2f35",
+        "v1:overload:21c4d5fbadd14310",
+        "v1:overload:e9347bd0c8220417",
+        "v1:overload:f20a36f1250778b6"
+      ],
+      "node_ids_sha256": "65004a0e9c0eac97d1cbd2100f1b05610ec9bafe7ffb03cd450aa20859ba00f5"
     },
     {
       "id": "v1:source:d590008709de4a52",
@@ -42910,6 +42865,17 @@
       "node_ids_sha256": "a357d3574149e2e936c8c33ad2909ea19e31751000542e74d16437a2399a4dd9"
     },
     {
+      "id": "v1:source:d8911b5d2bdd23eb",
+      "path": "crates/vibelang-std/stdlib/effects/modulation/chorus_crossfed_stereo.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:012d358bb1e1ff3d",
+        "v1:overload:20be4d6133001d5f"
+      ],
+      "node_ids_sha256": "1592dcd2848076e2b2272eca1144b7bf41b4f3733abaf8657f0f02e728639869"
+    },
+    {
       "id": "v1:source:d902668fecc6e4e5",
       "path": "emacs/vibelang-transient.el",
       "kind": "mechanical_declaration",
@@ -42942,6 +42908,21 @@
       "node_ids_sha256": "6ddf7bab1e233f421a19b32ad36a289c9e4e2ae73274591f864aea744d709bab"
     },
     {
+      "id": "v1:source:d9a8bb9a75257179",
+      "path": "crates/vibelang-std/stdlib/synths/digital_waves.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 6,
+      "node_ids": [
+        "v1:entry:43da3f9126ac5a32",
+        "v1:entry:7a6523c90fea7a80",
+        "v1:entry:b00af36c6f3761f4",
+        "v1:overload:27e5385e7519a65d",
+        "v1:overload:83a5836ae7dbf057",
+        "v1:overload:f015cc0e8e3364a1"
+      ],
+      "node_ids_sha256": "c59c394f7f3b7fbb08cf0f2c988aeecd61647ca891b715ab1fdeffbc8cc33b1f"
+    },
+    {
       "id": "v1:source:da11e8523cb27e3b",
       "path": "crates/vibelang-std/stdlib/bass/sub/sub_mono.vibe",
       "kind": "mechanical_declaration",
@@ -42962,6 +42943,23 @@
         "v1:overload:07a1b7a97488eb68"
       ],
       "node_ids_sha256": "45c393fbc346280383a24ccef7a78976a371aece6d2b8dd6c02aedf4c857823f"
+    },
+    {
+      "id": "v1:source:dac6c581b1c8f539",
+      "path": "crates/vibelang-std/stdlib/synths/sub_pwm_mono.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 8,
+      "node_ids": [
+        "v1:entry:42704eb3ec877ab8",
+        "v1:entry:4ab97c6af6355ffb",
+        "v1:entry:c3fd26f3bd6b9832",
+        "v1:entry:da59ae60d10ce1d8",
+        "v1:overload:3dd73328c80c03a2",
+        "v1:overload:9695600429b22bfa",
+        "v1:overload:a6dc666dab906793",
+        "v1:overload:ee4d0021568320fa"
+      ],
+      "node_ids_sha256": "78f5a88788eeb69bd6d18169c11798c4757bd951c6e96ad541175b8c80242d4a"
     },
     {
       "id": "v1:source:db6f5c59f16348cf",
@@ -43006,17 +43004,6 @@
         "v1:overload:4fccef1d0c0e92fa"
       ],
       "node_ids_sha256": "b242b39552600d944d75b7d54787dd5aaac1297b31738d504214ff86f53fa309"
-    },
-    {
-      "id": "v1:source:dc02b30743c5c1b1",
-      "path": "crates/vibelang-std/stdlib/effects/modulation/dimension_d.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:c548ad95f65c1aff",
-        "v1:overload:6c7257a7e237e0ed"
-      ],
-      "node_ids_sha256": "633b5a66f52e90a1f2aa87cc04284f91e8425f4ba1913ee3a6e3f39a24c051f1"
     },
     {
       "id": "v1:source:dc469a5245c0b67f",
@@ -43141,21 +43128,15 @@
       "node_ids_sha256": "f55688da39cc304a888c42cb2e5561af0692fc2aaccaf417b1c2513272a6989d"
     },
     {
-      "id": "v1:source:dee84fa206eecadd",
-      "path": "crates/vibelang-std/stdlib/synths/jupiter.vibe",
+      "id": "v1:source:ddac6cebce8cd06c",
+      "path": "crates/vibelang-std/stdlib/effects/filters/ladder_lowpass_24.vibe",
       "kind": "mechanical_declaration",
-      "node_count": 8,
+      "node_count": 2,
       "node_ids": [
-        "v1:entry:8cf104fae2e03b1f",
-        "v1:entry:8d38de981017a5f1",
-        "v1:entry:ba72f0e8dbb5240f",
-        "v1:entry:caf8d46aa03d6e34",
-        "v1:overload:007c357d7e1806c9",
-        "v1:overload:6d1a5c479a019c18",
-        "v1:overload:98f6f1e8a10fde17",
-        "v1:overload:e36eb374b259bf68"
+        "v1:entry:b6edbcb7b58eddff",
+        "v1:overload:0e52bdab05ae7533"
       ],
-      "node_ids_sha256": "aea6fd82560e201afe1468d7976facef870ae663b819a3b6ebb4d3442bddc1ce"
+      "node_ids_sha256": "6dc1839e1e9827cbe856f1cb0c500576547ce03a3d097502ee55aa88b56f4d67"
     },
     {
       "id": "v1:source:defb5fe6f008fcfc",
@@ -43202,6 +43183,17 @@
         "v1:overload:cb435d6c66c5e8d3"
       ],
       "node_ids_sha256": "7292cac224ac5bfd75e1b1e4c8c91f6ad6512f0112ecf9b37ccda9e837ba1eec"
+    },
+    {
+      "id": "v1:source:dfe0fed7861841d8",
+      "path": "crates/vibelang-std/stdlib/keys/tine_ep_dark.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:5247d8d332279d47",
+        "v1:overload:87df5fff183cb1ff"
+      ],
+      "node_ids_sha256": "a39b2a1f69803c511de159081fa767349c2fe13587b16c04445227d25f8f5070"
     },
     {
       "id": "v1:source:dfed84a80015e4f9",
@@ -44532,17 +44524,6 @@
       "node_ids_sha256": "56649bda0edec0d6de9da842aefdca6cd4f3eefa881203a27c0b9fcdc3fcba08"
     },
     {
-      "id": "v1:source:e60534a4cac2bbb1",
-      "path": "crates/vibelang-std/stdlib/drums/machines/machinedrum_kick.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:7e5049724938e37a",
-        "v1:overload:166c05e6ff347da6"
-      ],
-      "node_ids_sha256": "9271f9e8fceb190af4d0a96221033b00cf679e6b4f3d9f4439bdcdc3a15a5963"
-    },
-    {
       "id": "v1:source:e60fe62b2cccbecb",
       "path": "crates/vibelang-std/stdlib/world/didgeridoo.vibe",
       "kind": "mechanical_declaration",
@@ -44552,6 +44533,17 @@
         "v1:overload:3447c1cf7f5e8f66"
       ],
       "node_ids_sha256": "ff9f59ffb038ef90f63c2e951238c7d685a270480b1cf4df44003a5b18ebd7c4"
+    },
+    {
+      "id": "v1:source:e613f67847424658",
+      "path": "crates/vibelang-std/stdlib/drums/machines/kick_vintage_muted.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:63b27218ebc46497",
+        "v1:overload:699015a8a10ba5c7"
+      ],
+      "node_ids_sha256": "a84fcde56685c61d95ab09cc57281c0b6c49d30cd740b3b5b678e26fc76d726f"
     },
     {
       "id": "v1:source:e677d103066162e8",
@@ -44573,6 +44565,17 @@
         "v1:type:fc8b8fcd073e522c"
       ],
       "node_ids_sha256": "1e0906de3573ab34b71996776c3e667c417e5afd0bf8b800e9a86e8dbe318faa"
+    },
+    {
+      "id": "v1:source:e69c81812431a964",
+      "path": "crates/vibelang-std/stdlib/leads/classic/lead_mono_sub.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:da183ab0179f9fa9",
+        "v1:overload:2335cbf77f763850"
+      ],
+      "node_ids_sha256": "d90de748bfb000d234b1bb92960830dd8ca066f7922a7f9e015e9fbb89bac51c"
     },
     {
       "id": "v1:source:e7113c7264969267",
@@ -44697,17 +44700,6 @@
       "node_ids_sha256": "59cace1a228c03e180f0a7b2e9b5fd81fb571db776dc224e8384165f94aa112b"
     },
     {
-      "id": "v1:source:e75e47dec436126f",
-      "path": "crates/vibelang-std/stdlib/bass/synth/bass_ms20.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:970c93fb4c6c9e30",
-        "v1:overload:fc6cb7058d8c1ee3"
-      ],
-      "node_ids_sha256": "3c2d74fa648ccf08b997102a258644c7ec86d9142ecde8b7f13e368c98b6854a"
-    },
-    {
       "id": "v1:source:e76f9ce17b4d99b6",
       "path": "crates/vibelang-std/stdlib/cv/pitch/cv_quantizer.vibe",
       "kind": "mechanical_declaration",
@@ -44728,6 +44720,17 @@
         "v1:overload:60d0022ded00c0e2"
       ],
       "node_ids_sha256": "3b11381f5b9f6a0906dac24c052f33a54baccdee05598ac47455f3899ae4c642"
+    },
+    {
+      "id": "v1:source:e78b37622d1d156c",
+      "path": "crates/vibelang-std/stdlib/bass/synth/bass_pwm_sub.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:39d06cc347018ab1",
+        "v1:overload:5976272aeb269749"
+      ],
+      "node_ids_sha256": "7784ddff4e1e125cd82c62b6d3eface0562ba5d4eb79828ebfcde831fdc25c88"
     },
     {
       "id": "v1:source:e7b3670430cf634b",
@@ -44826,6 +44829,17 @@
       "node_ids_sha256": "686a412d9900ab10f8a51f691e6b8ec402181b379a46edb704f465677d862cc5"
     },
     {
+      "id": "v1:source:ea81a480cb052b7e",
+      "path": "crates/vibelang-std/stdlib/keys/tape_flute.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:b35bd2cf1eaddb61",
+        "v1:overload:2a6192a227e9fa9f"
+      ],
+      "node_ids_sha256": "7fe6675fa937e2dcb68381783c78d0466db441d11115a1499c70408ef37000be"
+    },
+    {
       "id": "v1:source:eb003f016a06e530",
       "path": "crates/vibelang-std/stdlib/effects/dynamics/multiband_comp.vibe",
       "kind": "mechanical_declaration",
@@ -44848,21 +44862,6 @@
       "node_ids_sha256": "63b85619b4199b8dd893095c46f1171d8d64f5e77bbfbc549813f4bff7e8572f"
     },
     {
-      "id": "v1:source:eb62d06f03e12478",
-      "path": "crates/vibelang-std/stdlib/synths/polysix.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 6,
-      "node_ids": [
-        "v1:entry:7a43991adb9b8372",
-        "v1:entry:83995088dd550da2",
-        "v1:entry:8575abff5fea47e7",
-        "v1:overload:3c3b24982005bc83",
-        "v1:overload:3dfe69539fa4257e",
-        "v1:overload:a2f832ea9228e6d0"
-      ],
-      "node_ids_sha256": "c653981b1a19d36b861b4acc8a26efc108c99a21549868997abacb73a24a05ab"
-    },
-    {
       "id": "v1:source:eb6d78105a16c2ec",
       "path": "crates/vibelang-cli/Cargo.toml",
       "kind": "mechanical_declaration",
@@ -44871,17 +44870,6 @@
         "v1:type:4f45b74c2a2c527a"
       ],
       "node_ids_sha256": "c73f9a136335da6b1e9677b42ee74536912f2631445b863e4a3190fd4f385f1d"
-    },
-    {
-      "id": "v1:source:ec1b505710f03095",
-      "path": "crates/vibelang-std/stdlib/leads/classic/lead_arp.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:a07f814cd7dc15ca",
-        "v1:overload:dfd594f6ccb71743"
-      ],
-      "node_ids_sha256": "eeb666c77222871cd395d72054ab81bd545e5894dfc9e78ad2ee56b1fd55a238"
     },
     {
       "id": "v1:source:ec1ecc198c15d09b",
@@ -45291,17 +45279,6 @@
       "node_ids_sha256": "febd60f9c00f58127bea222618c9c987e90c195cfdf42e381efdf8bd199ffd22"
     },
     {
-      "id": "v1:source:eede95d41dcbc55b",
-      "path": "crates/vibelang-std/stdlib/effects/pitch/auto_tune_vibe.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:00f591b67dcaf04f",
-        "v1:overload:799fb6d654ad3a0c"
-      ],
-      "node_ids_sha256": "04edc588989c7faea94cc6c155d2aba1c4926e61d1b93aa7ae693d3f109589d2"
-    },
-    {
       "id": "v1:source:eeeb0fa3a1995839",
       "path": "api/baselines/failure-injection-seams-v1.json",
       "kind": "mechanical_declaration",
@@ -45510,6 +45487,17 @@
       "node_ids_sha256": "f9edfe7b79295ad54d808ce12c128afc9cf3b81ad419c38e02fb21f5faa24880"
     },
     {
+      "id": "v1:source:f0d8167c5038cdeb",
+      "path": "crates/vibelang-std/stdlib/drums/machines/snare_vintage_filtered.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:f75f4fc45c0a56b8",
+        "v1:overload:b7dde3e7ce6a0e90"
+      ],
+      "node_ids_sha256": "967165aa82ab40b60b0173b8371ab46ea25473ef963e05cfe1d8a3f22058d84d"
+    },
+    {
       "id": "v1:source:f14268d073e476b2",
       "path": "crates/vibelang-std/stdlib/effects/glitch/frame_freezer.vibe",
       "kind": "mechanical_declaration",
@@ -45532,19 +45520,19 @@
       "node_ids_sha256": "27089b2ee04f9b954a876fcbbad440c21939bf5bc38891dd5aa194d7aced5d5b"
     },
     {
-      "id": "v1:source:f19cfb0a1d6b0012",
-      "path": "crates/vibelang-std/stdlib/synths/pro_one.vibe",
+      "id": "v1:source:f1bb2103fd29a803",
+      "path": "crates/vibelang-std/stdlib/synths/expressive_analog.vibe",
       "kind": "mechanical_declaration",
       "node_count": 6,
       "node_ids": [
-        "v1:entry:ab8ee2361043220b",
-        "v1:entry:e34ddb954642d4c0",
-        "v1:entry:fb2ddac40bdccfd0",
-        "v1:overload:081a45526d7dc731",
-        "v1:overload:584c27cc3b8d4648",
-        "v1:overload:fc2ebb04edad616c"
+        "v1:entry:441732f0ba549f7c",
+        "v1:entry:6240434b6a10c0e4",
+        "v1:entry:cf9de5efbecb26c0",
+        "v1:overload:0348baa30ff9aa3f",
+        "v1:overload:2f207cbefd447390",
+        "v1:overload:d41e02f9dc2d42c3"
       ],
-      "node_ids_sha256": "ad510da5907ba5b1d11d78a5bc0fbfcfc779f11c5a759b511978cbc5f250d559"
+      "node_ids_sha256": "e9936b1025d8f0e104cd0f5edff70fd437f086338d7c0a009b727f3060a57888"
     },
     {
       "id": "v1:source:f2414c1b427b9859",
@@ -45796,6 +45784,17 @@
       "node_ids_sha256": "e31e9970b817d1fc3383eae66e668fe8e6215ae6f4173bf0681615fc24a37899"
     },
     {
+      "id": "v1:source:f57956adbf2d8307",
+      "path": "crates/vibelang-std/stdlib/keys/organ_drawbar_mellow.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:e487e27c19b00260",
+        "v1:overload:ea2c79527a72e202"
+      ],
+      "node_ids_sha256": "bf49fb966bbb1e8a0c44ae2b614ba84c797e7af2337715aff53a05c69940bac6"
+    },
+    {
       "id": "v1:source:f609eb392a8d6d8c",
       "path": "crates/vibelang-std/stdlib/strings/pizzicato.vibe",
       "kind": "mechanical_declaration",
@@ -45805,6 +45804,23 @@
         "v1:overload:addb3e5c61a17bae"
       ],
       "node_ids_sha256": "ab35d25a6fa46d4853422fb747bd5dbbf45f00d954bdb0ee5d465a3a7f8129ad"
+    },
+    {
+      "id": "v1:source:f64636bfb3b55c71",
+      "path": "crates/vibelang-std/stdlib/synths/dual_osc_poly.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 8,
+      "node_ids": [
+        "v1:entry:2fcf3feb4d68d8db",
+        "v1:entry:81fd754fcd16983f",
+        "v1:entry:bccbb10576300822",
+        "v1:entry:f62a1405807018cc",
+        "v1:overload:30e0e543a4c9494f",
+        "v1:overload:731eb97ca45a1be5",
+        "v1:overload:e5546f2e7e3c5793",
+        "v1:overload:f7409babb2afe596"
+      ],
+      "node_ids_sha256": "c38a1a9e4148c0d9065a5b4e71348897969b0cd646e5e5f853eb51cb40566306"
     },
     {
       "id": "v1:source:f651b2e6bad6b9b5",
@@ -46075,17 +46091,6 @@
       "node_ids_sha256": "df7f90ca0605f8026d04dbbfc5a0880b3985c15a41d8ed30c896418d470a5dd7"
     },
     {
-      "id": "v1:source:f89574708a329a4a",
-      "path": "crates/vibelang-std/stdlib/keys/organ_b3.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:412778f7d2608a75",
-        "v1:overload:413422db090ceb33"
-      ],
-      "node_ids_sha256": "201254ec2be5780f0d0a24233da513bda78db926e46630b5fdcd6fb5f803324a"
-    },
-    {
       "id": "v1:source:f8b894fef8242136",
       "path": "crates/vibelang-std/stdlib/instruments/eurorack/modular_hihats.vibe",
       "kind": "mechanical_declaration",
@@ -46095,17 +46100,6 @@
         "v1:overload:fef5e7309e9be86c"
       ],
       "node_ids_sha256": "a9facb92ce743432480a380355251ec065771ecd550d7ca4410a0fadee58b308"
-    },
-    {
-      "id": "v1:source:f8ba2d7aecf3e2fa",
-      "path": "crates/vibelang-std/stdlib/effects/modulation/leslie_pro.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:35068c912625bda8",
-        "v1:overload:a60ff6f834adf880"
-      ],
-      "node_ids_sha256": "1fa0666f88217ac2820ecb4f09851261acf03b76bfca46096149bdf272067837"
     },
     {
       "id": "v1:source:f8d0d4ad33efb943",
@@ -46119,28 +46113,6 @@
         "v1:overload:d998cff769c802c8"
       ],
       "node_ids_sha256": "5939ac1f3295919da294c876a16af64e26eb645a83affcd48f7ead7f693de760"
-    },
-    {
-      "id": "v1:source:f8da3933bfefb445",
-      "path": "crates/vibelang-std/stdlib/keys/rhodes_dark.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:f052d56fcaf89858",
-        "v1:overload:686b05412c366281"
-      ],
-      "node_ids_sha256": "261a7747db82b4ef676ef5e7626ae1573a5f2d3c07d10b4096c89c4d732e7407"
-    },
-    {
-      "id": "v1:source:f8dd4cc980334713",
-      "path": "crates/vibelang-std/stdlib/keys/mellotron_choir.vibe",
-      "kind": "mechanical_declaration",
-      "node_count": 2,
-      "node_ids": [
-        "v1:entry:61260f7f87be8846",
-        "v1:overload:29d89018cb8a9cd7"
-      ],
-      "node_ids_sha256": "7483f1d080bd4b09e6d91c5732c3c9a88721a77d9a1be67439bd45ece739b334"
     },
     {
       "id": "v1:source:f976a6b829f7e42d",
@@ -46250,6 +46222,23 @@
         "v1:overload:565fa33e28cb8937"
       ],
       "node_ids_sha256": "9d9f4055f23f6166ee48692f2e35a82415507722a5d87c49b591cbdd5334555c"
+    },
+    {
+      "id": "v1:source:fb3b22f0befec14e",
+      "path": "crates/vibelang-std/stdlib/synths/detuned_saw_poly.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 8,
+      "node_ids": [
+        "v1:entry:101ac4c0c10cb1f6",
+        "v1:entry:26ed80a5c90d14dd",
+        "v1:entry:605b4eba4f8e055a",
+        "v1:entry:d7c2958b85fd1cbd",
+        "v1:overload:0d0b79d3bd82c59c",
+        "v1:overload:430509b45d24bec6",
+        "v1:overload:695bd829657369a2",
+        "v1:overload:e0a59a14e8cf12ff"
+      ],
+      "node_ids_sha256": "3e440ff6763b1eef3fafc65c46d5b1bdcf5214c871730beddc0527a02ca55336"
     },
     {
       "id": "v1:source:fb5c501881979973",
@@ -46404,6 +46393,17 @@
         "v1:overload:91bd2efccdfe5daf"
       ],
       "node_ids_sha256": "1f7ab45a297d3815f1b05256ca257903f64cb0aa22013169a50c45ac26a0f423"
+    },
+    {
+      "id": "v1:source:fd86905fc2a197b9",
+      "path": "crates/vibelang-std/stdlib/drums/machines/kick_sample_style_bright.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 2,
+      "node_ids": [
+        "v1:entry:03a1683f907e0eae",
+        "v1:overload:d48cb2af04c79fbb"
+      ],
+      "node_ids_sha256": "eab3631a7863464cee22e763b535c1911a0542817e8f45b496c2096350f970ae"
     },
     {
       "id": "v1:source:fda28e5523e5ff90",
@@ -46722,7 +46722,7 @@
       "path": "api/contract/authoring.toml",
       "domain": "authoring",
       "record_count": 25,
-      "sha256": "25c198c6a681f71948a0e08b1af45461d4f0950fae87bfad00813a00416b6027"
+      "sha256": "c3123459f99a25255d5f1126cca3c87a9e969a187a15935b522c28fd28539620"
     },
     {
       "path": "api/contract/runtime.toml",

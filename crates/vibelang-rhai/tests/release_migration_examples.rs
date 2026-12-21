@@ -3074,7 +3074,9 @@ mod gate_ratio_deadlines {
                 calls[cursor..]
                     .iter()
                     .filter_map(|c| match c {
-                        Call::Synth(def, node, parent, params, on) if def == "acid_envelope_bass" => {
+                        Call::Synth(def, node, parent, params, on)
+                            if def == "acid_envelope_bass" =>
+                        {
                             Some((*node, *parent, params.clone(), *on))
                         }
                         _ => None,

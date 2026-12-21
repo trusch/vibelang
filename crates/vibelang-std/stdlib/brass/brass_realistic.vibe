@@ -4,7 +4,7 @@
 // Advanced brass synthesis using:
 // - Lip reed modeling with attack transients
 // - Formant filtering for bell/bore characteristics
-// - Mute simulations (cup, harmon, straight)
+// - Mute simulations (cup, wah-wah, straight)
 // - Breath and valve noise
 // - Dynamic timbral response
 
