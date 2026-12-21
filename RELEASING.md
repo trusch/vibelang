@@ -200,9 +200,12 @@ Cargo home and explicit configuration:
    creates ten real native archives. This skips the automatic package build
    **only for bootstrap**, and is never called a passing build. `cargo package`
    has no `--release` option; no compilation is admitted in this bootstrap.
-2. Verify archive identities, full required input bytes, clean exact VCS SHA,
-   normalized internal edges, and absence of workspace patches. Preserve copies
-   and SHA-256s in `archives/` and `archive-evidence.json`.
+2. Read the expected release version from the candidate CLI manifest. Verify
+   archive identities, full required input bytes, clean exact VCS SHA, normalized
+   internal edges, and absence of workspace patches. Enforce the crates.io
+   default 10 MiB compressed limit and the existing unpacked size gate. Preserve
+   the archives in `archives/` and their checksums and compressed sizes in
+   `archive-evidence.json`.
 3. Populate a loopback **mock of the future registry** from those exact archives.
    It deliberately supplies unpublished internal versions; third-party index
    entries/downloads come from official crates.io endpoints. Internal fallback
@@ -297,8 +300,8 @@ export CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=2
 export CARGO_TARGET_DIR=/home/trusch/projects/music/vibelang-release-verification-target-c9491591
 LOG_DIR=/home/trusch/projects/music/vibelang-release-package-dryrun-c9491591-run1
 mkdir "$LOG_DIR"
-for crate in vibelang-dsp vibelang-keys vibelang-sfz vibelang-core \
-             vibelang-std vibelang-rhai vibelang-http vibelang-lsp vibelang-cli; do
+for crate in vibelang-api-manifest vibelang-dsp vibelang-keys vibelang-sfz \
+             vibelang-core vibelang-std vibelang-rhai vibelang-http vibelang-lsp vibelang-cli; do
   if cargo publish --dry-run --no-verify --locked -j 2 -p "$crate" \
        --registry crates-io >"$LOG_DIR/$crate.log" 2>&1; then
     printf '0\n' >"$LOG_DIR/$crate.exit-code"

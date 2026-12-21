@@ -1379,7 +1379,6 @@ mod extraction_upgrade_tests {
         fs::write(install.0.join("user/custom.vibe"), "user owned").unwrap();
         fs::write(install.0.join("obsolete-user.vibe"), "retained").unwrap();
 
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.5.0");
         assert!(refresh_stdlib(&install.0).unwrap());
         assert_embedded_bytes(&install.0, &STDLIB_DIR);
         assert!(install
@@ -1388,7 +1387,7 @@ mod extraction_upgrade_tests {
             .is_file());
         assert_eq!(
             fs::read_to_string(install.0.join(".version")).unwrap(),
-            "0.5.0"
+            STDLIB_VERSION
         );
         assert!(marker_matches(&install.0, ".revision", EXTRACTION_REVISION));
         assert_eq!(
@@ -1424,7 +1423,7 @@ mod extraction_upgrade_tests {
     fn legacy_same_version_moves_intact_to_a_unique_backup() {
         let install = InstallDir::new();
         let data = install.0.parent().unwrap();
-        let existing = data.join("stdlib-backup-0.5.0-1");
+        let existing = data.join(format!("stdlib-backup-{STDLIB_VERSION}-1"));
         fs::create_dir(&existing).unwrap();
         fs::write(existing.join("keep.vibe"), "other backup").unwrap();
         let legacy_name = "instruments/sampler/morphagene.vibe";
@@ -1432,19 +1431,20 @@ mod extraction_upgrade_tests {
         fs::write(install.0.join(legacy_name), "old module").unwrap();
         fs::write(install.0.join("index.vibe"), "edited bundled file").unwrap();
         fs::write(install.0.join("custom.vibe"), "local module").unwrap();
-        fs::write(install.0.join(".version"), "0.5.0\n").unwrap();
+        let version_marker = format!("{STDLIB_VERSION}\n");
+        fs::write(install.0.join(".version"), &version_marker).unwrap();
 
         assert!(refresh_stdlib(&install.0).unwrap());
         assert_embedded_bytes(&install.0, &STDLIB_DIR);
         assert!(marker_matches(&install.0, ".revision", EXTRACTION_REVISION));
         assert!(!install.0.join(legacy_name).exists());
         assert!(!install.0.join("custom.vibe").exists());
-        let backup = data.join("stdlib-backup-0.5.0-2/stdlib");
+        let backup = data.join(format!("stdlib-backup-{STDLIB_VERSION}-2/stdlib"));
         for (file, contents) in [
             (legacy_name, "old module"),
             ("index.vibe", "edited bundled file"),
             ("custom.vibe", "local module"),
-            (".version", "0.5.0\n"),
+            (".version", version_marker.as_str()),
         ] {
             assert_eq!(fs::read_to_string(backup.join(file)).unwrap(), contents);
         }
@@ -1458,7 +1458,9 @@ mod extraction_upgrade_tests {
             fs::read_to_string(install.0.join("index.vibe")).unwrap(),
             "new local edit"
         );
-        assert!(!data.join("stdlib-backup-0.5.0-3").exists());
+        assert!(!data
+            .join(format!("stdlib-backup-{STDLIB_VERSION}-3"))
+            .exists());
     }
 
     #[test]
@@ -1501,7 +1503,7 @@ mod extraction_upgrade_tests {
         let install = InstallDir::new();
         let data = install.0.parent().unwrap();
         fs::write(install.0.join("index.vibe"), "old local edit").unwrap();
-        fs::write(install.0.join(".version"), "0.5.0").unwrap();
+        fs::write(install.0.join(".version"), STDLIB_VERSION).unwrap();
         let backup = data.join("backup");
 
         assert!(activate_stdlib(&install.0, &data.join("missing-stage"), &backup).is_err());
@@ -1515,7 +1517,10 @@ mod extraction_upgrade_tests {
         assert!(refresh_stdlib(&install.0).unwrap());
         assert_embedded_bytes(&install.0, &STDLIB_DIR);
         assert_eq!(
-            fs::read_to_string(data.join("stdlib-backup-0.5.0-1/stdlib/index.vibe")).unwrap(),
+            fs::read_to_string(data.join(format!(
+                "stdlib-backup-{STDLIB_VERSION}-1/stdlib/index.vibe"
+            )))
+            .unwrap(),
             "old local edit"
         );
     }

@@ -21,6 +21,9 @@ class PackagePrerequisiteFailures(unittest.TestCase):
         print(f"Retained package fault evidence: {self.root}", flush=True)
         self.candidate = self.root / "candidate"
         self.candidate.mkdir()
+        manifest = self.candidate / "crates/vibelang-cli/Cargo.toml"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text('[package]\nname = "vibelang-cli"\nversion = "0.5.1"\n')
         self.stage = self.root / "vibelang-release-package-stage-fault"
         self.target = self.root / "vibelang-release-verification-target-c9491591"
         self.calls = []
@@ -93,6 +96,21 @@ class PackagePrerequisiteFailures(unittest.TestCase):
         self.assertFalse((self.stage / "qualification.json").exists())
         self.assertFalse((self.stage / "registry-config.toml").exists())
         self.assertFalse((self.stage / "install").exists())
+
+    def test_oversized_candidate_archive_stops_before_copying_or_starting_registry(self):
+        def oversized_archive(label, command, cwd, env, stage, target):
+            self.calls.append(label)
+            archive = target / "package/vibelang-api-manifest-0.5.1.crate"
+            archive.parent.mkdir()
+            with archive.open("wb") as file:
+                file.truncate(10 * 1024 ** 2 + 1)
+
+        with self.assertRaisesRegex(RuntimeError, r"vibelang-api-manifest-0\.5\.1\.crate:.*10 MiB"):
+            self.invoke(oversized_archive)
+        self.assertEqual(self.calls, ["package-bootstrap"])
+        self.assertEqual(list((self.stage / "archives").iterdir()), [])
+        self.assertFalse((self.stage / "qualification.json").exists())
+        self.assertFalse((self.stage / "registry-config.toml").exists())
 
     def test_wrong_frozen_sha_fails_before_stage_or_any_build_command(self):
         def forbidden(*args):

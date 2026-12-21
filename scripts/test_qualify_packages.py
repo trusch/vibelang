@@ -9,12 +9,14 @@ from unittest.mock import Mock, patch
 
 import qualify_packages as qualification
 
+TEST_VERSION = "0.5.1"
+
 
 class PackageHarnessTests(unittest.TestCase):
     def manifest(self):
-        return {"package": {"name": "vibelang-std", "version": "0.5.0"},
+        return {"package": {"name": "vibelang-std", "version": TEST_VERSION},
                 "dependencies": {"include_dir": "0.7"},
-                "dev-dependencies": {"vibelang-rhai": "0.5.0"},
+                "dev-dependencies": {"vibelang-rhai": TEST_VERSION},
                 "target": {'cfg(target_arch = "wasm32")': {
                     "dependencies": {"alias": {"package": "getrandom", "version": "0.3",
                                                "default-features": False, "features": ["wasm_js"]}}}},
@@ -23,9 +25,10 @@ class PackageHarnessTests(unittest.TestCase):
     def test_index_retains_dev_target_rename_and_feature_semantics(self):
         record = qualification.index_record(self.manifest(), "checksum")
         self.assertEqual(record["cksum"], "checksum")
+        self.assertEqual(record["vers"], TEST_VERSION)
         self.assertEqual(record["features2"]["optional"], ["dep:include_dir", "include_dir?/feature"])
         dev = next(d for d in record["deps"] if d["kind"] == "dev")
-        self.assertEqual((dev["name"], dev["req"]), ("vibelang-rhai", "0.5.0"))
+        self.assertEqual((dev["name"], dev["req"]), ("vibelang-rhai", TEST_VERSION))
         target = next(d for d in record["deps"] if d["target"])
         self.assertEqual(target["package"], "getrandom")
         self.assertFalse(target["default_features"])
@@ -79,7 +82,7 @@ class PackageHarnessTests(unittest.TestCase):
 
     def test_index_rejects_source_override(self):
         manifest = self.manifest()
-        manifest["dependencies"]["vibelang-dsp"] = {"version": "0.5.0", "path": "../dsp"}
+        manifest["dependencies"]["vibelang-dsp"] = {"version": TEST_VERSION, "path": "../dsp"}
         with self.assertRaisesRegex(RuntimeError, "nonregistry"):
             qualification.index_record(manifest, "checksum")
 
@@ -88,14 +91,15 @@ class PackageHarnessTests(unittest.TestCase):
         source.parent.mkdir(parents=True)
         source.write_bytes(b"pub fn shipped() {}\n")
         files = {"src/lib.rs": source.read_bytes(),
-                 "Cargo.toml": b'[package]\nname="vibelang-std"\nversion="0.5.0"\n',
+                 "Cargo.toml": f'[package]\nname="vibelang-std"\nversion="{TEST_VERSION}"\n'.encode(),
                  "Cargo.toml.orig": b"original", "Cargo.lock": b"lock",
                  ".cargo_vcs_info.json": json.dumps({"git": {"sha1": "frozen", "dirty": False}}).encode()}
         files.update(overrides or {})
-        archive = root / "vibelang-std-0.5.0.crate"
+        prefix = f"vibelang-std-{TEST_VERSION}"
+        archive = root / f"{prefix}.crate"
         with tarfile.open(archive, "w:gz") as tar:
             for name, data in files.items():
-                info = tarfile.TarInfo("vibelang-std-0.5.0/" + name)
+                info = tarfile.TarInfo(f"{prefix}/{name}")
                 info.size = len(data)
                 tar.addfile(info, io.BytesIO(data))
         return archive
@@ -104,7 +108,8 @@ class PackageHarnessTests(unittest.TestCase):
         archive = self.archive(root, overrides)
         with patch.object(qualification.subprocess, "check_output",
                           return_value="crates/vibelang-std/src/lib.rs\0"):
-            return qualification.inspect_archive(archive, root / "candidate", "frozen", root / "out")
+            return qualification.inspect_archive(archive, root / "candidate", "frozen", root / "out",
+                                                 TEST_VERSION)
 
     def test_archive_accepts_identical_required_input(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -131,8 +136,20 @@ class PackageHarnessTests(unittest.TestCase):
     def test_archive_rejects_workspace_patch(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(RuntimeError, "workspace overrides"):
-                self.inspect(Path(directory), {"Cargo.toml": b'[package]\nname="vibelang-std"\n'
-                              b'version="0.5.0"\n[patch.crates-io]\n'})
+                self.inspect(Path(directory), {"Cargo.toml": (
+                    f'[package]\nname="vibelang-std"\nversion="{TEST_VERSION}"\n[patch.crates-io]\n').encode()})
+
+    def test_archive_rejects_stale_package_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(RuntimeError, "archive identity mismatch"):
+                self.inspect(Path(directory), {"Cargo.toml": b'[package]\nname="vibelang-std"\nversion="0.5.0"\n'})
+
+    def test_archive_rejects_stale_internal_edge(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(RuntimeError, "stale internal archive edge: vibelang-dsp"):
+                self.inspect(Path(directory), {"Cargo.toml": (
+                    f'[package]\nname="vibelang-std"\nversion="{TEST_VERSION}"\n'
+                    '[dependencies]\nvibelang-dsp="0.5.0"\n').encode()})
 
 
 if __name__ == "__main__":
