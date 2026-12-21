@@ -172,7 +172,7 @@ define_synthdef("marimba_fm", |builder| {
 // # Usage: `ep_fm_classic`
 //
 // ```rhai
-// import "stdlib/synths/fm_classics.vibe" as dx7;
+// import "stdlib/synths/fm_classics.vibe" as fm_classics;
 //
 // let ep_fm_classic = voice("doc_ep_fm_classic")
 //     .synth("ep_fm_classic")
@@ -187,7 +187,7 @@ define_synthdef("marimba_fm", |builder| {
 // # Usage: `bass_fm_classic`
 //
 // ```rhai
-// import "stdlib/synths/fm_classics.vibe" as dx7;
+// import "stdlib/synths/fm_classics.vibe" as fm_classics;
 //
 // let bass_fm_classic = voice("doc_bass_fm_classic")
 //     .synth("bass_fm_classic")
@@ -201,7 +201,7 @@ define_synthdef("marimba_fm", |builder| {
 // # Usage: `bells_fm_classic`
 //
 // ```rhai
-// import "stdlib/synths/fm_classics.vibe" as dx7;
+// import "stdlib/synths/fm_classics.vibe" as fm_classics;
 //
 // let bells_fm_classic = voice("doc_bells_fm_classic")
 //     .synth("bells_fm_classic")
@@ -215,7 +215,7 @@ define_synthdef("marimba_fm", |builder| {
 // # Usage: `brass_fm_classic`
 //
 // ```rhai
-// import "stdlib/synths/fm_classics.vibe" as dx7;
+// import "stdlib/synths/fm_classics.vibe" as fm_classics;
 //
 // let brass_fm_classic = voice("doc_brass_fm_classic")
 //     .synth("brass_fm_classic")
@@ -229,7 +229,7 @@ define_synthdef("marimba_fm", |builder| {
 // # Usage: `marimba_fm`
 //
 // ```rhai
-// import "stdlib/synths/fm_classics.vibe" as dx7;
+// import "stdlib/synths/fm_classics.vibe" as fm_classics;
 //
 // let marimba_fm = voice("doc_marimba_fm")
 //     .synth("marimba_fm")

@@ -93,7 +93,7 @@ define_synthdef("bass_poly_analog", |builder| {
 // # Usage: `pad_analog_chorus`
 //
 // ```rhai
-// import "stdlib/synths/chorus_analog.vibe" as polysix;
+// import "stdlib/synths/chorus_analog.vibe" as chorus_analog;
 //
 // let pad_analog_chorus = voice("doc_pad_analog_chorus")
 //     .synth("pad_analog_chorus")
@@ -107,7 +107,7 @@ define_synthdef("bass_poly_analog", |builder| {
 // # Usage: `strings_analog_chorus`
 //
 // ```rhai
-// import "stdlib/synths/chorus_analog.vibe" as polysix;
+// import "stdlib/synths/chorus_analog.vibe" as chorus_analog;
 //
 // let strings_analog_chorus = voice("doc_strings_analog_chorus")
 //     .synth("strings_analog_chorus")
@@ -121,7 +121,7 @@ define_synthdef("bass_poly_analog", |builder| {
 // # Usage: `bass_poly_analog`
 //
 // ```rhai
-// import "stdlib/synths/chorus_analog.vibe" as polysix;
+// import "stdlib/synths/chorus_analog.vibe" as chorus_analog;
 //
 // let bass_poly_analog = voice("doc_bass_poly_analog")
 //     .synth("bass_poly_analog")

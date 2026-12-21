@@ -52,9 +52,9 @@ let drums = group("Drums").body(|| {
 
 let keys = group("Keys").body(|| {
     let target_gain = db(-16);
-    let rhodes = voice("rhodes").synth("lofi_keys").set_param("amp", target_gain);
+    let keys = voice("keys").synth("lofi_keys").set_param("amp", target_gain);
 
-    melody("chords_1").on(rhodes)
+    melody("chords_1").on(keys)
         .notes(`
             D3:m7--- | ---- |
             A3:m7--- | ---- |
@@ -63,7 +63,7 @@ let keys = group("Keys").body(|| {
         `)
         .apply();
 
-    melody("chords_2").on(rhodes)
+    melody("chords_2").on(keys)
         .notes(`
             D3:m7--- ---- ---- ---- | D3:m7- D3:m7- ---- ---- ---- |
             A3:m7--- ---- ---- ---- | A3:m7- A3:m7- ---- ---- ---- |
@@ -73,7 +73,7 @@ let keys = group("Keys").body(|| {
         .apply();
 
     fade("keys_fade_in")
-        .on_voice("rhodes")
+        .on_voice("keys")
         .param("amp")
         .from(target_gain/2.)
         .to(target_gain)
@@ -81,7 +81,7 @@ let keys = group("Keys").body(|| {
         .apply();
 
     fade("keys_fade_out")
-        .on_voice("rhodes")
+        .on_voice("keys")
         .param("amp")
         .from(target_gain)
         .to(0.0)

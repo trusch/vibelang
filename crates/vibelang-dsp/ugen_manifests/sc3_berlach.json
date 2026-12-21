@@ -29,7 +29,7 @@
   },
   {
     "name": "LPF18",
-    "description": "Three-pole resonant low-pass filter with non-linear distortion stage modelled after the Moog ladder. The dist parameter drives the internal feedback path, producing softly saturating resonance. From sc3-plugins BerlachUGens.",
+    "description": "Three-pole resonant low-pass filter with non-linear distortion stage modelled after an analog ladder filter. The dist parameter drives the internal feedback path, producing softly saturating resonance. From sc3-plugins BerlachUGens.",
     "rates": [
       "ar"
     ],

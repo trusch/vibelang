@@ -34,8 +34,8 @@ publish the complete builder for later same-name lookup, retaining the voice,
 notes and authored settings. For example:
 
 ```rhai
-import "stdlib/synths/tb303.vibe";
-let v = voice("lead").synth("tb303_bass");
+import "stdlib/synths/acid_mono.vibe";
+let v = voice("lead").synth("acid_envelope_bass");
 melody("m").on(v).notes("C4 D4").start();
 melody("m").transpose(12).start(); // same voice, C5 and D5
 ```
@@ -124,10 +124,10 @@ span, an absolute beat override, and a named update. The string default and
 explicit-note controls keep their original beat durations.
 
 ```rhai
-import "stdlib/synths/tb303.vibe";
+import "stdlib/synths/acid_mono.vibe";
 set_tempo(120);
 set_time_signature(4, 4);
-let v = voice("ratio_lead").synth("tb303_bass");
+let v = voice("ratio_lead").synth("acid_envelope_bass");
 let tied = melody("ratio_tied").on(v).notes("C4 - - .")
     .gate_ratio(0.25).apply(); // 0.75 beats, one onset
 let beats = melody("ratio_beats").on(v).gate_ratio(0.2)

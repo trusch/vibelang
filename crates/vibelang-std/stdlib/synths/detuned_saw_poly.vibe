@@ -127,7 +127,7 @@ define_synthdef("strings_detuned_poly", |builder| {
 // # Usage: `pad_detuned_poly`
 //
 // ```rhai
-// import "stdlib/synths/detuned_saw_poly.vibe" as prophet;
+// import "stdlib/synths/detuned_saw_poly.vibe" as detuned_saw_poly;
 //
 // let pad_detuned_poly = voice("doc_pad_detuned_poly")
 //     .synth("pad_detuned_poly")
@@ -142,7 +142,7 @@ define_synthdef("strings_detuned_poly", |builder| {
 // # Usage: `brass_saw_stab`
 //
 // ```rhai
-// import "stdlib/synths/detuned_saw_poly.vibe" as prophet;
+// import "stdlib/synths/detuned_saw_poly.vibe" as detuned_saw_poly;
 //
 // let brass_saw_stab = voice("doc_brass_saw_stab")
 //     .synth("brass_saw_stab")
@@ -156,7 +156,7 @@ define_synthdef("strings_detuned_poly", |builder| {
 // # Usage: `lead_detuned_poly`
 //
 // ```rhai
-// import "stdlib/synths/detuned_saw_poly.vibe" as prophet;
+// import "stdlib/synths/detuned_saw_poly.vibe" as detuned_saw_poly;
 //
 // let lead_detuned_poly = voice("doc_lead_detuned_poly")
 //     .synth("lead_detuned_poly")
@@ -171,7 +171,7 @@ define_synthdef("strings_detuned_poly", |builder| {
 // # Usage: `strings_detuned_poly`
 //
 // ```rhai
-// import "stdlib/synths/detuned_saw_poly.vibe" as prophet;
+// import "stdlib/synths/detuned_saw_poly.vibe" as detuned_saw_poly;
 //
 // let strings_detuned_poly = voice("doc_strings_detuned_poly")
 //     .synth("strings_detuned_poly")

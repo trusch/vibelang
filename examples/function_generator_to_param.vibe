@@ -19,18 +19,19 @@
 //   └────────────────────────────────┘
 //
 //   ┌────────────────────────────────┐
-//   │ voice("bass") synth("tb303_bass") │
+//   │ voice("bass")                  │
+//   │ synth("acid_envelope_bass")    │
 //   │   group "bass" → main          │  (audible)
 //   └────────────────────────────────┘
 //
-// What you should hear: a held tb303 bass note with its filter cutoff
+// What you should hear: a held acid bass note with its filter cutoff
 // sweeping at ~2 Hz, tracking the dual function generator channel-1 envelope shape. The
 // envelope cycles freely (cycle1=1) at `1 / (rise1 + fall1)` Hz, which
 // with the defaults below is 1 / 0.5 = 2 Hz. End-to-end, no audio bus
 // crosses voice boundaries — just a kr bus and an `/n_map` mapping.
 //
 import "stdlib/instruments/eurorack/dual_function_generator.vibe";
-import "stdlib/synths/tb303.vibe";
+import "stdlib/synths/acid_mono.vibe";
 
 set_tempo(96);
 
@@ -53,7 +54,7 @@ let m = voice("env")
     .set_param("fall1", 0.45)
     .set_param("cycle1", 1.0);
 
-// tb303 bass voice — held note. `env_mod=0` disables the synthdef's
+// Acid bass voice — held note. `env_mod=0` disables the synthdef's
 // internal envelope→cutoff modulation so the audible filter movement
 // comes *only* from the dual function generator ch1 kr port. The default group routing
 // (1-port synthdef → voice.group → main) handles audio output without
@@ -63,7 +64,7 @@ let m = voice("env")
 // envelope onto a wide 500..3500 Hz filter sweep before `/n_map` binds the
 // target param to the intermediate control bus.
 let bass = voice("bass")
-    .synth("tb303_bass")
+    .synth("acid_envelope_bass")
     .group("bass")
     .set_param("freq", 55.0)            // A1
     .set_param("amp", 0.4)

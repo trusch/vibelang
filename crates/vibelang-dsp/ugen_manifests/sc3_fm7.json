@@ -22,7 +22,7 @@
         "name": ".algoSpec(algo, feedback)",
         "type": "method",
         "default": null,
-        "description": "Pick one of 32 preset DX7-style algorithms with a feedback amount; returns a (modMatrix, channels) pair"
+        "description": "Pick one of 32 preset six-operator FM algorithms with a feedback amount; returns a (modMatrix, channels) pair"
       }
     ],
     "outputs": 6,

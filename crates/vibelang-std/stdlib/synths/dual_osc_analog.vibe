@@ -99,7 +99,7 @@ define_synthdef("lead_sample_hold", |builder| {
 // # Usage: `bass_saw_pulse_sub`
 //
 // ```rhai
-// import "stdlib/synths/dual_osc_analog.vibe" as odyssey;
+// import "stdlib/synths/dual_osc_analog.vibe" as dual_osc_analog;
 //
 // let bass_saw_pulse_sub = voice("doc_bass_saw_pulse_sub")
 //     .synth("bass_saw_pulse_sub")
@@ -114,7 +114,7 @@ define_synthdef("lead_sample_hold", |builder| {
 // # Usage: `lead_ringmod_bite`
 //
 // ```rhai
-// import "stdlib/synths/dual_osc_analog.vibe" as odyssey;
+// import "stdlib/synths/dual_osc_analog.vibe" as dual_osc_analog;
 //
 // let lead_ringmod_bite = voice("doc_lead_ringmod_bite")
 //     .synth("lead_ringmod_bite")
@@ -129,7 +129,7 @@ define_synthdef("lead_sample_hold", |builder| {
 // # Usage: `lead_sample_hold`
 //
 // ```rhai
-// import "stdlib/synths/dual_osc_analog.vibe" as odyssey;
+// import "stdlib/synths/dual_osc_analog.vibe" as dual_osc_analog;
 //
 // let lead_sample_hold = voice("doc_lead_sample_hold")
 //     .synth("lead_sample_hold")

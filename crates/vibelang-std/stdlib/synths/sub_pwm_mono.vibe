@@ -124,7 +124,7 @@ define_synthdef("acid_resonant_saw", |builder| {
 // # Usage: `bass_pwm_mono`
 //
 // ```rhai
-// import "stdlib/synths/sub_pwm_mono.vibe" as sh101;
+// import "stdlib/synths/sub_pwm_mono.vibe" as sub_pwm_mono;
 //
 // let bass_pwm_mono = voice("doc_bass_pwm_mono")
 //     .synth("bass_pwm_mono")
@@ -139,7 +139,7 @@ define_synthdef("acid_resonant_saw", |builder| {
 // # Usage: `lead_resonant_mono`
 //
 // ```rhai
-// import "stdlib/synths/sub_pwm_mono.vibe" as sh101;
+// import "stdlib/synths/sub_pwm_mono.vibe" as sub_pwm_mono;
 //
 // let lead_resonant_mono = voice("doc_lead_resonant_mono")
 //     .synth("lead_resonant_mono")
@@ -154,7 +154,7 @@ define_synthdef("acid_resonant_saw", |builder| {
 // # Usage: `lead_sync_mono`
 //
 // ```rhai
-// import "stdlib/synths/sub_pwm_mono.vibe" as sh101;
+// import "stdlib/synths/sub_pwm_mono.vibe" as sub_pwm_mono;
 //
 // let lead_sync_mono = voice("doc_lead_sync_mono")
 //     .synth("lead_sync_mono")
@@ -169,7 +169,7 @@ define_synthdef("acid_resonant_saw", |builder| {
 // # Usage: `acid_resonant_saw`
 //
 // ```rhai
-// import "stdlib/synths/sub_pwm_mono.vibe" as sh101;
+// import "stdlib/synths/sub_pwm_mono.vibe" as sub_pwm_mono;
 //
 // let acid_resonant_saw = voice("doc_acid_resonant_saw")
 //     .synth("acid_resonant_saw")

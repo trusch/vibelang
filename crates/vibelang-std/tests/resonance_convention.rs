@@ -147,7 +147,7 @@ fn claims_higher_is_more_resonance(doc: &str) -> bool {
 }
 
 /// Does the expression (with `let` aliases expanded) convert out of the direct
-/// domain? `1.0 - x * k` (minimoog) or `k / (x * a + b)` (acid_bass) both count.
+/// domain? `1.0 - x * k` (triple-oscillator synths) and `k / (x * a + b)` (acid_bass) both count.
 fn is_converted(expr: &str) -> bool {
     let flat: String = expr.chars().filter(|c| !c.is_whitespace()).collect();
     flat.contains("1.0-") || flat.contains("1-") || flat.contains('/')

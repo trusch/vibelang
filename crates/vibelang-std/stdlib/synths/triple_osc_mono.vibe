@@ -108,7 +108,7 @@ define_synthdef("pad_triple_osc_warm", |builder| {
 // # Usage: `bass_triple_saw`
 //
 // ```rhai
-// import "stdlib/synths/triple_osc_mono.vibe" as minimoog;
+// import "stdlib/synths/triple_osc_mono.vibe" as triple_osc_mono;
 //
 // let bass_triple_saw = voice("doc_bass_triple_saw")
 //     .synth("bass_triple_saw")
@@ -123,7 +123,7 @@ define_synthdef("pad_triple_osc_warm", |builder| {
 // # Usage: `lead_triple_osc_mono`
 //
 // ```rhai
-// import "stdlib/synths/triple_osc_mono.vibe" as minimoog;
+// import "stdlib/synths/triple_osc_mono.vibe" as triple_osc_mono;
 //
 // let lead_triple_osc_mono = voice("doc_lead_triple_osc_mono")
 //     .synth("lead_triple_osc_mono")
@@ -138,7 +138,7 @@ define_synthdef("pad_triple_osc_warm", |builder| {
 // # Usage: `pad_triple_osc_warm`
 //
 // ```rhai
-// import "stdlib/synths/triple_osc_mono.vibe" as minimoog;
+// import "stdlib/synths/triple_osc_mono.vibe" as triple_osc_mono;
 //
 // let pad_triple_osc_warm = voice("doc_pad_triple_osc_warm")
 //     .synth("pad_triple_osc_warm")

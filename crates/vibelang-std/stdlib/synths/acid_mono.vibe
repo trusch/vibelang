@@ -18,7 +18,7 @@ define_synthdef("acid_envelope_bass", |builder| {
                 .cleanup_on_finish()
                 .build();
 
-            // Filter envelope - key to 303 sound
+            // Filter envelope - shapes the acid bass tone
             // Use env_perc with base time of 1.0, then scale by decay parameter
             let filt_env = envelope()
                 .perc(0.003, 1.0)
@@ -102,7 +102,7 @@ define_synthdef("acid_accented", |builder| {
 // # Usage: `acid_envelope_bass`
 //
 // ```rhai
-// import "stdlib/synths/acid_mono.vibe" as tb303;
+// import "stdlib/synths/acid_mono.vibe" as acid_mono;
 //
 // let acid_envelope_bass = voice("doc_acid_envelope_bass")
 //     .synth("acid_envelope_bass")
@@ -117,7 +117,7 @@ define_synthdef("acid_accented", |builder| {
 // # Usage: `acid_portamento`
 //
 // ```rhai
-// import "stdlib/synths/acid_mono.vibe" as tb303;
+// import "stdlib/synths/acid_mono.vibe" as acid_mono;
 //
 // let acid_portamento = voice("doc_acid_portamento")
 //     .synth("acid_portamento")
@@ -132,7 +132,7 @@ define_synthdef("acid_accented", |builder| {
 // # Usage: `acid_accented`
 //
 // ```rhai
-// import "stdlib/synths/acid_mono.vibe" as tb303;
+// import "stdlib/synths/acid_mono.vibe" as acid_mono;
 //
 // let acid_accented = voice("doc_acid_accented")
 //     .synth("acid_accented")

@@ -19,7 +19,7 @@ A comprehensive collection of audio effects for the Vibelang standard library. A
 - **tremolo** - Amplitude modulation
 - **vibrato** - Pitch modulation
 - **auto_pan** - Automatic stereo panning
-- **rotary** - Rotating speaker (Leslie) simulation
+- **rotary** - Rotating speaker simulation
 - **ring_mod** - Ring modulator for metallic tones
 
 ### Delay Effects
@@ -87,15 +87,19 @@ group("Synths").body(|| {
 ### Filter Effect
 
 ```rhai
-// Moog filter with modulation
-let ladder = group.add_effect("ladder", "ladder_lowpass_24", #{
-    cutoff: 500.0,
-    resonance: 3.0,
-    mix: 1.0
-});
+import "stdlib/effects/filters/ladder_lowpass_24.vibe";
 
-// Sweep the filter over time
-ladder.fade("cutoff").to(3000.0).over("8bar").apply();
+group("Synths").body(|| {
+    // Add the filter to the group with your voices.
+    let ladder = fx("ladder").synth("ladder_lowpass_24")
+        .param("cutoff", 500.0)
+        .param("resonance", 3.0)
+        .param("mix", 1.0)
+        .apply();
+
+    fade("filter_sweep").on(ladder).param("cutoff")
+        .from(500.0).to(3000.0).over_bars(8).start();
+});
 ```
 
 ### Modulation Chain

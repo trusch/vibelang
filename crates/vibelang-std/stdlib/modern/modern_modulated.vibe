@@ -178,7 +178,7 @@ define_synthdef("hoover_stereo_stack", |builder| {
 // # Usage: `bass_formant_growl`
 //
 // ```rhai
-// import "stdlib/modern/modern_modulated.vibe" as serum_style;
+// import "stdlib/modern/modern_modulated.vibe" as modern_modulated;
 //
 // let bass_formant_growl = voice("doc_bass_formant_growl")
 //     .synth("bass_formant_growl")
@@ -193,7 +193,7 @@ define_synthdef("hoover_stereo_stack", |builder| {
 // # Usage: `reese_modulated`
 //
 // ```rhai
-// import "stdlib/modern/modern_modulated.vibe" as serum_style;
+// import "stdlib/modern/modern_modulated.vibe" as modern_modulated;
 //
 // let reese_modulated = voice("doc_reese_modulated")
 //     .synth("reese_modulated")
@@ -208,7 +208,7 @@ define_synthdef("hoover_stereo_stack", |builder| {
 // # Usage: `supersaw_ultrawide`
 //
 // ```rhai
-// import "stdlib/modern/modern_modulated.vibe" as serum_style;
+// import "stdlib/modern/modern_modulated.vibe" as modern_modulated;
 //
 // let supersaw_ultrawide = voice("doc_supersaw_ultrawide")
 //     .synth("supersaw_ultrawide")
@@ -223,7 +223,7 @@ define_synthdef("hoover_stereo_stack", |builder| {
 // # Usage: `pluck_modulated_bright`
 //
 // ```rhai
-// import "stdlib/modern/modern_modulated.vibe" as serum_style;
+// import "stdlib/modern/modern_modulated.vibe" as modern_modulated;
 //
 // let pluck_modulated_bright = voice("doc_pluck_modulated_bright")
 //     .synth("pluck_modulated_bright")
@@ -237,7 +237,7 @@ define_synthdef("hoover_stereo_stack", |builder| {
 // # Usage: `hoover_stereo_stack`
 //
 // ```rhai
-// import "stdlib/modern/modern_modulated.vibe" as serum_style;
+// import "stdlib/modern/modern_modulated.vibe" as modern_modulated;
 //
 // let hoover_stereo_stack = voice("doc_hoover_stereo_stack")
 //     .synth("hoover_stereo_stack")

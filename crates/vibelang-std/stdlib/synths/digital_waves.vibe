@@ -95,7 +95,7 @@ define_synthdef("bass_digital_wave", |builder| {
 // # Usage: `pad_digital_wave`
 //
 // ```rhai
-// import "stdlib/synths/digital_waves.vibe" as ppg_wave;
+// import "stdlib/synths/digital_waves.vibe" as digital_waves;
 //
 // let pad_digital_wave = voice("doc_pad_digital_wave")
 //     .synth("pad_digital_wave")
@@ -110,7 +110,7 @@ define_synthdef("bass_digital_wave", |builder| {
 // # Usage: `lead_metallic_wave`
 //
 // ```rhai
-// import "stdlib/synths/digital_waves.vibe" as ppg_wave;
+// import "stdlib/synths/digital_waves.vibe" as digital_waves;
 //
 // let lead_metallic_wave = voice("doc_lead_metallic_wave")
 //     .synth("lead_metallic_wave")
@@ -124,7 +124,7 @@ define_synthdef("bass_digital_wave", |builder| {
 // # Usage: `bass_digital_wave`
 //
 // ```rhai
-// import "stdlib/synths/digital_waves.vibe" as ppg_wave;
+// import "stdlib/synths/digital_waves.vibe" as digital_waves;
 //
 // let bass_digital_wave = voice("doc_bass_digital_wave")
 //     .synth("bass_digital_wave")

@@ -128,7 +128,7 @@ define_synthdef("bass_detuned_poly", |builder| {
 // # Usage: `pad_lush_detuned`
 //
 // ```rhai
-// import "stdlib/synths/detuned_analog_poly.vibe" as oberheim;
+// import "stdlib/synths/detuned_analog_poly.vibe" as detuned_analog_poly;
 //
 // let pad_lush_detuned = voice("doc_pad_lush_detuned")
 //     .synth("pad_lush_detuned")
@@ -142,7 +142,7 @@ define_synthdef("bass_detuned_poly", |builder| {
 // # Usage: `brass_wide_analog`
 //
 // ```rhai
-// import "stdlib/synths/detuned_analog_poly.vibe" as oberheim;
+// import "stdlib/synths/detuned_analog_poly.vibe" as detuned_analog_poly;
 //
 // let brass_wide_analog = voice("doc_brass_wide_analog")
 //     .synth("brass_wide_analog")
@@ -156,7 +156,7 @@ define_synthdef("bass_detuned_poly", |builder| {
 // # Usage: `lead_wide_analog`
 //
 // ```rhai
-// import "stdlib/synths/detuned_analog_poly.vibe" as oberheim;
+// import "stdlib/synths/detuned_analog_poly.vibe" as detuned_analog_poly;
 //
 // let lead_wide_analog = voice("doc_lead_wide_analog")
 //     .synth("lead_wide_analog")
@@ -170,7 +170,7 @@ define_synthdef("bass_detuned_poly", |builder| {
 // # Usage: `bass_detuned_poly`
 //
 // ```rhai
-// import "stdlib/synths/detuned_analog_poly.vibe" as oberheim;
+// import "stdlib/synths/detuned_analog_poly.vibe" as detuned_analog_poly;
 //
 // let bass_detuned_poly = voice("doc_bass_detuned_poly")
 //     .synth("bass_detuned_poly")

@@ -136,7 +136,7 @@ define_synthdef("strings_poly_chorus", |builder| {
 // # Usage: `pad_poly_chorus`
 //
 // ```rhai
-// import "stdlib/synths/chorused_poly.vibe" as juno;
+// import "stdlib/synths/chorused_poly.vibe" as chorused_poly;
 //
 // let pad_poly_chorus = voice("doc_pad_poly_chorus")
 //     .synth("pad_poly_chorus")
@@ -151,7 +151,7 @@ define_synthdef("strings_poly_chorus", |builder| {
 // # Usage: `brass_poly_dual_saw`
 //
 // ```rhai
-// import "stdlib/synths/chorused_poly.vibe" as juno;
+// import "stdlib/synths/chorused_poly.vibe" as chorused_poly;
 //
 // let brass_poly_dual_saw = voice("doc_brass_poly_dual_saw")
 //     .synth("brass_poly_dual_saw")
@@ -165,7 +165,7 @@ define_synthdef("strings_poly_chorus", |builder| {
 // # Usage: `bass_poly_saw_sub`
 //
 // ```rhai
-// import "stdlib/synths/chorused_poly.vibe" as juno;
+// import "stdlib/synths/chorused_poly.vibe" as chorused_poly;
 //
 // let bass_poly_saw_sub = voice("doc_bass_poly_saw_sub")
 //     .synth("bass_poly_saw_sub")
@@ -179,7 +179,7 @@ define_synthdef("strings_poly_chorus", |builder| {
 // # Usage: `strings_poly_chorus`
 //
 // ```rhai
-// import "stdlib/synths/chorused_poly.vibe" as juno;
+// import "stdlib/synths/chorused_poly.vibe" as chorused_poly;
 //
 // let strings_poly_chorus = voice("doc_strings_poly_chorus")
 //     .synth("strings_poly_chorus")

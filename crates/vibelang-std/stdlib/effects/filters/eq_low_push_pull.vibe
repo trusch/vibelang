@@ -8,14 +8,14 @@
 // EQ on every classic record. Flat-out boosts can't do this; the magic is in
 // using both knobs at once.
 //
-// Usage:
-//   group.add_effect("pultec", "eq_low_push_pull", #{
-//     freq: 100.0,
-//     boost: 4.0,
-//     cut: 3.0,
-//     mix: 1.0,
-//     level: 1.0
-//   });
+// Inside a group body, after importing this module:
+//   fx("bass_eq").synth("eq_low_push_pull")
+//     .param("freq", 100.0)
+//     .param("boost", 4.0)
+//     .param("cut", 3.0)
+//     .param("mix", 1.0)
+//     .param("level", 1.0)
+//     .apply();
 //
 // Parameters:
 //   freq:  Low corner frequency in Hz (60.0 to 200.0)

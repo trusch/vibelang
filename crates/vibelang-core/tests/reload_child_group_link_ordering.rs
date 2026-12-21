@@ -1274,8 +1274,8 @@ fn random_spec(rng: &mut Rng, stable_parents: bool) -> Spec {
     }
 
     // Gated voices, the thing that gives a group delete a real grace. On the
-    // board every sounding node is one of these: `voice("n16").synth("dx7_epiano")`
-    // is polyphonic and gated, and a recall lands while notes are still ringing.
+    // board every sounding node is one of these: the electric piano at
+    // `voice("n16")` is polyphonic and gated, and recalls can land mid-note.
     //
     // Voice names on the board are NOT path-qualified (`voice("n16")`, not
     // `voice("sg_chain_n21/n16")`) even though group names are — so unlike a

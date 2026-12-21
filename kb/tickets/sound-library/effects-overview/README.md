@@ -25,7 +25,7 @@ Effect synthdefs applied via `fx()` on group buses.
 
 ## Filters
 
-`stdlib/effects/filters/` — lowpass, moog_filter
+`stdlib/effects/filters/` — lowpass, ladder_lowpass_24
 
 ## Dynamics
 

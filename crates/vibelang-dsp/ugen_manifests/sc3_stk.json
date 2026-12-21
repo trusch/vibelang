@@ -565,7 +565,7 @@
   },
   {
     "name": "StkMoog",
-    "description": "Moog-style swept-filter monosynth from the Stanford STK (sc3-plugins). Sample-playback voice driven through a sweeping resonant filter.",
+    "description": "Swept-filter monosynth from the Stanford STK (sc3-plugins). Sample-playback voice driven through a sweeping resonant filter.",
     "rates": [
       "ar",
       "kr"
@@ -619,7 +619,7 @@
   },
   {
     "name": "StkBeeThree",
-    "description": "Four-operator FM tonewheel-organ emulation from the Stanford STK (sc3-plugins). Hammond B3-inspired voice using STK's FM engine.",
+    "description": "Four-operator FM tonewheel-organ emulation from the Stanford STK (sc3-plugins). Uses STK's FM engine to model the tonewheel sound.",
     "rates": [
       "ar",
       "kr"

@@ -127,7 +127,7 @@ define_synthdef("strings_ensemble_shimmer", |builder| {
 // # Usage: `lead_modular_resonant`
 //
 // ```rhai
-// import "stdlib/synths/modular_string_synths.vibe" as arp;
+// import "stdlib/synths/modular_string_synths.vibe" as modular_string_synths;
 //
 // let lead_modular_resonant = voice("doc_lead_modular_resonant")
 //     .synth("lead_modular_resonant")
@@ -142,7 +142,7 @@ define_synthdef("strings_ensemble_shimmer", |builder| {
 // # Usage: `bass_dual_osc_punch`
 //
 // ```rhai
-// import "stdlib/synths/modular_string_synths.vibe" as arp;
+// import "stdlib/synths/modular_string_synths.vibe" as modular_string_synths;
 //
 // let bass_dual_osc_punch = voice("doc_bass_dual_osc_punch")
 //     .synth("bass_dual_osc_punch")
@@ -156,7 +156,7 @@ define_synthdef("strings_ensemble_shimmer", |builder| {
 // # Usage: `strings_ensemble_detuned`
 //
 // ```rhai
-// import "stdlib/synths/modular_string_synths.vibe" as arp;
+// import "stdlib/synths/modular_string_synths.vibe" as modular_string_synths;
 //
 // let strings_ensemble_detuned = voice("doc_strings_ensemble_detuned")
 //     .synth("strings_ensemble_detuned")
@@ -170,7 +170,7 @@ define_synthdef("strings_ensemble_shimmer", |builder| {
 // # Usage: `strings_ensemble_shimmer`
 //
 // ```rhai
-// import "stdlib/synths/modular_string_synths.vibe" as arp;
+// import "stdlib/synths/modular_string_synths.vibe" as modular_string_synths;
 //
 // let strings_ensemble_shimmer = voice("doc_strings_ensemble_shimmer")
 //     .synth("strings_ensemble_shimmer")

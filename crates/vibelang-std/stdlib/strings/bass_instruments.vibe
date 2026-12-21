@@ -360,7 +360,7 @@ define_synthdef("synth_bass_ladder", |builder| {
         })
 });
 
-// Synth Bass - 303 Acid style
+// Synth bass with an acid filter sweep
 define_synthdef("acid_bass", |builder| {
     builder
         .param("freq", 55.0) // units: Hz, range: 20..20000, default: 55.0. Pitch frequency in Hz; higher raises the note or resonator center.
@@ -376,22 +376,22 @@ define_synthdef("acid_bass", |builder| {
                 .cleanup_on_finish()
                 .build();
 
-            // 303 filter envelope - very snappy
+            // Short filter envelope
             let filt_env = envelope()
                 .perc(0.001, 0.15)
                 .build();
 
-            // 303 oscillator - saw or square
+            // Saw oscillator
             let osc = saw_ar(freq);
 
-            // Classic 303 filter - resonant sweep
+            // Resonant filter sweep
             let accent_boost = 1.0 + (accent * 2.0);
             let mod_cutoff = cutoff + (filt_env * env_mod * cutoff * 6.0 * accent_boost);
             let res = 0.1 / (resonance * 0.9 + 0.1);  // Convert to rq
 
             let filtered = rlpf_ar(osc, mod_cutoff, res);
 
-            // 303 distortion
+            // Saturation
             let dist = (filtered * (1.5 + accent)).tanh();
 
             dist * env * amp * 0.5

@@ -14,14 +14,14 @@
 // different rates because the heavier bass drum has more inertia. `brake`
 // rolls both rotors toward zero for the classic stop effect.
 //
-// Usage:
-//   group.add_effect("leslie", "rotary_dual_rotor", #{
-//     speed: 1.0,
-//     depth: 1.0,
-//     brake: 0.0,
-//     mix: 1.0,
-//     level: 1.0,
-//   });
+// Inside a group body, after importing this module:
+//   fx("rotary").synth("rotary_dual_rotor")
+//     .param("speed", 1.0)
+//     .param("depth", 1.0)
+//     .param("brake", 0.0)
+//     .param("mix", 1.0)
+//     .param("level", 1.0)
+//     .apply();
 //
 // Parameters:
 //   speed: Slow/fast crossfade (0.0 = chorale, 1.0 = tremolo)

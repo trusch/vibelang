@@ -343,10 +343,10 @@ VibeLang comes with **880+ ready-to-use instruments and effects**:
 | Category | Examples |
 |----------|----------|
 | **Drums** (125) | kick_808, snare_909, hihat_closed, clap, toms, percussion |
-| **Bass** (75) | sub_deep, acid_303, reese, moog, upright |
+| **Bass** (75) | sub_deep, acid_classic, reese_classic, bass_detuned_resonant, upright_bass |
 | **Leads** (50) | supersaw, pluck, brass, strings |
 | **Pads** (41) | warm, shimmer, analog, cinematic |
-| **Keys** (19) | grand_piano, rhodes, wurlitzer, hammond |
+| **Keys** (19) | grand_piano, tine_ep_dark, reed_ep, organ_drawbar_percussion |
 | **World** (24) | sitar, tabla, kalimba, koto, erhu |
 | **Effects** (66) | reverb, delay, chorus, distortion, compressor |
 

@@ -4,13 +4,13 @@
 //
 // 24 dB/oct ladder low-pass filter with self-oscillation.
 //
-// Usage:
-//   group.add_effect("ladder", "ladder_lowpass_24", #{
-//     cutoff: 1000.0,
-//     resonance: 2.5,
-//     mix: 1.0,
-//     level: 1.0
-//   });
+// Inside a group body, after importing this module:
+//   fx("ladder").synth("ladder_lowpass_24")
+//     .param("cutoff", 1000.0)
+//     .param("resonance", 2.5)
+//     .param("mix", 1.0)
+//     .param("level", 1.0)
+//     .apply();
 //
 // Parameters:
 //   cutoff:    Cutoff frequency in Hz (20 to 20000)

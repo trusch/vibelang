@@ -108,14 +108,13 @@ also changes spelling; use actual paths rather than a blanket prefix rewrite:
 | `stdlib/modulators/index.vibe` | `stdlib/cv/index.vibe` |
 
 
-Before (historical v0.4.0 API; fails on 0.5.0):
+Before (historical v0.4.0 API, with an existing `bass` voice):
 
 ```rhai
 import "stdlib/modulators/lfo/lfo_sine.vibe";
-import "stdlib/synths/tb303.vibe";
 let sweep = modulator("sweep").synth("lfo_sine")
     .param("rate", 0.5).param("lo", 300.0).param("hi", 1800.0).apply();
-let bass = voice("bass").synth("tb303_bass").modulate("cutoff", sweep);
+bass.modulate("cutoff", sweep);
 melody("line").on(bass).notes("C2 - G2 -").start();
 ```
 
@@ -123,10 +122,10 @@ After (0.5.0 SET replacement):
 
 ```rhai
 import "stdlib/cv/lfo/lfo_sine.vibe";
-import "stdlib/synths/tb303.vibe";
+import "stdlib/synths/acid_mono.vibe";
 let sweep = voice("sweep").synth("lfo_sine")
     .set_param("rate", 0.5).set_param("lo", 300.0).set_param("hi", 1800.0);
-let bass = voice("bass").synth("tb303_bass").set_param("env_mod", 0.0);
+let bass = voice("bass").synth("acid_envelope_bass").set_param("env_mod", 0.0);
 sweep.output("out").to_param(bass, "cutoff");
 sweep.run();
 melody("line").on(bass).notes("C2 - G2 -").start();
@@ -235,8 +234,8 @@ The old MIDI sugar remains; there is one named `looper(...)` for MIDI and
 audio, rather than separate audio/MIDI constructors:
 
 ```rhai
-import "stdlib/synths/tb303.vibe";
-let lead = voice("lead").synth("tb303_bass");
+import "stdlib/synths/acid_mono.vibe";
+let lead = voice("lead").synth("acid_envelope_bass");
 // Before and after: auto MIDI capture, playback through lead.
 midi_device("Keyboard").looper().quantize(0.125).to(lead);
 // New explicit named declaration; use instead of the sugar above.

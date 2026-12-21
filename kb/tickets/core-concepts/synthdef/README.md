@@ -56,4 +56,4 @@ are not implicitly downmixed into mono inputs.
 
 ## Naming Convention
 
-snake_case: `"kick_808"`, `"acid_303_classic"`, `"my_bass"`
+snake_case: `"kick_808"`, `"acid_classic"`, `"my_bass"`

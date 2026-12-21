@@ -99,7 +99,7 @@ define_synthdef("lead_hard_sync_mono", |builder| {
 // # Usage: `bass_punchy_mono`
 //
 // ```rhai
-// import "stdlib/synths/pwm_mono.vibe" as pro_one;
+// import "stdlib/synths/pwm_mono.vibe" as pwm_mono;
 //
 // let bass_punchy_mono = voice("doc_bass_punchy_mono")
 //     .synth("bass_punchy_mono")
@@ -114,7 +114,7 @@ define_synthdef("lead_hard_sync_mono", |builder| {
 // # Usage: `lead_driven_pwm`
 //
 // ```rhai
-// import "stdlib/synths/pwm_mono.vibe" as pro_one;
+// import "stdlib/synths/pwm_mono.vibe" as pwm_mono;
 //
 // let lead_driven_pwm = voice("doc_lead_driven_pwm")
 //     .synth("lead_driven_pwm")
@@ -129,7 +129,7 @@ define_synthdef("lead_hard_sync_mono", |builder| {
 // # Usage: `lead_hard_sync_mono`
 //
 // ```rhai
-// import "stdlib/synths/pwm_mono.vibe" as pro_one;
+// import "stdlib/synths/pwm_mono.vibe" as pwm_mono;
 //
 // let lead_hard_sync_mono = voice("doc_lead_hard_sync_mono")
 //     .synth("lead_hard_sync_mono")

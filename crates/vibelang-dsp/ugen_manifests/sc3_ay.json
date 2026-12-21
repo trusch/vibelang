@@ -1,7 +1,7 @@
 [
   {
     "name": "AY",
-    "description": "Emulator of the General Instrument AY-3-8910 / Yamaha YM2149 sound chip — three pulse oscillators plus a noise oscillator, as found in the ZX Spectrum 128, Atari ST, MSX and other 8-bit machines. Always has DC offset; pair with LeakDC. Tone period is an integer (frequency = clock / 16 / period); use AY.freqtotone to convert from Hz. Provided via the libayemu library wrapped as a UGen. From sc3-plugins AYUGens.",
+    "description": "Emulator of the AY-3-8910 and YM2149 sound chips — three pulse oscillators plus a noise oscillator, as found in the ZX Spectrum 128, Atari ST, MSX and other 8-bit machines. Always has DC offset; pair with LeakDC. Tone period is an integer (frequency = clock / 16 / period); use AY.freqtotone to convert from Hz. Provided via the libayemu library wrapped as a UGen. From sc3-plugins AYUGens.",
     "rates": [
       "ar"
     ],

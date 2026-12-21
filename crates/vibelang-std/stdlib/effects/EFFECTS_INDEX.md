@@ -61,7 +61,7 @@ chorus            - Thick shimmering chorus
 flanger           - Sweeping jet-like flanger
 phaser            - All-pass filter phasing
 ring_mod          - Ring modulator
-rotary            - Rotating speaker (Leslie)
+rotary            - Rotating speaker
 tremolo           - Amplitude modulation
 vibrato           - Pitch modulation
 ```

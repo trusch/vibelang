@@ -33,8 +33,8 @@ publish the complete sequence for later same-name lookup, retaining clips and
 the authored loop length:
 
 ```rhai
-import "stdlib/synths/tb303.vibe";
-let v = voice("lead").synth("tb303_bass");
+import "stdlib/synths/acid_mono.vibe";
+let v = voice("lead").synth("acid_envelope_bass");
 let m = melody("line").on(v).notes("C4 D4").apply();
 sequence("s").loop_beats(8.0).clip(0..4, m).start();
 sequence("s").loop_beats(16.0).start(); // retains the melody clip
@@ -78,8 +78,8 @@ as if `.apply()` were called, then appends the clip. Inline content needs no
 separate `.apply()`:
 
 ```rhai
-import "stdlib/synths/tb303.vibe";
-let v = voice("lead").synth("tb303_bass");
+import "stdlib/synths/acid_mono.vibe";
+let v = voice("lead").synth("acid_envelope_bass");
 sequence("s").loop_beats(8.0)
     .clip(0.5..4.5, pattern("pulse").on(v).step("x..."))
     .clip(0.5..4.5, melody("line").on(v).notes("C4 D4"))

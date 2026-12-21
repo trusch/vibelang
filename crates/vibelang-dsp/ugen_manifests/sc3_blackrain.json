@@ -35,7 +35,7 @@
   },
   {
     "name": "BMoog",
-    "description": "Moog-style ladder filter with selectable response mode and tanh-shaped saturation in the feedback path. Ports the classic 4-pole topology with smooth nonlinear self-resonance. From sc3-plugins BlackrainUGens.",
+    "description": "Ladder filter with selectable response mode and tanh-shaped saturation in the feedback path. Ports the classic 4-pole topology with smooth nonlinear self-resonance. From sc3-plugins BlackrainUGens.",
     "rates": [
       "ar"
     ],

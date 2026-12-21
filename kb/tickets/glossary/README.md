@@ -84,5 +84,5 @@ Canonical terms used across this knowledge base. All tickets use this vocabulary
 | Voice names | lowercase | `"kick"`, `"bass"`, `"lead"` |
 | Pattern names | descriptive | `"kick_basic"`, `"snare_fill"` |
 | Group names | capitalized | `"Drums"`, `"Bass"`, `"Synth"` |
-| Synthdef names | snake_case | `"kick_808"`, `"acid_303_classic"` |
+| Synthdef names | snake_case | `"kick_808"`, `"acid_classic"` |
 | Effect names | descriptive | `"drum_reverb"`, `"lead_delay"` |

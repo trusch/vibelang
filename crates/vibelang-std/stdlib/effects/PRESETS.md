@@ -188,7 +188,7 @@ fx("phase").synth("phaser")
 
 ### Rotary Speaker (Slow)
 ```rhai
-fx("leslie_slow").synth("rotary")
+fx("rotary_slow").synth("rotary")
     .param("rate", 1.0)
     .param("depth", 0.003)
     .param("mix", 1.0)
@@ -197,7 +197,7 @@ fx("leslie_slow").synth("rotary")
 
 ### Rotary Speaker (Fast)
 ```rhai
-fx("leslie_fast").synth("rotary")
+fx("rotary_fast").synth("rotary")
     .param("rate", 6.0)
     .param("depth", 0.005)
     .param("mix", 1.0)

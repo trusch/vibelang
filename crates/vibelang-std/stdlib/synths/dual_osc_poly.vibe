@@ -139,7 +139,7 @@ define_synthdef("bass_dual_osc_sub", |builder| {
 // # Usage: `pad_warm_dual_osc`
 //
 // ```rhai
-// import "stdlib/synths/dual_osc_poly.vibe" as jupiter;
+// import "stdlib/synths/dual_osc_poly.vibe" as dual_osc_poly;
 //
 // let pad_warm_dual_osc = voice("doc_pad_warm_dual_osc")
 //     .synth("pad_warm_dual_osc")
@@ -154,7 +154,7 @@ define_synthdef("bass_dual_osc_sub", |builder| {
 // # Usage: `supersaw_trance_stack`
 //
 // ```rhai
-// import "stdlib/synths/dual_osc_poly.vibe" as jupiter;
+// import "stdlib/synths/dual_osc_poly.vibe" as dual_osc_poly;
 //
 // let supersaw_trance_stack = voice("doc_supersaw_trance_stack")
 //     .synth("supersaw_trance_stack")
@@ -169,7 +169,7 @@ define_synthdef("bass_dual_osc_sub", |builder| {
 // # Usage: `brass_detuned_poly`
 //
 // ```rhai
-// import "stdlib/synths/dual_osc_poly.vibe" as jupiter;
+// import "stdlib/synths/dual_osc_poly.vibe" as dual_osc_poly;
 //
 // let brass_detuned_poly = voice("doc_brass_detuned_poly")
 //     .synth("brass_detuned_poly")
@@ -183,7 +183,7 @@ define_synthdef("bass_dual_osc_sub", |builder| {
 // # Usage: `bass_dual_osc_sub`
 //
 // ```rhai
-// import "stdlib/synths/dual_osc_poly.vibe" as jupiter;
+// import "stdlib/synths/dual_osc_poly.vibe" as dual_osc_poly;
 //
 // let bass_dual_osc_sub = voice("doc_bass_dual_osc_sub")
 //     .synth("bass_dual_osc_sub")

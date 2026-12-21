@@ -2150,12 +2150,12 @@ async fn getting_started_keyboard_and_release_looper_sugar_named_form_use_real_i
     input_note(&driver, route.device_id, 1, true);
     relay_input(&mut f, &driver, &mut rx).await;
     assert!(
-        f.synths("tb303_bass").is_empty(),
+        f.synths("acid_envelope_bass").is_empty(),
         "channel 2 excluded by actual .channel(1)"
     );
     input_note(&driver, route.device_id, 0, true);
     relay_input(&mut f, &driver, &mut rx).await;
-    assert_eq!(f.synths("tb303_bass").len(), 1);
+    assert_eq!(f.synths("acid_envelope_bass").len(), 1);
     input_note(&driver, route.device_id, 0, false);
     relay_input(&mut f, &driver, &mut rx).await;
     assert!(f
@@ -2188,7 +2188,7 @@ async fn getting_started_keyboard_and_release_looper_sugar_named_form_use_real_i
         f.backend.clear();
         f.play(8.0).await;
         assert!(
-            !f.synths("tb303_bass").is_empty(),
+            !f.synths("acid_envelope_bass").is_empty(),
             "actual recorded loop plays through real Runtime"
         );
     }
@@ -3074,7 +3074,7 @@ mod gate_ratio_deadlines {
                 calls[cursor..]
                     .iter()
                     .filter_map(|c| match c {
-                        Call::Synth(def, node, parent, params, on) if def == "tb303_bass" => {
+                        Call::Synth(def, node, parent, params, on) if def == "acid_envelope_bass" => {
                             Some((*node, *parent, params.clone(), *on))
                         }
                         _ => None,
@@ -3270,7 +3270,7 @@ mod gate_ratio_deadlines {
             );
         }
         // The whole recipe's first occurrence is submitted by its real clip.
-        let first = f.synths("tb303_bass");
+        let first = f.synths("acid_envelope_bass");
         let context = recipe_context(&f, sequence, 0).await;
         assert_eq!(first.len(), 1, "{context}");
         let (node, _, on) = first[0].clone();

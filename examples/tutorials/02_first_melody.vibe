@@ -61,7 +61,10 @@ group("Bass").body(|| {
 // Expected from source; this candidate tutorial remains UNRUN.
 //
 // TRY THIS:
-// - Different bass: "acid_303_classic", "bass_sub", "bass_funk"
+// - Different bass: change the import and the matching synth name.
+//   "stdlib/bass/acid/acid_classic.vibe" → "acid_classic"
+//   "stdlib/bass/sub/sub_deep.vibe" → "sub_deep"
+//   "stdlib/bass/genre/bass_funk.vibe" → "bass_funk"
 // - Change notes: "C2 - - . | G2 - - . | A2 - - . | E2 - - ."
 // - More rhythm: "E2 E2 . . | G2 . G2 . | A2 - . . | G2 E2 . ."
 // ============================================================

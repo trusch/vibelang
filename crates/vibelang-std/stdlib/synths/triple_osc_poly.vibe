@@ -100,7 +100,7 @@ define_synthdef("lead_triple_osc_poly", |builder| {
 // # Usage: `pad_triple_osc_poly`
 //
 // ```rhai
-// import "stdlib/synths/triple_osc_poly.vibe" as memorymoog;
+// import "stdlib/synths/triple_osc_poly.vibe" as triple_osc_poly;
 //
 // let pad_triple_osc_poly = voice("doc_pad_triple_osc_poly")
 //     .synth("pad_triple_osc_poly")
@@ -114,7 +114,7 @@ define_synthdef("lead_triple_osc_poly", |builder| {
 // # Usage: `brass_triple_saw`
 //
 // ```rhai
-// import "stdlib/synths/triple_osc_poly.vibe" as memorymoog;
+// import "stdlib/synths/triple_osc_poly.vibe" as triple_osc_poly;
 //
 // let brass_triple_saw = voice("doc_brass_triple_saw")
 //     .synth("brass_triple_saw")
@@ -128,7 +128,7 @@ define_synthdef("lead_triple_osc_poly", |builder| {
 // # Usage: `lead_triple_osc_poly`
 //
 // ```rhai
-// import "stdlib/synths/triple_osc_poly.vibe" as memorymoog;
+// import "stdlib/synths/triple_osc_poly.vibe" as triple_osc_poly;
 //
 // let lead_triple_osc_poly = voice("doc_lead_triple_osc_poly")
 //     .synth("lead_triple_osc_poly")

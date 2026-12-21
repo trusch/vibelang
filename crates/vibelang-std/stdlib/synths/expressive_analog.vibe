@@ -98,7 +98,7 @@ define_synthdef("strings_expressive_analog", |builder| {
 // # Usage: `lead_vibrato_saw`
 //
 // ```rhai
-// import "stdlib/synths/expressive_analog.vibe" as cs80;
+// import "stdlib/synths/expressive_analog.vibe" as expressive_analog;
 //
 // let lead_vibrato_saw = voice("doc_lead_vibrato_saw")
 //     .synth("lead_vibrato_saw")
@@ -113,7 +113,7 @@ define_synthdef("strings_expressive_analog", |builder| {
 // # Usage: `brass_expressive_saw`
 //
 // ```rhai
-// import "stdlib/synths/expressive_analog.vibe" as cs80;
+// import "stdlib/synths/expressive_analog.vibe" as expressive_analog;
 //
 // let brass_expressive_saw = voice("doc_brass_expressive_saw")
 //     .synth("brass_expressive_saw")
@@ -127,7 +127,7 @@ define_synthdef("strings_expressive_analog", |builder| {
 // # Usage: `strings_expressive_analog`
 //
 // ```rhai
-// import "stdlib/synths/expressive_analog.vibe" as cs80;
+// import "stdlib/synths/expressive_analog.vibe" as expressive_analog;
 //
 // let strings_expressive_analog = voice("doc_strings_expressive_analog")
 //     .synth("strings_expressive_analog")

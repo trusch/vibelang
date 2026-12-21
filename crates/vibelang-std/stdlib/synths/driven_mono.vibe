@@ -101,7 +101,7 @@ define_synthdef("lead_sync_dual_filter", |builder| {
 // # Usage: `bass_dual_filter_resonant`
 //
 // ```rhai
-// import "stdlib/synths/driven_mono.vibe" as ms20;
+// import "stdlib/synths/driven_mono.vibe" as driven_mono;
 //
 // let bass_dual_filter_resonant = voice("doc_bass_dual_filter_resonant")
 //     .synth("bass_dual_filter_resonant")
@@ -116,7 +116,7 @@ define_synthdef("lead_sync_dual_filter", |builder| {
 // # Usage: `lead_dual_filter_resonant`
 //
 // ```rhai
-// import "stdlib/synths/driven_mono.vibe" as ms20;
+// import "stdlib/synths/driven_mono.vibe" as driven_mono;
 //
 // let lead_dual_filter_resonant = voice("doc_lead_dual_filter_resonant")
 //     .synth("lead_dual_filter_resonant")
@@ -131,7 +131,7 @@ define_synthdef("lead_sync_dual_filter", |builder| {
 // # Usage: `lead_sync_dual_filter`
 //
 // ```rhai
-// import "stdlib/synths/driven_mono.vibe" as ms20;
+// import "stdlib/synths/driven_mono.vibe" as driven_mono;
 //
 // let lead_sync_dual_filter = voice("doc_lead_sync_dual_filter")
 //     .synth("lead_sync_dual_filter")

@@ -4,13 +4,13 @@
 //
 // Simulates a rotating speaker with Doppler and amplitude modulation.
 //
-// Usage:
-//   group.add_effect("leslie", "rotary", #{
-//     rate: 6.0,
-//     depth: 0.003,
-//     mix: 1.0,
-//     level: 1.0
-//   });
+// Inside a group body, after importing this module:
+//   fx("rotary").synth("rotary")
+//     .param("rate", 6.0)
+//     .param("depth", 0.003)
+//     .param("mix", 1.0)
+//     .param("level", 1.0)
+//     .apply();
 //
 // Parameters:
 //   rate:  Rotation rate in Hz (0.5 to 10.0)
