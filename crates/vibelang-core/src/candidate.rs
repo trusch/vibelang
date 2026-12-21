@@ -3906,13 +3906,18 @@ impl CandidateDraft {
             match authoring {
                 AuthoringDeclaration::Voice(voice)
                     if kind == EntityKind::SynthDef
-                        && declaration.address.project == canonical.project
-                        && declaration.address.module == canonical.module =>
+                        && declaration.address.project == canonical.project =>
                 {
                     let VoiceSourceAuthoring::SynthDef(name) = &mut voice.source else {
                         continue;
                     };
                     if name != old {
+                        continue;
+                    }
+                    if declaration.address.module != canonical.module {
+                        // Native file voices have a source module separate from DSP
+                        // definitions in main. Only the diagnostic crosses modules.
+                        used |= cfg!(not(target_arch = "wasm32"));
                         continue;
                     }
                     *name = new.to_owned();

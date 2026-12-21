@@ -724,6 +724,93 @@ import "stdlib/bass/index.vibe";"#,
 }
 
 #[test]
+fn native_api_2_file_warns_for_applied_legacy_synth_selectors() {
+    use vibelang_core::candidate::{ContractDigest, EntityKind};
+    use vibelang_core::mutation::RuntimeEpoch;
+    use vibelang_rhai::{
+        ScriptEvaluation, StdlibDeprecation, StdlibWarningSession, V2EngineConfig,
+    };
+
+    let mut engine = gear_engine();
+    engine
+        .enable_v2(V2EngineConfig::new(
+            ContractDigest::from_bytes(b"stdlib compatibility test"),
+            RuntimeEpoch::new(),
+        ))
+        .unwrap();
+    let path = temp_script_path();
+    fs::write(&path, "").unwrap();
+
+    let canonical = r#"voice("bass").synth("acid_classic").apply();"#;
+    let legacy = r#"voice("bass").synth("acid_303_classic").apply();"#;
+    let duplicate = format!(r#"{legacy} voice("extra").synth("acid_303_classic").apply();"#);
+    let unused = format!(r#"{canonical} voice("unused").synth("acid_303_classic");"#);
+    let local_definition = |name| {
+        format!(
+            r#"define_synthdef("{name}").param("freq", 220.0)
+                .body(|freq| sin_osc_ar(freq, 0.0)).apply();"#
+        )
+    };
+    let exact = format!("{ACID_NEW} {}", local_definition("acid_303_classic"));
+    let local_canonical = local_definition("acid_classic");
+    let mixed = format!("{ACID_NEW}{ACID_OLD}");
+    let synth_warning = StdlibDeprecation {
+        kind: "synth",
+        old: "acid_303_classic",
+        replacement: "acid_classic",
+    };
+    let import_warning = StdlibDeprecation {
+        kind: "import",
+        old: "bass/acid/acid_303_classic.vibe",
+        replacement: "bass/acid/acid_classic.vibe",
+    };
+    let mut warnings = StdlibWarningSession::default();
+    for (imports, voices, expected_voices, expected_warnings) in [
+        (
+            r#"import "stdlib/bass/acid/acid_classic.vibe";"#,
+            legacy,
+            1,
+            &[synth_warning][..],
+        ),
+        (ACID_OLD, legacy, 1, &[synth_warning, import_warning]),
+        (
+            mixed.as_str(),
+            duplicate.as_str(),
+            2,
+            &[synth_warning, import_warning],
+        ),
+        (ACID_NEW, canonical, 1, &[]),
+        (ACID_NEW, unused.as_str(), 1, &[]),
+        (exact.as_str(), legacy, 1, &[]),
+        (local_canonical.as_str(), legacy, 1, &[]),
+    ] {
+        let script = format!("// vibe-api: 2\n{imports}\n{voices}");
+        let ScriptEvaluation::V2(candidate) = warnings
+            .evaluate(|| engine.evaluate_file_source(&path, &script))
+            .unwrap_or_else(|error| panic!("{script}: {error}"))
+        else {
+            panic!("expected API 2 candidate");
+        };
+        assert_eq!(
+            candidate
+                .declarations()
+                .iter()
+                .filter(|declaration| declaration.address().kind() == EntityKind::Voice)
+                .count(),
+            expected_voices,
+            "{script}"
+        );
+        let actual: std::collections::HashSet<_> = warnings.deprecations().copied().collect();
+        assert_eq!(
+            actual,
+            expected_warnings.iter().copied().collect(),
+            "{script}"
+        );
+    }
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn classic_catalog_resolves_all_legacy_selectors_to_one_canonical_definition() {
     use std::{collections::BTreeSet, fmt::Write};
     use vibelang_std::{DefinitionKind, DEFINITION_ALIASES};
