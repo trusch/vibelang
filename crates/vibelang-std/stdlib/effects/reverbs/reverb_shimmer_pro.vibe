@@ -8,7 +8,7 @@
 // shifted signal is fed back into the JPverb input scaled by
 // `shimmer_amount`. Each pass through the loop transposes the tail up
 // another octave, building the cascading harmonic stack characteristic of
-// Strymon BigSky / Eventide Space style shimmer reverbs but with a clean PV
+// Shimmer reverb with a clean phase-vocoder
 // transposition instead of the delay-based pitch approximation used in the
 // older `shimmer_reverb` effect.
 //

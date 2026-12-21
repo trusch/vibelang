@@ -4519,7 +4519,7 @@ fn derive_semantic_requirements(discovery: &Discovery) -> Result<Vec<SemanticReq
             .filter(|entry| {
                 entry.surface == "stdlib"
                     && entry.kind == "synthdef"
-                    && entry.registered_name == "dmx_kick"
+                    && entry.registered_name == "kick_electro_tight"
             })
             .map(|entry| (entry.id.clone(), entry_owner(entry).to_string()))
             .collect(),

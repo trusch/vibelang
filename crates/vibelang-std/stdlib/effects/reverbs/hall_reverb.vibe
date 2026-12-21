@@ -1,7 +1,7 @@
 // kind=fx | category=reverb | flavor=hall | stereo=true | params=size,decay,damping,predelay,mix,level
 //
 // Hall Reverb Effect
-// Inspired by: Lexicon 480L, TC Electronic Hall of Fame
+//
 //
 // Large concert hall reverb with lush, enveloping tails.
 // Great for orchestral, ambient, and cinematic sounds.

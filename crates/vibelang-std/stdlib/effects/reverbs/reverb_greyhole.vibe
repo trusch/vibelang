@@ -2,7 +2,7 @@
 //
 // Greyhole Reverb / Echo Effect
 //
-// Complex echo-like effect inspired by the classic Eventide unit.
+// Diffuse, modulated feedback delay with a long echo-like decay.
 // A diffuser (similar to JPverb's) connected in a feedback loop with a
 // long modulated delay line — excels at spacey washes of sound.
 //

@@ -1,6 +1,6 @@
 // kind=fx | category=dynamics | flavor=vca | stereo=true | params=threshold,ratio,attack,release,mix,level
 //
-// VCA Compressor (dbx 160 style)
+// VCA Compressor
 //
 // Transparent, linear-knee VCA compression. Fast and accurate level control
 // without the colour of opto or FET stages. User-selectable attack and

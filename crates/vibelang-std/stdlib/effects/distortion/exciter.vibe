@@ -1,7 +1,7 @@
 // kind=fx | category=distortion | flavor=exciter | stereo=true | params=drive,freq,blend,mix,level
 //
 // Exciter/Enhancer Effect
-// Inspired by: Aphex Aural Exciter, BBE Sonic Maximizer, SPL Vitalizer
+//
 //
 // Adds harmonic content and presence to dull or lifeless sounds.
 // Works by generating and mixing in harmonic overtones.

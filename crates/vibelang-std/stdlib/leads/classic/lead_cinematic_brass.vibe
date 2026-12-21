@@ -1,0 +1,45 @@
+// Genre: Cinematic, Synthwave | Character: Expressive saw brass lead - expressive and lush
+define_synthdef("lead_cinematic_brass")
+    .param("freq", 440.0) // units: Hz, range: 20..20000, default: 440.0. Pitch frequency in Hz; higher raises the note or resonator center.
+    .param("amp", 0.6) // units: linear, range: 0..1, default: 0.6. Output level multiplier; higher is louder.
+    .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+    .body(|freq, amp, gate| {
+        let env = envelope()
+            .asr(0.02, 1.0, 0.15)
+            .gate(gate)
+            .cleanup_on_finish()
+            .build();
+
+        // Filter envelope with slow attack
+        let filt_env = envelope()
+            .asr(0.1, 1.0, 0.2)
+            .gate(gate)
+            .build();
+
+        // Multiple detuned oscillators for thickness
+        let osc1 = saw_ar(freq * 0.998);
+        let osc2 = saw_ar(freq);
+        let osc3 = saw_ar(freq * 1.002);
+        let osc4 = saw_ar(freq * 1.006);
+
+        let mix = (osc1 + osc2 + osc3 + osc4) * 0.22;
+
+        // Expressive filter
+        let cutoff = 800.0 + filt_env * 4000.0;
+        rlpf_ar(mix, cutoff, 0.15) * env * amp
+    });
+
+//
+// # Usage: `lead_cinematic_brass`
+//
+// ```rhai
+// import "stdlib/leads/classic/lead_cinematic_brass.vibe" as lead_cinematic_brass;
+//
+// let lead_cinematic_brass = voice("doc_lead_cinematic_brass")
+//     .synth("lead_cinematic_brass")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0);
+// lead_cinematic_brass.output("out").to_main();
+// lead_cinematic_brass.run();
+// ```

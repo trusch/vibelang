@@ -1,7 +1,7 @@
 // kind=fx | category=delay | flavor=analog | stereo=true | params=time,feedback,tone,mod_depth,mix,level
 //
 // Analog Delay Effect
-// Inspired by: Boss DM-2, Electro-Harmonix Memory Man, MXR Carbon Copy
+//
 //
 // Classic bucket-brigade delay with warm, degrading repeats.
 // Each repeat loses high frequency content like vintage analog delays.

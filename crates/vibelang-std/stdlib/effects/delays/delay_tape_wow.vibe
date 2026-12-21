@@ -1,7 +1,7 @@
 // kind=fx | category=delay | flavor=tape_wow | stereo=true | params=time,feedback,wow_amount,flutter_amount,sat_amount,mix,level
 //
 // Tape Delay with Wow & Flutter
-// Inspired by: Maestro Echoplex, Roland RE-201 Space Echo, Echolette
+//
 //
 // Echo line shaped by a slow ~0.5 Hz wow LFO and a fast ~7 Hz flutter LFO,
 // with tanh tape saturation on the feedback return and a low-pass for

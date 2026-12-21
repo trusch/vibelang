@@ -330,24 +330,27 @@ fn deprecated_gear_paths_validate_and_link_without_completion_entries() {
         .iter()
         .any(|diagnostic| diagnostic.message.starts_with("Deprecated stdlib")));
 
-    let suggestions = get_completions(
-        &CompletionContext::ImportPath,
-        &HashSet::new(),
-        &HashSet::new(),
-        &[
-            stdlib.join("stdlib/bass/acid"),
-            stdlib.join("stdlib/effects/filters"),
-        ],
-        None,
-        None,
-    );
     for alias in vibelang_std::DEFINITION_ALIASES {
+        let directory = |path: &str| stdlib.join("stdlib").join(path.rsplit_once('/').unwrap().0);
+        let suggestions = get_completions(
+            &CompletionContext::ImportPath,
+            &HashSet::new(),
+            &HashSet::new(),
+            &[
+                directory(alias.legacy_path),
+                directory(alias.canonical_path),
+            ],
+            None,
+            None,
+        );
         let basename = |path: &'static str| path.rsplit('/').next().unwrap();
         assert!(suggestions
             .iter()
             .any(|item| item.label == basename(alias.canonical_path)));
-        assert!(!suggestions
-            .iter()
-            .any(|item| item.label == basename(alias.legacy_path)));
+        if alias.legacy_path != alias.canonical_path {
+            assert!(!suggestions
+                .iter()
+                .any(|item| item.label == basename(alias.legacy_path)));
+        }
     }
 }

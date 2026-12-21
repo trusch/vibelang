@@ -1,0 +1,63 @@
+// Electric Clavichord
+// Genre: Funk, Soul | Character: Percussive, twangy, funky
+//
+// Electric clavichord with characteristic
+// percussive attack and bright, plucky tone.
+
+define_synthdef("electric_clavichord", |builder| {
+    builder
+        .param("freq", 440.0) // units: Hz, range: 20..20000, default: 440.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.5) // units: linear, range: 0..1, default: 0.5. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .param("brightness", 0.7) // units: normalized, range: 0..1, default: 0.7. Tone brightness; higher values add more high-frequency content.
+        .body(|freq, amp, gate, brightness| {
+            // Percussive envelope
+            let env = envelope()
+                .asr(0.001, 1.0, 0.05)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Decay envelope for string character
+            let decay_env = envelope()
+                .perc(0.001, 0.3)
+                .build();
+
+            // Plucked string-like waveform (rich in harmonics)
+            let saw1 = saw_ar(freq);
+            let saw2 = saw_ar(freq * 1.001);
+
+            let source = (saw1 + saw2) * 0.5;
+
+            // Hammer/pick attack transient
+            let pick_env = envelope()
+                .perc(0.0001, 0.01)
+                .build();
+            let pick = white_noise_ar() * pick_env * 0.3;
+
+            // Filter with envelope for pluck character
+            let filter_freq = 1000.0 + brightness * 4000.0 + decay_env * 3000.0;
+            let filtered = rlpf_ar(source + pick, filter_freq, 0.3);
+
+            // Emphasize fundamental
+            let fundamental = sin_osc_ar(freq) * 0.3;
+
+            (filtered + fundamental) * env * decay_env * amp * 0.8
+        })
+});
+
+//
+// # Usage: `electric_clavichord`
+//
+// ```rhai
+// import "stdlib/keys/electric_clavichord.vibe" as electric_clavichord;
+//
+// let electric_clavichord = voice("doc_electric_clavichord")
+//     .synth("electric_clavichord")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0)
+//     .set_param("brightness", 0.7);
+// electric_clavichord.output("out").to_main();
+// electric_clavichord.run();
+// ```

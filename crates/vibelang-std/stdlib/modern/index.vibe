@@ -3,7 +3,7 @@
 // Import this file to load all modern sound design presets.
 // Usage: import "stdlib/modern/index.vibe"
 
-import "stdlib/modern/serum_style.vibe";
+import "stdlib/modern/modern_modulated.vibe";
 import "stdlib/modern/future_bass.vibe";
 import "stdlib/modern/trap.vibe";
 import "stdlib/modern/lofi.vibe";

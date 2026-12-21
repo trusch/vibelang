@@ -1,0 +1,94 @@
+// kind=fx | category=modulation | flavor=chorus_crossfed_stereo | stereo=true | params=mode,mix,level
+//
+// Crossfed Stereo Chorus
+//
+// Four short BBD-style modulated delays cross-mixed into the stereo field
+// for a subtle stereo spread.
+// The `mode` parameter is a continuous intensity
+// dial that sweeps from mode 1 (subtle, slow, narrow) up to
+// mode 4 (rich, faster, deeper). The dial has these landmarks
+//
+//
+//   mode = 0.0  -> mode 1 character (slow, narrow)
+//   mode = 0.33 -> mode 2 character
+//   mode = 0.66 -> mode 3 character
+//   mode = 1.0  -> mode 4 character (faster, deep)
+//
+// Continuous so users can fade `mode` smoothly without re-instantiating.
+//
+// The four LFOs sit 90 degrees apart so the modulation rotates around the
+// stereo image rather than pumping in lockstep.
+//
+// Usage:
+//   group.add_effect("dim", "chorus_crossfed_stereo", #{
+//     mode: 0.5,
+//     mix: 1.0,
+//     level: 1.0,
+//   });
+//
+// Parameters:
+//   mode:  Intensity dial (0.0 = subtle, 1.0 = rich)
+//   mix:   Dry/wet mix — defaults to fully wet, with `mix` available
+//          for blends
+//   level: Output trim applied after the dry/wet mix
+
+define_fx("chorus_crossfed_stereo", |builder| {
+    builder
+        .param("mode", 0.5) // units: selector, range: 0..N, default: 0.5. Selects mode, table, or algorithm.
+        .param("mix", 1.0) // units: ratio, range: 0..1, default: 1.0. Dry/wet balance; 0 is dry and 1 is fully processed.
+        .param("level", 1.0) // units: linear, range: 0..1, default: 1.0. Output level multiplier; higher is louder.
+        .body(|input, mode, mix, level| {
+            // Continuous mapping over [0, 1].
+            // Rate: 0.4 Hz (mode~1) up to 1.1 Hz (mode~4).
+            let lfo_rate = 0.4 + mode * 0.7;
+
+            // Pitch modulation depth (seconds). 0.001 to 0.0035s sweep.
+            let lfo_amt = 0.001 + mode * 0.0025;
+
+            // Four LFOs 90 degrees apart.
+            let lfo1 = sin_osc_kr(lfo_rate, 0.0);
+            let lfo2 = sin_osc_kr(lfo_rate, 1.5707963);
+            let lfo3 = sin_osc_kr(lfo_rate, 3.1415927);
+            let lfo4 = sin_osc_kr(lfo_rate, 4.7123890);
+
+            // Four short delays around 5-10ms. Slight base differences
+            // detune the comb peaks for that "dimensional" smear.
+            let d1_l = delay_c_ar(input[0], 0.03, 0.0050 + lfo_amt * lfo1);
+            let d2_l = delay_c_ar(input[0], 0.03, 0.0072 + lfo_amt * lfo3);
+            let d1_r = delay_c_ar(input[1], 0.03, 0.0058 + lfo_amt * lfo2);
+            let d2_r = delay_c_ar(input[1], 0.03, 0.0090 + lfo_amt * lfo4);
+
+            // Cross-mix: each output sees its own channel's pair plus a
+            // touch of the opposite channel for the spread the unit is
+            // famous for.
+            let cross = 0.25;
+            let mix_l = (d1_l + d2_l) * 0.5 + cross * ((d1_r + d2_r) * 0.5);
+            let mix_r = (d1_r + d2_r) * 0.5 + cross * ((d1_l + d2_l) * 0.5);
+
+            // BBD high-end roll-off.
+            let chorus_l = lpf_ar(mix_l, 10000.0);
+            let chorus_r = lpf_ar(mix_r, 10000.0);
+
+            let wet_l = leak_dc_ar(chorus_l, 0.995);
+            let wet_r = leak_dc_ar(chorus_r, 0.995);
+
+            [
+                ((1.0 - mix) * input[0] + mix * wet_l) * level,
+                ((1.0 - mix) * input[1] + mix * wet_r) * level,
+            ]
+        })
+});
+
+//
+// # Usage: chorus_crossfed_stereo
+//
+// ```rhai
+// import "stdlib/effects/modulation/chorus_crossfed_stereo.vibe" as chorus_crossfed_stereo;
+//
+// let doc_chorus_crossfed_stereo = fx("doc_chorus_crossfed_stereo")
+//     .synth("chorus_crossfed_stereo")
+//     .param("mode", 0.5)
+//     .param("mix", 1.0)
+//     .param("level", 1.0)
+//     .apply();
+// ```

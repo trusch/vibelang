@@ -47,7 +47,7 @@ import "stdlib/world/ukulele.vibe";
 import "stdlib/world/didgeridoo.vibe";
 
 // Swiss
-import "stdlib/world/hang_drum.vibe";
+import "stdlib/world/handpan.vibe";
 
 // Additional African
 import "stdlib/world/mbira.vibe";

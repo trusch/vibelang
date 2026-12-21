@@ -1,0 +1,43 @@
+// Genre: 80s Hip-hop, Electro | Character: Tight electro kick - tight, punchy
+define_synthdef("kick_electro_tight")
+    .param("freq", 52.0) // units: Hz, range: 20..20000, default: 52.0. Pitch frequency in Hz; higher raises the note or resonator center.
+    .param("amp", 1.0) // units: linear, range: 0..1, default: 1.0. Output level multiplier; higher is louder.
+    .body(|freq, amp| {
+        // Tight decay
+        let amp_env = envelope()
+            .perc(0.001, 0.32)
+            .cleanup_on_finish()
+            .build();
+
+        // Sharp pitch envelope
+        let pitch_env = envelope()
+            .perc(0.001, 0.05)
+            .build();
+        let freq_mod = pitch_env * freq * 5.0;
+
+        // Punchy body
+        let body = sin_osc_ar(freq + freq_mod) * 0.85;
+
+        // Crisp attack
+        let attack_env = envelope()
+            .perc(0.0001, 0.006)
+            .build();
+        let attack = hpf_ar(white_noise_ar(), 1500.0) * attack_env * 0.15;
+
+        (body + attack) * amp_env * amp
+    });
+
+//
+// # Usage: kick_electro_tight
+//
+// ```rhai
+// import "stdlib/drums/machines/kick_electro_tight.vibe" as kick_electro_tight;
+//
+// let doc_kick_electro_tight = voice("doc_kick_electro_tight")
+//     .synth("kick_electro_tight")
+//     .set_param("freq", 52.0)
+//     .set_param("amp", 1.0)
+//     ;
+// doc_kick_electro_tight.output("out").to_main();
+// doc_kick_electro_tight.run();
+// ```

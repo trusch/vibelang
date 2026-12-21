@@ -1,0 +1,136 @@
+// Digital waves synths
+// Classic 1981 | Character: Digital, metallic, evolving wavetables
+
+// Digital Wave Pad - Digital wavetable pad
+define_synthdef("pad_digital_wave", |builder| {
+    builder
+        .param("freq", 220.0) // units: Hz, range: 20..20000, default: 220.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.45) // units: linear, range: 0..1, default: 0.45. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .param("table_pos", 0.5) // units: normalized, range: 0..1, default: 0.5. Wavetable position; higher values scan toward later, brighter table frames.
+        .body(|freq, amp, gate, table_pos| {
+            let env = envelope()
+                .asr(0.3, 1.0, 0.5)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Simulated wavetable scanning with multiple waveforms
+            let saw_amt = table_pos;
+            let pulse_amt = 1.0 - table_pos;
+            let pw = table_pos * 0.4 + 0.1;
+
+            let osc1 = saw_ar(freq) * saw_amt;
+            let osc2 = pulse_ar(freq, pw) * pulse_amt;
+            let osc3 = sin_osc_ar(freq * 2.0) * 0.2;
+
+            let mix = (osc1 + osc2 + osc3) * 0.5;
+
+            // Digital-ish filtering
+            let filtered = lpf_ar(mix, 4000.0);
+
+            filtered * env * amp
+        })
+});
+
+// Metallic Wave Lead - Digital metallic lead
+define_synthdef("lead_metallic_wave", |builder| {
+    builder
+        .param("freq", 440.0) // units: Hz, range: 20..20000, default: 440.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.5) // units: linear, range: 0..1, default: 0.5. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .body(|freq, amp, gate| {
+            let env = envelope()
+                .asr(0.02, 1.0, 0.2)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Metallic digital character
+            let osc1 = pulse_ar(freq, 0.3) * 0.4;
+            let osc2 = saw_ar(freq * 2.003) * 0.25;
+            let osc3 = sin_osc_ar(freq * 3.0) * 0.15;
+
+            let mix = osc1 + osc2 + osc3;
+
+            let filtered = lpf_ar(mix, 6000.0);
+
+            filtered * env * amp
+        })
+});
+
+// Digital Wave Bass - Digital bass
+define_synthdef("bass_digital_wave", |builder| {
+    builder
+        .param("freq", 110.0) // units: Hz, range: 20..20000, default: 110.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.55) // units: linear, range: 0..1, default: 0.55. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .body(|freq, amp, gate| {
+            let env = envelope()
+                .asr(0.01, 1.0, 0.1)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            let filt_env = envelope()
+                .asr(0.01, 1.0, 0.12)
+                .gate(gate)
+                .build();
+
+            // Wavetable-style with harmonics
+            let osc1 = saw_ar(freq) * 0.5;
+            let osc2 = pulse_ar(freq, 0.25) * 0.3;
+            let sub = sin_osc_ar(freq * 0.5) * 0.4;
+
+            let mix = osc1 + osc2 + sub;
+
+            let cutoff = 600.0 + filt_env * 1500.0;
+            let filtered = rlpf_ar(mix, cutoff, 0.5);
+
+            filtered * env * amp
+        })
+});
+
+//
+// # Usage: `pad_digital_wave`
+//
+// ```rhai
+// import "stdlib/synths/digital_waves.vibe" as ppg_wave;
+//
+// let pad_digital_wave = voice("doc_pad_digital_wave")
+//     .synth("pad_digital_wave")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0)
+//     .set_param("table_pos", 0.5);
+// pad_digital_wave.output("out").to_main();
+// pad_digital_wave.run();
+// ```
+//
+// # Usage: `lead_metallic_wave`
+//
+// ```rhai
+// import "stdlib/synths/digital_waves.vibe" as ppg_wave;
+//
+// let lead_metallic_wave = voice("doc_lead_metallic_wave")
+//     .synth("lead_metallic_wave")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0);
+// lead_metallic_wave.output("out").to_main();
+// lead_metallic_wave.run();
+// ```
+//
+// # Usage: `bass_digital_wave`
+//
+// ```rhai
+// import "stdlib/synths/digital_waves.vibe" as ppg_wave;
+//
+// let bass_digital_wave = voice("doc_bass_digital_wave")
+//     .synth("bass_digital_wave")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0);
+// bass_digital_wave.output("out").to_main();
+// bass_digital_wave.run();
+// ```

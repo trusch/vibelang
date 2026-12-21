@@ -1,7 +1,7 @@
 // kind=fx | category=dynamics | flavor=deess | stereo=true | params=freq,threshold,reduction,width,mix,level
 //
 // De-Esser Effect
-// Inspired by: FabFilter Pro-DS, Waves DeEsser, SSL dynamics
+//
 //
 // Reduces harsh sibilance (s, sh, ch sounds) in vocals and other sources.
 // Essential for professional vocal processing.

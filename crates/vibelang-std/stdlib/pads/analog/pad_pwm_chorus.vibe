@@ -1,0 +1,44 @@
+// Genre: House, Synthwave | Character: Pulse-width chorus pad - lush and warm
+define_synthdef("pad_pwm_chorus")
+    .param("freq", 220.0) // units: Hz, range: 20..20000, default: 220.0. Pitch frequency in Hz; higher raises the note or resonator center.
+    .param("amp", 0.5) // units: linear, range: 0..1, default: 0.5. Output level multiplier; higher is louder.
+    .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+    .body(|freq, amp, gate| {
+        let env = envelope()
+            .asr(0.2, 1.0, 0.3)
+            .gate(gate)
+            .cleanup_on_finish()
+            .build();
+
+        // Pulse-width modulation
+        let pwm = sin_osc_ar(0.3) * 0.25 + 0.5;
+        let osc1 = pulse_ar(freq, pwm);
+        let osc2 = pulse_ar(freq * 1.005, pwm);
+
+        // Sub layer
+        let sub = pulse_ar(freq * 0.5, 0.5) * 0.3;
+
+        let mix = (osc1 + osc2 + sub) * 0.3;
+
+        // Stereo chorus
+        let chorus_lfo = sin_osc_ar(0.5);
+        let delayed = delay_c_ar(mix, 0.03, 0.015 + chorus_lfo * 0.005);
+        let chorused = (mix + delayed) * 0.5;
+
+        lpf_ar(chorused, 3000.0) * env * amp
+    });
+
+//
+// # Usage: `pad_pwm_chorus`
+//
+// ```rhai
+// import "stdlib/pads/analog/pad_pwm_chorus.vibe" as pad_pwm_chorus;
+//
+// let pad_pwm_chorus = voice("doc_pad_pwm_chorus")
+//     .synth("pad_pwm_chorus")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0);
+// pad_pwm_chorus.output("out").to_main();
+// pad_pwm_chorus.run();
+// ```

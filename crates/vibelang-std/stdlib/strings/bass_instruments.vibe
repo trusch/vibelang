@@ -108,7 +108,7 @@ define_synthdef("upright_bass_bowed", |builder| {
         })
 });
 
-// Electric Bass - Precision Bass style (split coil)
+// Electric Bass - split-coil pickup
 define_synthdef("electric_bass", |builder| {
     builder
         .param("freq", 82.41) // units: Hz, range: 20..20000, default: 82.41. Pitch frequency in Hz; higher raises the note or resonator center.
@@ -163,8 +163,8 @@ define_synthdef("electric_bass", |builder| {
         })
 });
 
-// Electric Bass - Jazz Bass style (dual single coil)
-define_synthdef("jazz_bass", |builder| {
+// Electric Bass - dual single-coil pickups
+define_synthdef("bass_dual_single_coil", |builder| {
     builder
         .param("freq", 82.41) // units: Hz, range: 20..20000, default: 82.41. Pitch frequency in Hz; higher raises the note or resonator center.
         .param("amp", 0.65) // units: linear, range: 0..1, default: 0.65. Output level multiplier; higher is louder.
@@ -320,8 +320,8 @@ define_synthdef("slap_bass", |builder| {
         })
 });
 
-// Synth Bass - Moog-style
-define_synthdef("synth_bass_moog", |builder| {
+// Synth Bass - saw and square sub
+define_synthdef("synth_bass_ladder", |builder| {
     builder
         .param("freq", 55.0) // units: Hz, range: 20..20000, default: 55.0. Pitch frequency in Hz; higher raises the note or resonator center.
         .param("amp", 0.7) // units: linear, range: 0..1, default: 0.7. Output level multiplier; higher is louder.
@@ -341,16 +341,16 @@ define_synthdef("synth_bass_moog", |builder| {
                 .perc(0.001, 0.3)
                 .build();
 
-            // Classic Moog oscillators - saw + square sub
+            // Two oscillator layers - saw + square sub
             let saw1 = saw_ar(freq) * 0.5;
             let saw2 = saw_ar(freq * 1.005) * 0.4;  // Slight detune
             let sub = pulse_ar(freq * 0.5, 0.5) * 0.4;  // Sub oscillator
 
             let osc_mix = saw1 + saw2 + sub;
 
-            // Moog ladder filter
+            // Ladder filter
             let mod_cutoff = cutoff + (filt_env * filter_env * cutoff * 4.0);
-            let res_val = resonance * 3.5;  // Moog resonance goes to self-oscillation
+            let res_val = resonance * 3.5;  // Resonance reaches self-oscillation
             let filtered = moog_ff_ar(osc_mix, mod_cutoff, res_val, 0.0);
 
             // Slight saturation
@@ -495,19 +495,19 @@ define_synthdef("picked_bass", |builder| {
 // electric_bass.run();
 // ```
 //
-// # Usage: `jazz_bass`
+// # Usage: `bass_dual_single_coil`
 //
 // ```rhai
 // import "stdlib/strings/bass_instruments.vibe" as bass_instruments;
 //
-// let jazz_bass = voice("doc_jazz_bass")
-//     .synth("jazz_bass")
+// let bass_dual_single_coil = voice("doc_bass_dual_single_coil")
+//     .synth("bass_dual_single_coil")
 //     .set_param("freq", 440.0)
 //     .set_param("amp", 0.5)
 //     .set_param("gate", 1.0)
 //     .set_param("neck_pickup", 0.7);
-// jazz_bass.output("out").to_main();
-// jazz_bass.run();
+// bass_dual_single_coil.output("out").to_main();
+// bass_dual_single_coil.run();
 // ```
 //
 // # Usage: `fretless_bass`
@@ -540,19 +540,19 @@ define_synthdef("picked_bass", |builder| {
 // slap_bass.run();
 // ```
 //
-// # Usage: `synth_bass_moog`
+// # Usage: `synth_bass_ladder`
 //
 // ```rhai
 // import "stdlib/strings/bass_instruments.vibe" as bass_instruments;
 //
-// let synth_bass_moog = voice("doc_synth_bass_moog")
-//     .synth("synth_bass_moog")
+// let synth_bass_ladder = voice("doc_synth_bass_ladder")
+//     .synth("synth_bass_ladder")
 //     .set_param("freq", 440.0)
 //     .set_param("amp", 0.5)
 //     .set_param("gate", 1.0)
 //     .set_param("cutoff", 1200.0);
-// synth_bass_moog.output("out").to_main();
-// synth_bass_moog.run();
+// synth_bass_ladder.output("out").to_main();
+// synth_bass_ladder.run();
 // ```
 //
 // # Usage: `acid_bass`

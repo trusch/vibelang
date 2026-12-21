@@ -4,9 +4,9 @@
 // Usage: import "stdlib/keys/index.vibe"
 
 import "stdlib/keys/electric_piano.vibe";
-import "stdlib/keys/wurlitzer.vibe";
-import "stdlib/keys/hammond_organ.vibe";
-import "stdlib/keys/clavinet.vibe";
+import "stdlib/keys/reed_ep.vibe";
+import "stdlib/keys/organ_drawbar_percussion.vibe";
+import "stdlib/keys/electric_clavichord.vibe";
 import "stdlib/keys/honky_tonk.vibe";
 import "stdlib/keys/celeste.vibe";
 
@@ -14,21 +14,21 @@ import "stdlib/keys/celeste.vibe";
 import "stdlib/keys/grand_piano.vibe";
 import "stdlib/keys/mallet_instruments.vibe";
 
-// Rhodes variations
-import "stdlib/keys/rhodes_bright.vibe";
-import "stdlib/keys/rhodes_dark.vibe";
+// Tine electric pianos
+import "stdlib/keys/tine_ep_bright.vibe";
+import "stdlib/keys/tine_ep_dark.vibe";
 
 // Organs
-import "stdlib/keys/organ_b3.vibe";
+import "stdlib/keys/organ_drawbar_mellow.vibe";
 
 // Piano variations
 import "stdlib/keys/piano_felt.vibe";
 import "stdlib/keys/piano_toy.vibe";
 
 // Sampler-style
-import "stdlib/keys/mellotron_strings.vibe";
-import "stdlib/keys/mellotron_flute.vibe";
-import "stdlib/keys/mellotron_choir.vibe";
+import "stdlib/keys/tape_strings.vibe";
+import "stdlib/keys/tape_flute.vibe";
+import "stdlib/keys/tape_choir.vibe";
 
 // Historical
 import "stdlib/keys/harpsichord.vibe";

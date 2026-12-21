@@ -1,7 +1,7 @@
 // kind=fx | category=delay | flavor=bbd_analog | stereo=true | params=time,feedback,chorus_depth,lp_freq,mix,level
 //
 // BBD Analog Delay
-// Inspired by: Boss DM-2, Electro-Harmonix Memory Man, MXR Carbon Copy
+//
 //
 // Bucket-brigade-style delay with chorus modulation on the read tap and a
 // low-pass filter in the feedback path. Each repeat darkens like a vintage

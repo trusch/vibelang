@@ -1,0 +1,65 @@
+// kind=fx | category=filter | flavor=low_push_pull | stereo=true | params=freq,boost,cut,mix,level
+//
+// Low-Frequency Push-Pull EQ
+//
+// Boost and cut around the same low corner frequency. Because
+// the boost (low shelf) and cut (peak attenuation) curves don't overlap exactly,
+// the result is a fat low end with a scooped low-mid — the sound that put this
+// EQ on every classic record. Flat-out boosts can't do this; the magic is in
+// using both knobs at once.
+//
+// Usage:
+//   group.add_effect("pultec", "eq_low_push_pull", #{
+//     freq: 100.0,
+//     boost: 4.0,
+//     cut: 3.0,
+//     mix: 1.0,
+//     level: 1.0
+//   });
+//
+// Parameters:
+//   freq:  Low corner frequency in Hz (60.0 to 200.0)
+//   boost: Low shelf boost in dB (0.0 to 12.0)
+//   cut:   Peak cut in dB at the same freq (0.0 to 12.0; applied as -cut)
+//   mix:   Dry/wet mix (1.0 = full wet, insert default)
+//   level: Output level trim (1.0 = unity)
+
+define_fx("eq_low_push_pull")
+    .param("freq", 100.0) // units: Hz, range: 20..20000, default: 100.0. Pitch frequency in Hz; higher raises the note or resonator center.
+    .param("boost", 4.0) // units: dB, range: 0..24, default: 4.0. Boost amount; higher values emphasize that named musical or electrical behavior.
+    .param("cut", 3.0) // units: dB, range: 0..24, default: 3.0. Cut amount; higher values emphasize that named musical or electrical behavior.
+    .param("mix", 1.0) // units: ratio, range: 0..1, default: 1.0. Dry/wet balance; 0 is dry and 1 is fully processed.
+    .param("level", 1.0) // units: linear, range: 0..1, default: 1.0. Output level multiplier; higher is louder.
+    .body(|input, freq, boost, cut, mix, level| {
+        // Low shelf boost
+        let boosted_l = b_low_shelf_ar(input[0], freq, 1.0, boost);
+        let boosted_r = b_low_shelf_ar(input[1], freq, 1.0, boost);
+
+        // Peak cut at the same freq with a wide-ish Q so the dip sits just
+        // above the shelf — this is the asymmetry that makes the trick work.
+        let processed_l = b_peak_eq_ar(boosted_l, freq, 0.7, 0.0 - cut);
+        let processed_r = b_peak_eq_ar(boosted_r, freq, 0.7, 0.0 - cut);
+
+        let wet_l = leak_dc_ar(processed_l, 0.995);
+        let wet_r = leak_dc_ar(processed_r, 0.995);
+
+        [
+            ((1.0 - mix) * input[0] + mix * wet_l) * level,
+            ((1.0 - mix) * input[1] + mix * wet_r) * level
+        ]
+    });
+
+//
+// # Usage: eq_low_push_pull
+//
+// ```rhai
+// import "stdlib/effects/filters/eq_low_push_pull.vibe" as eq_low_push_pull;
+//
+// let doc_eq_low_push_pull = fx("doc_eq_low_push_pull")
+//     .synth("eq_low_push_pull")
+//     .param("freq", 100.0)
+//     .param("boost", 4.0)
+//     .param("cut", 3.0)
+//     .param("mix", 1.0)
+//     .apply();
+// ```

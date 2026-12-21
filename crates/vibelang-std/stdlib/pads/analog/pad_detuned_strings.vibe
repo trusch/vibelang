@@ -1,0 +1,45 @@
+// Genre: Synthpop, New Wave | Character: Detuned strings pad
+define_synthdef("pad_detuned_strings")
+    .param("freq", 220.0) // units: Hz, range: 20..20000, default: 220.0. Pitch frequency in Hz; higher raises the note or resonator center.
+    .param("amp", 0.5) // units: linear, range: 0..1, default: 0.5. Output level multiplier; higher is louder.
+    .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+    .body(|freq, amp, gate| {
+        let env = envelope()
+            .asr(0.15, 1.0, 0.25)
+            .gate(gate)
+            .cleanup_on_finish()
+            .build();
+
+        // Filter envelope
+        let filt_env = envelope()
+            .asr(0.3, 1.0, 0.3)
+            .gate(gate)
+            .build();
+
+        // Detuned saws
+        let osc1 = saw_ar(freq * 0.998);
+        let osc2 = saw_ar(freq);
+        let osc3 = saw_ar(freq * 1.002);
+        let osc4 = saw_ar(freq * 1.006);
+
+        let mix = (osc1 + osc2 + osc3 + osc4) * 0.22;
+
+        // Warm filter
+        let cutoff = 800.0 + filt_env * 2000.0;
+        rlpf_ar(mix, cutoff, 0.15) * env * amp
+    });
+
+//
+// # Usage: `pad_detuned_strings`
+//
+// ```rhai
+// import "stdlib/pads/analog/pad_detuned_strings.vibe" as pad_detuned_strings;
+//
+// let pad_detuned_strings = voice("doc_pad_detuned_strings")
+//     .synth("pad_detuned_strings")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0);
+// pad_detuned_strings.output("out").to_main();
+// pad_detuned_strings.run();
+// ```

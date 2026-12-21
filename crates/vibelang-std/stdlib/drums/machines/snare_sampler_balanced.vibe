@@ -1,0 +1,46 @@
+// Genre: Hip-hop, R&B, Production | Character: Sampler-style snare - versatile, balanced
+define_synthdef("snare_sampler_balanced")
+    .param("freq", 200.0) // units: Hz, range: 20..20000, default: 200.0. Pitch frequency in Hz; higher raises the note or resonator center.
+    .param("amp", 0.9) // units: linear, range: 0..1, default: 0.9. Output level multiplier; higher is louder.
+    .body(|freq, amp| {
+        // Balanced decay
+        let amp_env = envelope()
+            .perc(0.001, 0.24)
+            .cleanup_on_finish()
+            .build();
+
+        // Body
+        let pitch_env = envelope()
+            .perc(0.001, 0.02)
+            .build();
+        let body = sin_osc_ar(freq + pitch_env * freq * 2.0) * 0.4;
+
+        // Noise
+        let noise_env = envelope()
+            .perc(0.001, 0.2)
+            .build();
+        let noise = hpf_ar(white_noise_ar(), 2800.0) * noise_env * 0.5;
+
+        // Attack
+        let attack_env = envelope()
+            .perc(0.0001, 0.004)
+            .build();
+        let attack = white_noise_ar() * attack_env * 0.15;
+
+        (body + noise + attack) * amp_env * amp
+    });
+
+//
+// # Usage: snare_sampler_balanced
+//
+// ```rhai
+// import "stdlib/drums/machines/snare_sampler_balanced.vibe" as snare_sampler_balanced;
+//
+// let doc_snare_sampler_balanced = voice("doc_snare_sampler_balanced")
+//     .synth("snare_sampler_balanced")
+//     .set_param("freq", 200.0)
+//     .set_param("amp", 0.9)
+//     ;
+// doc_snare_sampler_balanced.output("out").to_main();
+// doc_snare_sampler_balanced.run();
+// ```

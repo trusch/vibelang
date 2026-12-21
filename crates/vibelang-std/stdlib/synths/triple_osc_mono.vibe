@@ -1,0 +1,150 @@
+// Triple-oscillator monophonic synths
+// Classic 1970s | Character: Fat, warm, rich analog
+//
+// Three oscillators with a resonant ladder filter.
+// Three oscillators, ladder filter, legendary warmth.
+
+// Triple-Saw Bass - Classic fat bass
+define_synthdef("bass_triple_saw", |builder| {
+    builder
+        .param("freq", 110.0) // units: Hz, range: 20..20000, default: 110.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.6) // units: linear, range: 0..1, default: 0.6. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .param("filter_freq", 800.0) // units: Hz, range: 20..20000, default: 800.0. Filter Freq in Hz; higher values move that tone or filter point upward.
+        .param("resonance", 0.3) // units: resonance, range: 0..1, default: 0.3. Filter resonance amount; higher emphasizes a narrower frequency peak.
+        .body(|freq, amp, gate, filter_freq, resonance| {
+            let env = envelope()
+                .asr(0.01, 1.0, 0.1)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Filter envelope
+            let filt_env = envelope()
+                .asr(0.01, 1.0, 0.15)
+                .gate(gate)
+                .build();
+
+            // Three detuned oscillators
+            let osc1 = saw_ar(freq);
+            let osc2 = saw_ar(freq * 0.995) * 0.8;  // Slightly detuned
+            let osc3 = saw_ar(freq * 0.5) * 0.6;   // Sub octave
+
+            let mix = (osc1 + osc2 + osc3) * 0.4;
+
+            // Ladder filter emulation (resonant lowpass)
+            let cutoff = filter_freq + filt_env * 2000.0;
+            let filtered = rlpf_ar(mix, cutoff, 1.0 - resonance * 0.9);
+
+            filtered * env * amp
+        })
+});
+
+// Three-Oscillator Mono Lead - Screaming mono lead
+define_synthdef("lead_triple_osc_mono", |builder| {
+    builder
+        .param("freq", 440.0) // units: Hz, range: 20..20000, default: 440.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.5) // units: linear, range: 0..1, default: 0.5. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .param("filter_freq", 2000.0) // units: Hz, range: 20..20000, default: 2000.0. Filter Freq in Hz; higher values move that tone or filter point upward.
+        .param("resonance", 0.4) // units: resonance, range: 0..1, default: 0.4. Filter resonance amount; higher emphasizes a narrower frequency peak.
+        .body(|freq, amp, gate, filter_freq, resonance| {
+            let env = envelope()
+                .asr(0.02, 1.0, 0.15)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Filter envelope
+            let filt_env = envelope()
+                .asr(0.01, 1.0, 0.2)
+                .gate(gate)
+                .build();
+
+            // Three oscillators - mix of saw and pulse
+            let osc1 = saw_ar(freq);
+            let osc2 = saw_ar(freq * 1.005);  // Detuned up
+            let osc3 = saw_ar(freq * 2.0) * 0.3; // Octave up
+
+            let mix = (osc1 + osc2 + osc3) * 0.4;
+
+            // Resonant filter sweep
+            let cutoff = filter_freq + filt_env * 4000.0;
+            let filtered = rlpf_ar(mix, cutoff, 1.0 - resonance * 0.85);
+
+            filtered * env * amp
+        })
+});
+
+// Warm Three-Oscillator Pad - Warm analog pad
+define_synthdef("pad_triple_osc_warm", |builder| {
+    builder
+        .param("freq", 220.0) // units: Hz, range: 20..20000, default: 220.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.4) // units: linear, range: 0..1, default: 0.4. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .body(|freq, amp, gate| {
+            let env = envelope()
+                .asr(0.5, 1.0, 0.5)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Warm detuned oscillators
+            let osc1 = saw_ar(freq * 0.998);
+            let osc2 = saw_ar(freq);
+            let osc3 = saw_ar(freq * 1.002);
+            let sub = sin_osc_ar(freq * 0.5) * 0.3;
+
+            let mix = (osc1 + osc2 + osc3) * 0.3 + sub;
+
+            // Warm filtering
+            let filtered = lpf_ar(mix, 2500.0);
+
+            filtered * env * amp
+        })
+});
+
+//
+// # Usage: `bass_triple_saw`
+//
+// ```rhai
+// import "stdlib/synths/triple_osc_mono.vibe" as minimoog;
+//
+// let bass_triple_saw = voice("doc_bass_triple_saw")
+//     .synth("bass_triple_saw")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0)
+//     .set_param("filter_freq", 1200.0);
+// bass_triple_saw.output("out").to_main();
+// bass_triple_saw.run();
+// ```
+//
+// # Usage: `lead_triple_osc_mono`
+//
+// ```rhai
+// import "stdlib/synths/triple_osc_mono.vibe" as minimoog;
+//
+// let lead_triple_osc_mono = voice("doc_lead_triple_osc_mono")
+//     .synth("lead_triple_osc_mono")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0)
+//     .set_param("filter_freq", 1200.0);
+// lead_triple_osc_mono.output("out").to_main();
+// lead_triple_osc_mono.run();
+// ```
+//
+// # Usage: `pad_triple_osc_warm`
+//
+// ```rhai
+// import "stdlib/synths/triple_osc_mono.vibe" as minimoog;
+//
+// let pad_triple_osc_warm = voice("doc_pad_triple_osc_warm")
+//     .synth("pad_triple_osc_warm")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0);
+// pad_triple_osc_warm.output("out").to_main();
+// pad_triple_osc_warm.run();
+// ```

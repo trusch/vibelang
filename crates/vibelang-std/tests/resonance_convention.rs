@@ -7,7 +7,7 @@
 //! peak"* that is handed straight to one of those slots is inverted against
 //! its own docstring: turning it up takes resonance away.
 //!
-//! `minimoog.vibe:37,73` is the shape that is correct — it exposes a direct
+//! `triple_osc_mono.vibe:37,73` is the shape that is correct — it exposes a direct
 //! 0..1 `resonance` and converts in-body (`1.0 - resonance * 0.9`), so the
 //! ugen owns the inversion and the parameter means what it says.
 //!
@@ -62,8 +62,8 @@ const RQ_SLOTS: &[(&str, usize)] = &[
 /// because each one moves a shipped default and needs its own downstream
 /// re-tune. **Removing an entry is the fix — adding one is a regression.**
 const KNOWN_INVERSIONS: &[&str] = &[
-    "bass/synth/bass_moog.vibe::res",
-    "effects/filters/eq_neve_1073.vibe::mid_q",
+    "bass/synth/bass_detuned_resonant.vibe::res",
+    "effects/filters/eq_console_three_band.vibe::mid_q",
     "leads/modern/lead_psytrance.vibe::acid",
     "processors/filters/lowpass_mono.vibe::resonance",
     "processors/filters/lowpass_stereo.vibe::resonance",
@@ -316,7 +316,7 @@ fn no_new_documented_resonance_reaches_an_rq_slot_unconverted() {
          rq slot unconverted: {new:?}. rq is reciprocal Q -- LOWER is more \
          resonance -- so turning that parameter up takes resonance AWAY, and \
          its docstring is a lie. Convert in the ugen body the way \
-         stdlib/synths/minimoog.vibe:37 does (`rlpf_ar(mix, cutoff, \
+         stdlib/synths/triple_osc_mono.vibe:37 does (`rlpf_ar(mix, cutoff, \
          1.0 - resonance * 0.9)`), or re-document the parameter as rq."
     );
     assert!(
@@ -330,13 +330,13 @@ fn no_new_documented_resonance_reaches_an_rq_slot_unconverted() {
 /// The two files this ticket fixed, pinned individually so the conversion
 /// cannot be dropped while the frozen list above still passes.
 #[test]
-fn the_fixed_instruments_convert_in_body_like_minimoog() {
+fn the_fixed_instruments_convert_in_body_like_triple_osc_mono() {
     let root = stdlib_root();
 
-    let minimoog = std::fs::read_to_string(root.join("synths/minimoog.vibe")).unwrap();
+    let triple_osc_mono = std::fs::read_to_string(root.join("synths/triple_osc_mono.vibe")).unwrap();
     assert!(
-        minimoog.contains("rlpf_ar(mix, cutoff, 1.0 - resonance * 0.9)"),
-        "minimoog.vibe is the reference shape for this convention; it moved"
+        triple_osc_mono.contains("rlpf_ar(mix, cutoff, 1.0 - resonance * 0.9)"),
+        "triple_osc_mono.vibe is the reference shape for this convention; it moved"
     );
 
     let acid = std::fs::read_to_string(root.join("bass/acid/acid_classic.vibe")).unwrap();

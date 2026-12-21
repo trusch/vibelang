@@ -1,0 +1,40 @@
+// Genre: Vintage, New Wave, Synthpop | Character: Vintage filtered analog snare - lo-fi, filtered
+define_synthdef("snare_vintage_filtered")
+    .param("freq", 180.0) // units: Hz, range: 20..20000, default: 180.0. Pitch frequency in Hz; higher raises the note or resonator center.
+    .param("amp", 0.8) // units: linear, range: 0..1, default: 0.8. Output level multiplier; higher is louder.
+    .body(|freq, amp| {
+        // Vintage decay
+        let amp_env = envelope()
+            .perc(0.001, 0.2)
+            .cleanup_on_finish()
+            .build();
+
+        // Body
+        let pitch_env = envelope()
+            .perc(0.001, 0.015)
+            .build();
+        let body = sin_osc_ar(freq + pitch_env * freq * 1.5) * 0.35;
+
+        // Filtered noise
+        let noise_env = envelope()
+            .perc(0.001, 0.18)
+            .build();
+        let noise = bpf_ar(white_noise_ar(), 4000.0, 0.4) * noise_env * 0.5;
+
+        (body + noise) * amp_env * amp
+    });
+
+//
+// # Usage: snare_vintage_filtered
+//
+// ```rhai
+// import "stdlib/drums/machines/snare_vintage_filtered.vibe" as snare_vintage_filtered;
+//
+// let doc_snare_vintage_filtered = voice("doc_snare_vintage_filtered")
+//     .synth("snare_vintage_filtered")
+//     .set_param("freq", 180.0)
+//     .set_param("amp", 0.8)
+//     ;
+// doc_snare_vintage_filtered.output("out").to_main();
+// doc_snare_vintage_filtered.run();
+// ```

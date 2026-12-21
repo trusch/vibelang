@@ -2,7 +2,7 @@
 //
 // Rotary Speaker Effect
 //
-// Simulates a rotating speaker (like a Leslie speaker) with Doppler and amplitude modulation.
+// Simulates a rotating speaker with Doppler and amplitude modulation.
 //
 // Usage:
 //   group.add_effect("leslie", "rotary", #{

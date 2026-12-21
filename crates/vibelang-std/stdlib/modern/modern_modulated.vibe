@@ -1,0 +1,249 @@
+// Modern Modulated Sounds
+// Modern EDM | Character: Clean, powerful, wavetable-inspired
+//
+// Layered and modulated sounds for electronic music.
+// for modern EDM production.
+
+// Formant Growl Bass - The dubstep staple
+define_synthdef("bass_formant_growl", |builder| {
+    builder
+        .param("freq", 110.0) // units: Hz, range: 20..20000, default: 110.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.6) // units: linear, range: 0..1, default: 0.6. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .param("growl_rate", 8.0) // units: Hz, range: 0..100, default: 8.0. Clock or modulation rate in Hz; higher values make motion faster.
+        .param("intensity", 0.7) // units: normalized, range: 0..1, default: 0.7. Intensity macro; higher makes the patch louder, brighter, and more saturated.
+        .body(|freq, amp, gate, growl_rate, intensity| {
+            let env = envelope()
+                .asr(0.01, 1.0, 0.1)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // FM modulation for growl character
+            let lfo = sin_osc_ar(growl_rate);
+            let mod_depth = lfo * intensity * 0.3 + 0.3;
+
+            let modulator = sin_osc_ar(freq * 2.0) * mod_depth * freq;
+            let carrier = sin_osc_ar(freq + modulator);
+
+            // Second layer for thickness
+            let mod2 = sin_osc_ar(freq * 3.0) * mod_depth * freq * 0.5;
+            let carrier2 = sin_osc_ar(freq * 0.5 + mod2) * 0.6;
+
+            let growl = carrier * 0.5 + carrier2;
+
+            // Distortion for edge
+            let dist = (growl * 2.0).tanh();
+
+            // Filter sweep
+            let filter_mod = lfo * 1000.0 + 2000.0;
+            let filtered = rlpf_ar(dist, filter_mod, 0.4);
+
+            filtered * env * amp
+        })
+});
+
+// Modulated Reese Bass - Modern reese
+define_synthdef("reese_modulated", |builder| {
+    builder
+        .param("freq", 55.0) // units: Hz, range: 20..20000, default: 55.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.6) // units: linear, range: 0..1, default: 0.6. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .param("detune", 0.5) // units: semitones, range: -12..12, default: 0.5. Oscillator detune amount; higher spreads voices farther apart in pitch.
+        .body(|freq, amp, gate, detune| {
+            let env = envelope()
+                .asr(0.02, 1.0, 0.15)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Multiple detuned saws for modern reese
+            let spread = detune * 0.02;
+            let v1 = saw_ar(freq * (1.0 - spread * 2.0));
+            let v2 = saw_ar(freq * (1.0 - spread));
+            let v3 = saw_ar(freq);
+            let v4 = saw_ar(freq * (1.0 + spread));
+            let v5 = saw_ar(freq * (1.0 + spread * 2.0));
+
+            let mix = (v1 + v2 + v3 + v4 + v5) * 0.22;
+
+            // Subtle modulation
+            let mod_lfo = sin_osc_ar(0.2) * 0.002 + 1.0;
+
+            // Bass boost
+            let boosted = mix + lpf_ar(mix, 100.0) * 0.5;
+
+            boosted * env * amp * mod_lfo
+        })
+});
+
+// Ultra-Wide Supersaw - Ultra-wide lead
+define_synthdef("supersaw_ultrawide", |builder| {
+    builder
+        .param("freq", 440.0) // units: Hz, range: 20..20000, default: 440.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.4) // units: linear, range: 0..1, default: 0.4. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .param("width", 0.7) // units: normalized, range: 0..1, default: 0.7. Spread width; higher values distribute energy across a wider range.
+        .body(|freq, amp, gate, width| {
+            let env = envelope()
+                .asr(0.01, 1.0, 0.15)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // 7 voices with varying detune
+            let spread = width * 0.04;
+            let v1 = saw_ar(freq * (1.0 - spread * 3.0));
+            let v2 = saw_ar(freq * (1.0 - spread * 2.0));
+            let v3 = saw_ar(freq * (1.0 - spread));
+            let v4 = saw_ar(freq);
+            let v5 = saw_ar(freq * (1.0 + spread));
+            let v6 = saw_ar(freq * (1.0 + spread * 2.0));
+            let v7 = saw_ar(freq * (1.0 + spread * 3.0));
+
+            let mix = (v1 + v2 + v3 + v4 + v5 + v6 + v7) * 0.17;
+
+            // Bright filter
+            let filtered = lpf_ar(mix, 10000.0);
+
+            filtered * env * amp
+        })
+});
+
+// Bright Modulated Pluck - Modern pluck lead
+define_synthdef("pluck_modulated_bright", |builder| {
+    builder
+        .param("freq", 440.0) // units: Hz, range: 20..20000, default: 440.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.5) // units: linear, range: 0..1, default: 0.5. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .body(|freq, amp, gate| {
+            let env = envelope()
+                .asr(0.001, 1.0, 0.1)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Fast decay envelope
+            let decay_env = envelope()
+                .perc(0.001, 0.3)
+                .build();
+
+            // Saw with filter sweep
+            let saw = saw_ar(freq);
+            let saw2 = saw_ar(freq * 1.005);
+
+            let source = (saw + saw2) * 0.5;
+
+            // Filter pluck
+            let cutoff = 500.0 + decay_env * 6000.0;
+            let filtered = rlpf_ar(source, cutoff, 0.3);
+
+            filtered * env * decay_env * amp
+        })
+});
+
+// Stereo Hoover - Classic rave hoover updated
+define_synthdef("hoover_stereo_stack", |builder| {
+    builder
+        .param("freq", 220.0) // units: Hz, range: 20..20000, default: 220.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.5) // units: linear, range: 0..1, default: 0.5. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .body(|freq, amp, gate| {
+            let env = envelope()
+                .asr(0.05, 1.0, 0.2)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Detuned oscillators with movement
+            let lfo = sin_osc_ar(0.5) * 0.01 + 1.0;
+            let v1 = saw_ar(freq * 0.99 * lfo);
+            let v2 = saw_ar(freq * lfo);
+            let v3 = saw_ar(freq * 1.01 * lfo);
+
+            // Sync-like harmonics
+            let sync_osc = saw_ar(freq * 2.5) * 0.3;
+
+            let mix = (v1 + v2 + v3) * 0.35 + sync_osc;
+
+            // Resonant sweep
+            let filter_lfo = sin_osc_ar(0.3) * 500.0 + 2000.0;
+            let filtered = rlpf_ar(mix, filter_lfo, 0.4);
+
+            filtered * env * amp
+        })
+});
+
+//
+// # Usage: `bass_formant_growl`
+//
+// ```rhai
+// import "stdlib/modern/modern_modulated.vibe" as serum_style;
+//
+// let bass_formant_growl = voice("doc_bass_formant_growl")
+//     .synth("bass_formant_growl")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0)
+//     .set_param("growl_rate", 8.0);
+// bass_formant_growl.output("out").to_main();
+// bass_formant_growl.run();
+// ```
+//
+// # Usage: `reese_modulated`
+//
+// ```rhai
+// import "stdlib/modern/modern_modulated.vibe" as serum_style;
+//
+// let reese_modulated = voice("doc_reese_modulated")
+//     .synth("reese_modulated")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0)
+//     .set_param("detune", 0.5);
+// reese_modulated.output("out").to_main();
+// reese_modulated.run();
+// ```
+//
+// # Usage: `supersaw_ultrawide`
+//
+// ```rhai
+// import "stdlib/modern/modern_modulated.vibe" as serum_style;
+//
+// let supersaw_ultrawide = voice("doc_supersaw_ultrawide")
+//     .synth("supersaw_ultrawide")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0)
+//     .set_param("width", 0.7);
+// supersaw_ultrawide.output("out").to_main();
+// supersaw_ultrawide.run();
+// ```
+//
+// # Usage: `pluck_modulated_bright`
+//
+// ```rhai
+// import "stdlib/modern/modern_modulated.vibe" as serum_style;
+//
+// let pluck_modulated_bright = voice("doc_pluck_modulated_bright")
+//     .synth("pluck_modulated_bright")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0);
+// pluck_modulated_bright.output("out").to_main();
+// pluck_modulated_bright.run();
+// ```
+//
+// # Usage: `hoover_stereo_stack`
+//
+// ```rhai
+// import "stdlib/modern/modern_modulated.vibe" as serum_style;
+//
+// let hoover_stereo_stack = voice("doc_hoover_stereo_stack")
+//     .synth("hoover_stereo_stack")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0);
+// hoover_stereo_stack.output("out").to_main();
+// hoover_stereo_stack.run();
+// ```

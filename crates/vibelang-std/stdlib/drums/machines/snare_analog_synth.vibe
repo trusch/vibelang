@@ -1,0 +1,48 @@
+// Genre: Electronic, Techno | Character: Modern analog snare - analog synthesis
+define_synthdef("snare_analog_synth")
+    .param("freq", 210.0) // units: Hz, range: 20..20000, default: 210.0. Pitch frequency in Hz; higher raises the note or resonator center.
+    .param("amp", 0.9) // units: linear, range: 0..1, default: 0.9. Output level multiplier; higher is louder.
+    .param("tone", 0.5) // units: normalized, range: 0..1, default: 0.5. Filter cutoff or tone point; higher keeps more high-frequency brightness.
+    .body(|freq, amp, tone| {
+        // Snappy decay
+        let amp_env = envelope()
+            .perc(0.001, 0.25)
+            .cleanup_on_finish()
+            .build();
+
+        // Body with tone control
+        let pitch_env = envelope()
+            .perc(0.001, 0.02)
+            .build();
+        let body = sin_osc_ar(freq + pitch_env * freq * 2.5) * (0.3 + tone * 0.2);
+
+        // Noise layer
+        let noise_env = envelope()
+            .perc(0.001, 0.2)
+            .build();
+        let noise = hpf_ar(white_noise_ar(), 2500.0 + tone * 2000.0) * noise_env * (0.6 - tone * 0.2);
+
+        // Attack
+        let attack_env = envelope()
+            .perc(0.0001, 0.004)
+            .build();
+        let attack = white_noise_ar() * attack_env * 0.18;
+
+        (body + noise + attack) * amp_env * amp
+    });
+
+//
+// # Usage: snare_analog_synth
+//
+// ```rhai
+// import "stdlib/drums/machines/snare_analog_synth.vibe" as snare_analog_synth;
+//
+// let doc_snare_analog_synth = voice("doc_snare_analog_synth")
+//     .synth("snare_analog_synth")
+//     .set_param("freq", 210.0)
+//     .set_param("amp", 0.9)
+//     .set_param("tone", 0.5)
+//     ;
+// doc_snare_analog_synth.output("out").to_main();
+// doc_snare_analog_synth.run();
+// ```

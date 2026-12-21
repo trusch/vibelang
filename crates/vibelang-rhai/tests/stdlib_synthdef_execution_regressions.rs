@@ -722,3 +722,87 @@ import "stdlib/bass/index.vibe";"#,
         .to_string()
         .contains("sin_osc_ar argument 'phase' must be supplied explicitly"));
 }
+
+#[test]
+fn classic_catalog_resolves_all_legacy_selectors_to_one_canonical_definition() {
+    use std::{collections::BTreeSet, fmt::Write};
+    use vibelang_std::{DefinitionKind, DEFINITION_ALIASES};
+
+    let _registry = registry_lock();
+    vibelang_dsp::set_deploy_callback(|_| Ok(()));
+    vibelang_dsp::clear_synthdef_hash_registry();
+    vibelang_dsp::clear_synthdef_registry();
+    vibelang_dsp::clear_effect_registry();
+
+    let mut imports = String::new();
+    let mut selectors = String::new();
+    let mut legacy_paths = BTreeSet::new();
+    let mut canonical_paths = BTreeSet::new();
+    for (index, alias) in DEFINITION_ALIASES.iter().enumerate() {
+        let legacy = alias.legacy_path;
+        let canonical = alias.canonical_path;
+        if legacy != canonical && legacy_paths.insert(legacy) {
+            let path = legacy.trim_end_matches(".vibe");
+            writeln!(imports, "import \"stdlib:{path}\" as legacy_{index};").unwrap();
+        }
+        if canonical_paths.insert(canonical) {
+            writeln!(imports, "import \"{canonical}\" as current_{index};").unwrap();
+        }
+        for (prefix, name) in [
+            ("legacy", alias.legacy_name),
+            ("current", alias.canonical_name),
+        ] {
+            let entity = match alias.kind {
+                DefinitionKind::Synth => "voice",
+                DefinitionKind::Effect => "fx",
+            };
+            writeln!(
+                selectors,
+                "{entity}(\"{prefix}_{index}\").synth(\"{name}\").apply();"
+            )
+            .unwrap();
+        }
+    }
+
+    let path = temp_script_path();
+    let mut engine = gear_engine();
+    let mut warnings = vibelang_rhai::StdlibWarningSession::default();
+    fs::write(&path, format!("{imports}{selectors}")).unwrap();
+    let result = warnings.evaluate(|| engine.execute_file(&path));
+    fs::remove_file(path).unwrap();
+    let state = result.unwrap();
+    assert_eq!(
+        warnings.deprecations().count(),
+        legacy_paths.len() + DEFINITION_ALIASES.len()
+    );
+    for (index, alias) in DEFINITION_ALIASES.iter().enumerate() {
+        for prefix in ["legacy", "current"] {
+            let name = format!("{prefix}_{index}");
+            let actual = match alias.kind {
+                DefinitionKind::Synth => state
+                    .voices
+                    .values()
+                    .find(|voice| voice.name == name)
+                    .map(|voice| &voice.synthdef),
+                DefinitionKind::Effect => state
+                    .effects
+                    .values()
+                    .find(|effect| effect.name == name)
+                    .map(|effect| &effect.synthdef),
+            };
+            assert_eq!(
+                actual.map(String::as_str),
+                Some(alias.canonical_name),
+                "{alias:?}"
+            );
+        }
+        assert!(
+            state.synthdef_hashes.contains_key(alias.canonical_name),
+            "{alias:?}"
+        );
+        assert!(
+            !state.synthdef_hashes.contains_key(alias.legacy_name),
+            "{alias:?}"
+        );
+    }
+}

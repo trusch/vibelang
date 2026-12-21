@@ -1,7 +1,7 @@
 // kind=fx | category=distortion | flavor=tape_saturation | stereo=true | params=drive,bias,speed,mix,level
 //
 // Tape Saturation Effect
-// Inspired by: Studer A800, Ampex ATR-102, UAD Tape machines
+//
 //
 // Warm analog tape saturation with subtle compression and harmonic enhancement.
 // Adds that classic "glue" and warmth that makes mixes come alive.

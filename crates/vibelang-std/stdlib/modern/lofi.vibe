@@ -17,7 +17,7 @@ define_synthdef("lofi_keys", |builder| {
                 .cleanup_on_finish()
                 .build();
 
-            // Rhodes-like tone
+            // Tine electric piano tone
             let h1 = sin_osc_ar(freq);
             let h2 = sin_osc_ar(freq * 2.0) * 0.4;
             let h3 = sin_osc_ar(freq * 3.0) * 0.2;

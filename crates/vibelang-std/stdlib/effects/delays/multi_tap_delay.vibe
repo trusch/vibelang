@@ -1,7 +1,7 @@
 // kind=fx | category=delay | flavor=multi_tap | stereo=true | params=time,feedback,spread,filter,mix,level
 //
 // Multi-Tap Delay Effect
-// Inspired by: Eventide H8000, Strymon Volante, vintage tape delays
+//
 //
 // Multiple delay taps creating complex rhythmic patterns and textures.
 // Great for ambient, dub, and rhythmic production.

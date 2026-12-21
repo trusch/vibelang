@@ -1,6 +1,6 @@
 // kind=fx | category=dynamics | flavor=fet | stereo=true | params=threshold,ratio,attack,release,mix,level
 //
-// FET Compressor (1176 style)
+// FET Compressor
 //
 // Snappy, aggressive solid-state compression. Microsecond attack catches
 // transients hard; release is fast and forward-pushing. Hard knee, high
@@ -18,7 +18,7 @@
 //
 // Parameters:
 //   threshold: Onset of compression (0.0 to 1.0)
-//   ratio:     Compression ratio (4.0 to 20.0; 1176 famously goes to "all-buttons-in")
+//   ratio:     Compression ratio (4.0 to 20.0)
 //   attack:    Attack time in seconds (very fast; default 50 us)
 //   release:   Release time in seconds (fast; default 50 ms)
 //   mix:       Dry/wet mix (1.0 = full wet, insert default)
