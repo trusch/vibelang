@@ -223,13 +223,13 @@ impl AudioConnector {
 
         let client_output_names: HashSet<String> = outputs
             .iter()
-            .filter(|p| p.client.contains(client_name) || p.name.starts_with(client_name))
+            .filter(|p| p.client == client_name)
             .map(|p| p.name.clone())
             .collect();
 
         let client_input_names: HashSet<String> = inputs
             .iter()
-            .filter(|p| p.client.contains(client_name) || p.name.starts_with(client_name))
+            .filter(|p| p.client == client_name)
             .map(|p| p.name.clone())
             .collect();
 

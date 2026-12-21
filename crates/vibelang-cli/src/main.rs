@@ -31,6 +31,7 @@ use vibelang_core::{
 use vibelang_rhai::{Error as RhaiError, ScriptEngine};
 
 const RECEIPT_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
+const SCSYNTH_STARTUP_TIMEOUT: Duration = Duration::from_secs(20);
 
 struct TrackedMutation {
     initial_receipt: MutationReceipt,
@@ -912,6 +913,45 @@ async fn main() -> Result<()> {
     }
 }
 
+fn managed_scsynth_port(address: &str) -> Result<u16> {
+    if let Some(("127.0.0.1" | "localhost", port)) = address.rsplit_once(':') {
+        if let Ok(port) = port.parse::<u16>() {
+            if port != 0 {
+                return Ok(port);
+            }
+        }
+    }
+    anyhow::bail!(
+        "Unsupported managed scsynth address '{address}'. Use 127.0.0.1:PORT or localhost:PORT \
+         with a nonzero port, or use --no-boot to attach to an external server"
+    )
+}
+
+#[cfg(test)]
+mod managed_scsynth_tests {
+    use super::*;
+
+    #[test]
+    fn managed_endpoint_requires_an_explicit_loopback_port() {
+        assert_eq!(managed_scsynth_port("127.0.0.1:57110").unwrap(), 57110);
+        assert_eq!(managed_scsynth_port("localhost:49152").unwrap(), 49152);
+        for address in [
+            "127.0.0.1:0",
+            "127.0.0.1",
+            "localhost:65536",
+            "[::1]:57110",
+            "0.0.0.0:57110",
+            "other-host:57110",
+        ] {
+            let error = managed_scsynth_port(address).unwrap_err().to_string();
+            assert!(
+                error.contains(address) && error.contains("--no-boot"),
+                "{error}"
+            );
+        }
+    }
+}
+
 /// Run in simple mode (no TUI, just console output)
 #[allow(clippy::too_many_arguments)]
 async fn run_simple_mode(
@@ -1020,11 +1060,12 @@ async fn run_simple_mode(
     })?;
 
     // Start or connect to scsynth
-    let _process = if no_boot {
+    let (process, managed_backend) = if no_boot {
         info!("Connecting to scsynth at {}", scsynth_addr);
-        None
+        (None, None)
     } else {
-        info!("Starting scsynth...");
+        let port = managed_scsynth_port(&scsynth_addr)?;
+        info!("Starting managed scsynth at 127.0.0.1:{port}...");
         let profile_output_destinations = startup_profile
             .as_ref()
             .filter(|profile| profile.manages_links())
@@ -1034,6 +1075,7 @@ async fn run_simple_mode(
             .filter(|profile| profile.manages_links())
             .map(startup_profile::StartupProfile::input_sources);
         let mut config = ScsynthConfig::default()
+            .port(port)
             .auto_connect_jack(!no_jack_connect && startup_profile.is_none())
             .sample_rate(sample_rate)
             .input_channels(input_channels)
@@ -1068,9 +1110,9 @@ async fn run_simple_mode(
             }
             config = config.jack_connect_inputs(ports);
         }
-        let process = ScsynthProcess::spawn(config).context("Failed to start scsynth")?;
-        process.wait_startup(Duration::from_secs(3)).await;
-        info!("scsynth started");
+        let mut process = ScsynthProcess::spawn(config)
+            .with_context(|| format!("Failed to start managed scsynth at 127.0.0.1:{port}"))?;
+        let backend = process.connect(SCSYNTH_STARTUP_TIMEOUT, &running).await?;
 
         // Handle JACK port connections
         let externally_managed_links = startup_profile
@@ -1090,7 +1132,7 @@ async fn run_simple_mode(
             }
         }
 
-        Some(process)
+        (Some(process), Some(backend))
     };
 
     // MIDI output latency compensation (see vibelang_core::midi_latency).
@@ -1098,7 +1140,11 @@ async fn run_simple_mode(
     #[cfg(all(feature = "jack-latency", unix))]
     let _latency_monitor = (midi_latency == vibelang_core::MidiLatencySetting::Auto).then(|| {
         vibelang_core::midi_latency::JackLatencyMonitor::spawn(
-            device.as_deref().unwrap_or("SuperCollider"),
+            process
+                .as_ref()
+                .and_then(ScsynthProcess::jack_client_name)
+                .or(device.as_deref())
+                .unwrap_or("SuperCollider"),
             vibelang_core::MidiLatencyCompensation::global(),
         )
     });
@@ -1121,10 +1167,15 @@ async fn run_simple_mode(
         }
     }
 
-    // Connect to scsynth
-    let backend = ScsynthBackend::connect(&scsynth_addr)
-        .await
-        .context("Failed to connect to scsynth")?;
+    let backend = match managed_backend {
+        Some(backend) => backend,
+        None => ScsynthBackend::connect(&scsynth_addr)
+            .await
+            .context("Failed to connect to scsynth")?,
+    };
+    if process.is_some() && !running.load(Ordering::SeqCst) {
+        return Ok(());
+    }
 
     // Create runtime — thread the actual scsynth -i/-o channel counts in so
     // the audio bus allocator starts past the hardware I/O block instead of
@@ -1537,7 +1588,8 @@ async fn run_simple_mode(
         require_applied(terminal)?;
         // Stop the running flag so the runtime task exits
         running.store(false, Ordering::SeqCst);
-        // Exit with the requested code
+        // Process exit skips Drop, so release the managed child explicitly.
+        drop(process);
         std::process::exit(exit_code);
     }
 
@@ -1572,6 +1624,11 @@ async fn run_simple_mode(
 
     if midi_latency == vibelang_core::MidiLatencySetting::Auto && wait_outputs > 0.0 {
         wait_for_outputs(wait_outputs, &running).await;
+    }
+
+    if process.is_some() && !running.load(Ordering::SeqCst) {
+        runtime_task.abort();
+        return Ok(());
     }
 
     // Start transport

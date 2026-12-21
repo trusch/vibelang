@@ -1076,6 +1076,28 @@ impl ScsynthBackend {
     /// let backend = ScsynthBackend::connect("127.0.0.1:57110").await?;
     /// ```
     pub async fn connect(addr: &str) -> Result<Self, ScsynthError> {
+        Self::connect_with_startup_check(addr, None).await
+    }
+
+    pub(super) async fn connect_managed(
+        addr: &str,
+        mut check_child: impl FnMut() -> io::Result<()> + Send,
+    ) -> Result<Self, ScsynthError> {
+        Self::connect_with_startup_check(addr, Some(&mut check_child)).await
+    }
+
+    async fn connect_with_startup_check(
+        addr: &str,
+        mut check_child: Option<&mut (dyn FnMut() -> io::Result<()> + Send)>,
+    ) -> Result<Self, ScsynthError> {
+        let managed = check_child.is_some();
+        let mut check = || {
+            check_child
+                .as_mut()
+                .map_or(Ok(()), |check_child| check_child())
+        };
+        check()?;
+
         // Bind to an ephemeral port
         let socket = UdpSocket::bind("0.0.0.0:0")?;
 
@@ -1214,23 +1236,25 @@ impl ScsynthBackend {
             rate_clock,
         );
 
-        // Enable notifications
-        backend.send_msg("/notify", vec![OscType::Int(1)])?;
+        if !managed {
+            backend.send_msg("/notify", vec![OscType::Int(1)])?;
+        }
+        backend
+            .wait_for_server(Duration::from_secs(5), &mut check)
+            .await?;
+        check()?;
 
-        // Wait for server to be ready
-        backend.wait_for_server(Duration::from_secs(5)).await?;
-
-        // scsynth is a separate process and survives `systemctl restart
-        // vibelang.service`. Without this reset, link/voice synths from
-        // the previous vibelang PID keep running and sum onto hardware
-        // buses — the user-visible symptom is asymmetric audio (e.g. R-only
-        // stereo) until a full host reboot. /g_freeAll on root group 0
-        // frees every synth; /clearSched drops any pending bundle
-        // schedule; /sync waits for both to complete before any later
-        // commands (group/voice spawns) run against a now-empty tree.
-        backend.send_msg("/g_freeAll", vec![OscType::Int(0)])?;
-        backend.send_msg("/clearSched", vec![])?;
+        if managed {
+            // A newly spawned server has no old graph to clear.
+            backend.send_msg("/notify", vec![OscType::Int(1)])?;
+        } else {
+            // An attached server can survive a Vibe restart. Reset its old
+            // graph and pending schedule before creating the next one.
+            backend.send_msg("/g_freeAll", vec![OscType::Int(0)])?;
+            backend.send_msg("/clearSched", vec![])?;
+        }
         backend.sync().await?;
+        check()?;
 
         // The synthdef-body hash registry lets `deploy_synthdef_ir` skip
         // re-sending byte-identical defs across reloads. That cache mirrors
@@ -1251,11 +1275,16 @@ impl ScsynthBackend {
     }
 
     /// Wait for the server to be ready by polling /status.
-    async fn wait_for_server(&self, timeout: Duration) -> Result<(), ScsynthError> {
+    async fn wait_for_server(
+        &self,
+        timeout: Duration,
+        check: &mut impl FnMut() -> io::Result<()>,
+    ) -> Result<(), ScsynthError> {
         let start = Instant::now();
         let poll_interval = Duration::from_millis(100);
 
         while start.elapsed() < timeout {
+            check()?;
             // Send status request
             if let Err(e) = self.send_msg("/status", vec![]) {
                 tracing::debug!("Status request failed: {}", e);
