@@ -1,4 +1,37 @@
-# VibeLang 0.5.0
+# VibeLang 0.5.1
+
+VibeLang 0.5.1 is a patch release for the native runtime and `vibe` CLI.
+
+## Changes in 0.5.1
+
+- The standard library and editor discovery use descriptive names for classic
+  instruments, effects and UGens. For example, import
+  `stdlib/bass/acid/acid_classic.vibe` and select `acid_classic` for the
+  classic acid bass. The shipped compatibility aliases keep 0.5.0 imports
+  and selectors working and warn on use, including supported native API 2
+  applies. Canonical names appear in new completions and examples.
+- Managed SuperCollider startup waits for the spawned server to bind and
+  connects to that server's endpoint. `--no-boot` still connects to the
+  explicitly configured server.
+- `vibe render` supports SuperCollider scores starting at timestamp zero.
+  It rejects descending timestamps before starting SuperCollider or replacing
+  the destination.
+- The Cargo archive qualification tooling checks the candidate's actual
+  package version and packaged API fixtures.
+
+`set_quantization(4)` controls swaps of already playing content. New parts
+follow the existing song grid and can first play mid-bar.
+
+The first run that needs the stdlib refreshes the 0.5.0 cache in place.
+Save edits to bundled files before upgrading. Files outside the bundled
+paths remain in the cache.
+
+On the tested Linux build of stock SuperCollider 3.14.1, the matched stereo
+chorus NRT score can write PCM and then crash. The CLI reports a render
+failure. This also occurs in 0.5.0. Native API 2 still rejects the tested
+ladder-effect graphs during planning with `source_lowering_unavailable`.
+
+## VibeLang 0.5.0
 
 VibeLang 0.5.0 is a feature release of the native runtime and the `vibe` CLI.
 It reworks routing and modulation, unifies loopers, adds Ableton Link and

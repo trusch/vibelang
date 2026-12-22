@@ -2,10 +2,10 @@
 
 ## Linux: one line
 
-`install.sh` is attached to the published v0.5.0 GitHub release.
+Once v0.5.1 is published, use the `install.sh` attached to its GitHub release.
 
 ```sh
-curl -fsSL https://github.com/trusch/vibelang/releases/download/v0.5.0/install.sh | VIBE_VERSION=0.5.0 sh
+curl -fsSL https://github.com/trusch/vibelang/releases/download/v0.5.1/install.sh | VIBE_VERSION=0.5.1 sh
 ```
 
 The script checks the download checksum and runs the staged binary to verify
@@ -20,7 +20,7 @@ packages as root.
 
 | Environment variable | Values |
 |---|---|
-| `VIBE_VERSION` | Release version, for example `0.5.0`. If omitted, the script looks up the latest published GitHub release. |
+| `VIBE_VERSION` | Release version, for example `0.5.1`. If omitted, the script looks up the latest published GitHub release. |
 | `VIBE_INSTALL_DIR` | Destination directory, default `$HOME/.local/bin`. |
 | `VIBE_FLAVOR` | `portable` or `pipewire`. If omitted, the script picks the build. |
 | `VIBE_INSTALL_DEPS` | `ask` prompts via the terminal when packages are missing and skips package changes without a terminal. `yes` requests package installation. `no` skips package changes. The default is `ask`. |
@@ -47,12 +47,12 @@ the portable build when these checks cannot confirm compatibility.
 By hand:
 
 ```sh
-sha256sum -c vibe-0.5.0-x86_64-linux.tar.gz.sha256 &&
-    tar -xzf vibe-0.5.0-x86_64-linux.tar.gz &&
-    reported=$(./vibe-0.5.0-x86_64-linux/vibe --version) &&
-    test "$reported" = "vibe 0.5.0" &&
+sha256sum -c vibe-0.5.1-x86_64-linux.tar.gz.sha256 &&
+    tar -xzf vibe-0.5.1-x86_64-linux.tar.gz &&
+    reported=$(./vibe-0.5.1-x86_64-linux/vibe --version) &&
+    test "$reported" = "vibe 0.5.1" &&
     mkdir -p "$HOME/.local/bin" &&
-    install -m 755 vibe-0.5.0-x86_64-linux/vibe "$HOME/.local/bin/vibe"
+    install -m 755 vibe-0.5.1-x86_64-linux/vibe "$HOME/.local/bin/vibe"
 ```
 
 ## What you need on the machine
@@ -69,8 +69,9 @@ sha256sum -c vibe-0.5.0-x86_64-linux.tar.gz.sha256 &&
 | Arch | `sudo pacman -S supercollider pipewire-jack` |
 
 The embedded standard library is unpacked when VibeLang first needs it. On Linux,
-it uses `${XDG_DATA_HOME:-$HOME/.local/share}/vibelang/stdlib`. If you used a
-0.5.0 prerelease, see the [cache upgrade and rollback instructions](https://github.com/trusch/vibelang/blob/v0.5.0/RELEASE_NOTES.md#upgrading-from-a-050-prerelease).
+it uses `${XDG_DATA_HOME:-$HOME/.local/share}/vibelang/stdlib`. Before upgrading,
+save edits to bundled files. See the [release notes](https://github.com/trusch/vibelang/blob/v0.5.1/RELEASE_NOTES.md)
+for cache upgrade and rollback details.
 
 ## Windows (preview)
 
@@ -110,6 +111,6 @@ A guided tour runs in the browser at <https://vibelang.org/#/playground/tour/>.
 VibeLang's own code is licensed under MIT OR Apache-2.0. These binaries use
 the MIT option for VibeLang and include Ableton Link under GPL version 2 or
 later (`LICENSE-GPL` in the archive). The source and Link-free build
-instructions are in the [v0.5.0 README](https://github.com/trusch/vibelang/blob/v0.5.0/README.md#-license).
+instructions are in the [v0.5.1 README](https://github.com/trusch/vibelang/blob/v0.5.1/README.md#-license).
 The [rusty_link 0.4.9 source archive](https://static.crates.io/crates/rusty_link/rusty_link-0.4.9.crate)
 includes the Link SDK pinned by `Cargo.lock`.

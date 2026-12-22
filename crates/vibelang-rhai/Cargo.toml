@@ -1,6 +1,6 @@
 [package]
 name = "vibelang-rhai"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 description = "Rhai scripting layer for VibeLang - provides the .vibe scripting API"
 license = "MIT OR Apache-2.0"
@@ -31,10 +31,10 @@ ext-exec = []
 ext-net = ["dep:serde_json"]
 
 [dependencies]
-vibelang-std = { path = "../vibelang-std", version = "0.5.0" }
-vibelang-api-manifest = { path = "../vibelang-api-manifest", version = "0.5.0" }
-vibelang-core = { path = "../vibelang-core", version = "0.5.0", default-features = false }
-vibelang-dsp = { path = "../vibelang-dsp", version = "0.5.0" }
+vibelang-std = { path = "../vibelang-std", version = "0.5.1" }
+vibelang-api-manifest = { path = "../vibelang-api-manifest", version = "0.5.1" }
+vibelang-core = { path = "../vibelang-core", version = "0.5.1", default-features = false }
+vibelang-dsp = { path = "../vibelang-dsp", version = "0.5.1" }
 rhai = { version = "1", features = ["sync"] }
 tracing = "0.1"
 log = "0.4"
@@ -43,7 +43,7 @@ serde_json = { version = "1", optional = true }
 
 [dev-dependencies]
 serde_json = "1"
-vibelang-core = { path = "../vibelang-core", version = "0.5.0", default-features = false, features = ["retirement-test-support", "capability-fixtures"] }
+vibelang-core = { path = "../vibelang-core", version = "0.5.1", default-features = false, features = ["retirement-test-support", "capability-fixtures"] }
 # Scripted wire peer needs the corrected aligned-blob OSC decoder.
 rosc = "0.11"
 async-trait = "0.1"

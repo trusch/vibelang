@@ -1,6 +1,6 @@
 [package]
 name = "vibelang-core"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 description = "Clean, trait-based runtime for VibeLang - generic over synthesis backends"
 license = "MIT OR Apache-2.0"
@@ -31,8 +31,8 @@ async-trait = "0.1"
 thiserror = "1"
 tracing = "0.1"
 serde = { version = "1.0", features = ["derive"] }
-vibelang-dsp = { path = "../vibelang-dsp", version = "0.5.0" }
-vibelang-sfz = { path = "../vibelang-sfz", version = "0.5.0" }
+vibelang-dsp = { path = "../vibelang-dsp", version = "0.5.1" }
+vibelang-sfz = { path = "../vibelang-sfz", version = "0.5.1" }
 parking_lot = "0.12"
 crossbeam-channel = "0.5"
 futures = "0.3"
@@ -44,7 +44,7 @@ serde_json = "1.0"
 sha2 = "0.10"
 subtle = "2.6"
 uuid = { version = "1.0", features = ["serde", "v7"] }
-vibelang-api-manifest = { path = "../vibelang-api-manifest", version = "0.5.0" }
+vibelang-api-manifest = { path = "../vibelang-api-manifest", version = "0.5.1" }
 
 [package.metadata.vibelang.api-contract]
 wire-source = "src/mutation/wire.rs"
