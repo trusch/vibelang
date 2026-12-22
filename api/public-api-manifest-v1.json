@@ -1,7 +1,7 @@
 {
   "schema": "https://vibelang.org/schemas/public-api-manifest/v1",
   "schema_version": 1,
-  "api_version": "0.5.0",
+  "api_version": "0.5.1",
   "entries": [
     {
       "id": "v1:entry:8b6ca04e5f8f5a2f",
