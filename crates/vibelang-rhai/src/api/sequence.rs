@@ -4275,9 +4275,8 @@ mod tests {
         let offset = names(
             r#"define_synthdef("offset_tone").param("freq", 440.0).offset_out().body(|freq| dc_ar(0.0))"#,
         );
-        let plain = names(
-            r#"define_synthdef("plain_tone").param("freq", 440.0).body(|freq| dc_ar(0.0))"#,
-        );
+        let plain =
+            names(r#"define_synthdef("plain_tone").param("freq", 440.0).body(|freq| dc_ar(0.0))"#);
         foundation::abort_evaluation();
         assert_eq!(offset.iter().filter(|n| *n == "OffsetOut").count(), 1);
         assert!(offset.iter().all(|n| n != "Out"));

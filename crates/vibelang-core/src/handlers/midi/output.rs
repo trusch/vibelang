@@ -599,9 +599,8 @@ impl OutputCompensation {
             self.initialized = true;
             return self.slewer.track(target, None);
         }
-        let step = COMPENSATION_SLEW_STEP.mul_f64(
-            elapsed.as_secs_f64() / OUTPUT_SLEW_INTERVAL.as_secs_f64(),
-        );
+        let step = COMPENSATION_SLEW_STEP
+            .mul_f64(elapsed.as_secs_f64() / OUTPUT_SLEW_INTERVAL.as_secs_f64());
         self.slewer.track(target, Some(step))
     }
 
@@ -1102,7 +1101,10 @@ mod tests {
 
     impl MidiOutputPort for RecordingPort {
         fn send_midi1(&mut self, bytes: &[u8]) -> std::result::Result<(), String> {
-            self.0.lock().unwrap().push((Instant::now(), bytes.to_vec()));
+            self.0
+                .lock()
+                .unwrap()
+                .push((Instant::now(), bytes.to_vec()));
             Ok(())
         }
     }
@@ -1177,7 +1179,10 @@ mod tests {
         let base = Instant::now() + Duration::from_millis(30);
         let sent = run_live(
             comp,
-            vec![note(60).at(base), note(61).at(base + Duration::from_millis(100))],
+            vec![
+                note(60).at(base),
+                note(61).at(base + Duration::from_millis(100)),
+            ],
             |_, _| {
                 std::thread::sleep(Duration::from_millis(80));
                 comp.publish_applied(Duration::from_millis(12));
@@ -1213,7 +1218,9 @@ mod tests {
             events,
             |_, _| {
                 std::thread::sleep(Duration::from_millis(90));
-                comp.set(crate::midi_latency::MidiLatencySetting::Fixed(Duration::ZERO));
+                comp.set(crate::midi_latency::MidiLatencySetting::Fixed(
+                    Duration::ZERO,
+                ));
             },
             Duration::from_millis(400),
         );

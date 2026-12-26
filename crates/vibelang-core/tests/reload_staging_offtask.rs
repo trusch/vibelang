@@ -648,7 +648,12 @@ async fn replacement_group_create_failure_preserves_old_group() {
     // Recovery may reclaim the uncertain node of the failed replacement
     // create; the live old group is never freed.
     assert!(
-        !backend.state.freed_nodes.lock().unwrap().contains(&old_node),
+        !backend
+            .state
+            .freed_nodes
+            .lock()
+            .unwrap()
+            .contains(&old_node),
         "old group must survive a failed replacement create: {:?}",
         backend.state.freed_nodes.lock().unwrap()
     );

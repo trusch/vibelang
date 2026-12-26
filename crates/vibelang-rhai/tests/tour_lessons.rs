@@ -20,8 +20,8 @@ fn project_root() -> PathBuf {
 }
 
 fn json(path: &Path) -> Value {
-    let text = std::fs::read_to_string(path)
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    let text =
+        std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
@@ -32,8 +32,15 @@ fn project_files(dir: &Path) -> BTreeMap<String, String> {
             let path = entry.expect("directory entry").path();
             if path.is_dir() {
                 walk(&path, base, files);
-            } else if path.extension().is_some_and(|extension| extension == "vibe") {
-                let name = path.strip_prefix(base).unwrap().to_string_lossy().into_owned();
+            } else if path
+                .extension()
+                .is_some_and(|extension| extension == "vibe")
+            {
+                let name = path
+                    .strip_prefix(base)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
                 files.insert(name, std::fs::read_to_string(&path).unwrap());
             }
         }
@@ -64,7 +71,11 @@ fn every_tour_lesson_is_complete_and_runs() {
         .as_array()
         .expect("tour.json has chapters")
         .iter()
-        .flat_map(|chapter| chapter["lessons"].as_array().expect("chapter lists lessons"))
+        .flat_map(|chapter| {
+            chapter["lessons"]
+                .as_array()
+                .expect("chapter lists lessons")
+        })
         .map(|lesson| lesson.as_str().expect("lesson directory name").to_owned())
         .collect();
     let mut on_disk: Vec<String> = std::fs::read_dir(&tour_dir)
@@ -76,7 +87,10 @@ fn every_tour_lesson_is_complete_and_runs() {
     on_disk.sort();
     let mut sorted = listed.clone();
     sorted.sort();
-    assert_eq!(sorted, on_disk, "tour.json must list every lesson directory exactly once");
+    assert_eq!(
+        sorted, on_disk,
+        "tour.json must list every lesson directory exactly once"
+    );
     assert!(!listed.is_empty());
 
     let mut ids = std::collections::BTreeSet::new();
@@ -85,10 +99,15 @@ fn every_tour_lesson_is_complete_and_runs() {
         let lesson = json(&lesson_dir.join("lesson.json"));
 
         let id = lesson["id"].as_str().unwrap_or_default();
-        assert!(!id.is_empty() && ids.insert(id.to_owned()), "{directory}: id missing or reused");
+        assert!(
+            !id.is_empty() && ids.insert(id.to_owned()),
+            "{directory}: id missing or reused"
+        );
         for field in ["title", "summary"] {
             assert!(
-                lesson[field].as_str().is_some_and(|text| !text.trim().is_empty()),
+                lesson[field]
+                    .as_str()
+                    .is_some_and(|text| !text.trim().is_empty()),
                 "{directory}: {field} is empty"
             );
         }
@@ -97,35 +116,62 @@ fn every_tour_lesson_is_complete_and_runs() {
         for section in sections {
             let pair = section.as_array().expect("section is [label, text]");
             assert!(
-                pair.len() == 2 && pair.iter().all(|part| part.as_str().is_some_and(|t| !t.is_empty())),
+                pair.len() == 2
+                    && pair
+                        .iter()
+                        .all(|part| part.as_str().is_some_and(|t| !t.is_empty())),
                 "{directory}: malformed section {section}"
             );
         }
         let exercise = &lesson["exercise"];
-        assert!(exercise["prompt"].as_str().is_some_and(|text| !text.is_empty()), "{directory}: no prompt");
         assert!(
-            exercise["hints"].as_array().is_some_and(|hints| !hints.is_empty()),
+            exercise["prompt"]
+                .as_str()
+                .is_some_and(|text| !text.is_empty()),
+            "{directory}: no prompt"
+        );
+        assert!(
+            exercise["hints"]
+                .as_array()
+                .is_some_and(|hints| !hints.is_empty()),
             "{directory}: no hints"
         );
 
         let starter = project_files(&lesson_dir.join("starter"));
         let solution = project_files(&lesson_dir.join("solution"));
-        assert!(starter.contains_key("main.vibe"), "{directory}: starter has no main.vibe");
+        assert!(
+            starter.contains_key("main.vibe"),
+            "{directory}: starter has no main.vibe"
+        );
         assert_eq!(
             starter.keys().collect::<Vec<_>>(),
             solution.keys().collect::<Vec<_>>(),
             "{directory}: starter and solution must have the same files"
         );
-        assert_ne!(starter, solution, "{directory}: the starter already is the solution");
+        assert_ne!(
+            starter, solution,
+            "{directory}: the starter already is the solution"
+        );
 
         let checks = exercise["check"].as_array().expect("check list");
         assert!(!checks.is_empty(), "{directory}: nothing is checked");
         for check in checks {
-            assert!(check["what"].as_str().is_some_and(|text| !text.is_empty()), "{directory}: check without description");
+            assert!(
+                check["what"].as_str().is_some_and(|text| !text.is_empty()),
+                "{directory}: check without description"
+            );
             if let Some(file) = check["source"].as_str() {
-                let needle = check["includes"].as_str().expect("source check needs includes");
-                assert!(solution[file].contains(needle), "{directory}: solution {file} lacks {needle:?}");
-                assert!(!starter[file].contains(needle), "{directory}: starter {file} already has {needle:?}");
+                let needle = check["includes"]
+                    .as_str()
+                    .expect("source check needs includes");
+                assert!(
+                    solution[file].contains(needle),
+                    "{directory}: solution {file} lacks {needle:?}"
+                );
+                assert!(
+                    !starter[file].contains(needle),
+                    "{directory}: starter {file} already has {needle:?}"
+                );
             } else {
                 assert!(
                     check["same"].is_string() || check["same_prefix"].is_string(),

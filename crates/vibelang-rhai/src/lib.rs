@@ -37,9 +37,9 @@ pub mod version;
 pub mod extensions;
 
 // Re-exports
-pub use engine::{CompiledScript, HostMutation, ScriptEngine, ScriptEvaluation, V2EngineConfig};
 #[cfg(target_arch = "wasm32")]
 pub use engine::set_project_files;
+pub use engine::{CompiledScript, HostMutation, ScriptEngine, ScriptEvaluation, V2EngineConfig};
 pub use error::{Error, Result};
 pub use foundation::{
     BuilderBase, FoundationError, Observation, ObservationStaleness, ObservationState, RefBase,

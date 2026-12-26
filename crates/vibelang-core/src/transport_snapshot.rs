@@ -441,8 +441,7 @@ mod tests {
     fn beat_deadline_follows_the_audio_clock_mapping() {
         use crate::audio_clock::SimulatedAudioClock;
         let epoch = Instant::now();
-        let clock: Arc<dyn AudioClock> =
-            Arc::new(SimulatedAudioClock::new(epoch, 48_000.0, 300.0));
+        let clock: Arc<dyn AudioClock> = Arc::new(SimulatedAudioClock::new(epoch, 48_000.0, 300.0));
         let snapshot = TransportSnapshot::with_audio_clock(Arc::clone(&clock));
         let mapping = TransportMapping {
             start_beat: 0.0,
@@ -462,7 +461,10 @@ mod tests {
         let later = epoch + std::time::Duration::from_secs(10);
         assert_eq!(snapshot.beat_deadline(1.0, 0.0, 120.0, later), later);
         snapshot.update_with_mapping(0.0, 120.0, false, mapping);
-        assert_eq!(snapshot.beat_deadline(4.0, 2.0, 120.0, epoch), epoch + std::time::Duration::from_secs(1));
+        assert_eq!(
+            snapshot.beat_deadline(4.0, 2.0, 120.0, epoch),
+            epoch + std::time::Duration::from_secs(1)
+        );
     }
 
     #[test]
@@ -491,8 +493,7 @@ mod tests {
         use crate::types::Beat;
 
         let epoch = Instant::now();
-        let audio: Arc<dyn AudioClock> =
-            Arc::new(SimulatedAudioClock::new(epoch, 48_000.0, 300.0));
+        let audio: Arc<dyn AudioClock> = Arc::new(SimulatedAudioClock::new(epoch, 48_000.0, 300.0));
         let snapshot = TransportSnapshot::with_audio_clock(audio.clone());
         let mut clock = TransportClock::with_audio_clock(130.0, audio.clone());
 

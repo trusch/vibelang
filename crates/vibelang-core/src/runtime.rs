@@ -6306,8 +6306,9 @@ impl<B: Backend> Runtime<B> {
                 let state = self.state.read().await;
                 (state.current_beat, state.time_sig.beats_per_bar())
             };
-            let bar = crate::clock::grid_start(current_beat, crate::types::Beat::from_f64(bar_beats))
-                .next_boundary;
+            let bar =
+                crate::clock::grid_start(current_beat, crate::types::Beat::from_f64(bar_beats))
+                    .next_boundary;
             let decision = self
                 .midi
                 .queue_start_at_beat(device_id, bar, bar_beats, false);
@@ -12932,7 +12933,11 @@ mod native_tests {
         for _ in 0..5 {
             runtime.tick().await;
         }
-        assert_eq!(steps(&runtime), 1, "the step on beat 0 plays with the Start");
+        assert_eq!(
+            steps(&runtime),
+            1,
+            "the step on beat 0 plays with the Start"
+        );
     }
 
     /// One voice per way of sounding: `pulse` is triggered (as a pattern step or a

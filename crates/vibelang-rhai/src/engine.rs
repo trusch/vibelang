@@ -562,8 +562,14 @@ mod project_import_tests {
 
     #[test]
     fn imports_resolve_relative_to_the_importing_project_file() {
-        assert_eq!(resolve(None, "instruments.vibe").as_deref(), Some("instruments.vibe"));
-        assert_eq!(resolve(None, "parts/drums").as_deref(), Some("parts/drums.vibe"));
+        assert_eq!(
+            resolve(None, "instruments.vibe").as_deref(),
+            Some("instruments.vibe")
+        );
+        assert_eq!(
+            resolve(None, "parts/drums").as_deref(),
+            Some("parts/drums.vibe")
+        );
         assert_eq!(
             resolve(Some("parts/drums.vibe"), "../instruments.vibe").as_deref(),
             Some("instruments.vibe")
@@ -582,7 +588,10 @@ mod project_import_tests {
     fn stdlib_and_paths_above_the_project_root_are_not_project_files() {
         assert_eq!(resolve(None, "stdlib/drums/kicks/kick_909.vibe"), None);
         assert_eq!(resolve(None, "../outside.vibe"), None);
-        assert_eq!(resolve(Some("parts/drums.vibe"), "../../outside.vibe"), None);
+        assert_eq!(
+            resolve(Some("parts/drums.vibe"), "../../outside.vibe"),
+            None
+        );
         assert_eq!(resolve(None, "."), None);
     }
 }

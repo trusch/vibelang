@@ -199,9 +199,10 @@ impl ValidationEngine {
                 deprecations.sort_by_key(|warning| (warning.kind, warning.old));
                 for warning in deprecations {
                     let spelling = warning.old.strip_suffix(".vibe").unwrap_or(warning.old);
-                    let location = script.lines().enumerate().find_map(|(line, text)| {
-                        text.find(spelling).map(|column| (line, column))
-                    });
+                    let location = script
+                        .lines()
+                        .enumerate()
+                        .find_map(|(line, text)| text.find(spelling).map(|column| (line, column)));
                     let (line, column) = location.unwrap_or_default();
                     result.warnings.push(create_diagnostic(
                         line as u32,

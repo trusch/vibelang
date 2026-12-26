@@ -3,6 +3,8 @@
 //! Each module provides builders and functions for a specific feature area.
 
 pub mod assert;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod assets;
 pub mod buffer;
 pub mod global;
 pub mod group;
@@ -10,8 +12,6 @@ pub mod helpers;
 pub mod melody;
 pub mod pattern;
 pub mod route;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod assets;
 pub mod sample;
 pub mod sequence;
 pub mod voice;

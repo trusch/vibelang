@@ -310,7 +310,12 @@ impl RuntimeHandle {
             permit.send(ContextualMessage::new(attempt.context.clone(), msg));
         }
         drop(store);
-        publish_mutation_transition(&self.ledger, &attempt.context, &accepted, crate::compat::system_now());
+        publish_mutation_transition(
+            &self.ledger,
+            &attempt.context,
+            &accepted,
+            crate::compat::system_now(),
+        );
         Ok(accepted)
     }
 }
@@ -1061,11 +1066,11 @@ impl<B: Backend> Runtime<B> {
                         if matches!(&state, ReceiptState::Committing { .. }) {
                             handle.source_reload.lock().activation_pending = true;
                         }
-                        if let Ok(receipt) =
-                            handle
-                                .ledger
-                                .transition(context.attempt_id(), state, crate::compat::system_now())
-                        {
+                        if let Ok(receipt) = handle.ledger.transition(
+                            context.attempt_id(),
+                            state,
+                            crate::compat::system_now(),
+                        ) {
                             publish_mutation_transition(
                                 &handle.ledger,
                                 &context,
@@ -1198,7 +1203,12 @@ fn finish_source_rejection(
             crate::compat::system_now(),
         )
         .map_err(mutation_ledger_error)?;
-    publish_mutation_transition(&handle.ledger, context, &receipt, crate::compat::system_now());
+    publish_mutation_transition(
+        &handle.ledger,
+        context,
+        &receipt,
+        crate::compat::system_now(),
+    );
     Ok(())
 }
 

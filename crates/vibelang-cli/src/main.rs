@@ -1816,7 +1816,8 @@ async fn run_simple_mode(
     info!("Transport stopped");
     // The MIDI Stop leaves through the output latency delay line.
     tokio::time::sleep(
-        vibelang_core::MidiLatencyCompensation::global().compensation() + Duration::from_millis(100),
+        vibelang_core::MidiLatencyCompensation::global().compensation()
+            + Duration::from_millis(100),
     )
     .await;
 
@@ -1881,7 +1882,10 @@ mod output_gate_tests {
         assert!(!gate.settled(Duration::ZERO, ms(0)));
         assert!(!gate.settled(Duration::ZERO, ms(5000)), "nothing wired yet");
         assert!(!gate.settled(ms(20), ms(5100)));
-        assert!(!gate.settled(ms(39), ms(6500)), "changed while more links appear");
+        assert!(
+            !gate.settled(ms(39), ms(6500)),
+            "changed while more links appear"
+        );
         assert!(!gate.settled(ms(39), ms(7999)));
         assert!(gate.settled(ms(39), ms(8000)));
     }

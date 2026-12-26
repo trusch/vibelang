@@ -5338,5 +5338,4 @@ mod native_compatibility_tests {
         let devices = engine.eval::<rhai::Array>("list_midi_devices()").unwrap();
         assert_eq!(devices.len(), 1);
     }
-
 }

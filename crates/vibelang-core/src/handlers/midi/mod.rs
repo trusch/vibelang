@@ -4985,7 +4985,11 @@ mod tests {
                 .count()
         };
         assert_eq!(starts(&receivers[1]), 1, "plain device: immediate Start");
-        assert_eq!(starts(&receivers[0]), 0, "clock device: waits for the bar line");
+        assert_eq!(
+            starts(&receivers[0]),
+            0,
+            "clock device: waits for the bar line"
+        );
         // The clock device's Start arrives at the bar line (beat 4), right
         // before the downbeat tick.
         let bar_line = now + Duration::from_millis(1500);
@@ -5001,11 +5005,22 @@ mod tests {
             .position(|(_, e)| matches!(e, crate::midi::QueuedMidiEvent::Start))
             .unwrap_or_else(|| panic!("Start at the bar line: {events:?}"));
         let (at, _) = events[index];
-        assert!(at + Duration::from_millis(2) >= bar_line, "Start {:?} before the bar line", bar_line - at);
-        assert!(at <= bar_line + Duration::from_millis(150), "Start {:?} late", at - bar_line);
+        assert!(
+            at + Duration::from_millis(2) >= bar_line,
+            "Start {:?} before the bar line",
+            bar_line - at
+        );
+        assert!(
+            at <= bar_line + Duration::from_millis(150),
+            "Start {:?} late",
+            at - bar_line
+        );
         assert!(sent < bar_line);
         assert!(
-            matches!(events.get(index + 1), Some((_, crate::midi::QueuedMidiEvent::Clock))),
+            matches!(
+                events.get(index + 1),
+                Some((_, crate::midi::QueuedMidiEvent::Clock))
+            ),
             "Start followed by the downbeat tick: {:?}",
             &events[index..]
         );

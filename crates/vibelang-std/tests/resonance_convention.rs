@@ -333,7 +333,8 @@ fn no_new_documented_resonance_reaches_an_rq_slot_unconverted() {
 fn the_fixed_instruments_convert_in_body_like_triple_osc_mono() {
     let root = stdlib_root();
 
-    let triple_osc_mono = std::fs::read_to_string(root.join("synths/triple_osc_mono.vibe")).unwrap();
+    let triple_osc_mono =
+        std::fs::read_to_string(root.join("synths/triple_osc_mono.vibe")).unwrap();
     assert!(
         triple_osc_mono.contains("rlpf_ar(mix, cutoff, 1.0 - resonance * 0.9)"),
         "triple_osc_mono.vibe is the reference shape for this convention; it moved"
@@ -347,7 +348,8 @@ fn the_fixed_instruments_convert_in_body_like_triple_osc_mono() {
          straight to rlpf_ar inverts it against its own docstring."
     );
 
-    let stereo_peak_filter = std::fs::read_to_string(root.join("processors/filters/stereo_peak_filter.vibe")).unwrap();
+    let stereo_peak_filter =
+        std::fs::read_to_string(root.join("processors/filters/stereo_peak_filter.vibe")).unwrap();
     for expected in [
         "let q = clip(1.0 - q_res * 0.9, 0.05, 1.0);",
         "let q_low = clip(1.0 - q_low_res * 0.9, 0.05, 1.0);",

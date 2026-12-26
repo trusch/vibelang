@@ -1332,9 +1332,9 @@ impl ScsynthBackend {
                 // the runtime tick never waits on it.
                 if let Some(clock) = bound_rate_clock(&rate_clock) {
                     let now = Instant::now();
-                    if last_status_poll
-                        .map_or(true, |last| now.duration_since(last) >= STATUS_POLL_INTERVAL)
-                    {
+                    if last_status_poll.map_or(true, |last| {
+                        now.duration_since(last) >= STATUS_POLL_INTERVAL
+                    }) {
                         last_status_poll = Some(now);
                         clock.check_stale(now);
                         if let Ok(buf) = encoder::encode(&OscPacket::Message(OscMessage {
@@ -6337,7 +6337,10 @@ mod tests {
                 ..
             } = response
             {
-                seen_cb.lock().unwrap().push((sample_rate, actual_sample_rate));
+                seen_cb
+                    .lock()
+                    .unwrap()
+                    .push((sample_rate, actual_sample_rate));
             }
         });
         let callbacks = Arc::new(Mutex::new(vec![callback]));
@@ -6808,7 +6811,10 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(2_500)).await;
 
         let polls = status_polls.load(Ordering::Relaxed) - polls_before_bind;
-        assert!((2..=4).contains(&polls), "~1 s poll interval, got {polls} polls");
+        assert!(
+            (2..=4).contains(&polls),
+            "~1 s poll interval, got {polls} polls"
+        );
         assert!(clock.measurements() >= 2, "replies reach the bound clock");
         // Warm-up: the first measurements do not move the rate.
         assert_eq!(clock.rate(), clock.nominal_rate());

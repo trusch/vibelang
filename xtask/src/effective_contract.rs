@@ -2066,7 +2066,11 @@ fn discover(root: &Path) -> Result<Discovery, String> {
     audit_native_http(&http, &historical_http)?;
     let baseline: ArtifactBaseline = serde_json::from_str(&read(root, BASELINE_PATH)?)
         .map_err(|error| format!("{BASELINE_PATH}: {error}"))?;
-    for file in baseline.categories.values().flat_map(|category| &category.files) {
+    for file in baseline
+        .categories
+        .values()
+        .flat_map(|category| &category.files)
+    {
         if !root.join(&file.path).is_file() {
             return Err(format!("{BASELINE_PATH} lists missing file {}", file.path));
         }

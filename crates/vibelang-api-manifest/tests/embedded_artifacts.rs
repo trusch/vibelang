@@ -9,7 +9,9 @@ use vibelang_api_manifest::{
 };
 
 fn artifact(name: &str) -> Vec<u8> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("api").join(name);
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("api")
+        .join(name);
     std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
@@ -26,7 +28,10 @@ fn embedded_capability_metadata_is_the_effective_metadata_without_occurrences() 
     let complete: ConventionsMetadata =
         serde_json::from_slice(&artifact("effective-metadata-v1.json")).unwrap();
     complete.validate().unwrap();
-    assert_eq!(canonical_sha256_hex(&complete).unwrap(), EFFECTIVE_METADATA_SHA256);
+    assert_eq!(
+        canonical_sha256_hex(&complete).unwrap(),
+        EFFECTIVE_METADATA_SHA256
+    );
 
     let complete = vibelang_api_manifest::capability_metadata(complete);
 
