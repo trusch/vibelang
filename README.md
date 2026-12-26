@@ -25,7 +25,8 @@
 ---
 
 **This is VibeLang 0.5.1.** See the [patch release notes](RELEASE_NOTES.md#changes-in-051),
-the [migration from bundled melodies](RELEASE_NOTES.md#removed-bundled-melodies),
+the [score-backed melody catalogue](crates/vibelang-std/stdlib/theory/melodies/CATALOG.md)
+and [melody migration](RELEASE_NOTES.md#removed-bundled-melodies),
 the [0.4.0 migration guide](RELEASE_NOTES.md#migrating-from-v040),
 the [0.5.0 prerelease cache upgrade](RELEASE_NOTES.md#upgrading-from-a-050-prerelease),
 and the [known limitations](REVIEW_TODO.md). This release targets Linux and

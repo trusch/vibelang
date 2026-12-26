@@ -1,0 +1,28 @@
+// Folk excerpts from historical scores. See CATALOG.md for sources and adaptations.
+
+/// @vibelang-api export=public support=supported
+/// Amazing Grace (New Britain)
+/// Traditional tune, William Walker, The Southern Harmony (E. W. Miller, 1847), p. 8, tenor.
+fn amazing_grace() {
+    `. . . . G4 - C5 - |
+     - - E5 C5 E5 - - - |
+     D5 - C5 - - - A4 - |
+     G4 - - - G4 - . .`
+}
+
+/// @vibelang-api export=public support=supported
+/// Auld Lang Syne
+/// Traditional air, arranged by Leopold Koželuch in George Thomson’s Scotish Airs (1799), p. 68, lead voice.
+fn auld_lang_syne() {
+    `C4 - - - F4 - - - - - F4 - F4 - - - A4 - - - G4 - - - - - - F4 G4 - - - |
+     . . A4 - F4 - F4 - - - - - A4 - - - C5 - - - D5 - - - - - - - - - - -`
+}
+
+/// @vibelang-api export=public support=supported
+/// Greensleeves (What Child is this?)
+/// Traditional air, Bramley and Stainer, Christmas Carols New and Old (Novello, Ewer & Co., 1871), p. 32, lead voice.
+fn greensleeves() {
+    `E4 - G4 - - - A4 - B4 - - C5 B4 - A4 - |
+     - - F#4 - D4 - - E4 F#4 - G4 - - - E4 - |
+     E4 - - D#4 E4 - F#4 - - - - - C4 - - -`
+}

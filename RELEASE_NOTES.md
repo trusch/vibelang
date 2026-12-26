@@ -4,9 +4,9 @@ VibeLang 0.5.1 is a patch release for the native runtime and `vibe` CLI.
 
 ## Changes in 0.5.1
 
-- **Breaking change.** The unverified melody collections have been removed
-  from the stdlib. See [removed bundled melodies](#removed-bundled-melodies)
-  for the affected imports and migration.
+- **Breaking change.** The bundled melody pack has been replaced with 13 short
+  excerpts transcribed from historical scores. See [melody migration](#removed-bundled-melodies)
+  for restored and retired imports.
 - The standard library and editor discovery use descriptive names for classic
   instruments, effects and UGens. For example, import
   `stdlib/bass/acid/acid_classic.vibe` and select `acid_classic` for the
@@ -32,94 +32,113 @@ ladder-effect graphs during planning with `source_lowering_unavailable`.
 
 ## Removed bundled melodies
 
-**Breaking change.** VibeLang 0.5.1 removes 160 bundled melody functions and
-the 11 import paths listed below because the shipped versions lacked verified
-provenance. The standard-library indexes no longer load these collections.
-The release also removes `stdlib/theory/melodies/CATALOG.md` and
-`stdlib/theory/melodies/README.md`.
+VibeLang 0.5.1 removes the 160 previous bundled melody definitions. Thirteen names
+return at their original import paths with fresh excerpts from historical scores.
+The passages, lengths and timing may differ from earlier releases. See the
+[score-backed melody catalogue](crates/vibelang-std/stdlib/theory/melodies/CATALOG.md)
+for source credits, return types and loop lengths.
 
-To migrate a script, remove the affected imports and replace calls to the
-listed functions with your own melody definition. Use
-[`melody(...).on(...).notes(...)`](README.md#melodies--note-sequences) in your
-script or in a module in your project. Import that module from its project
-path. The melody builder and the theory utilities for scales, chords and
-melody generation remain available.
+### Restored imports and names
 
-An unresolved import of one of these paths reports `Module not found` and
-points here. If you remove the import and leave a call in the script, Rhai
-reports a missing module for an undefined namespace, or a missing function
-when the namespace resolves to a module without that export.
+Paths in this table are under `stdlib/theory/melodies/`. Function names use the
+original catalogue’s import aliases.
 
-The first CLI load that needs the stdlib refreshes the 0.5.0 cache in place
-and removes the retired bundled files by path, including the two catalog
-files. Back up edits to bundled files before upgrading. Other cache files
-are preserved. An earlier 0.5.1 candidate's cache is replaced on revision
-change. Its other files are saved in the usual stdlib backup, outside the
-active import paths.
+| Module | Restored callables |
+|---|---|
+| `classical.vibe` | `classical::ode_to_joy`, `classical::fur_elise`, `classical::moonlight_sonata`, `classical::eine_kleine_nachtmusik`, `classical::turkish_march`, `classical::canon_in_d`, `classical::hall_mountain_king`, `classical::swan_lake` |
+| `folk_songs.vibe` | `folk::amazing_grace`, `folk::auld_lang_syne`, `folk::greensleeves` |
+| `jazz_standards.vibe` | `jazz::the_entertainer`, `jazz::maple_leaf_rag` |
 
-The function identifiers below use the original catalog's import aliases.
-A script may have chosen other aliases for the same paths.
+### Retired imports and names
 
-### `stdlib/theory/melodies/classical.vibe`
+The 147 retired names are listed below. The classical, folk and ragtime modules
+remain importable and report `Function not found` for a retired callable. The
+eight retired modules report `Module not found` and link to this section.
+Replace retired calls with your own melody definition using
+[`melody(...).on(...).notes(...)`](README.md#melodies--note-sequences). Remove any
+imports of retired modules and import your own modules from your project.
 
-`classical::ode_to_joy`, `classical::fur_elise`, `classical::fur_elise_2`,
-`classical::swan_lake`, `classical::eine_kleine_nachtmusik`,
-`classical::carmen_habanera`, `classical::william_tell_overture`,
-`classical::blue_danube`, `classical::ride_of_valkyries`,
-`classical::spring_vivaldi`, `classical::canon_in_d`, `classical::moonlight_sonata`,
-`classical::turkish_march`, `classical::minuet_in_g`, `classical::toccata_fugue`,
-`classical::hall_mountain_king`, `classical::hungarian_dance_5`,
-`classical::clair_de_lune`, `classical::gymnopedie_1`,
-`classical::sugar_plum_fairy`, `classical::winter_vivaldi`,
-`classical::hallelujah_chorus`, `classical::mozart_symphony_40`,
-`classical::nocturne_op9_no2`.
+The proposed Vivaldi excerpt lacked an independent reading of the second
+historical score. The opening of BWV 565 required a further editorial decision
+about rhythm. The retired list also includes the holiday and film aliases.
 
-### `stdlib/theory/melodies/folk_songs.vibe`
+On the first stdlib load, the CLI clears the legacy pack files by path and
+installs the fresh files. This includes clearing the old catalogue and README.
+Ordinary upgrades from 0.5.0 refresh the cache in place and preserve unrelated
+files. Upgrades from earlier 0.5.1 extraction revisions, including the
+removal-only revision 4, activate a fresh cache at revision 5 and save the other
+files in a numbered stdlib backup outside the active import paths.
 
-`folk::greensleeves`, `folk::scarborough_fair`, `folk::oh_susanna`,
-`folk::yankee_doodle`, `folk::home_on_the_range`, `folk::coming_round_the_mountain`,
-`folk::this_old_man`, `folk::skip_to_my_lou`, `folk::camptown_races`,
-`folk::clementine`, `folk::old_smokey`, `folk::down_by_riverside`,
-`folk::amazing_grace`, `folk::auld_lang_syne`, `folk::danny_boy`.
+#### `stdlib/theory/melodies/classical.vibe`
 
-### `stdlib/theory/melodies/holiday_songs.vibe`
+Retired functions in this restored module.
+
+`classical::fur_elise_2`, `classical::carmen_habanera`,
+`classical::william_tell_overture`, `classical::blue_danube`,
+`classical::ride_of_valkyries`, `classical::spring_vivaldi`, `classical::minuet_in_g`,
+`classical::toccata_fugue`, `classical::hungarian_dance_5`,
+`classical::clair_de_lune`, `classical::gymnopedie_1`, `classical::sugar_plum_fairy`,
+`classical::winter_vivaldi`, `classical::hallelujah_chorus`,
+`classical::mozart_symphony_40`, `classical::nocturne_op9_no2`.
+
+#### `stdlib/theory/melodies/folk_songs.vibe`
+
+Retired functions in this restored module.
+
+`folk::scarborough_fair`, `folk::oh_susanna`, `folk::yankee_doodle`,
+`folk::home_on_the_range`, `folk::coming_round_the_mountain`, `folk::this_old_man`,
+`folk::skip_to_my_lou`, `folk::camptown_races`, `folk::clementine`,
+`folk::old_smokey`, `folk::down_by_riverside`, `folk::danny_boy`.
+
+#### `stdlib/theory/melodies/holiday_songs.vibe`
+
+Retired module and its functions.
 
 `holiday::auld_lang_syne_holiday`, `holiday::jingle_bells`, `holiday::silent_night`,
 `holiday::deck_the_halls`, `holiday::merry_christmas`, `holiday::o_christmas_tree`,
 `holiday::joy_to_world`, `holiday::first_noel`, `holiday::hark_herald_angels`,
 `holiday::happy_birthday`.
 
-### `stdlib/theory/melodies/jazz_standards.vibe`
+#### `stdlib/theory/melodies/jazz_standards.vibe`
+
+Retired functions in this restored module.
 
 `jazz::when_saints_go_marching`, `jazz::take_five`, `jazz::caravan`,
-`jazz::the_entertainer`, `jazz::maple_leaf_rag`, `jazz::st_louis_blues`,
-`jazz::in_the_mood`, `jazz::sing_sing_sing`, `jazz::summertime`, `jazz::blue_monk`,
-`jazz::swing_low_sweet_chariot`, `jazz::black_bottom_stomp`.
+`jazz::st_louis_blues`, `jazz::in_the_mood`, `jazz::sing_sing_sing`,
+`jazz::summertime`, `jazz::blue_monk`, `jazz::swing_low_sweet_chariot`,
+`jazz::black_bottom_stomp`.
 
-### `stdlib/theory/melodies/movie_themes.vibe`
+#### `stdlib/theory/melodies/movie_themes.vibe`
 
-`movie::the_entertainer_movie`, `movie::also_sprach_zarathustra`,
-`movie::jaws_theme`, `movie::good_bad_ugly_theme`, `movie::chariots_of_fire`,
-`movie::imperial_march`, `movie::james_bond_theme`, `movie::axel_f`,
-`movie::halloween_theme`, `movie::ghostbusters_theme`,
-`movie::back_to_future_theme`, `movie::gonna_fly_now`, `movie::close_encounters`,
-`movie::superman_theme`, `movie::indiana_jones_theme`.
+Retired module and its functions.
 
-### `stdlib/theory/melodies/national_anthems.vibe`
+`movie::the_entertainer_movie`, `movie::also_sprach_zarathustra`, `movie::jaws_theme`,
+`movie::good_bad_ugly_theme`, `movie::chariots_of_fire`, `movie::imperial_march`,
+`movie::james_bond_theme`, `movie::axel_f`, `movie::halloween_theme`,
+`movie::ghostbusters_theme`, `movie::back_to_future_theme`, `movie::gonna_fly_now`,
+`movie::close_encounters`, `movie::superman_theme`, `movie::indiana_jones_theme`.
+
+#### `stdlib/theory/melodies/national_anthems.vibe`
+
+Retired module and its functions.
 
 `anthems::star_spangled_banner`, `anthems::god_save_queen`,
 `anthems::la_marseillaise`, `anthems::o_canada`, `anthems::advance_australia_fair`,
 `anthems::deutschlandlied`, `anthems::kimigayo`, `anthems::la_brabanconne`,
 `anthems::fratelli_italia`, `anthems::mexican_anthem`.
 
-### `stdlib/theory/melodies/nursery_rhymes.vibe`
+#### `stdlib/theory/melodies/nursery_rhymes.vibe`
+
+Retired module and its functions.
 
 `nursery::twinkle_twinkle`, `nursery::mary_had_little_lamb`,
-`nursery::baa_baa_black_sheep`, `nursery::row_row_row_boat`,
-`nursery::london_bridge`, `nursery::pop_goes_weasel`, `nursery::humpty_dumpty`,
-`nursery::jack_and_jill`, `nursery::old_macdonald`, `nursery::wheels_on_bus`.
+`nursery::baa_baa_black_sheep`, `nursery::row_row_row_boat`, `nursery::london_bridge`,
+`nursery::pop_goes_weasel`, `nursery::humpty_dumpty`, `nursery::jack_and_jill`,
+`nursery::old_macdonald`, `nursery::wheels_on_bus`.
 
-### `stdlib/theory/melodies/pop_rock.vibe`
+#### `stdlib/theory/melodies/pop_rock.vibe`
+
+Retired module and its functions.
 
 `rock::house_rising_sun`, `rock::louie_louie`, `rock::la_bamba`,
 `rock::smoke_on_water`, `rock::seven_nation_army`, `rock::sweet_child_opening`,
@@ -127,7 +146,9 @@ A script may have chosen other aliases for the same paths.
 `rock::superstition_riff`, `rock::another_one_bites_dust`, `rock::billie_jean_bass`,
 `rock::come_together_riff`, `rock::day_tripper_riff`, `rock::pretty_woman_riff`.
 
-### `stdlib/theory/melodies/tv_themes.vibe`
+#### `stdlib/theory/melodies/tv_themes.vibe`
+
+Retired module and its functions.
 
 `tv::simpsons_theme`, `tv::star_trek_theme`, `tv::doctor_who_theme`,
 `tv::flintstones_theme`, `tv::pink_panther_theme`, `tv::mission_impossible_theme`,
@@ -135,7 +156,9 @@ A script may have chosen other aliases for the same paths.
 `tv::twilight_zone_theme`, `tv::i_love_lucy_theme`, `tv::cheers_theme`,
 `tv::brady_bunch_theme`, `tv::scooby_doo_theme`, `tv::inspector_gadget_theme`.
 
-### `stdlib/theory/melodies/video_games.vibe`
+#### `stdlib/theory/melodies/video_games.vibe`
+
+Retired module and its functions.
 
 `vg::tetris_theme`, `vg::mario_theme`, `vg::zelda_theme`, `vg::sonic_green_hill`,
 `vg::megaman_theme`, `vg::pokemon_theme`, `vg::ff_victory_fanfare`,
@@ -144,13 +167,15 @@ A script may have chosen other aliases for the same paths.
 `vg::contra_jungle`, `vg::frogger_theme`, `vg::space_invaders`, `vg::galaga_theme`,
 `vg::duck_hunt_theme`, `vg::punch_out_theme`, `vg::chrono_trigger_theme`.
 
-### `stdlib/theory/melodies/world_music.vibe`
+#### `stdlib/theory/melodies/world_music.vibe`
 
-`world::hava_nagila`, `world::la_cucaracha`, `world::sakura_sakura`,
-`world::kalinka`, `world::bella_ciao`, `world::waltzing_matilda`,
-`world::frere_jacques`, `world::malaguena`, `world::siyahamba`,
-`world::guantanamera`, `world::irish_washerwoman`, `world::scotland_brave`,
-`world::hatikvah`, `world::zorbas_dance`.
+Retired module and its functions.
+
+`world::hava_nagila`, `world::la_cucaracha`, `world::sakura_sakura`, `world::kalinka`,
+`world::bella_ciao`, `world::waltzing_matilda`, `world::frere_jacques`,
+`world::malaguena`, `world::siyahamba`, `world::guantanamera`,
+`world::irish_washerwoman`, `world::scotland_brave`, `world::hatikvah`,
+`world::zorbas_dance`.
 
 ## VibeLang 0.5.0
 

@@ -553407,6 +553407,16 @@
       ]
     },
     {
+      "target_id": "v1:entry:2d6f1bbae46e11cc",
+      "declared_status": "importable",
+      "predicate_capability_ids": [],
+      "unavailable_reason_ids": [],
+      "evidence": [
+        "runtime:defining stdlib module imported",
+        "crates/vibelang-std/stdlib/theory/melodies/classical.vibe:hall_mountain_king():256"
+      ]
+    },
+    {
       "target_id": "v1:entry:2d8c85844c6a5efa",
       "declared_status": "importable",
       "predicate_capability_ids": [],
@@ -555958,6 +555968,16 @@
       ]
     },
     {
+      "target_id": "v1:entry:3e2c9dc309cfe342",
+      "declared_status": "importable",
+      "predicate_capability_ids": [],
+      "unavailable_reason_ids": [],
+      "evidence": [
+        "runtime:defining stdlib module imported",
+        "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe:auld_lang_syne():16"
+      ]
+    },
+    {
       "target_id": "v1:entry:3e3060095f9c86c8",
       "declared_status": "importable",
       "predicate_capability_ids": [],
@@ -558387,6 +558407,16 @@
       "evidence": [
         "runtime:defining stdlib module imported",
         "crates/vibelang-std/stdlib/retro/sfx_coin.vibe:sfx_coin:2"
+      ]
+    },
+    {
+      "target_id": "v1:entry:4f338485761dd809",
+      "declared_status": "importable",
+      "predicate_capability_ids": [],
+      "unavailable_reason_ids": [],
+      "evidence": [
+        "runtime:defining stdlib module imported",
+        "crates/vibelang-std/stdlib/theory/melodies/classical.vibe:eine_kleine_nachtmusik():160"
       ]
     },
     {
@@ -561470,6 +561500,16 @@
       "evidence": [
         "crates/vibelang-dsp/build.rs:main::generated UGen registrations:683",
         "crates/vibelang-dsp/ugen_manifests/oscillators.json:FoldIndex:1106"
+      ]
+    },
+    {
+      "target_id": "v1:entry:62cd3602373c5969",
+      "declared_status": "importable",
+      "predicate_capability_ids": [],
+      "unavailable_reason_ids": [],
+      "evidence": [
+        "runtime:defining stdlib module imported",
+        "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe:greensleeves():24"
       ]
     },
     {
@@ -567862,6 +567902,16 @@
       ]
     },
     {
+      "target_id": "v1:entry:8eb6631bf188c694",
+      "declared_status": "importable",
+      "predicate_capability_ids": [],
+      "unavailable_reason_ids": [],
+      "evidence": [
+        "runtime:defining stdlib module imported",
+        "crates/vibelang-std/stdlib/theory/melodies/jazz_standards.vibe:the_entertainer():6"
+      ]
+    },
+    {
       "target_id": "v1:entry:8ec95f831ed28dc7",
       "declared_status": "available",
       "predicate_capability_ids": [],
@@ -568926,6 +568976,16 @@
       "evidence": [
         "runtime:defining stdlib module imported",
         "crates/vibelang-std/stdlib/bass/acid/acid_aggressive.vibe:acid_aggressive:2"
+      ]
+    },
+    {
+      "target_id": "v1:entry:94eba0a8c896d675",
+      "declared_status": "importable",
+      "predicate_capability_ids": [],
+      "unavailable_reason_ids": [],
+      "evidence": [
+        "runtime:defining stdlib module imported",
+        "crates/vibelang-std/stdlib/theory/melodies/classical.vibe:moonlight_sonata():100"
       ]
     },
     {
@@ -571573,6 +571633,16 @@
       "evidence": [
         "runtime:defining stdlib module imported",
         "crates/vibelang-std/stdlib/theory/scales.vibe:scale(root, scale_name):480"
+      ]
+    },
+    {
+      "target_id": "v1:entry:a5053c571860312d",
+      "declared_status": "importable",
+      "predicate_capability_ids": [],
+      "unavailable_reason_ids": [],
+      "evidence": [
+        "runtime:defining stdlib module imported",
+        "crates/vibelang-std/stdlib/theory/melodies/classical.vibe:fur_elise():48"
       ]
     },
     {
@@ -575926,6 +575996,16 @@
       ]
     },
     {
+      "target_id": "v1:entry:c3a324229cd0db2c",
+      "declared_status": "importable",
+      "predicate_capability_ids": [],
+      "unavailable_reason_ids": [],
+      "evidence": [
+        "runtime:defining stdlib module imported",
+        "crates/vibelang-std/stdlib/theory/melodies/classical.vibe:ode_to_joy():6"
+      ]
+    },
+    {
       "target_id": "v1:entry:c3abcbc74d347771",
       "declared_status": "conditional",
       "predicate_capability_ids": [
@@ -576238,6 +576318,16 @@
       ]
     },
     {
+      "target_id": "v1:entry:c6253770449a82e8",
+      "declared_status": "importable",
+      "predicate_capability_ids": [],
+      "unavailable_reason_ids": [],
+      "evidence": [
+        "runtime:defining stdlib module imported",
+        "crates/vibelang-std/stdlib/theory/melodies/jazz_standards.vibe:maple_leaf_rag():14"
+      ]
+    },
+    {
       "target_id": "v1:entry:c6339e643f4de73a",
       "declared_status": "available",
       "predicate_capability_ids": [],
@@ -576534,6 +576624,16 @@
       ]
     },
     {
+      "target_id": "v1:entry:c805cd8e4372ff88",
+      "declared_status": "importable",
+      "predicate_capability_ids": [],
+      "unavailable_reason_ids": [],
+      "evidence": [
+        "runtime:defining stdlib module imported",
+        "crates/vibelang-std/stdlib/theory/melodies/classical.vibe:swan_lake():266"
+      ]
+    },
+    {
       "target_id": "v1:entry:c813327fb8b5db6a",
       "declared_status": "documentation_only",
       "predicate_capability_ids": [],
@@ -576646,6 +576746,16 @@
         "feature:midi",
         "crates/vibelang-rhai/src/api/voice.rs:Voice::midi_channel::generated_set:67",
         "crates/vibelang-rhai/src/api/voice.rs:register::build_type:1050"
+      ]
+    },
+    {
+      "target_id": "v1:entry:c971d371f44ab487",
+      "declared_status": "importable",
+      "predicate_capability_ids": [],
+      "unavailable_reason_ids": [],
+      "evidence": [
+        "runtime:defining stdlib module imported",
+        "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe:amazing_grace():6"
       ]
     },
     {
@@ -580104,6 +580214,16 @@
       "evidence": [
         "runtime:defining stdlib module imported",
         "crates/vibelang-std/stdlib/theory/melody_gen.vibe:stepwise_melody_ex(root, scale_name, length, octave):59"
+      ]
+    },
+    {
+      "target_id": "v1:entry:e0a34829d584fd5d",
+      "declared_status": "importable",
+      "predicate_capability_ids": [],
+      "unavailable_reason_ids": [],
+      "evidence": [
+        "runtime:defining stdlib module imported",
+        "crates/vibelang-std/stdlib/theory/melodies/classical.vibe:canon_in_d():228"
       ]
     },
     {
@@ -583597,6 +583717,16 @@
       ]
     },
     {
+      "target_id": "v1:entry:f9fb400b53e02af3",
+      "declared_status": "importable",
+      "predicate_capability_ids": [],
+      "unavailable_reason_ids": [],
+      "evidence": [
+        "runtime:defining stdlib module imported",
+        "crates/vibelang-std/stdlib/theory/melodies/classical.vibe:turkish_march():190"
+      ]
+    },
+    {
       "target_id": "v1:entry:f9fd58b2220371cb",
       "declared_status": "importable",
       "predicate_capability_ids": [],
@@ -584520,7 +584650,7 @@
     }
   ],
   "stats": {
-    "availability_bindings": 3546,
+    "availability_bindings": 3559,
     "collision_bindings": 1,
     "explicit_unbounded_occurrences": 18925,
     "heuristic_only_occurrences": 0,

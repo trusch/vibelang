@@ -29,6 +29,7 @@ Standard library of VibeLang sound design files.
 | **effects/** | 66 | Delays, reverbs, filters, modulation, dynamics, distortion, spatial |
 | **utility/** | 6 | Noise generators, click track, tuner, silence |
 | **theory/** | - | Scales, chords, progressions helpers |
+| **theory/melodies/** | - | [Score-backed classical, folk and ragtime excerpts](stdlib/theory/melodies/CATALOG.md) |
 
 ## Spectral resynth rack catalogue
 
@@ -140,6 +141,10 @@ package version changes. A stale extraction revision within the same package
 version triggers a fresh extraction and preserves the prior directory in a
 numbered sibling backup. A matching version and revision with an existing
 index keeps the cache as-is.
+
+An upgrade to the 0.5.1 score-backed catalogue clears the previous bundled
+melody files before installing the fresh excerpts. See the [catalogue](stdlib/theory/melodies/CATALOG.md)
+for the callable names, sources and loop lengths.
 
 ## Customization
 

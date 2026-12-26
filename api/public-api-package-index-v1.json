@@ -1,7 +1,7 @@
 {
   "schema": "https://vibelang.org/schemas/public-api-package-index/v1",
   "schema_version": 1,
-  "contract_digest": "716247faf911d28937a37eb738f4a7d83733464aaa2fc801e4ba7117470547ba",
+  "contract_digest": "28cc264710cc5d571d3e364b00cb0288ca2420fb1426123eaa2bd897ab443693",
   "files": [
     {
       "path": "Cargo.lock",

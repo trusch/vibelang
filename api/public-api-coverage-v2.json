@@ -1,14 +1,14 @@
 {
   "schema": "https://vibelang.org/schemas/public-api-coverage/v2",
   "schema_version": 2,
-  "contract_digest": "716247faf911d28937a37eb738f4a7d83733464aaa2fc801e4ba7117470547ba",
+  "contract_digest": "28cc264710cc5d571d3e364b00cb0288ca2420fb1426123eaa2bd897ab443693",
   "totals": {
-    "entries": 5387,
-    "overloads": 15103,
+    "entries": 5400,
+    "overloads": 15116,
     "routes": 104,
     "http_types": 110,
     "http_fields": 434,
-    "source_nodes": 961,
+    "source_nodes": 964,
     "consumer_nodes": 8,
     "orphan_records": 0,
     "unclassified_records": 0
@@ -20919,6 +20919,31 @@
       "node_ids_sha256": "24f0e42a614429c62ddebb19b03e013d137ff3e5c318dac93f53fa72c7c9b40e"
     },
     {
+      "id": "v1:source:408dca2131210446",
+      "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 16,
+      "node_ids": [
+        "v1:entry:2d6f1bbae46e11cc",
+        "v1:entry:4f338485761dd809",
+        "v1:entry:94eba0a8c896d675",
+        "v1:entry:a5053c571860312d",
+        "v1:entry:c3a324229cd0db2c",
+        "v1:entry:c805cd8e4372ff88",
+        "v1:entry:e0a34829d584fd5d",
+        "v1:entry:f9fb400b53e02af3",
+        "v1:overload:1c89e1b7a16e2bf3",
+        "v1:overload:5ef11952f2bf54e0",
+        "v1:overload:74b3934cafb4f983",
+        "v1:overload:843163a24ab214df",
+        "v1:overload:be85b20a312a603f",
+        "v1:overload:c455680ff2815f57",
+        "v1:overload:d39bce8fc6d06487",
+        "v1:overload:f34cfc13d869cf6e"
+      ],
+      "node_ids_sha256": "9ab9dc40ece59440fc6f1fc0c66eaf017dd16167fc673eb55f891abed99aedd8"
+    },
+    {
       "id": "v1:source:41805de910a82449",
       "path": "crates/vibelang-std/stdlib/drums/foley/foley_book_drop.vibe",
       "kind": "mechanical_declaration",
@@ -36416,6 +36441,21 @@
       "node_ids_sha256": "bb6a64340d6fd1d139f4d78ed0bfb649ea494ca7cfdde9e4af93ba275799b713"
     },
     {
+      "id": "v1:source:abb6c7ca1eec0772",
+      "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 6,
+      "node_ids": [
+        "v1:entry:3e2c9dc309cfe342",
+        "v1:entry:62cd3602373c5969",
+        "v1:entry:c971d371f44ab487",
+        "v1:overload:9391f61cba476038",
+        "v1:overload:e5b9ed3f0c5e976a",
+        "v1:overload:ff4936d8f91a2bb6"
+      ],
+      "node_ids_sha256": "d5b5999f819fdee4d95410d369c434a10e67c44d45cac1741bffe7a49cdeaff9"
+    },
+    {
       "id": "v1:source:abe897c1eb332e30",
       "path": "crates/vibelang-http/src/routes/patterns.rs",
       "kind": "mechanical_declaration",
@@ -40043,6 +40083,19 @@
         "v1:overload:6812595cb90e5241"
       ],
       "node_ids_sha256": "280ac5c3fd034a330bf464c0aabb6026aa4fd4658cdd49e0eb35ef953297362c"
+    },
+    {
+      "id": "v1:source:baa367329fe93677",
+      "path": "crates/vibelang-std/stdlib/theory/melodies/jazz_standards.vibe",
+      "kind": "mechanical_declaration",
+      "node_count": 4,
+      "node_ids": [
+        "v1:entry:8eb6631bf188c694",
+        "v1:entry:c6253770449a82e8",
+        "v1:overload:2057d4aeae153804",
+        "v1:overload:5abe89314d354a30"
+      ],
+      "node_ids_sha256": "52a95400468334bf66f0ececa06022dc13b01800f86d8acd88239062748694bf"
     },
     {
       "id": "v1:source:baca3859ef7ae6ab",
@@ -46162,8 +46215,8 @@
       "projection_paths": [
         "api/public-api-manifest-v1.json"
       ],
-      "included_count": 21993,
-      "eligible_count": 21993,
+      "included_count": 22019,
+      "eligible_count": 22019,
       "accepted_denominator": 13001,
       "denominator_baseline_owner": "xtask",
       "denominator_baseline_revision": "128dbc2381476a39d999f1f61dacae4448c6b669",

@@ -40,9 +40,9 @@ static STDLIB_DIR: Dir = include_dir!("$CARGO_MANIFEST_DIR/stdlib");
 
 const STDLIB_VERSION: &str = env!("CARGO_PKG_VERSION");
 // Bump when a cache needs replacing without a package version change.
-const EXTRACTION_REVISION: &str = "4";
-const REMOVED_MELODY_DIR: &str = "theory/melodies";
-const REMOVED_MELODY_MODULES: &[&str] = &[
+const EXTRACTION_REVISION: &str = "5";
+const LEGACY_MELODY_DIR: &str = "theory/melodies";
+const LEGACY_MELODY_MODULES: &[&str] = &[
     "classical",
     "folk_songs",
     "holiday_songs",
@@ -911,10 +911,12 @@ pub fn is_removed_melody_import(path: &str) -> bool {
         .or_else(|| path.strip_prefix('/'))
         .unwrap_or(path);
     let path = path.strip_prefix("stdlib/").unwrap_or(path);
-    path.strip_prefix(REMOVED_MELODY_DIR)
+    path.strip_prefix(LEGACY_MELODY_DIR)
         .and_then(|path| path.strip_prefix('/'))
         .is_some_and(|module| {
-            REMOVED_MELODY_MODULES.contains(&module.strip_suffix(".vibe").unwrap_or(module))
+            let name = module.strip_suffix(".vibe").unwrap_or(module);
+            LEGACY_MELODY_MODULES.contains(&name)
+                && shipped_source(&format!("{LEGACY_MELODY_DIR}/{name}.vibe")).is_none()
         })
 }
 
@@ -1011,9 +1013,9 @@ fn refresh_stdlib(target_path: &Path) -> io::Result<bool> {
         return Ok(false);
     }
 
-    remove_retired_melody_files(target_path)?;
+    let can_extract_in_place = purge_legacy_melody_files(target_path)?;
 
-    if same_version && !same_revision {
+    if (same_version && !same_revision) || !can_extract_in_place {
         migrate_stdlib(target_path, data_dir)?;
     } else {
         if has_index {
@@ -1030,32 +1032,35 @@ fn refresh_stdlib(target_path: &Path) -> io::Result<bool> {
     Ok(true)
 }
 
-fn remove_retired_melody_files(target: &Path) -> io::Result<()> {
-    let directory = target.join(REMOVED_MELODY_DIR);
-    // Only descend into cache-owned directories. A symlink can point outside them.
+// Returns whether extraction can safely overlay the legacy melody directory.
+fn purge_legacy_melody_files(target: &Path) -> io::Result<bool> {
+    let directory = target.join(LEGACY_MELODY_DIR);
+    // Neither purge nor extract through symlinks to locations outside the cache.
     for path in [target, &target.join("theory"), &directory] {
         match fs::symlink_metadata(path) {
             Ok(metadata) if metadata.is_dir() => {}
-            Ok(_) => return Ok(()),
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            Ok(_) => return Ok(false),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(true),
             Err(error) => return Err(error),
         }
     }
 
-    let filenames = REMOVED_MELODY_MODULES
+    // The full old set includes paths now reused by fresh excerpts.
+    let filenames = LEGACY_MELODY_MODULES
         .iter()
         .map(|module| format!("{module}.vibe"))
         .chain(["CATALOG.md".to_owned(), "README.md".to_owned()]);
+    let mut can_extract_in_place = true;
     for name in filenames {
         let path = directory.join(name);
         match fs::symlink_metadata(&path) {
             Ok(metadata) if !metadata.is_dir() => fs::remove_file(path)?,
-            Ok(_) => {}
+            Ok(_) => can_extract_in_place = false,
             Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
     }
-    Ok(())
+    Ok(can_extract_in_place)
 }
 
 fn migrate_stdlib(target: &Path, data_dir: &Path) -> io::Result<()> {
@@ -1460,19 +1465,25 @@ mod extraction_upgrade_tests {
     }
 
     #[test]
-    fn refresh_removes_retired_melody_files_and_preserves_user_files() {
-        for version in ["0.5.0", STDLIB_VERSION] {
+    fn refresh_replaces_the_old_melody_pack_and_preserves_user_files() {
+        for (version, revision) in [("0.5.0", "3"), (STDLIB_VERSION, "3"), (STDLIB_VERSION, "4")] {
             let install = InstallDir::new();
-            let module = Path::new(REMOVED_MELODY_DIR).join("classical.vibe");
-            let catalog = Path::new(REMOVED_MELODY_DIR).join("CATALOG.md");
-            let readme = Path::new(REMOVED_MELODY_DIR).join("README.md");
-            let custom = Path::new(REMOVED_MELODY_DIR).join("custom.vibe");
-            fs::create_dir_all(install.0.join(REMOVED_MELODY_DIR)).unwrap();
+            let directory = Path::new(LEGACY_MELODY_DIR);
+            let custom = directory.join("custom.vibe");
+            let legacy_files: Vec<_> = LEGACY_MELODY_MODULES
+                .iter()
+                .map(|module| directory.join(format!("{module}.vibe")))
+                .chain([directory.join("CATALOG.md"), directory.join("README.md")])
+                .collect();
+            fs::create_dir_all(install.0.join(directory)).unwrap();
             fs::write(install.0.join("index.vibe"), "// previous index").unwrap();
             fs::write(install.0.join(".version"), version).unwrap();
-            fs::write(install.0.join(".revision"), "3").unwrap();
-            for path in [&module, &catalog, &readme, &custom] {
-                fs::write(install.0.join(path), "// fixture").unwrap();
+            fs::write(install.0.join(".revision"), revision).unwrap();
+            fs::write(install.0.join(&custom), "// user file").unwrap();
+            if revision != "4" {
+                for path in &legacy_files {
+                    fs::write(install.0.join(path), "// stale fixture").unwrap();
+                }
             }
 
             assert!(refresh_stdlib(&install.0).unwrap());
@@ -1487,13 +1498,47 @@ mod extraction_upgrade_tests {
             } else {
                 install.0.clone()
             };
-            for path in [&module, &catalog, &readme] {
-                assert!(!install.0.join(path).exists());
-                assert!(!previous_files.join(path).exists());
+            for path in legacy_files {
+                match STDLIB_DIR.get_file(&path) {
+                    Some(file) => {
+                        assert_eq!(fs::read(install.0.join(&path)).unwrap(), file.contents());
+                    }
+                    None => assert!(!install.0.join(&path).exists()),
+                }
+                if version == STDLIB_VERSION {
+                    assert!(!previous_files.join(&path).exists());
+                }
             }
-            assert!(previous_files.join(custom).is_file());
+            assert_eq!(
+                fs::read_to_string(previous_files.join(custom)).unwrap(),
+                "// user file"
+            );
             assert!(!refresh_stdlib(&install.0).unwrap());
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refresh_preserves_linked_melody_directory_in_the_backup() {
+        let install = InstallDir::new();
+        let linked = install.0.parent().unwrap().join("user-melodies");
+        fs::create_dir(&linked).unwrap();
+        fs::write(linked.join("classical.vibe"), "// user file").unwrap();
+        fs::create_dir(install.0.join("theory")).unwrap();
+        std::os::unix::fs::symlink(&linked, install.0.join(LEGACY_MELODY_DIR)).unwrap();
+        fs::write(install.0.join("index.vibe"), "// previous index").unwrap();
+        fs::write(install.0.join(".version"), "0.5.0").unwrap();
+
+        assert!(refresh_stdlib(&install.0).unwrap());
+        assert_embedded_bytes(&install.0, &STDLIB_DIR);
+        assert_eq!(
+            fs::read_to_string(linked.join("classical.vibe")).unwrap(),
+            "// user file"
+        );
+        let backup = install.0.parent().unwrap().join(format!(
+            "stdlib-backup-{STDLIB_VERSION}-1/stdlib/{LEGACY_MELODY_DIR}"
+        ));
+        assert_eq!(fs::read_link(backup).unwrap(), linked);
     }
 
     #[test]

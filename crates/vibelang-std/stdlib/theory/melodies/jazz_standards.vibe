@@ -1,0 +1,17 @@
+// Ragtime excerpts from historical scores. See CATALOG.md for sources and adaptations.
+
+/// @vibelang-api export=public support=supported
+/// The Entertainer. A Rag Time Two Step.
+/// Scott Joplin, John Stark & Son (1902), plate 10-4, p. 2, upper piano line.
+fn the_entertainer() {
+    `D4 D#4 E4 C5 - E4 C5 - E4 C5 - - - - - C6 |
+     D6 D#6 E6 C6 D6 E6 - B5 D6 - C6 - - - - -`
+}
+
+/// @vibelang-api export=public support=supported
+/// Maple Leaf Rag
+/// Scott Joplin, John Stark & Son (1899), p. 3, upper piano line.
+fn maple_leaf_rag() {
+    `. Ab4 Eb5 Ab4 C5 Eb5 - G4 Eb5 G4 Bb4 Eb5 - - - - |
+     . Ab4 Eb5 Ab4 C5 Eb5 - G4 Eb5 G4 Bb4 Eb5 - - . Eb5`
+}

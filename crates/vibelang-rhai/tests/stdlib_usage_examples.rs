@@ -30,12 +30,20 @@ fn removed_melody_imports_report_migration_and_retained_theory_resolves() {
     engine.add_import_path(&root);
     engine.setup_module_resolver(root.clone());
     engine
-        .execute(r#"import "stdlib/theory/index.vibe";"#)
+        .execute(
+            r#"import "stdlib/theory/index.vibe";
+               import "stdlib/theory/melodies/classical.vibe" as classical;
+               import "stdlib/theory/melodies/folk_songs.vibe" as folk;
+               import "stdlib/theory/melodies/jazz_standards.vibe" as rag;
+               classical::ode_to_joy().apply();
+               melody("folk").notes(folk::amazing_grace()).apply();
+               melody("rag").notes(rag::maple_leaf_rag()).apply();"#,
+        )
         .unwrap();
 
     for path in [
-        "stdlib/theory/melodies/classical.vibe",
-        "stdlib:theory/melodies/classical",
+        "stdlib/theory/melodies/holiday_songs.vibe",
+        "stdlib:theory/melodies/movie_themes",
         "stdlib/theory/melodies/custom.vibe",
     ] {
         let error = engine
@@ -53,12 +61,27 @@ fn removed_melody_imports_report_migration_and_retained_theory_resolves() {
         );
     }
 
-    let project_module = stdlib.join("theory/melodies/classical.vibe");
-    fs::create_dir_all(project_module.parent().unwrap()).unwrap();
+    let error = engine
+        .execute(
+            r#"import "stdlib/theory/melodies/classical.vibe" as tune;
+               tune::fur_elise_2();"#,
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("Function not found: tune::fur_elise_2"),
+        "{error}"
+    );
+    assert!(
+        !error.contains("This bundled melody module was removed"),
+        "{error}"
+    );
+
+    let project_module = stdlib.join("theory/melodies/holiday_songs.vibe");
     fs::write(project_module, "fn project_control() { 1 }").unwrap();
     engine
         .execute(
-            r#"import "stdlib/theory/melodies/classical.vibe" as local;
+            r#"import "stdlib/theory/melodies/holiday_songs.vibe" as local;
                if local::project_control() != 1 { throw "unexpected module"; }"#,
         )
         .unwrap();

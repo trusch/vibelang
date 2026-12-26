@@ -879381,6 +879381,148 @@
       }
     },
     {
+      "id": "v1:entry:c971d371f44ab487",
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "amazing_grace",
+      "aliases": [],
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:9391f61cba476038",
+          "signature": "amazing_grace()",
+          "aliases": [],
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "boundary": {
+            "classification": "stdlib-rhai-source",
+            "coercions": {
+              "status": "none",
+              "details": [
+                "no coercion operation found in the stdlib Rhai function body"
+              ]
+            },
+            "casts": {
+              "status": "none",
+              "details": [
+                "no cast operation found in the stdlib Rhai function body"
+              ]
+            },
+            "clamps": {
+              "status": "none",
+              "details": [
+                "no clamp operation found in the stdlib Rhai function body"
+              ]
+            },
+            "ranges": {
+              "status": "none",
+              "details": [
+                "no explicit range operation found in the stdlib Rhai function body"
+              ]
+            },
+            "fallbacks": {
+              "status": "none",
+              "details": [
+                "no explicit fallback operation found in the stdlib Rhai function body"
+              ]
+            },
+            "structured_errors": {
+              "status": "none",
+              "details": [
+                "no structured error operation found in the stdlib Rhai function body"
+              ]
+            },
+            "panic_exposure": {
+              "status": "none",
+              "details": [
+                "no panic primitive found in the stdlib Rhai function body"
+              ]
+            }
+          },
+          "availability": {
+            "status": "importable",
+            "cfg": [],
+            "targets": [],
+            "features": [],
+            "plugins": [],
+            "runtime_conditions": [
+              "defining stdlib module imported"
+            ]
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+              "symbol": "amazing_grace()",
+              "line": 6
+            }
+          ]
+        }
+      ],
+      "availability": {
+        "status": "importable",
+        "cfg": [],
+        "targets": [],
+        "features": [],
+        "plugins": [],
+        "runtime_conditions": [
+          "defining stdlib module imported"
+        ]
+      },
+      "lifecycle": {
+        "phase": "script_call",
+        "terminal": "call",
+        "classification": "stdlib-source-derived"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+          "symbol": "amazing_grace()",
+          "line": 6
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/folk_songs.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/folk_songs.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "amazing_grace()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+              "symbol": "amazing_grace()",
+              "line": 6
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/folk_songs.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      }
+    },
+    {
       "id": "v1:entry:1e731f0f8a53537d",
       "surface": "stdlib",
       "kind": "script_function",
@@ -887933,6 +888075,148 @@
       }
     },
     {
+      "id": "v1:entry:3e2c9dc309cfe342",
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "auld_lang_syne",
+      "aliases": [],
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:ff4936d8f91a2bb6",
+          "signature": "auld_lang_syne()",
+          "aliases": [],
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "boundary": {
+            "classification": "stdlib-rhai-source",
+            "coercions": {
+              "status": "none",
+              "details": [
+                "no coercion operation found in the stdlib Rhai function body"
+              ]
+            },
+            "casts": {
+              "status": "none",
+              "details": [
+                "no cast operation found in the stdlib Rhai function body"
+              ]
+            },
+            "clamps": {
+              "status": "none",
+              "details": [
+                "no clamp operation found in the stdlib Rhai function body"
+              ]
+            },
+            "ranges": {
+              "status": "none",
+              "details": [
+                "no explicit range operation found in the stdlib Rhai function body"
+              ]
+            },
+            "fallbacks": {
+              "status": "none",
+              "details": [
+                "no explicit fallback operation found in the stdlib Rhai function body"
+              ]
+            },
+            "structured_errors": {
+              "status": "none",
+              "details": [
+                "no structured error operation found in the stdlib Rhai function body"
+              ]
+            },
+            "panic_exposure": {
+              "status": "none",
+              "details": [
+                "no panic primitive found in the stdlib Rhai function body"
+              ]
+            }
+          },
+          "availability": {
+            "status": "importable",
+            "cfg": [],
+            "targets": [],
+            "features": [],
+            "plugins": [],
+            "runtime_conditions": [
+              "defining stdlib module imported"
+            ]
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+              "symbol": "auld_lang_syne()",
+              "line": 16
+            }
+          ]
+        }
+      ],
+      "availability": {
+        "status": "importable",
+        "cfg": [],
+        "targets": [],
+        "features": [],
+        "plugins": [],
+        "runtime_conditions": [
+          "defining stdlib module imported"
+        ]
+      },
+      "lifecycle": {
+        "phase": "script_call",
+        "terminal": "call",
+        "classification": "stdlib-source-derived"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+          "symbol": "auld_lang_syne()",
+          "line": 16
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/folk_songs.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/folk_songs.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "auld_lang_syne()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+              "symbol": "auld_lang_syne()",
+              "line": 16
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/folk_songs.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      }
+    },
+    {
       "id": "v1:entry:70cc18228db85ab0",
       "surface": "stdlib",
       "kind": "script_function",
@@ -892797,6 +893081,148 @@
           "declaration_count": 1,
           "import_paths": [
             "stdlib/theory/melody_gen.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      }
+    },
+    {
+      "id": "v1:entry:e0a34829d584fd5d",
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "canon_in_d",
+      "aliases": [],
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:be85b20a312a603f",
+          "signature": "canon_in_d()",
+          "aliases": [],
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "boundary": {
+            "classification": "stdlib-rhai-source",
+            "coercions": {
+              "status": "none",
+              "details": [
+                "no coercion operation found in the stdlib Rhai function body"
+              ]
+            },
+            "casts": {
+              "status": "none",
+              "details": [
+                "no cast operation found in the stdlib Rhai function body"
+              ]
+            },
+            "clamps": {
+              "status": "none",
+              "details": [
+                "no clamp operation found in the stdlib Rhai function body"
+              ]
+            },
+            "ranges": {
+              "status": "none",
+              "details": [
+                "no explicit range operation found in the stdlib Rhai function body"
+              ]
+            },
+            "fallbacks": {
+              "status": "none",
+              "details": [
+                "no explicit fallback operation found in the stdlib Rhai function body"
+              ]
+            },
+            "structured_errors": {
+              "status": "none",
+              "details": [
+                "no structured error operation found in the stdlib Rhai function body"
+              ]
+            },
+            "panic_exposure": {
+              "status": "none",
+              "details": [
+                "no panic primitive found in the stdlib Rhai function body"
+              ]
+            }
+          },
+          "availability": {
+            "status": "importable",
+            "cfg": [],
+            "targets": [],
+            "features": [],
+            "plugins": [],
+            "runtime_conditions": [
+              "defining stdlib module imported"
+            ]
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "canon_in_d()",
+              "line": 228
+            }
+          ]
+        }
+      ],
+      "availability": {
+        "status": "importable",
+        "cfg": [],
+        "targets": [],
+        "features": [],
+        "plugins": [],
+        "runtime_conditions": [
+          "defining stdlib module imported"
+        ]
+      },
+      "lifecycle": {
+        "phase": "script_call",
+        "terminal": "call",
+        "classification": "stdlib-source-derived"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+          "symbol": "canon_in_d()",
+          "line": 228
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/classical.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/classical.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "canon_in_d()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "canon_in_d()",
+              "line": 228
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/classical.vibe"
           ],
           "resolution": "unique script_function name in the shipped stdlib source inventory"
         },
@@ -905263,6 +905689,148 @@
       }
     },
     {
+      "id": "v1:entry:4f338485761dd809",
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "eine_kleine_nachtmusik",
+      "aliases": [],
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:c455680ff2815f57",
+          "signature": "eine_kleine_nachtmusik()",
+          "aliases": [],
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "boundary": {
+            "classification": "stdlib-rhai-source",
+            "coercions": {
+              "status": "none",
+              "details": [
+                "no coercion operation found in the stdlib Rhai function body"
+              ]
+            },
+            "casts": {
+              "status": "none",
+              "details": [
+                "no cast operation found in the stdlib Rhai function body"
+              ]
+            },
+            "clamps": {
+              "status": "none",
+              "details": [
+                "no clamp operation found in the stdlib Rhai function body"
+              ]
+            },
+            "ranges": {
+              "status": "none",
+              "details": [
+                "no explicit range operation found in the stdlib Rhai function body"
+              ]
+            },
+            "fallbacks": {
+              "status": "none",
+              "details": [
+                "no explicit fallback operation found in the stdlib Rhai function body"
+              ]
+            },
+            "structured_errors": {
+              "status": "none",
+              "details": [
+                "no structured error operation found in the stdlib Rhai function body"
+              ]
+            },
+            "panic_exposure": {
+              "status": "none",
+              "details": [
+                "no panic primitive found in the stdlib Rhai function body"
+              ]
+            }
+          },
+          "availability": {
+            "status": "importable",
+            "cfg": [],
+            "targets": [],
+            "features": [],
+            "plugins": [],
+            "runtime_conditions": [
+              "defining stdlib module imported"
+            ]
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "eine_kleine_nachtmusik()",
+              "line": 160
+            }
+          ]
+        }
+      ],
+      "availability": {
+        "status": "importable",
+        "cfg": [],
+        "targets": [],
+        "features": [],
+        "plugins": [],
+        "runtime_conditions": [
+          "defining stdlib module imported"
+        ]
+      },
+      "lifecycle": {
+        "phase": "script_call",
+        "terminal": "call",
+        "classification": "stdlib-source-derived"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+          "symbol": "eine_kleine_nachtmusik()",
+          "line": 160
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/classical.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/classical.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "eine_kleine_nachtmusik()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "eine_kleine_nachtmusik()",
+              "line": 160
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/classical.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      }
+    },
+    {
       "id": "v1:entry:7f4eca17b9699f01",
       "surface": "stdlib",
       "kind": "script_function",
@@ -908078,6 +908646,148 @@
       }
     },
     {
+      "id": "v1:entry:a5053c571860312d",
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "fur_elise",
+      "aliases": [],
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:843163a24ab214df",
+          "signature": "fur_elise()",
+          "aliases": [],
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "boundary": {
+            "classification": "stdlib-rhai-source",
+            "coercions": {
+              "status": "none",
+              "details": [
+                "no coercion operation found in the stdlib Rhai function body"
+              ]
+            },
+            "casts": {
+              "status": "none",
+              "details": [
+                "no cast operation found in the stdlib Rhai function body"
+              ]
+            },
+            "clamps": {
+              "status": "none",
+              "details": [
+                "no clamp operation found in the stdlib Rhai function body"
+              ]
+            },
+            "ranges": {
+              "status": "none",
+              "details": [
+                "no explicit range operation found in the stdlib Rhai function body"
+              ]
+            },
+            "fallbacks": {
+              "status": "none",
+              "details": [
+                "no explicit fallback operation found in the stdlib Rhai function body"
+              ]
+            },
+            "structured_errors": {
+              "status": "none",
+              "details": [
+                "no structured error operation found in the stdlib Rhai function body"
+              ]
+            },
+            "panic_exposure": {
+              "status": "none",
+              "details": [
+                "no panic primitive found in the stdlib Rhai function body"
+              ]
+            }
+          },
+          "availability": {
+            "status": "importable",
+            "cfg": [],
+            "targets": [],
+            "features": [],
+            "plugins": [],
+            "runtime_conditions": [
+              "defining stdlib module imported"
+            ]
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "fur_elise()",
+              "line": 48
+            }
+          ]
+        }
+      ],
+      "availability": {
+        "status": "importable",
+        "cfg": [],
+        "targets": [],
+        "features": [],
+        "plugins": [],
+        "runtime_conditions": [
+          "defining stdlib module imported"
+        ]
+      },
+      "lifecycle": {
+        "phase": "script_call",
+        "terminal": "call",
+        "classification": "stdlib-source-derived"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+          "symbol": "fur_elise()",
+          "line": 48
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/classical.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/classical.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "fur_elise()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "fur_elise()",
+              "line": 48
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/classical.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      }
+    },
+    {
       "id": "v1:entry:d9bb4a72bd683c30",
       "surface": "stdlib",
       "kind": "script_function",
@@ -908392,6 +909102,148 @@
           "declaration_count": 1,
           "import_paths": [
             "stdlib/theory/counterpoint.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      }
+    },
+    {
+      "id": "v1:entry:62cd3602373c5969",
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "greensleeves",
+      "aliases": [],
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:e5b9ed3f0c5e976a",
+          "signature": "greensleeves()",
+          "aliases": [],
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "boundary": {
+            "classification": "stdlib-rhai-source",
+            "coercions": {
+              "status": "none",
+              "details": [
+                "no coercion operation found in the stdlib Rhai function body"
+              ]
+            },
+            "casts": {
+              "status": "none",
+              "details": [
+                "no cast operation found in the stdlib Rhai function body"
+              ]
+            },
+            "clamps": {
+              "status": "none",
+              "details": [
+                "no clamp operation found in the stdlib Rhai function body"
+              ]
+            },
+            "ranges": {
+              "status": "none",
+              "details": [
+                "no explicit range operation found in the stdlib Rhai function body"
+              ]
+            },
+            "fallbacks": {
+              "status": "none",
+              "details": [
+                "no explicit fallback operation found in the stdlib Rhai function body"
+              ]
+            },
+            "structured_errors": {
+              "status": "none",
+              "details": [
+                "no structured error operation found in the stdlib Rhai function body"
+              ]
+            },
+            "panic_exposure": {
+              "status": "none",
+              "details": [
+                "no panic primitive found in the stdlib Rhai function body"
+              ]
+            }
+          },
+          "availability": {
+            "status": "importable",
+            "cfg": [],
+            "targets": [],
+            "features": [],
+            "plugins": [],
+            "runtime_conditions": [
+              "defining stdlib module imported"
+            ]
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+              "symbol": "greensleeves()",
+              "line": 24
+            }
+          ]
+        }
+      ],
+      "availability": {
+        "status": "importable",
+        "cfg": [],
+        "targets": [],
+        "features": [],
+        "plugins": [],
+        "runtime_conditions": [
+          "defining stdlib module imported"
+        ]
+      },
+      "lifecycle": {
+        "phase": "script_call",
+        "terminal": "call",
+        "classification": "stdlib-source-derived"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+          "symbol": "greensleeves()",
+          "line": 24
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/folk_songs.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/folk_songs.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "greensleeves()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+              "symbol": "greensleeves()",
+              "line": 24
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/folk_songs.vibe"
           ],
           "resolution": "unique script_function name in the shipped stdlib source inventory"
         },
@@ -909312,6 +910164,148 @@
           "declaration_count": 1,
           "import_paths": [
             "stdlib/theory/rhythm.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      }
+    },
+    {
+      "id": "v1:entry:2d6f1bbae46e11cc",
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "hall_mountain_king",
+      "aliases": [],
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:5ef11952f2bf54e0",
+          "signature": "hall_mountain_king()",
+          "aliases": [],
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "boundary": {
+            "classification": "stdlib-rhai-source",
+            "coercions": {
+              "status": "none",
+              "details": [
+                "no coercion operation found in the stdlib Rhai function body"
+              ]
+            },
+            "casts": {
+              "status": "none",
+              "details": [
+                "no cast operation found in the stdlib Rhai function body"
+              ]
+            },
+            "clamps": {
+              "status": "none",
+              "details": [
+                "no clamp operation found in the stdlib Rhai function body"
+              ]
+            },
+            "ranges": {
+              "status": "none",
+              "details": [
+                "no explicit range operation found in the stdlib Rhai function body"
+              ]
+            },
+            "fallbacks": {
+              "status": "none",
+              "details": [
+                "no explicit fallback operation found in the stdlib Rhai function body"
+              ]
+            },
+            "structured_errors": {
+              "status": "none",
+              "details": [
+                "no structured error operation found in the stdlib Rhai function body"
+              ]
+            },
+            "panic_exposure": {
+              "status": "none",
+              "details": [
+                "no panic primitive found in the stdlib Rhai function body"
+              ]
+            }
+          },
+          "availability": {
+            "status": "importable",
+            "cfg": [],
+            "targets": [],
+            "features": [],
+            "plugins": [],
+            "runtime_conditions": [
+              "defining stdlib module imported"
+            ]
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "hall_mountain_king()",
+              "line": 256
+            }
+          ]
+        }
+      ],
+      "availability": {
+        "status": "importable",
+        "cfg": [],
+        "targets": [],
+        "features": [],
+        "plugins": [],
+        "runtime_conditions": [
+          "defining stdlib module imported"
+        ]
+      },
+      "lifecycle": {
+        "phase": "script_call",
+        "terminal": "call",
+        "classification": "stdlib-source-derived"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+          "symbol": "hall_mountain_king()",
+          "line": 256
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/classical.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/classical.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "hall_mountain_king()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "hall_mountain_king()",
+              "line": 256
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/classical.vibe"
           ],
           "resolution": "unique script_function name in the shipped stdlib source inventory"
         },
@@ -921008,6 +922002,148 @@
       }
     },
     {
+      "id": "v1:entry:c6253770449a82e8",
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "maple_leaf_rag",
+      "aliases": [],
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:5abe89314d354a30",
+          "signature": "maple_leaf_rag()",
+          "aliases": [],
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "boundary": {
+            "classification": "stdlib-rhai-source",
+            "coercions": {
+              "status": "none",
+              "details": [
+                "no coercion operation found in the stdlib Rhai function body"
+              ]
+            },
+            "casts": {
+              "status": "none",
+              "details": [
+                "no cast operation found in the stdlib Rhai function body"
+              ]
+            },
+            "clamps": {
+              "status": "none",
+              "details": [
+                "no clamp operation found in the stdlib Rhai function body"
+              ]
+            },
+            "ranges": {
+              "status": "none",
+              "details": [
+                "no explicit range operation found in the stdlib Rhai function body"
+              ]
+            },
+            "fallbacks": {
+              "status": "none",
+              "details": [
+                "no explicit fallback operation found in the stdlib Rhai function body"
+              ]
+            },
+            "structured_errors": {
+              "status": "none",
+              "details": [
+                "no structured error operation found in the stdlib Rhai function body"
+              ]
+            },
+            "panic_exposure": {
+              "status": "none",
+              "details": [
+                "no panic primitive found in the stdlib Rhai function body"
+              ]
+            }
+          },
+          "availability": {
+            "status": "importable",
+            "cfg": [],
+            "targets": [],
+            "features": [],
+            "plugins": [],
+            "runtime_conditions": [
+              "defining stdlib module imported"
+            ]
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/jazz_standards.vibe",
+              "symbol": "maple_leaf_rag()",
+              "line": 14
+            }
+          ]
+        }
+      ],
+      "availability": {
+        "status": "importable",
+        "cfg": [],
+        "targets": [],
+        "features": [],
+        "plugins": [],
+        "runtime_conditions": [
+          "defining stdlib module imported"
+        ]
+      },
+      "lifecycle": {
+        "phase": "script_call",
+        "terminal": "call",
+        "classification": "stdlib-source-derived"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/jazz_standards.vibe",
+          "symbol": "maple_leaf_rag()",
+          "line": 14
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/jazz_standards.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/jazz_standards.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "maple_leaf_rag()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/jazz_standards.vibe",
+              "symbol": "maple_leaf_rag()",
+              "line": 14
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/jazz_standards.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      }
+    },
+    {
       "id": "v1:entry:ba323adba24b69f1",
       "surface": "stdlib",
       "kind": "script_function",
@@ -925426,6 +926562,148 @@
       }
     },
     {
+      "id": "v1:entry:94eba0a8c896d675",
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "moonlight_sonata",
+      "aliases": [],
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:d39bce8fc6d06487",
+          "signature": "moonlight_sonata()",
+          "aliases": [],
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "boundary": {
+            "classification": "stdlib-rhai-source",
+            "coercions": {
+              "status": "none",
+              "details": [
+                "no coercion operation found in the stdlib Rhai function body"
+              ]
+            },
+            "casts": {
+              "status": "none",
+              "details": [
+                "no cast operation found in the stdlib Rhai function body"
+              ]
+            },
+            "clamps": {
+              "status": "none",
+              "details": [
+                "no clamp operation found in the stdlib Rhai function body"
+              ]
+            },
+            "ranges": {
+              "status": "none",
+              "details": [
+                "no explicit range operation found in the stdlib Rhai function body"
+              ]
+            },
+            "fallbacks": {
+              "status": "none",
+              "details": [
+                "no explicit fallback operation found in the stdlib Rhai function body"
+              ]
+            },
+            "structured_errors": {
+              "status": "none",
+              "details": [
+                "no structured error operation found in the stdlib Rhai function body"
+              ]
+            },
+            "panic_exposure": {
+              "status": "none",
+              "details": [
+                "no panic primitive found in the stdlib Rhai function body"
+              ]
+            }
+          },
+          "availability": {
+            "status": "importable",
+            "cfg": [],
+            "targets": [],
+            "features": [],
+            "plugins": [],
+            "runtime_conditions": [
+              "defining stdlib module imported"
+            ]
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "moonlight_sonata()",
+              "line": 100
+            }
+          ]
+        }
+      ],
+      "availability": {
+        "status": "importable",
+        "cfg": [],
+        "targets": [],
+        "features": [],
+        "plugins": [],
+        "runtime_conditions": [
+          "defining stdlib module imported"
+        ]
+      },
+      "lifecycle": {
+        "phase": "script_call",
+        "terminal": "call",
+        "classification": "stdlib-source-derived"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+          "symbol": "moonlight_sonata()",
+          "line": 100
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/classical.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/classical.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "moonlight_sonata()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "moonlight_sonata()",
+              "line": 100
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/classical.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      }
+    },
+    {
       "id": "v1:entry:a2a2700fd07c10c1",
       "surface": "stdlib",
       "kind": "script_function",
@@ -927627,6 +928905,148 @@
           "declaration_count": 1,
           "import_paths": [
             "stdlib/theory/core.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      }
+    },
+    {
+      "id": "v1:entry:c3a324229cd0db2c",
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "ode_to_joy",
+      "aliases": [],
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:74b3934cafb4f983",
+          "signature": "ode_to_joy()",
+          "aliases": [],
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "boundary": {
+            "classification": "stdlib-rhai-source",
+            "coercions": {
+              "status": "none",
+              "details": [
+                "no coercion operation found in the stdlib Rhai function body"
+              ]
+            },
+            "casts": {
+              "status": "none",
+              "details": [
+                "no cast operation found in the stdlib Rhai function body"
+              ]
+            },
+            "clamps": {
+              "status": "none",
+              "details": [
+                "no clamp operation found in the stdlib Rhai function body"
+              ]
+            },
+            "ranges": {
+              "status": "none",
+              "details": [
+                "no explicit range operation found in the stdlib Rhai function body"
+              ]
+            },
+            "fallbacks": {
+              "status": "none",
+              "details": [
+                "no explicit fallback operation found in the stdlib Rhai function body"
+              ]
+            },
+            "structured_errors": {
+              "status": "none",
+              "details": [
+                "no structured error operation found in the stdlib Rhai function body"
+              ]
+            },
+            "panic_exposure": {
+              "status": "none",
+              "details": [
+                "no panic primitive found in the stdlib Rhai function body"
+              ]
+            }
+          },
+          "availability": {
+            "status": "importable",
+            "cfg": [],
+            "targets": [],
+            "features": [],
+            "plugins": [],
+            "runtime_conditions": [
+              "defining stdlib module imported"
+            ]
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "ode_to_joy()",
+              "line": 6
+            }
+          ]
+        }
+      ],
+      "availability": {
+        "status": "importable",
+        "cfg": [],
+        "targets": [],
+        "features": [],
+        "plugins": [],
+        "runtime_conditions": [
+          "defining stdlib module imported"
+        ]
+      },
+      "lifecycle": {
+        "phase": "script_call",
+        "terminal": "call",
+        "classification": "stdlib-source-derived"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+          "symbol": "ode_to_joy()",
+          "line": 6
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/classical.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/classical.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "ode_to_joy()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "ode_to_joy()",
+              "line": 6
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/classical.vibe"
           ],
           "resolution": "unique script_function name in the shipped stdlib source inventory"
         },
@@ -941552,6 +942972,148 @@
       }
     },
     {
+      "id": "v1:entry:c805cd8e4372ff88",
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "swan_lake",
+      "aliases": [],
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:f34cfc13d869cf6e",
+          "signature": "swan_lake()",
+          "aliases": [],
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "boundary": {
+            "classification": "stdlib-rhai-source",
+            "coercions": {
+              "status": "none",
+              "details": [
+                "no coercion operation found in the stdlib Rhai function body"
+              ]
+            },
+            "casts": {
+              "status": "none",
+              "details": [
+                "no cast operation found in the stdlib Rhai function body"
+              ]
+            },
+            "clamps": {
+              "status": "none",
+              "details": [
+                "no clamp operation found in the stdlib Rhai function body"
+              ]
+            },
+            "ranges": {
+              "status": "none",
+              "details": [
+                "no explicit range operation found in the stdlib Rhai function body"
+              ]
+            },
+            "fallbacks": {
+              "status": "none",
+              "details": [
+                "no explicit fallback operation found in the stdlib Rhai function body"
+              ]
+            },
+            "structured_errors": {
+              "status": "none",
+              "details": [
+                "no structured error operation found in the stdlib Rhai function body"
+              ]
+            },
+            "panic_exposure": {
+              "status": "none",
+              "details": [
+                "no panic primitive found in the stdlib Rhai function body"
+              ]
+            }
+          },
+          "availability": {
+            "status": "importable",
+            "cfg": [],
+            "targets": [],
+            "features": [],
+            "plugins": [],
+            "runtime_conditions": [
+              "defining stdlib module imported"
+            ]
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "swan_lake()",
+              "line": 266
+            }
+          ]
+        }
+      ],
+      "availability": {
+        "status": "importable",
+        "cfg": [],
+        "targets": [],
+        "features": [],
+        "plugins": [],
+        "runtime_conditions": [
+          "defining stdlib module imported"
+        ]
+      },
+      "lifecycle": {
+        "phase": "script_call",
+        "terminal": "call",
+        "classification": "stdlib-source-derived"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+          "symbol": "swan_lake()",
+          "line": 266
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/classical.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/classical.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "swan_lake()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "swan_lake()",
+              "line": 266
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/classical.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      }
+    },
+    {
       "id": "v1:entry:73fcc3da3857e5a8",
       "surface": "stdlib",
       "kind": "script_function",
@@ -942946,6 +944508,148 @@
           "declaration_count": 1,
           "import_paths": [
             "stdlib/theory/progressions.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      }
+    },
+    {
+      "id": "v1:entry:8eb6631bf188c694",
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "the_entertainer",
+      "aliases": [],
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:2057d4aeae153804",
+          "signature": "the_entertainer()",
+          "aliases": [],
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "boundary": {
+            "classification": "stdlib-rhai-source",
+            "coercions": {
+              "status": "none",
+              "details": [
+                "no coercion operation found in the stdlib Rhai function body"
+              ]
+            },
+            "casts": {
+              "status": "none",
+              "details": [
+                "no cast operation found in the stdlib Rhai function body"
+              ]
+            },
+            "clamps": {
+              "status": "none",
+              "details": [
+                "no clamp operation found in the stdlib Rhai function body"
+              ]
+            },
+            "ranges": {
+              "status": "none",
+              "details": [
+                "no explicit range operation found in the stdlib Rhai function body"
+              ]
+            },
+            "fallbacks": {
+              "status": "none",
+              "details": [
+                "no explicit fallback operation found in the stdlib Rhai function body"
+              ]
+            },
+            "structured_errors": {
+              "status": "none",
+              "details": [
+                "no structured error operation found in the stdlib Rhai function body"
+              ]
+            },
+            "panic_exposure": {
+              "status": "none",
+              "details": [
+                "no panic primitive found in the stdlib Rhai function body"
+              ]
+            }
+          },
+          "availability": {
+            "status": "importable",
+            "cfg": [],
+            "targets": [],
+            "features": [],
+            "plugins": [],
+            "runtime_conditions": [
+              "defining stdlib module imported"
+            ]
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/jazz_standards.vibe",
+              "symbol": "the_entertainer()",
+              "line": 6
+            }
+          ]
+        }
+      ],
+      "availability": {
+        "status": "importable",
+        "cfg": [],
+        "targets": [],
+        "features": [],
+        "plugins": [],
+        "runtime_conditions": [
+          "defining stdlib module imported"
+        ]
+      },
+      "lifecycle": {
+        "phase": "script_call",
+        "terminal": "call",
+        "classification": "stdlib-source-derived"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/jazz_standards.vibe",
+          "symbol": "the_entertainer()",
+          "line": 6
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/jazz_standards.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/jazz_standards.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "the_entertainer()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/jazz_standards.vibe",
+              "symbol": "the_entertainer()",
+              "line": 6
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/jazz_standards.vibe"
           ],
           "resolution": "unique script_function name in the shipped stdlib source inventory"
         },
@@ -944367,6 +946071,148 @@
           "declaration_count": 1,
           "import_paths": [
             "stdlib/theory/harmony.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      }
+    },
+    {
+      "id": "v1:entry:f9fb400b53e02af3",
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "turkish_march",
+      "aliases": [],
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:1c89e1b7a16e2bf3",
+          "signature": "turkish_march()",
+          "aliases": [],
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "boundary": {
+            "classification": "stdlib-rhai-source",
+            "coercions": {
+              "status": "none",
+              "details": [
+                "no coercion operation found in the stdlib Rhai function body"
+              ]
+            },
+            "casts": {
+              "status": "none",
+              "details": [
+                "no cast operation found in the stdlib Rhai function body"
+              ]
+            },
+            "clamps": {
+              "status": "none",
+              "details": [
+                "no clamp operation found in the stdlib Rhai function body"
+              ]
+            },
+            "ranges": {
+              "status": "none",
+              "details": [
+                "no explicit range operation found in the stdlib Rhai function body"
+              ]
+            },
+            "fallbacks": {
+              "status": "none",
+              "details": [
+                "no explicit fallback operation found in the stdlib Rhai function body"
+              ]
+            },
+            "structured_errors": {
+              "status": "none",
+              "details": [
+                "no structured error operation found in the stdlib Rhai function body"
+              ]
+            },
+            "panic_exposure": {
+              "status": "none",
+              "details": [
+                "no panic primitive found in the stdlib Rhai function body"
+              ]
+            }
+          },
+          "availability": {
+            "status": "importable",
+            "cfg": [],
+            "targets": [],
+            "features": [],
+            "plugins": [],
+            "runtime_conditions": [
+              "defining stdlib module imported"
+            ]
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "turkish_march()",
+              "line": 190
+            }
+          ]
+        }
+      ],
+      "availability": {
+        "status": "importable",
+        "cfg": [],
+        "targets": [],
+        "features": [],
+        "plugins": [],
+        "runtime_conditions": [
+          "defining stdlib module imported"
+        ]
+      },
+      "lifecycle": {
+        "phase": "script_call",
+        "terminal": "call",
+        "classification": "stdlib-source-derived"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+          "symbol": "turkish_march()",
+          "line": 190
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/classical.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/classical.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "turkish_march()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "turkish_march()",
+              "line": 190
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/classical.vibe"
           ],
           "resolution": "unique script_function name in the shipped stdlib source inventory"
         },
@@ -1051781,19 +1053627,19 @@
     "effective_rhai_functions": 6927,
     "effective_rhai_types": 35,
     "generated_custom_type_accessor_declarations": 302,
-    "manifest_entries": 3546,
-    "manifest_overloads": 8364,
+    "manifest_entries": 3559,
+    "manifest_overloads": 8377,
     "manifest_ugen_callable_entries": 1174,
     "manifest_ugen_callable_overloads": 5962,
     "registered_type_declarations": 35,
     "registration_declarations": 742,
     "stdlib_definition_names": 889,
     "stdlib_definition_occurrences": 889,
-    "stdlib_files": 890,
-    "stdlib_function_classified": 548,
-    "stdlib_function_declarations": 548,
+    "stdlib_files": 893,
+    "stdlib_function_classified": 561,
+    "stdlib_function_declarations": 561,
     "stdlib_function_import_callable_internal": 113,
-    "stdlib_function_public_supported": 435,
+    "stdlib_function_public_supported": 448,
     "ugen_callable_records": 802,
     "ugen_demand_names": 25,
     "ugen_generated_names": 1174,

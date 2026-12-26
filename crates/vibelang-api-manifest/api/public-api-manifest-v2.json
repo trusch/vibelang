@@ -397061,6 +397061,184 @@
       ]
     },
     {
+      "id": "v1:entry:2d6f1bbae46e11cc",
+      "name": "hall_mountain_king",
+      "aliases": [],
+      "stability": {
+        "level": "unsupported_importable",
+        "since": null,
+        "deprecated_since": null,
+        "replacement_id": null,
+        "reason": "import-callable internal v1 declaration",
+        "removal_not_before": null
+      },
+      "availability": {
+        "status": "importable",
+        "when": null,
+        "on_unavailable": "load_error",
+        "evidence": [
+          "runtime:defining stdlib module imported"
+        ]
+      },
+      "ownership": {
+        "contract_owner": "vibelang-api-manifest",
+        "implementation_owner": "vibelang-std",
+        "consumer_owner": "xtask"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+          "symbol": "hall_mountain_king()",
+          "line": 256,
+          "derivation": "stdlib_parse"
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null,
+          "derivation": "behavioral_fixture"
+        }
+      ],
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "hall_mountain_king",
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:5ef11952f2bf54e0",
+          "name": "hall_mountain_king()",
+          "aliases": [],
+          "stability": {
+            "level": "stable",
+            "since": "0.5.0",
+            "deprecated_since": null,
+            "replacement_id": null,
+            "reason": null,
+            "removal_not_before": null
+          },
+          "availability": {
+            "status": "importable",
+            "when": null,
+            "on_unavailable": "load_error",
+            "evidence": [
+              "runtime:defining stdlib module imported"
+            ]
+          },
+          "ownership": {
+            "contract_owner": "vibelang-api-manifest",
+            "implementation_owner": "vibelang-std",
+            "consumer_owner": "xtask"
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "hall_mountain_king()",
+              "line": 256,
+              "derivation": "stdlib_parse"
+            }
+          ],
+          "test_anchors": [],
+          "signature": "hall_mountain_king()",
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "lifecycle": {
+            "applicability": "applicable",
+            "value": {
+              "role": "value",
+              "phase": "pure_call",
+              "effects": [
+                "construct"
+              ],
+              "effect_timing": "evaluation_local",
+              "synchronization": "none",
+              "repeat": "pure",
+              "cancellation": {
+                "applicability": "not_applicable",
+                "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+              }
+            }
+          },
+          "value_contract": {
+            "applicability": "not_applicable",
+            "reason": "overload-wide value semantics land at M05"
+          },
+          "failure": {
+            "stages": [
+              "validate"
+            ],
+            "error_ids": [],
+            "retryable": false,
+            "prior_state": "unchanged",
+            "fallback": "none",
+            "panic_exposure": "none",
+            "delivery": [
+              "return",
+              "diagnostic"
+            ],
+            "cleanup_owner": null
+          },
+          "operation_ids": []
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/classical.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/classical.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "hall_mountain_king()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "hall_mountain_king()",
+              "line": 256
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/classical.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      },
+      "lifecycle": {
+        "applicability": "applicable",
+        "value": {
+          "role": "value",
+          "phase": "pure_call",
+          "effects": [
+            "construct"
+          ],
+          "effect_timing": "evaluation_local",
+          "synchronization": "none",
+          "repeat": "pure",
+          "cancellation": {
+            "applicability": "not_applicable",
+            "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+          }
+        }
+      },
+      "operation_ids": [],
+      "consumer_ids": [
+        "v1:consumer:16e2e50f489f310b"
+      ]
+    },
+    {
       "id": "v1:entry:2d706cb66dfce5b3",
       "name": "with_level_bias",
       "aliases": [],
@@ -531109,6 +531287,184 @@
           "phase": "observe",
           "effects": [
             "observe"
+          ],
+          "effect_timing": "evaluation_local",
+          "synchronization": "none",
+          "repeat": "pure",
+          "cancellation": {
+            "applicability": "not_applicable",
+            "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+          }
+        }
+      },
+      "operation_ids": [],
+      "consumer_ids": [
+        "v1:consumer:16e2e50f489f310b"
+      ]
+    },
+    {
+      "id": "v1:entry:3e2c9dc309cfe342",
+      "name": "auld_lang_syne",
+      "aliases": [],
+      "stability": {
+        "level": "unsupported_importable",
+        "since": null,
+        "deprecated_since": null,
+        "replacement_id": null,
+        "reason": "import-callable internal v1 declaration",
+        "removal_not_before": null
+      },
+      "availability": {
+        "status": "importable",
+        "when": null,
+        "on_unavailable": "load_error",
+        "evidence": [
+          "runtime:defining stdlib module imported"
+        ]
+      },
+      "ownership": {
+        "contract_owner": "vibelang-api-manifest",
+        "implementation_owner": "vibelang-std",
+        "consumer_owner": "xtask"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+          "symbol": "auld_lang_syne()",
+          "line": 16,
+          "derivation": "stdlib_parse"
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null,
+          "derivation": "behavioral_fixture"
+        }
+      ],
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "auld_lang_syne",
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:ff4936d8f91a2bb6",
+          "name": "auld_lang_syne()",
+          "aliases": [],
+          "stability": {
+            "level": "stable",
+            "since": "0.5.0",
+            "deprecated_since": null,
+            "replacement_id": null,
+            "reason": null,
+            "removal_not_before": null
+          },
+          "availability": {
+            "status": "importable",
+            "when": null,
+            "on_unavailable": "load_error",
+            "evidence": [
+              "runtime:defining stdlib module imported"
+            ]
+          },
+          "ownership": {
+            "contract_owner": "vibelang-api-manifest",
+            "implementation_owner": "vibelang-std",
+            "consumer_owner": "xtask"
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+              "symbol": "auld_lang_syne()",
+              "line": 16,
+              "derivation": "stdlib_parse"
+            }
+          ],
+          "test_anchors": [],
+          "signature": "auld_lang_syne()",
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "lifecycle": {
+            "applicability": "applicable",
+            "value": {
+              "role": "value",
+              "phase": "pure_call",
+              "effects": [
+                "construct"
+              ],
+              "effect_timing": "evaluation_local",
+              "synchronization": "none",
+              "repeat": "pure",
+              "cancellation": {
+                "applicability": "not_applicable",
+                "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+              }
+            }
+          },
+          "value_contract": {
+            "applicability": "not_applicable",
+            "reason": "overload-wide value semantics land at M05"
+          },
+          "failure": {
+            "stages": [
+              "validate"
+            ],
+            "error_ids": [],
+            "retryable": false,
+            "prior_state": "unchanged",
+            "fallback": "none",
+            "panic_exposure": "none",
+            "delivery": [
+              "return",
+              "diagnostic"
+            ],
+            "cleanup_owner": null
+          },
+          "operation_ids": []
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/folk_songs.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/folk_songs.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "auld_lang_syne()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+              "symbol": "auld_lang_syne()",
+              "line": 16
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/folk_songs.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      },
+      "lifecycle": {
+        "applicability": "applicable",
+        "value": {
+          "role": "value",
+          "phase": "pure_call",
+          "effects": [
+            "construct"
           ],
           "effect_timing": "evaluation_local",
           "synchronization": "none",
@@ -678253,6 +678609,184 @@
           "effect_timing": "evaluation_local",
           "synchronization": "none",
           "repeat": "idempotent",
+          "cancellation": {
+            "applicability": "not_applicable",
+            "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+          }
+        }
+      },
+      "operation_ids": [],
+      "consumer_ids": [
+        "v1:consumer:16e2e50f489f310b"
+      ]
+    },
+    {
+      "id": "v1:entry:4f338485761dd809",
+      "name": "eine_kleine_nachtmusik",
+      "aliases": [],
+      "stability": {
+        "level": "unsupported_importable",
+        "since": null,
+        "deprecated_since": null,
+        "replacement_id": null,
+        "reason": "import-callable internal v1 declaration",
+        "removal_not_before": null
+      },
+      "availability": {
+        "status": "importable",
+        "when": null,
+        "on_unavailable": "load_error",
+        "evidence": [
+          "runtime:defining stdlib module imported"
+        ]
+      },
+      "ownership": {
+        "contract_owner": "vibelang-api-manifest",
+        "implementation_owner": "vibelang-std",
+        "consumer_owner": "xtask"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+          "symbol": "eine_kleine_nachtmusik()",
+          "line": 160,
+          "derivation": "stdlib_parse"
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null,
+          "derivation": "behavioral_fixture"
+        }
+      ],
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "eine_kleine_nachtmusik",
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:c455680ff2815f57",
+          "name": "eine_kleine_nachtmusik()",
+          "aliases": [],
+          "stability": {
+            "level": "stable",
+            "since": "0.5.0",
+            "deprecated_since": null,
+            "replacement_id": null,
+            "reason": null,
+            "removal_not_before": null
+          },
+          "availability": {
+            "status": "importable",
+            "when": null,
+            "on_unavailable": "load_error",
+            "evidence": [
+              "runtime:defining stdlib module imported"
+            ]
+          },
+          "ownership": {
+            "contract_owner": "vibelang-api-manifest",
+            "implementation_owner": "vibelang-std",
+            "consumer_owner": "xtask"
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "eine_kleine_nachtmusik()",
+              "line": 160,
+              "derivation": "stdlib_parse"
+            }
+          ],
+          "test_anchors": [],
+          "signature": "eine_kleine_nachtmusik()",
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "lifecycle": {
+            "applicability": "applicable",
+            "value": {
+              "role": "value",
+              "phase": "pure_call",
+              "effects": [
+                "construct"
+              ],
+              "effect_timing": "evaluation_local",
+              "synchronization": "none",
+              "repeat": "pure",
+              "cancellation": {
+                "applicability": "not_applicable",
+                "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+              }
+            }
+          },
+          "value_contract": {
+            "applicability": "not_applicable",
+            "reason": "overload-wide value semantics land at M05"
+          },
+          "failure": {
+            "stages": [
+              "validate"
+            ],
+            "error_ids": [],
+            "retryable": false,
+            "prior_state": "unchanged",
+            "fallback": "none",
+            "panic_exposure": "none",
+            "delivery": [
+              "return",
+              "diagnostic"
+            ],
+            "cleanup_owner": null
+          },
+          "operation_ids": []
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/classical.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/classical.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "eine_kleine_nachtmusik()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "eine_kleine_nachtmusik()",
+              "line": 160
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/classical.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      },
+      "lifecycle": {
+        "applicability": "applicable",
+        "value": {
+          "role": "value",
+          "phase": "pure_call",
+          "effects": [
+            "construct"
+          ],
+          "effect_timing": "evaluation_local",
+          "synchronization": "none",
+          "repeat": "pure",
           "cancellation": {
             "applicability": "not_applicable",
             "reason": "current v1 cancellation semantics are preserved as compatibility debt"
@@ -850952,6 +851486,184 @@
           "cancellation": {
             "applicability": "not_applicable",
             "reason": "retrieval/configuration does not cancel; explicit cancel retains BeforePlanning semantics"
+          }
+        }
+      },
+      "operation_ids": [],
+      "consumer_ids": [
+        "v1:consumer:16e2e50f489f310b"
+      ]
+    },
+    {
+      "id": "v1:entry:62cd3602373c5969",
+      "name": "greensleeves",
+      "aliases": [],
+      "stability": {
+        "level": "unsupported_importable",
+        "since": null,
+        "deprecated_since": null,
+        "replacement_id": null,
+        "reason": "import-callable internal v1 declaration",
+        "removal_not_before": null
+      },
+      "availability": {
+        "status": "importable",
+        "when": null,
+        "on_unavailable": "load_error",
+        "evidence": [
+          "runtime:defining stdlib module imported"
+        ]
+      },
+      "ownership": {
+        "contract_owner": "vibelang-api-manifest",
+        "implementation_owner": "vibelang-std",
+        "consumer_owner": "xtask"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+          "symbol": "greensleeves()",
+          "line": 24,
+          "derivation": "stdlib_parse"
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null,
+          "derivation": "behavioral_fixture"
+        }
+      ],
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "greensleeves",
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:e5b9ed3f0c5e976a",
+          "name": "greensleeves()",
+          "aliases": [],
+          "stability": {
+            "level": "stable",
+            "since": "0.5.0",
+            "deprecated_since": null,
+            "replacement_id": null,
+            "reason": null,
+            "removal_not_before": null
+          },
+          "availability": {
+            "status": "importable",
+            "when": null,
+            "on_unavailable": "load_error",
+            "evidence": [
+              "runtime:defining stdlib module imported"
+            ]
+          },
+          "ownership": {
+            "contract_owner": "vibelang-api-manifest",
+            "implementation_owner": "vibelang-std",
+            "consumer_owner": "xtask"
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+              "symbol": "greensleeves()",
+              "line": 24,
+              "derivation": "stdlib_parse"
+            }
+          ],
+          "test_anchors": [],
+          "signature": "greensleeves()",
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "lifecycle": {
+            "applicability": "applicable",
+            "value": {
+              "role": "value",
+              "phase": "pure_call",
+              "effects": [
+                "construct"
+              ],
+              "effect_timing": "evaluation_local",
+              "synchronization": "none",
+              "repeat": "pure",
+              "cancellation": {
+                "applicability": "not_applicable",
+                "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+              }
+            }
+          },
+          "value_contract": {
+            "applicability": "not_applicable",
+            "reason": "overload-wide value semantics land at M05"
+          },
+          "failure": {
+            "stages": [
+              "validate"
+            ],
+            "error_ids": [],
+            "retryable": false,
+            "prior_state": "unchanged",
+            "fallback": "none",
+            "panic_exposure": "none",
+            "delivery": [
+              "return",
+              "diagnostic"
+            ],
+            "cleanup_owner": null
+          },
+          "operation_ids": []
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/folk_songs.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/folk_songs.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "greensleeves()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+              "symbol": "greensleeves()",
+              "line": 24
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/folk_songs.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      },
+      "lifecycle": {
+        "applicability": "applicable",
+        "value": {
+          "role": "value",
+          "phase": "pure_call",
+          "effects": [
+            "construct"
+          ],
+          "effect_timing": "evaluation_local",
+          "synchronization": "none",
+          "repeat": "pure",
+          "cancellation": {
+            "applicability": "not_applicable",
+            "reason": "current v1 cancellation semantics are preserved as compatibility debt"
           }
         }
       },
@@ -1269145,6 +1269857,184 @@
       ]
     },
     {
+      "id": "v1:entry:8eb6631bf188c694",
+      "name": "the_entertainer",
+      "aliases": [],
+      "stability": {
+        "level": "unsupported_importable",
+        "since": null,
+        "deprecated_since": null,
+        "replacement_id": null,
+        "reason": "import-callable internal v1 declaration",
+        "removal_not_before": null
+      },
+      "availability": {
+        "status": "importable",
+        "when": null,
+        "on_unavailable": "load_error",
+        "evidence": [
+          "runtime:defining stdlib module imported"
+        ]
+      },
+      "ownership": {
+        "contract_owner": "vibelang-api-manifest",
+        "implementation_owner": "vibelang-std",
+        "consumer_owner": "xtask"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/jazz_standards.vibe",
+          "symbol": "the_entertainer()",
+          "line": 6,
+          "derivation": "stdlib_parse"
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null,
+          "derivation": "behavioral_fixture"
+        }
+      ],
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "the_entertainer",
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:2057d4aeae153804",
+          "name": "the_entertainer()",
+          "aliases": [],
+          "stability": {
+            "level": "stable",
+            "since": "0.5.0",
+            "deprecated_since": null,
+            "replacement_id": null,
+            "reason": null,
+            "removal_not_before": null
+          },
+          "availability": {
+            "status": "importable",
+            "when": null,
+            "on_unavailable": "load_error",
+            "evidence": [
+              "runtime:defining stdlib module imported"
+            ]
+          },
+          "ownership": {
+            "contract_owner": "vibelang-api-manifest",
+            "implementation_owner": "vibelang-std",
+            "consumer_owner": "xtask"
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/jazz_standards.vibe",
+              "symbol": "the_entertainer()",
+              "line": 6,
+              "derivation": "stdlib_parse"
+            }
+          ],
+          "test_anchors": [],
+          "signature": "the_entertainer()",
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "lifecycle": {
+            "applicability": "applicable",
+            "value": {
+              "role": "value",
+              "phase": "pure_call",
+              "effects": [
+                "construct"
+              ],
+              "effect_timing": "evaluation_local",
+              "synchronization": "none",
+              "repeat": "pure",
+              "cancellation": {
+                "applicability": "not_applicable",
+                "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+              }
+            }
+          },
+          "value_contract": {
+            "applicability": "not_applicable",
+            "reason": "overload-wide value semantics land at M05"
+          },
+          "failure": {
+            "stages": [
+              "validate"
+            ],
+            "error_ids": [],
+            "retryable": false,
+            "prior_state": "unchanged",
+            "fallback": "none",
+            "panic_exposure": "none",
+            "delivery": [
+              "return",
+              "diagnostic"
+            ],
+            "cleanup_owner": null
+          },
+          "operation_ids": []
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/jazz_standards.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/jazz_standards.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "the_entertainer()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/jazz_standards.vibe",
+              "symbol": "the_entertainer()",
+              "line": 6
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/jazz_standards.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      },
+      "lifecycle": {
+        "applicability": "applicable",
+        "value": {
+          "role": "value",
+          "phase": "pure_call",
+          "effects": [
+            "construct"
+          ],
+          "effect_timing": "evaluation_local",
+          "synchronization": "none",
+          "repeat": "pure",
+          "cancellation": {
+            "applicability": "not_applicable",
+            "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+          }
+        }
+      },
+      "operation_ids": [],
+      "consumer_ids": [
+        "v1:consumer:16e2e50f489f310b"
+      ]
+    },
+    {
       "id": "v1:entry:8ec448b1bc4fbb5e",
       "name": "resonz_kr",
       "aliases": [],
@@ -1317227,6 +1318117,184 @@
           "effect_timing": "evaluation_local",
           "synchronization": "none",
           "repeat": "idempotent",
+          "cancellation": {
+            "applicability": "not_applicable",
+            "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+          }
+        }
+      },
+      "operation_ids": [],
+      "consumer_ids": [
+        "v1:consumer:16e2e50f489f310b"
+      ]
+    },
+    {
+      "id": "v1:entry:94eba0a8c896d675",
+      "name": "moonlight_sonata",
+      "aliases": [],
+      "stability": {
+        "level": "unsupported_importable",
+        "since": null,
+        "deprecated_since": null,
+        "replacement_id": null,
+        "reason": "import-callable internal v1 declaration",
+        "removal_not_before": null
+      },
+      "availability": {
+        "status": "importable",
+        "when": null,
+        "on_unavailable": "load_error",
+        "evidence": [
+          "runtime:defining stdlib module imported"
+        ]
+      },
+      "ownership": {
+        "contract_owner": "vibelang-api-manifest",
+        "implementation_owner": "vibelang-std",
+        "consumer_owner": "xtask"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+          "symbol": "moonlight_sonata()",
+          "line": 100,
+          "derivation": "stdlib_parse"
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null,
+          "derivation": "behavioral_fixture"
+        }
+      ],
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "moonlight_sonata",
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:d39bce8fc6d06487",
+          "name": "moonlight_sonata()",
+          "aliases": [],
+          "stability": {
+            "level": "stable",
+            "since": "0.5.0",
+            "deprecated_since": null,
+            "replacement_id": null,
+            "reason": null,
+            "removal_not_before": null
+          },
+          "availability": {
+            "status": "importable",
+            "when": null,
+            "on_unavailable": "load_error",
+            "evidence": [
+              "runtime:defining stdlib module imported"
+            ]
+          },
+          "ownership": {
+            "contract_owner": "vibelang-api-manifest",
+            "implementation_owner": "vibelang-std",
+            "consumer_owner": "xtask"
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "moonlight_sonata()",
+              "line": 100,
+              "derivation": "stdlib_parse"
+            }
+          ],
+          "test_anchors": [],
+          "signature": "moonlight_sonata()",
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "lifecycle": {
+            "applicability": "applicable",
+            "value": {
+              "role": "value",
+              "phase": "pure_call",
+              "effects": [
+                "construct"
+              ],
+              "effect_timing": "evaluation_local",
+              "synchronization": "none",
+              "repeat": "pure",
+              "cancellation": {
+                "applicability": "not_applicable",
+                "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+              }
+            }
+          },
+          "value_contract": {
+            "applicability": "not_applicable",
+            "reason": "overload-wide value semantics land at M05"
+          },
+          "failure": {
+            "stages": [
+              "validate"
+            ],
+            "error_ids": [],
+            "retryable": false,
+            "prior_state": "unchanged",
+            "fallback": "none",
+            "panic_exposure": "none",
+            "delivery": [
+              "return",
+              "diagnostic"
+            ],
+            "cleanup_owner": null
+          },
+          "operation_ids": []
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/classical.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/classical.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "moonlight_sonata()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "moonlight_sonata()",
+              "line": 100
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/classical.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      },
+      "lifecycle": {
+        "applicability": "applicable",
+        "value": {
+          "role": "value",
+          "phase": "pure_call",
+          "effects": [
+            "construct"
+          ],
+          "effect_timing": "evaluation_local",
+          "synchronization": "none",
+          "repeat": "pure",
           "cancellation": {
             "applicability": "not_applicable",
             "reason": "current v1 cancellation semantics are preserved as compatibility debt"
@@ -1463416,6 +1464484,184 @@
           "declaration_count": 1,
           "import_paths": [
             "stdlib/theory/scales.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      },
+      "lifecycle": {
+        "applicability": "applicable",
+        "value": {
+          "role": "value",
+          "phase": "pure_call",
+          "effects": [
+            "construct"
+          ],
+          "effect_timing": "evaluation_local",
+          "synchronization": "none",
+          "repeat": "pure",
+          "cancellation": {
+            "applicability": "not_applicable",
+            "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+          }
+        }
+      },
+      "operation_ids": [],
+      "consumer_ids": [
+        "v1:consumer:16e2e50f489f310b"
+      ]
+    },
+    {
+      "id": "v1:entry:a5053c571860312d",
+      "name": "fur_elise",
+      "aliases": [],
+      "stability": {
+        "level": "unsupported_importable",
+        "since": null,
+        "deprecated_since": null,
+        "replacement_id": null,
+        "reason": "import-callable internal v1 declaration",
+        "removal_not_before": null
+      },
+      "availability": {
+        "status": "importable",
+        "when": null,
+        "on_unavailable": "load_error",
+        "evidence": [
+          "runtime:defining stdlib module imported"
+        ]
+      },
+      "ownership": {
+        "contract_owner": "vibelang-api-manifest",
+        "implementation_owner": "vibelang-std",
+        "consumer_owner": "xtask"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+          "symbol": "fur_elise()",
+          "line": 48,
+          "derivation": "stdlib_parse"
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null,
+          "derivation": "behavioral_fixture"
+        }
+      ],
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "fur_elise",
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:843163a24ab214df",
+          "name": "fur_elise()",
+          "aliases": [],
+          "stability": {
+            "level": "stable",
+            "since": "0.5.0",
+            "deprecated_since": null,
+            "replacement_id": null,
+            "reason": null,
+            "removal_not_before": null
+          },
+          "availability": {
+            "status": "importable",
+            "when": null,
+            "on_unavailable": "load_error",
+            "evidence": [
+              "runtime:defining stdlib module imported"
+            ]
+          },
+          "ownership": {
+            "contract_owner": "vibelang-api-manifest",
+            "implementation_owner": "vibelang-std",
+            "consumer_owner": "xtask"
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "fur_elise()",
+              "line": 48,
+              "derivation": "stdlib_parse"
+            }
+          ],
+          "test_anchors": [],
+          "signature": "fur_elise()",
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "lifecycle": {
+            "applicability": "applicable",
+            "value": {
+              "role": "value",
+              "phase": "pure_call",
+              "effects": [
+                "construct"
+              ],
+              "effect_timing": "evaluation_local",
+              "synchronization": "none",
+              "repeat": "pure",
+              "cancellation": {
+                "applicability": "not_applicable",
+                "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+              }
+            }
+          },
+          "value_contract": {
+            "applicability": "not_applicable",
+            "reason": "overload-wide value semantics land at M05"
+          },
+          "failure": {
+            "stages": [
+              "validate"
+            ],
+            "error_ids": [],
+            "retryable": false,
+            "prior_state": "unchanged",
+            "fallback": "none",
+            "panic_exposure": "none",
+            "delivery": [
+              "return",
+              "diagnostic"
+            ],
+            "cleanup_owner": null
+          },
+          "operation_ids": []
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/classical.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/classical.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "fur_elise()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "fur_elise()",
+              "line": 48
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/classical.vibe"
           ],
           "resolution": "unique script_function name in the shipped stdlib source inventory"
         },
@@ -1724797,6 +1726043,184 @@
       ]
     },
     {
+      "id": "v1:entry:c3a324229cd0db2c",
+      "name": "ode_to_joy",
+      "aliases": [],
+      "stability": {
+        "level": "unsupported_importable",
+        "since": null,
+        "deprecated_since": null,
+        "replacement_id": null,
+        "reason": "import-callable internal v1 declaration",
+        "removal_not_before": null
+      },
+      "availability": {
+        "status": "importable",
+        "when": null,
+        "on_unavailable": "load_error",
+        "evidence": [
+          "runtime:defining stdlib module imported"
+        ]
+      },
+      "ownership": {
+        "contract_owner": "vibelang-api-manifest",
+        "implementation_owner": "vibelang-std",
+        "consumer_owner": "xtask"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+          "symbol": "ode_to_joy()",
+          "line": 6,
+          "derivation": "stdlib_parse"
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null,
+          "derivation": "behavioral_fixture"
+        }
+      ],
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "ode_to_joy",
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:74b3934cafb4f983",
+          "name": "ode_to_joy()",
+          "aliases": [],
+          "stability": {
+            "level": "stable",
+            "since": "0.5.0",
+            "deprecated_since": null,
+            "replacement_id": null,
+            "reason": null,
+            "removal_not_before": null
+          },
+          "availability": {
+            "status": "importable",
+            "when": null,
+            "on_unavailable": "load_error",
+            "evidence": [
+              "runtime:defining stdlib module imported"
+            ]
+          },
+          "ownership": {
+            "contract_owner": "vibelang-api-manifest",
+            "implementation_owner": "vibelang-std",
+            "consumer_owner": "xtask"
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "ode_to_joy()",
+              "line": 6,
+              "derivation": "stdlib_parse"
+            }
+          ],
+          "test_anchors": [],
+          "signature": "ode_to_joy()",
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "lifecycle": {
+            "applicability": "applicable",
+            "value": {
+              "role": "value",
+              "phase": "pure_call",
+              "effects": [
+                "construct"
+              ],
+              "effect_timing": "evaluation_local",
+              "synchronization": "none",
+              "repeat": "pure",
+              "cancellation": {
+                "applicability": "not_applicable",
+                "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+              }
+            }
+          },
+          "value_contract": {
+            "applicability": "not_applicable",
+            "reason": "overload-wide value semantics land at M05"
+          },
+          "failure": {
+            "stages": [
+              "validate"
+            ],
+            "error_ids": [],
+            "retryable": false,
+            "prior_state": "unchanged",
+            "fallback": "none",
+            "panic_exposure": "none",
+            "delivery": [
+              "return",
+              "diagnostic"
+            ],
+            "cleanup_owner": null
+          },
+          "operation_ids": []
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/classical.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/classical.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "ode_to_joy()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "ode_to_joy()",
+              "line": 6
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/classical.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      },
+      "lifecycle": {
+        "applicability": "applicable",
+        "value": {
+          "role": "value",
+          "phase": "pure_call",
+          "effects": [
+            "construct"
+          ],
+          "effect_timing": "evaluation_local",
+          "synchronization": "none",
+          "repeat": "pure",
+          "cancellation": {
+            "applicability": "not_applicable",
+            "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+          }
+        }
+      },
+      "operation_ids": [],
+      "consumer_ids": [
+        "v1:consumer:16e2e50f489f310b"
+      ]
+    },
+    {
       "id": "v1:entry:c3abcbc74d347771",
       "name": "json_stringify",
       "aliases": [],
@@ -1743713,6 +1745137,184 @@
       ]
     },
     {
+      "id": "v1:entry:c6253770449a82e8",
+      "name": "maple_leaf_rag",
+      "aliases": [],
+      "stability": {
+        "level": "unsupported_importable",
+        "since": null,
+        "deprecated_since": null,
+        "replacement_id": null,
+        "reason": "import-callable internal v1 declaration",
+        "removal_not_before": null
+      },
+      "availability": {
+        "status": "importable",
+        "when": null,
+        "on_unavailable": "load_error",
+        "evidence": [
+          "runtime:defining stdlib module imported"
+        ]
+      },
+      "ownership": {
+        "contract_owner": "vibelang-api-manifest",
+        "implementation_owner": "vibelang-std",
+        "consumer_owner": "xtask"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/jazz_standards.vibe",
+          "symbol": "maple_leaf_rag()",
+          "line": 14,
+          "derivation": "stdlib_parse"
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null,
+          "derivation": "behavioral_fixture"
+        }
+      ],
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "maple_leaf_rag",
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:5abe89314d354a30",
+          "name": "maple_leaf_rag()",
+          "aliases": [],
+          "stability": {
+            "level": "stable",
+            "since": "0.5.0",
+            "deprecated_since": null,
+            "replacement_id": null,
+            "reason": null,
+            "removal_not_before": null
+          },
+          "availability": {
+            "status": "importable",
+            "when": null,
+            "on_unavailable": "load_error",
+            "evidence": [
+              "runtime:defining stdlib module imported"
+            ]
+          },
+          "ownership": {
+            "contract_owner": "vibelang-api-manifest",
+            "implementation_owner": "vibelang-std",
+            "consumer_owner": "xtask"
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/jazz_standards.vibe",
+              "symbol": "maple_leaf_rag()",
+              "line": 14,
+              "derivation": "stdlib_parse"
+            }
+          ],
+          "test_anchors": [],
+          "signature": "maple_leaf_rag()",
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "lifecycle": {
+            "applicability": "applicable",
+            "value": {
+              "role": "value",
+              "phase": "pure_call",
+              "effects": [
+                "construct"
+              ],
+              "effect_timing": "evaluation_local",
+              "synchronization": "none",
+              "repeat": "pure",
+              "cancellation": {
+                "applicability": "not_applicable",
+                "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+              }
+            }
+          },
+          "value_contract": {
+            "applicability": "not_applicable",
+            "reason": "overload-wide value semantics land at M05"
+          },
+          "failure": {
+            "stages": [
+              "validate"
+            ],
+            "error_ids": [],
+            "retryable": false,
+            "prior_state": "unchanged",
+            "fallback": "none",
+            "panic_exposure": "none",
+            "delivery": [
+              "return",
+              "diagnostic"
+            ],
+            "cleanup_owner": null
+          },
+          "operation_ids": []
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/jazz_standards.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/jazz_standards.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "maple_leaf_rag()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/jazz_standards.vibe",
+              "symbol": "maple_leaf_rag()",
+              "line": 14
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/jazz_standards.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      },
+      "lifecycle": {
+        "applicability": "applicable",
+        "value": {
+          "role": "value",
+          "phase": "pure_call",
+          "effects": [
+            "construct"
+          ],
+          "effect_timing": "evaluation_local",
+          "synchronization": "none",
+          "repeat": "pure",
+          "cancellation": {
+            "applicability": "not_applicable",
+            "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+          }
+        }
+      },
+      "operation_ids": [],
+      "consumer_ids": [
+        "v1:consumer:16e2e50f489f310b"
+      ]
+    },
+    {
       "id": "v1:entry:c6339e643f4de73a",
       "name": "triangle",
       "aliases": [],
@@ -1759758,6 +1761360,184 @@
       ]
     },
     {
+      "id": "v1:entry:c805cd8e4372ff88",
+      "name": "swan_lake",
+      "aliases": [],
+      "stability": {
+        "level": "unsupported_importable",
+        "since": null,
+        "deprecated_since": null,
+        "replacement_id": null,
+        "reason": "import-callable internal v1 declaration",
+        "removal_not_before": null
+      },
+      "availability": {
+        "status": "importable",
+        "when": null,
+        "on_unavailable": "load_error",
+        "evidence": [
+          "runtime:defining stdlib module imported"
+        ]
+      },
+      "ownership": {
+        "contract_owner": "vibelang-api-manifest",
+        "implementation_owner": "vibelang-std",
+        "consumer_owner": "xtask"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+          "symbol": "swan_lake()",
+          "line": 266,
+          "derivation": "stdlib_parse"
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null,
+          "derivation": "behavioral_fixture"
+        }
+      ],
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "swan_lake",
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:f34cfc13d869cf6e",
+          "name": "swan_lake()",
+          "aliases": [],
+          "stability": {
+            "level": "stable",
+            "since": "0.5.0",
+            "deprecated_since": null,
+            "replacement_id": null,
+            "reason": null,
+            "removal_not_before": null
+          },
+          "availability": {
+            "status": "importable",
+            "when": null,
+            "on_unavailable": "load_error",
+            "evidence": [
+              "runtime:defining stdlib module imported"
+            ]
+          },
+          "ownership": {
+            "contract_owner": "vibelang-api-manifest",
+            "implementation_owner": "vibelang-std",
+            "consumer_owner": "xtask"
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "swan_lake()",
+              "line": 266,
+              "derivation": "stdlib_parse"
+            }
+          ],
+          "test_anchors": [],
+          "signature": "swan_lake()",
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "lifecycle": {
+            "applicability": "applicable",
+            "value": {
+              "role": "value",
+              "phase": "pure_call",
+              "effects": [
+                "construct"
+              ],
+              "effect_timing": "evaluation_local",
+              "synchronization": "none",
+              "repeat": "pure",
+              "cancellation": {
+                "applicability": "not_applicable",
+                "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+              }
+            }
+          },
+          "value_contract": {
+            "applicability": "not_applicable",
+            "reason": "overload-wide value semantics land at M05"
+          },
+          "failure": {
+            "stages": [
+              "validate"
+            ],
+            "error_ids": [],
+            "retryable": false,
+            "prior_state": "unchanged",
+            "fallback": "none",
+            "panic_exposure": "none",
+            "delivery": [
+              "return",
+              "diagnostic"
+            ],
+            "cleanup_owner": null
+          },
+          "operation_ids": []
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/classical.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/classical.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "swan_lake()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "swan_lake()",
+              "line": 266
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/classical.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      },
+      "lifecycle": {
+        "applicability": "applicable",
+        "value": {
+          "role": "value",
+          "phase": "pure_call",
+          "effects": [
+            "construct"
+          ],
+          "effect_timing": "evaluation_local",
+          "synchronization": "none",
+          "repeat": "pure",
+          "cancellation": {
+            "applicability": "not_applicable",
+            "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+          }
+        }
+      },
+      "operation_ids": [],
+      "consumer_ids": [
+        "v1:consumer:16e2e50f489f310b"
+      ]
+    },
+    {
       "id": "v1:entry:c807ad0ecbccb783",
       "name": "scope_out_kr",
       "aliases": [],
@@ -1769366,6 +1771146,184 @@
           "effect_timing": "evaluation_local",
           "synchronization": "none",
           "repeat": "replace",
+          "cancellation": {
+            "applicability": "not_applicable",
+            "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+          }
+        }
+      },
+      "operation_ids": [],
+      "consumer_ids": [
+        "v1:consumer:16e2e50f489f310b"
+      ]
+    },
+    {
+      "id": "v1:entry:c971d371f44ab487",
+      "name": "amazing_grace",
+      "aliases": [],
+      "stability": {
+        "level": "unsupported_importable",
+        "since": null,
+        "deprecated_since": null,
+        "replacement_id": null,
+        "reason": "import-callable internal v1 declaration",
+        "removal_not_before": null
+      },
+      "availability": {
+        "status": "importable",
+        "when": null,
+        "on_unavailable": "load_error",
+        "evidence": [
+          "runtime:defining stdlib module imported"
+        ]
+      },
+      "ownership": {
+        "contract_owner": "vibelang-api-manifest",
+        "implementation_owner": "vibelang-std",
+        "consumer_owner": "xtask"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+          "symbol": "amazing_grace()",
+          "line": 6,
+          "derivation": "stdlib_parse"
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null,
+          "derivation": "behavioral_fixture"
+        }
+      ],
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "amazing_grace",
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:9391f61cba476038",
+          "name": "amazing_grace()",
+          "aliases": [],
+          "stability": {
+            "level": "stable",
+            "since": "0.5.0",
+            "deprecated_since": null,
+            "replacement_id": null,
+            "reason": null,
+            "removal_not_before": null
+          },
+          "availability": {
+            "status": "importable",
+            "when": null,
+            "on_unavailable": "load_error",
+            "evidence": [
+              "runtime:defining stdlib module imported"
+            ]
+          },
+          "ownership": {
+            "contract_owner": "vibelang-api-manifest",
+            "implementation_owner": "vibelang-std",
+            "consumer_owner": "xtask"
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+              "symbol": "amazing_grace()",
+              "line": 6,
+              "derivation": "stdlib_parse"
+            }
+          ],
+          "test_anchors": [],
+          "signature": "amazing_grace()",
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "lifecycle": {
+            "applicability": "applicable",
+            "value": {
+              "role": "value",
+              "phase": "pure_call",
+              "effects": [
+                "construct"
+              ],
+              "effect_timing": "evaluation_local",
+              "synchronization": "none",
+              "repeat": "pure",
+              "cancellation": {
+                "applicability": "not_applicable",
+                "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+              }
+            }
+          },
+          "value_contract": {
+            "applicability": "not_applicable",
+            "reason": "overload-wide value semantics land at M05"
+          },
+          "failure": {
+            "stages": [
+              "validate"
+            ],
+            "error_ids": [],
+            "retryable": false,
+            "prior_state": "unchanged",
+            "fallback": "none",
+            "panic_exposure": "none",
+            "delivery": [
+              "return",
+              "diagnostic"
+            ],
+            "cleanup_owner": null
+          },
+          "operation_ids": []
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/folk_songs.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/folk_songs.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "amazing_grace()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe",
+              "symbol": "amazing_grace()",
+              "line": 6
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/folk_songs.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      },
+      "lifecycle": {
+        "applicability": "applicable",
+        "value": {
+          "role": "value",
+          "phase": "pure_call",
+          "effects": [
+            "construct"
+          ],
+          "effect_timing": "evaluation_local",
+          "synchronization": "none",
+          "repeat": "pure",
           "cancellation": {
             "applicability": "not_applicable",
             "reason": "current v1 cancellation semantics are preserved as compatibility debt"
@@ -1999140,6 +2001098,184 @@
       ]
     },
     {
+      "id": "v1:entry:e0a34829d584fd5d",
+      "name": "canon_in_d",
+      "aliases": [],
+      "stability": {
+        "level": "unsupported_importable",
+        "since": null,
+        "deprecated_since": null,
+        "replacement_id": null,
+        "reason": "import-callable internal v1 declaration",
+        "removal_not_before": null
+      },
+      "availability": {
+        "status": "importable",
+        "when": null,
+        "on_unavailable": "load_error",
+        "evidence": [
+          "runtime:defining stdlib module imported"
+        ]
+      },
+      "ownership": {
+        "contract_owner": "vibelang-api-manifest",
+        "implementation_owner": "vibelang-std",
+        "consumer_owner": "xtask"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+          "symbol": "canon_in_d()",
+          "line": 228,
+          "derivation": "stdlib_parse"
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null,
+          "derivation": "behavioral_fixture"
+        }
+      ],
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "canon_in_d",
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:be85b20a312a603f",
+          "name": "canon_in_d()",
+          "aliases": [],
+          "stability": {
+            "level": "stable",
+            "since": "0.5.0",
+            "deprecated_since": null,
+            "replacement_id": null,
+            "reason": null,
+            "removal_not_before": null
+          },
+          "availability": {
+            "status": "importable",
+            "when": null,
+            "on_unavailable": "load_error",
+            "evidence": [
+              "runtime:defining stdlib module imported"
+            ]
+          },
+          "ownership": {
+            "contract_owner": "vibelang-api-manifest",
+            "implementation_owner": "vibelang-std",
+            "consumer_owner": "xtask"
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "canon_in_d()",
+              "line": 228,
+              "derivation": "stdlib_parse"
+            }
+          ],
+          "test_anchors": [],
+          "signature": "canon_in_d()",
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "lifecycle": {
+            "applicability": "applicable",
+            "value": {
+              "role": "value",
+              "phase": "pure_call",
+              "effects": [
+                "construct"
+              ],
+              "effect_timing": "evaluation_local",
+              "synchronization": "none",
+              "repeat": "pure",
+              "cancellation": {
+                "applicability": "not_applicable",
+                "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+              }
+            }
+          },
+          "value_contract": {
+            "applicability": "not_applicable",
+            "reason": "overload-wide value semantics land at M05"
+          },
+          "failure": {
+            "stages": [
+              "validate"
+            ],
+            "error_ids": [],
+            "retryable": false,
+            "prior_state": "unchanged",
+            "fallback": "none",
+            "panic_exposure": "none",
+            "delivery": [
+              "return",
+              "diagnostic"
+            ],
+            "cleanup_owner": null
+          },
+          "operation_ids": []
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/classical.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/classical.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "canon_in_d()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "canon_in_d()",
+              "line": 228
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/classical.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      },
+      "lifecycle": {
+        "applicability": "applicable",
+        "value": {
+          "role": "value",
+          "phase": "pure_call",
+          "effects": [
+            "construct"
+          ],
+          "effect_timing": "evaluation_local",
+          "synchronization": "none",
+          "repeat": "pure",
+          "cancellation": {
+            "applicability": "not_applicable",
+            "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+          }
+        }
+      },
+      "operation_ids": [],
+      "consumer_ids": [
+        "v1:consumer:16e2e50f489f310b"
+      ]
+    },
+    {
       "id": "v1:entry:e0b524455f51fead",
       "name": "lfo_sine",
       "aliases": [],
@@ -2219490,6 +2221626,184 @@
       ]
     },
     {
+      "id": "v1:entry:f9fb400b53e02af3",
+      "name": "turkish_march",
+      "aliases": [],
+      "stability": {
+        "level": "unsupported_importable",
+        "since": null,
+        "deprecated_since": null,
+        "replacement_id": null,
+        "reason": "import-callable internal v1 declaration",
+        "removal_not_before": null
+      },
+      "availability": {
+        "status": "importable",
+        "when": null,
+        "on_unavailable": "load_error",
+        "evidence": [
+          "runtime:defining stdlib module imported"
+        ]
+      },
+      "ownership": {
+        "contract_owner": "vibelang-api-manifest",
+        "implementation_owner": "vibelang-std",
+        "consumer_owner": "xtask"
+      },
+      "source_anchors": [
+        {
+          "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+          "symbol": "turkish_march()",
+          "line": 190,
+          "derivation": "stdlib_parse"
+        }
+      ],
+      "test_anchors": [
+        {
+          "path": "xtask/src/public_api.rs",
+          "symbol": "public_api::tests::generated_manifest_matches_committed_snapshot",
+          "line": null,
+          "derivation": "behavioral_fixture"
+        }
+      ],
+      "surface": "stdlib",
+      "kind": "script_function",
+      "registered_name": "turkish_march",
+      "receiver": null,
+      "overloads": [
+        {
+          "id": "v1:overload:1c89e1b7a16e2bf3",
+          "name": "turkish_march()",
+          "aliases": [],
+          "stability": {
+            "level": "stable",
+            "since": "0.5.0",
+            "deprecated_since": null,
+            "replacement_id": null,
+            "reason": null,
+            "removal_not_before": null
+          },
+          "availability": {
+            "status": "importable",
+            "when": null,
+            "on_unavailable": "load_error",
+            "evidence": [
+              "runtime:defining stdlib module imported"
+            ]
+          },
+          "ownership": {
+            "contract_owner": "vibelang-api-manifest",
+            "implementation_owner": "vibelang-std",
+            "consumer_owner": "xtask"
+          },
+          "source_anchors": [
+            {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "turkish_march()",
+              "line": 190,
+              "derivation": "stdlib_parse"
+            }
+          ],
+          "test_anchors": [],
+          "signature": "turkish_march()",
+          "parameters": [],
+          "return_type": "Dynamic",
+          "returns_receiver": null,
+          "lifecycle": {
+            "applicability": "applicable",
+            "value": {
+              "role": "value",
+              "phase": "pure_call",
+              "effects": [
+                "construct"
+              ],
+              "effect_timing": "evaluation_local",
+              "synchronization": "none",
+              "repeat": "pure",
+              "cancellation": {
+                "applicability": "not_applicable",
+                "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+              }
+            }
+          },
+          "value_contract": {
+            "applicability": "not_applicable",
+            "reason": "overload-wide value semantics land at M05"
+          },
+          "failure": {
+            "stages": [
+              "validate"
+            ],
+            "error_ids": [],
+            "retryable": false,
+            "prior_state": "unchanged",
+            "fallback": "none",
+            "panic_exposure": "none",
+            "delivery": [
+              "return",
+              "diagnostic"
+            ],
+            "cleanup_owner": null
+          },
+          "operation_ids": []
+        }
+      ],
+      "details": {
+        "type": "stdlib_function",
+        "import_paths": [
+          "stdlib/theory/melodies/classical.vibe"
+        ],
+        "access": "public",
+        "documentation": [],
+        "declarations": [
+          {
+            "import_path": "stdlib/theory/melodies/classical.vibe",
+            "definition_kind": "script_function",
+            "callable_signature": "turkish_march()",
+            "access": "public",
+            "export_classification": "public",
+            "support_classification": "supported",
+            "source_anchor": {
+              "path": "crates/vibelang-std/stdlib/theory/melodies/classical.vibe",
+              "symbol": "turkish_march()",
+              "line": 190
+            }
+          }
+        ],
+        "duplicate_name": {
+          "status": "unique",
+          "declaration_count": 1,
+          "import_paths": [
+            "stdlib/theory/melodies/classical.vibe"
+          ],
+          "resolution": "unique script_function name in the shipped stdlib source inventory"
+        },
+        "export_classification": "public",
+        "support_classification": "supported"
+      },
+      "lifecycle": {
+        "applicability": "applicable",
+        "value": {
+          "role": "value",
+          "phase": "pure_call",
+          "effects": [
+            "construct"
+          ],
+          "effect_timing": "evaluation_local",
+          "synchronization": "none",
+          "repeat": "pure",
+          "cancellation": {
+            "applicability": "not_applicable",
+            "reason": "current v1 cancellation semantics are preserved as compatibility debt"
+          }
+        }
+      },
+      "operation_ids": [],
+      "consumer_ids": [
+        "v1:consumer:16e2e50f489f310b"
+      ]
+    },
+    {
       "id": "v1:entry:f9fd58b2220371cb",
       "name": "shepherd_tone_fx",
       "aliases": [],
@@ -2382353,6 +2384667,7 @@
         "v1:entry:2d5d078066eb593e",
         "v1:entry:2d5fec5fb351b08c",
         "v1:entry:2d6cad4b88ee87f9",
+        "v1:entry:2d6f1bbae46e11cc",
         "v1:entry:2d706cb66dfce5b3",
         "v1:entry:2d82dff6d3e33246",
         "v1:entry:2d8ba03d8031dffc",
@@ -2382707,6 +2385022,7 @@
         "v1:entry:3df23f3b6ce6b4f2",
         "v1:entry:3e041182c9a3806b",
         "v1:entry:3e153d05d0aee683",
+        "v1:entry:3e2c9dc309cfe342",
         "v1:entry:3e3060095f9c86c8",
         "v1:entry:3e3dbe5a92a6c044",
         "v1:entry:3e6442d24b70b395",
@@ -2383083,6 +2385399,7 @@
         "v1:entry:4f081ec7c192dd47",
         "v1:entry:4f1e87217d223163",
         "v1:entry:4f2455d605a8996d",
+        "v1:entry:4f338485761dd809",
         "v1:entry:4f358d93ff7d765e",
         "v1:entry:4f3652e3b8d5ed46",
         "v1:entry:4f3696035fd9ab04",
@@ -2383502,6 +2385819,7 @@
         "v1:entry:62af12c743727214",
         "v1:entry:62bd19efdf4c594e",
         "v1:entry:62bd309ce8a1a727",
+        "v1:entry:62cd3602373c5969",
         "v1:entry:62e4010451817189",
         "v1:entry:62e48177649236fe",
         "v1:entry:62ed7f79a38c4b63",
@@ -2384428,6 +2386746,7 @@
         "v1:entry:8e8a73c009fe136f",
         "v1:entry:8eabc28e1e8b82d4",
         "v1:entry:8eb4be025bbd70cc",
+        "v1:entry:8eb6631bf188c694",
         "v1:entry:8ec448b1bc4fbb5e",
         "v1:entry:8ec95f831ed28dc7",
         "v1:entry:8ed8e4d379ef1fff",
@@ -2384562,6 +2386881,7 @@
         "v1:entry:94a7c58bbb3671fa",
         "v1:entry:94b455e1a222d190",
         "v1:entry:94bc21b180ef984c",
+        "v1:entry:94eba0a8c896d675",
         "v1:entry:94f53c56520de754",
         "v1:entry:94f6498ddc08eafe",
         "v1:entry:95009e61f4e99c17",
@@ -2384908,6 +2387228,7 @@
         "v1:entry:a4fbfc26e92a06a4",
         "v1:entry:a501657556c9b108",
         "v1:entry:a5044242c12783a1",
+        "v1:entry:a5053c571860312d",
         "v1:entry:a505ca7fdf006d59",
         "v1:entry:a50b2edda148855e",
         "v1:entry:a50d72243b331068",
@@ -2385526,6 +2387847,7 @@
         "v1:entry:c3813d0217d5bbea",
         "v1:entry:c38a50ede1287602",
         "v1:entry:c39ccad853ef655b",
+        "v1:entry:c3a324229cd0db2c",
         "v1:entry:c3abcbc74d347771",
         "v1:entry:c3bee28b385970d1",
         "v1:entry:c3d737b59695d107",
@@ -2385573,6 +2387895,7 @@
         "v1:entry:c5e1cf89083f23f6",
         "v1:entry:c5e90244b6c254f4",
         "v1:entry:c5eaa627657174ce",
+        "v1:entry:c6253770449a82e8",
         "v1:entry:c6339e643f4de73a",
         "v1:entry:c6354507df7a9c8e",
         "v1:entry:c6381a6f5c497a0a",
@@ -2385619,6 +2387942,7 @@
         "v1:entry:c7f2969ae81c181a",
         "v1:entry:c7fdc3ef6cbb4d68",
         "v1:entry:c8051c1c9480760b",
+        "v1:entry:c805cd8e4372ff88",
         "v1:entry:c807ad0ecbccb783",
         "v1:entry:c813327fb8b5db6a",
         "v1:entry:c817044913d2059f",
@@ -2385646,6 +2387970,7 @@
         "v1:entry:c961e0b304911d12",
         "v1:entry:c9701c55d325c855",
         "v1:entry:c970780cc1ea43cc",
+        "v1:entry:c971d371f44ab487",
         "v1:entry:c97b5f5770be4d9e",
         "v1:entry:c982b2d77d9637b0",
         "v1:entry:c98533fa16f9cfa8",
@@ -2386122,6 +2388447,7 @@
         "v1:entry:e09b0dd9b95f16cf",
         "v1:entry:e0a10e78e0e0c9e3",
         "v1:entry:e0a17761c899d31e",
+        "v1:entry:e0a34829d584fd5d",
         "v1:entry:e0b524455f51fead",
         "v1:entry:e0b6eb3f74abd2f3",
         "v1:entry:e0bb5266d2ef15f7",
@@ -2386634,6 +2388960,7 @@
         "v1:entry:f9cef08a062ea5be",
         "v1:entry:f9f131f4e1820371",
         "v1:entry:f9f3debcc6903797",
+        "v1:entry:f9fb400b53e02af3",
         "v1:entry:f9fd58b2220371cb",
         "v1:entry:fa141c354b23af1c",
         "v1:entry:fa278795d1936dd0",
@@ -2389167,6 +2391494,7 @@
         "v1:overload:1c848a6fe6ee8179",
         "v1:overload:1c86389a320eacc4",
         "v1:overload:1c8956365045236a",
+        "v1:overload:1c89e1b7a16e2bf3",
         "v1:overload:1c90eba30ee48003",
         "v1:overload:1c94f4b9d8d4f1eb",
         "v1:overload:1c95f1d508d5e58a",
@@ -2389407,6 +2391735,7 @@
         "v1:overload:204d92325f4b6f55",
         "v1:overload:204ff92c5412481d",
         "v1:overload:2050d1bce9c5e74e",
+        "v1:overload:2057d4aeae153804",
         "v1:overload:2064b3bf182a0478",
         "v1:overload:2068838682cd64ef",
         "v1:overload:2070781bcab96818",
@@ -2392911,6 +2395240,7 @@
         "v1:overload:5aba93242943404a",
         "v1:overload:5abca1779ae1a8c6",
         "v1:overload:5abdf72fa9555672",
+        "v1:overload:5abe89314d354a30",
         "v1:overload:5ace4cbabefc8159",
         "v1:overload:5ace86616f94c108",
         "v1:overload:5ad1a1ce00064034",
@@ -2393156,6 +2395486,7 @@
         "v1:overload:5eddc52a5238ac7f",
         "v1:overload:5ee4542ad328b4b7",
         "v1:overload:5ef0227bf9cf12c8",
+        "v1:overload:5ef11952f2bf54e0",
         "v1:overload:5ef38005071d9159",
         "v1:overload:5ef4f6ea14bce46f",
         "v1:overload:5ef6da7e3f490081",
@@ -2394468,6 +2396799,7 @@
         "v1:overload:749f21b35a3668d2",
         "v1:overload:74a4c268be8ad8df",
         "v1:overload:74a88be51c2c431b",
+        "v1:overload:74b3934cafb4f983",
         "v1:overload:74ba7d7f4c1dd664",
         "v1:overload:74c1ebf8fc091caa",
         "v1:overload:74d0e91b514aa794",
@@ -2395379,6 +2397711,7 @@
         "v1:overload:8423f15fd8887f9c",
         "v1:overload:842b83f2236a275d",
         "v1:overload:843152e3b0eda809",
+        "v1:overload:843163a24ab214df",
         "v1:overload:84320444200b1d83",
         "v1:overload:843d3bee68571217",
         "v1:overload:843f81bd73fe47b5",
@@ -2396239,6 +2398572,7 @@
         "v1:overload:93852a55b60c20e4",
         "v1:overload:938bc6e776a19ddb",
         "v1:overload:938f1b1989a1e4b6",
+        "v1:overload:9391f61cba476038",
         "v1:overload:9395c04154997f65",
         "v1:overload:9399708fcbf11b16",
         "v1:overload:939b224379350eb6",
@@ -2398784,6 +2401118,7 @@
         "v1:overload:be7cf5f268d60005",
         "v1:overload:be7e680ccc99197e",
         "v1:overload:be839285e76f3ac9",
+        "v1:overload:be85b20a312a603f",
         "v1:overload:be890672e6a26ef7",
         "v1:overload:be942de8b4f74f77",
         "v1:overload:be988a9e829f4baa",
@@ -2399112,6 +2401447,7 @@
         "v1:overload:c445facf65bc14cb",
         "v1:overload:c44d76c43b8207df",
         "v1:overload:c4552172cb77bf0e",
+        "v1:overload:c455680ff2815f57",
         "v1:overload:c45f92c88bdab077",
         "v1:overload:c46185d8d3643d37",
         "v1:overload:c46385fa23f7db76",
@@ -2400021,6 +2402357,7 @@
         "v1:overload:d38fa32723652d34",
         "v1:overload:d395be1ef138d4ea",
         "v1:overload:d3991809d6ef788c",
+        "v1:overload:d39bce8fc6d06487",
         "v1:overload:d3a20b1e93955272",
         "v1:overload:d3a3e2da66b480ae",
         "v1:overload:d3a4aec2c79167f4",
@@ -2401069,6 +2403406,7 @@
         "v1:overload:e5b147a914263d91",
         "v1:overload:e5b2b93064481e9e",
         "v1:overload:e5b77bd732c6179e",
+        "v1:overload:e5b9ed3f0c5e976a",
         "v1:overload:e5ba571b2bf1aca3",
         "v1:overload:e5ba9a174ff1f68e",
         "v1:overload:e5be40c638775834",
@@ -2401857,6 +2404195,7 @@
         "v1:overload:f33141f705207b3e",
         "v1:overload:f331d129df22cfdf",
         "v1:overload:f3369576113836bf",
+        "v1:overload:f34cfc13d869cf6e",
         "v1:overload:f34f87929a092d4c",
         "v1:overload:f35ce9a537c25a7e",
         "v1:overload:f3665e1dad1c5db7",
@@ -2402535,6 +2404874,7 @@
         "v1:overload:ff3d9fb7f124a7a0",
         "v1:overload:ff406ae075da702d",
         "v1:overload:ff441c18808833d0",
+        "v1:overload:ff4936d8f91a2bb6",
         "v1:overload:ff497ba7422726e1",
         "v1:overload:ff4a0bd7fe049ce1",
         "v1:overload:ff4bbd93c84b1fc7",
@@ -2411162,8 +2413502,8 @@
       "base_denominator": 51
     },
     "v1:consumer:16e2e50f489f310b": {
-      "numerator": 21993,
-      "denominator": 21993,
+      "numerator": 22019,
+      "denominator": 22019,
       "exclusions_by_reason": {},
       "unresolved_ids": [],
       "stale_ids": [],
@@ -2411531,10 +2413871,10 @@
     "core_wire_fields": 159,
     "core_wire_types": 53,
     "core_wire_variants": 112,
-    "effective_entries": 5387,
+    "effective_entries": 5400,
     "effective_fallible_generated_property_setters": 37,
     "effective_generated_property_overloads": 273,
-    "effective_overloads": 15103,
+    "effective_overloads": 15116,
     "effective_rhai_functions": 6927,
     "effective_rhai_types": 35,
     "generated_custom_type_accessor_declarations": 302,
@@ -2411544,8 +2413884,8 @@
     "installed_v2_entries": 1841,
     "installed_v2_functions": 6739,
     "installed_v2_types": 60,
-    "manifest_entries": 3546,
-    "manifest_overloads": 8364,
+    "manifest_entries": 3559,
+    "manifest_overloads": 8377,
     "manifest_ugen_callable_entries": 1174,
     "manifest_ugen_callable_overloads": 5962,
     "orphan_records": 0,
@@ -2411554,11 +2413894,11 @@
     "semantic_fragments": 147,
     "stdlib_definition_names": 889,
     "stdlib_definition_occurrences": 889,
-    "stdlib_files": 890,
-    "stdlib_function_classified": 548,
-    "stdlib_function_declarations": 548,
+    "stdlib_files": 893,
+    "stdlib_function_classified": 561,
+    "stdlib_function_declarations": 561,
     "stdlib_function_import_callable_internal": 113,
-    "stdlib_function_public_supported": 435,
+    "stdlib_function_public_supported": 448,
     "ugen_callable_records": 802,
     "ugen_demand_names": 25,
     "ugen_generated_names": 1174,
@@ -2964977,6 +2967317,16 @@
         ]
       },
       {
+        "target_id": "v1:entry:2d6f1bbae46e11cc",
+        "declared_status": "importable",
+        "predicate_capability_ids": [],
+        "unavailable_reason_ids": [],
+        "evidence": [
+          "runtime:defining stdlib module imported",
+          "crates/vibelang-std/stdlib/theory/melodies/classical.vibe:hall_mountain_king():256"
+        ]
+      },
+      {
         "target_id": "v1:entry:2d8c85844c6a5efa",
         "declared_status": "importable",
         "predicate_capability_ids": [],
@@ -2967528,6 +2969878,16 @@
         ]
       },
       {
+        "target_id": "v1:entry:3e2c9dc309cfe342",
+        "declared_status": "importable",
+        "predicate_capability_ids": [],
+        "unavailable_reason_ids": [],
+        "evidence": [
+          "runtime:defining stdlib module imported",
+          "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe:auld_lang_syne():16"
+        ]
+      },
+      {
         "target_id": "v1:entry:3e3060095f9c86c8",
         "declared_status": "importable",
         "predicate_capability_ids": [],
@@ -2969957,6 +2972317,16 @@
         "evidence": [
           "runtime:defining stdlib module imported",
           "crates/vibelang-std/stdlib/retro/sfx_coin.vibe:sfx_coin:2"
+        ]
+      },
+      {
+        "target_id": "v1:entry:4f338485761dd809",
+        "declared_status": "importable",
+        "predicate_capability_ids": [],
+        "unavailable_reason_ids": [],
+        "evidence": [
+          "runtime:defining stdlib module imported",
+          "crates/vibelang-std/stdlib/theory/melodies/classical.vibe:eine_kleine_nachtmusik():160"
         ]
       },
       {
@@ -2973040,6 +2975410,16 @@
         "evidence": [
           "crates/vibelang-dsp/build.rs:main::generated UGen registrations:683",
           "crates/vibelang-dsp/ugen_manifests/oscillators.json:FoldIndex:1106"
+        ]
+      },
+      {
+        "target_id": "v1:entry:62cd3602373c5969",
+        "declared_status": "importable",
+        "predicate_capability_ids": [],
+        "unavailable_reason_ids": [],
+        "evidence": [
+          "runtime:defining stdlib module imported",
+          "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe:greensleeves():24"
         ]
       },
       {
@@ -2979432,6 +2981812,16 @@
         ]
       },
       {
+        "target_id": "v1:entry:8eb6631bf188c694",
+        "declared_status": "importable",
+        "predicate_capability_ids": [],
+        "unavailable_reason_ids": [],
+        "evidence": [
+          "runtime:defining stdlib module imported",
+          "crates/vibelang-std/stdlib/theory/melodies/jazz_standards.vibe:the_entertainer():6"
+        ]
+      },
+      {
         "target_id": "v1:entry:8ec95f831ed28dc7",
         "declared_status": "available",
         "predicate_capability_ids": [],
@@ -2980496,6 +2982886,16 @@
         "evidence": [
           "runtime:defining stdlib module imported",
           "crates/vibelang-std/stdlib/bass/acid/acid_aggressive.vibe:acid_aggressive:2"
+        ]
+      },
+      {
+        "target_id": "v1:entry:94eba0a8c896d675",
+        "declared_status": "importable",
+        "predicate_capability_ids": [],
+        "unavailable_reason_ids": [],
+        "evidence": [
+          "runtime:defining stdlib module imported",
+          "crates/vibelang-std/stdlib/theory/melodies/classical.vibe:moonlight_sonata():100"
         ]
       },
       {
@@ -2983143,6 +2985543,16 @@
         "evidence": [
           "runtime:defining stdlib module imported",
           "crates/vibelang-std/stdlib/theory/scales.vibe:scale(root, scale_name):480"
+        ]
+      },
+      {
+        "target_id": "v1:entry:a5053c571860312d",
+        "declared_status": "importable",
+        "predicate_capability_ids": [],
+        "unavailable_reason_ids": [],
+        "evidence": [
+          "runtime:defining stdlib module imported",
+          "crates/vibelang-std/stdlib/theory/melodies/classical.vibe:fur_elise():48"
         ]
       },
       {
@@ -2987496,6 +2989906,16 @@
         ]
       },
       {
+        "target_id": "v1:entry:c3a324229cd0db2c",
+        "declared_status": "importable",
+        "predicate_capability_ids": [],
+        "unavailable_reason_ids": [],
+        "evidence": [
+          "runtime:defining stdlib module imported",
+          "crates/vibelang-std/stdlib/theory/melodies/classical.vibe:ode_to_joy():6"
+        ]
+      },
+      {
         "target_id": "v1:entry:c3abcbc74d347771",
         "declared_status": "conditional",
         "predicate_capability_ids": [
@@ -2987808,6 +2990228,16 @@
         ]
       },
       {
+        "target_id": "v1:entry:c6253770449a82e8",
+        "declared_status": "importable",
+        "predicate_capability_ids": [],
+        "unavailable_reason_ids": [],
+        "evidence": [
+          "runtime:defining stdlib module imported",
+          "crates/vibelang-std/stdlib/theory/melodies/jazz_standards.vibe:maple_leaf_rag():14"
+        ]
+      },
+      {
         "target_id": "v1:entry:c6339e643f4de73a",
         "declared_status": "available",
         "predicate_capability_ids": [],
@@ -2988104,6 +2990534,16 @@
         ]
       },
       {
+        "target_id": "v1:entry:c805cd8e4372ff88",
+        "declared_status": "importable",
+        "predicate_capability_ids": [],
+        "unavailable_reason_ids": [],
+        "evidence": [
+          "runtime:defining stdlib module imported",
+          "crates/vibelang-std/stdlib/theory/melodies/classical.vibe:swan_lake():266"
+        ]
+      },
+      {
         "target_id": "v1:entry:c813327fb8b5db6a",
         "declared_status": "documentation_only",
         "predicate_capability_ids": [],
@@ -2988216,6 +2990656,16 @@
           "feature:midi",
           "crates/vibelang-rhai/src/api/voice.rs:Voice::midi_channel::generated_set:67",
           "crates/vibelang-rhai/src/api/voice.rs:register::build_type:1050"
+        ]
+      },
+      {
+        "target_id": "v1:entry:c971d371f44ab487",
+        "declared_status": "importable",
+        "predicate_capability_ids": [],
+        "unavailable_reason_ids": [],
+        "evidence": [
+          "runtime:defining stdlib module imported",
+          "crates/vibelang-std/stdlib/theory/melodies/folk_songs.vibe:amazing_grace():6"
         ]
       },
       {
@@ -2991674,6 +2994124,16 @@
         "evidence": [
           "runtime:defining stdlib module imported",
           "crates/vibelang-std/stdlib/theory/melody_gen.vibe:stepwise_melody_ex(root, scale_name, length, octave):59"
+        ]
+      },
+      {
+        "target_id": "v1:entry:e0a34829d584fd5d",
+        "declared_status": "importable",
+        "predicate_capability_ids": [],
+        "unavailable_reason_ids": [],
+        "evidence": [
+          "runtime:defining stdlib module imported",
+          "crates/vibelang-std/stdlib/theory/melodies/classical.vibe:canon_in_d():228"
         ]
       },
       {
@@ -2995167,6 +2997627,16 @@
         ]
       },
       {
+        "target_id": "v1:entry:f9fb400b53e02af3",
+        "declared_status": "importable",
+        "predicate_capability_ids": [],
+        "unavailable_reason_ids": [],
+        "evidence": [
+          "runtime:defining stdlib module imported",
+          "crates/vibelang-std/stdlib/theory/melodies/classical.vibe:turkish_march():190"
+        ]
+      },
+      {
         "target_id": "v1:entry:f9fd58b2220371cb",
         "declared_status": "importable",
         "predicate_capability_ids": [],
@@ -2996090,7 +2998560,7 @@
       }
     ],
     "stats": {
-      "availability_bindings": 3546,
+      "availability_bindings": 3559,
       "collision_bindings": 1,
       "explicit_unbounded_occurrences": 18925,
       "heuristic_only_occurrences": 0,

@@ -1,0 +1,271 @@
+// Classical excerpts from historical scores. See CATALOG.md for sources and adaptations.
+
+/// @vibelang-api export=public support=supported
+/// Symphony No. 9 in D minor, Op. 125, IV. Allegro assai (“Ode to Joy”)
+/// Beethoven, Op. 125 finale, Breitkopf & Härtel [1864], p. 181, violoncello.
+fn ode_to_joy() {
+    melody("ode_to_joy")
+        .len(32.0)
+        // Measure 92
+        .add_note(0.0, 54, 1.0, 2.0)
+        .add_note(2.0, 55, 1.0, 1.0)
+        .add_note(3.0, 57, 1.0, 1.0)
+        // Measure 93
+        .add_note(4.0, 57, 1.0, 1.0)
+        .add_note(5.0, 55, 1.0, 1.0)
+        .add_note(6.0, 54, 1.0, 1.0)
+        .add_note(7.0, 52, 1.0, 1.0)
+        // Measure 94
+        .add_note(8.0, 50, 1.0, 2.0)
+        .add_note(10.0, 52, 1.0, 1.0)
+        .add_note(11.0, 54, 1.0, 1.0)
+        // Measure 95
+        .add_note(12.0, 54, 1.0, 1.5)
+        .add_note(13.5, 52, 1.0, 0.5)
+        .add_note(14.0, 52, 1.0, 2.0)
+        // Measure 96
+        .add_note(16.0, 54, 1.0, 2.0)
+        .add_note(18.0, 55, 1.0, 1.0)
+        .add_note(19.0, 57, 1.0, 1.0)
+        // Measure 97
+        .add_note(20.0, 57, 1.0, 1.0)
+        .add_note(21.0, 55, 1.0, 1.0)
+        .add_note(22.0, 54, 1.0, 1.0)
+        .add_note(23.0, 52, 1.0, 1.0)
+        // Measure 98
+        .add_note(24.0, 50, 1.0, 2.0)
+        .add_note(26.0, 52, 1.0, 1.0)
+        .add_note(27.0, 54, 1.0, 1.0)
+        // Measure 99
+        .add_note(28.0, 52, 1.0, 1.5)
+        .add_note(29.5, 50, 1.0, 0.5)
+        .add_note(30.0, 50, 1.0, 2.0)
+}
+
+/// @vibelang-api export=public support=supported
+/// Bagatelle in A minor, WoO 59 (“Für Elise”)
+/// Beethoven, WoO 59, ed. Ludwig Nohl, J. G. Cotta 1867, p. 28, piano upper staff.
+fn fur_elise() {
+    melody("fur_elise")
+        .len(12.0)
+        // Pickup
+        .add_note(0.0, 76, 1.0, 0.25)
+        .add_note(0.25, 75, 1.0, 0.25)
+        // Measure 1
+        .add_note(0.5, 76, 1.0, 0.25)
+        .add_note(0.75, 75, 1.0, 0.25)
+        .add_note(1.0, 76, 1.0, 0.25)
+        .add_note(1.25, 71, 1.0, 0.25)
+        .add_note(1.5, 74, 1.0, 0.25)
+        .add_note(1.75, 72, 1.0, 0.25)
+        // Measure 2
+        .add_note(2.0, 69, 1.0, 0.5)
+        .add_note(2.75, 60, 1.0, 0.25)
+        .add_note(3.0, 64, 1.0, 0.25)
+        .add_note(3.25, 69, 1.0, 0.25)
+        // Measure 3
+        .add_note(3.5, 71, 1.0, 0.5)
+        .add_note(4.25, 64, 1.0, 0.25)
+        .add_note(4.5, 68, 1.0, 0.25)
+        .add_note(4.75, 71, 1.0, 0.25)
+        // Measure 4
+        .add_note(5.0, 72, 1.0, 0.5)
+        .add_note(5.75, 64, 1.0, 0.25)
+        .add_note(6.0, 76, 1.0, 0.25)
+        .add_note(6.25, 75, 1.0, 0.25)
+        // Measure 5
+        .add_note(6.5, 76, 1.0, 0.25)
+        .add_note(6.75, 75, 1.0, 0.25)
+        .add_note(7.0, 76, 1.0, 0.25)
+        .add_note(7.25, 71, 1.0, 0.25)
+        .add_note(7.5, 74, 1.0, 0.25)
+        .add_note(7.75, 72, 1.0, 0.25)
+        // Measure 6
+        .add_note(8.0, 69, 1.0, 0.5)
+        .add_note(8.75, 60, 1.0, 0.25)
+        .add_note(9.0, 64, 1.0, 0.25)
+        .add_note(9.25, 69, 1.0, 0.25)
+        // Measure 7
+        .add_note(9.5, 71, 1.0, 0.5)
+        .add_note(10.25, 64, 1.0, 0.25)
+        .add_note(10.5, 72, 1.0, 0.25)
+        .add_note(10.75, 71, 1.0, 0.25)
+        // Measure 8a
+        .add_note(11.0, 69, 1.0, 1.0)
+}
+
+/// @vibelang-api export=public support=supported
+/// Sonata quasi una fantasia in C-sharp minor, Op. 27 No. 2, I. Adagio sostenuto (“Moonlight Sonata”)
+/// Beethoven, Op. 27 No. 2, Cappi [1802], p. 2, opening piano triplet line.
+fn moonlight_sonata() {
+    melody("moonlight_sonata")
+        .len(16.0)
+        // Measure 1
+        .add_note(0.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(1.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(2.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        .add_note(1.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(4.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(5.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        .add_note(2.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(7.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(8.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        .add_note(3.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(10.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(11.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        // Measure 2
+        .add_note(4.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(13.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(14.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        .add_note(5.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(16.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(17.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        .add_note(6.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(19.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(20.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        .add_note(7.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(22.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(23.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        // Measure 3
+        .add_note(8.0, 57, 1.0, 1.0 / 3.0)
+        .add_note(25.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(26.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        .add_note(9.0, 57, 1.0, 1.0 / 3.0)
+        .add_note(28.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(29.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        .add_note(10.0, 57, 1.0, 1.0 / 3.0)
+        .add_note(31.0 / 3.0, 62, 1.0, 1.0 / 3.0)
+        .add_note(32.0 / 3.0, 66, 1.0, 1.0 / 3.0)
+        .add_note(11.0, 57, 1.0, 1.0 / 3.0)
+        .add_note(34.0 / 3.0, 62, 1.0, 1.0 / 3.0)
+        .add_note(35.0 / 3.0, 66, 1.0, 1.0 / 3.0)
+        // Measure 4
+        .add_note(12.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(37.0 / 3.0, 60, 1.0, 1.0 / 3.0)
+        .add_note(38.0 / 3.0, 66, 1.0, 1.0 / 3.0)
+        .add_note(13.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(40.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(41.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        .add_note(14.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(43.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(44.0 / 3.0, 63, 1.0, 1.0 / 3.0)
+        .add_note(15.0, 54, 1.0, 1.0 / 3.0)
+        .add_note(46.0 / 3.0, 60, 1.0, 1.0 / 3.0)
+        .add_note(47.0 / 3.0, 63, 1.0, 1.0 / 3.0)
+}
+
+/// @vibelang-api export=public support=supported
+/// Eine kleine Nachtmusik in G major, K. 525, I. Allegro
+/// Mozart, K. 525, 1787 autograph, fol. 1r, top line of Violino I.
+fn eine_kleine_nachtmusik() {
+    melody("eine_kleine_nachtmusik")
+        .len(16.0)
+        // Measure 1
+        .add_note(0.0, 79, 1.0, 1.0)
+        .add_note(1.5, 74, 1.0, 0.5)
+        .add_note(2.0, 79, 1.0, 1.0)
+        .add_note(3.5, 74, 1.0, 0.5)
+        // Measure 2
+        .add_note(4.0, 79, 1.0, 0.5)
+        .add_note(4.5, 74, 1.0, 0.5)
+        .add_note(5.0, 79, 1.0, 0.5)
+        .add_note(5.5, 83, 1.0, 0.5)
+        .add_note(6.0, 86, 1.0, 1.0)
+        // Measure 3
+        .add_note(8.0, 84, 1.0, 1.0)
+        .add_note(9.5, 81, 1.0, 0.5)
+        .add_note(10.0, 84, 1.0, 1.0)
+        .add_note(11.5, 81, 1.0, 0.5)
+        // Measure 4
+        .add_note(12.0, 84, 1.0, 0.5)
+        .add_note(12.5, 81, 1.0, 0.5)
+        .add_note(13.0, 78, 1.0, 0.5)
+        .add_note(13.5, 81, 1.0, 0.5)
+        .add_note(14.0, 74, 1.0, 1.0)
+}
+
+/// @vibelang-api export=public support=supported
+/// Piano Sonata in A major, K. 331/300i, III. Alla Turca (Turkish March)
+/// Mozart, K. 331, Breitkopf & Härtel 1878, p. 10 (126), piano upper staff.
+fn turkish_march() {
+    melody("turkish_march")
+        .len(9.0)
+        // Pickup
+        .add_note(0.0, 71, 1.0, 0.25)
+        .add_note(0.25, 69, 1.0, 0.25)
+        .add_note(0.5, 68, 1.0, 0.25)
+        .add_note(0.75, 69, 1.0, 0.25)
+        // Measure 1
+        .add_note(1.0, 72, 1.0, 0.5)
+        .add_note(2.0, 74, 1.0, 0.25)
+        .add_note(2.25, 72, 1.0, 0.25)
+        .add_note(2.5, 71, 1.0, 0.25)
+        .add_note(2.75, 72, 1.0, 0.25)
+        // Measure 2
+        .add_note(3.0, 76, 1.0, 0.5)
+        .add_note(4.0, 77, 1.0, 0.25)
+        .add_note(4.25, 76, 1.0, 0.25)
+        .add_note(4.5, 75, 1.0, 0.25)
+        .add_note(4.75, 76, 1.0, 0.25)
+        // Measure 3
+        .add_note(5.0, 83, 1.0, 0.25)
+        .add_note(5.25, 81, 1.0, 0.25)
+        .add_note(5.5, 80, 1.0, 0.25)
+        .add_note(5.75, 81, 1.0, 0.25)
+        .add_note(6.0, 83, 1.0, 0.25)
+        .add_note(6.25, 81, 1.0, 0.25)
+        .add_note(6.5, 80, 1.0, 0.25)
+        .add_note(6.75, 81, 1.0, 0.25)
+        // Measure 4
+        .add_note(7.0, 84, 1.0, 1.0)
+        .add_note(8.0, 81, 1.0, 0.5)
+        .add_note(8.5, 84, 1.0, 0.5)
+}
+
+/// @vibelang-api export=public support=supported
+/// Canon in D major for three violins and basso continuo, from Canon and Gigue, P. 37
+/// Pachelbel, Canon, ed. Gustav Beckmann, 1919, p. 271, Violino I.
+fn canon_in_d() {
+    melody("canon_in_d")
+        .len(16.0)
+        // Measure 3
+        .add_note(0.0, 78, 1.0, 1.0)
+        .add_note(1.0, 76, 1.0, 1.0)
+        .add_note(2.0, 74, 1.0, 1.0)
+        .add_note(3.0, 73, 1.0, 1.0)
+        // Measure 4
+        .add_note(4.0, 71, 1.0, 1.0)
+        .add_note(5.0, 69, 1.0, 1.0)
+        .add_note(6.0, 71, 1.0, 1.0)
+        .add_note(7.0, 73, 1.0, 1.0)
+        // Measure 5
+        .add_note(8.0, 74, 1.0, 1.0)
+        .add_note(9.0, 73, 1.0, 1.0)
+        .add_note(10.0, 71, 1.0, 1.0)
+        .add_note(11.0, 69, 1.0, 1.0)
+        // Measure 6
+        .add_note(12.0, 67, 1.0, 1.0)
+        .add_note(13.0, 66, 1.0, 1.0)
+        .add_note(14.0, 67, 1.0, 1.0)
+        .add_note(15.0, 64, 1.0, 1.0)
+}
+
+/// @vibelang-api export=public support=supported
+/// In the Hall of the Mountain King (Peer Gynt, Op. 46, No. 4)
+/// Edvard Grieg’s solo-piano arrangement, Edition Peters (ca. 1890), plate 7190, p. 12, upper bass-clef staff.
+fn hall_mountain_king() {
+    `B1 C#2 D2 E2 F#2 D2 F#2 - |
+     F2 C#2 F2 - E2 C2 E2 - |
+     B1 C#2 D2 E2 F#2 D2 F#2 B2 |
+     A2 F#2 D2 F#2 A2 - - -`
+}
+
+/// @vibelang-api export=public support=supported
+/// Swan Lake (Le Lac des cygnes), Op. 20, Act II, No. 10, Scène
+/// Pyotr Ilyich Tchaikovsky, P. Jurgenson (1895), plate 4432, pp. 223–224, Act II No. 10, Oboe I.
+fn swan_lake() {
+    `F#5 - - - B4 C#5 D5 E5 |
+     F#5 - - D5 F#5 - - D5 |
+     F#5 - - B4 D5 B4 G4 D5 |
+     B4 - - - - E5 D5 C#5`
+}
