@@ -29,8 +29,10 @@ the [score-backed melody catalogue](crates/vibelang-std/stdlib/theory/melodies/C
 and [melody migration](RELEASE_NOTES.md#removed-bundled-melodies),
 the [0.4.0 migration guide](RELEASE_NOTES.md#migrating-from-v040),
 the [0.5.0 prerelease cache upgrade](RELEASE_NOTES.md#upgrading-from-a-050-prerelease),
-and the [known limitations](REVIEW_TODO.md). This release targets Linux and
-includes a Windows x86_64 preview. The browser playground runs separately.
+and the [known limitations](REVIEW_TODO.md). Public 0.5.1 binaries are for
+Linux x86_64 and ARM64. Windows and macOS installers are in development, and
+native audio on those platforms remains unqualified. The browser playground
+runs separately.
 
 VibeLang is a programming language for making music. Write beats, melodies, and full tracks in code — then edit, save, and **hear it change instantly**.
 
@@ -82,11 +84,11 @@ before replacing `vibe`. The default install directory needs no root. The script
 can offer to install missing audio dependencies through your package manager
 using root privileges. Set `VIBE_INSTALL_DEPS=no` to skip package changes.
 
-**Manual download.** The archives, including a Windows preview build, are on
-the [GitHub releases page](https://github.com/trusch/vibelang/releases).
-See the [installation guide](.github/release/INSTALL.md)
-for audio prerequisites, installer settings and the Windows manual scsynth steps.
-The guide is included as `INSTALL.md` in each archive.
+**Manual download.** Once v0.5.1 is published, get the portable or PipeWire
+Linux archive and its checksum from the
+[v0.5.1 release page](https://github.com/trusch/vibelang/releases/tag/v0.5.1).
+The [installation guide](.github/release/INSTALL.md) covers audio prerequisites
+and installer settings. It is included as `INSTALL.md` in each archive.
 
 **From source.** With a Rust toolchain, build from the v0.5.1 tag once it exists:
 

@@ -2,6 +2,11 @@
 
 VibeLang 0.5.1 is a patch release for the native runtime and `vibe` CLI.
 
+Public 0.5.1 downloads cover Linux x86_64 and ARM64, with portable and PipeWire
+builds for each architecture. Windows and macOS installers are in development,
+and native audio on those platforms remains unqualified. The browser playground
+runs separately.
+
 ## Changes in 0.5.1
 
 - **Breaking change.** The bundled melody pack has been replaced with 13 short

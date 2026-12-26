@@ -1,5 +1,9 @@
 # Installing VibeLang
 
+Public 0.5.1 downloads cover Linux x86_64 and ARM64. Windows and macOS
+installers are in development, and native audio on those platforms remains
+unqualified.
+
 ## Linux: one line
 
 Once v0.5.1 is published, use the `install.sh` attached to its GitHub release.
@@ -36,7 +40,6 @@ staged binary still needs its runtime libraries to pass the startup check.
 | `vibe-<version>-aarch64-linux.tar.gz` | 64-bit ARM Linux (Raspberry Pi 4/5 and similar), portable build | as above |
 | `vibe-<version>-x86_64-linux-pipewire.tar.gz` | as the first, plus PipeWire-native MIDI 2.0 input | glibc 2.39 and PipeWire 1.0 or newer (Ubuntu 24.04, Debian 13, Fedora 40, current Arch) |
 | `vibe-<version>-aarch64-linux-pipewire.tar.gz` | as the second, plus PipeWire-native MIDI 2.0 input | as above |
-| `vibe-<version>-x86_64-windows.zip` | 64-bit Windows, **preview** | see below |
 
 Both Linux builds have ALSA MIDI. The PipeWire build adds PipeWire-native MIDI
 2.0 input. When selecting the PipeWire build, the installer checks glibc 2.39 or
@@ -72,25 +75,6 @@ The embedded standard library is unpacked when VibeLang first needs it. On Linux
 it uses `${XDG_DATA_HOME:-$HOME/.local/share}/vibelang/stdlib`. Before upgrading,
 save edits to bundled files. See the [release notes](https://github.com/trusch/vibelang/blob/v0.5.1/RELEASE_NOTES.md)
 for cache upgrade and rollback details.
-
-## Windows (preview)
-
-The x86_64 Windows preview covers CLI startup. Audio on Windows remains
-unqualified. Install SuperCollider for Windows, unpack the zip, and start
-`scsynth.exe` manually. In PowerShell, substitute your actual SuperCollider
-path and leave this terminal open.
-
-```powershell
-& 'C:\Program Files\SuperCollider-<version>\scsynth.exe' -u 57110
-```
-
-In another terminal, run from the unpacked archive directory with your script.
-
-```powershell
-.\vibe.exe run --no-boot --scsynth-addr 127.0.0.1:57110 .\beat.vibe
-```
-
-Report preview issues on [GitHub](https://github.com/trusch/vibelang/issues).
 
 ## First run
 
