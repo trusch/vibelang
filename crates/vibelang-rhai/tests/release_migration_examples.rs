@@ -13,6 +13,16 @@ use std::time::Duration;
 use vibelang_core::handlers::{InputRouteSrc, ParamRouteTarget, RouteDest};
 use vibelang_core::reload::ScriptState;
 
+impl Fixture {
+    async fn new() -> Self {
+        #[cfg(all(feature = "native", feature = "midi"))]
+        runtime_ownership_integration::install_deploy_recorder();
+        #[cfg(not(all(feature = "native", feature = "midi")))]
+        vibelang_dsp::set_deploy_callback(|_| Ok(()));
+        Self::with_builtins().await
+    }
+}
+
 // These tests need native runtime timing and the timestamped note-on path.
 #[cfg(all(feature = "native", feature = "midi"))]
 mod native_coherence {
