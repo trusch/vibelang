@@ -123,6 +123,8 @@ pub struct MidiClockThread {
     latency: &'static MidiLatencyCompensation,
     /// Direct Start/Stop/Continue sends routed through the delay line.
     control: ControlQueue,
+    #[cfg(test)]
+    applied_samples: Option<Sender<Duration>>,
 }
 
 impl MidiClockThread {
@@ -140,6 +142,8 @@ impl MidiClockThread {
             device_generation: Arc::new(AtomicU64::new(0)),
             latency: MidiLatencyCompensation::global(),
             control: Arc::new(parking_lot::Mutex::new(Vec::new())),
+            #[cfg(test)]
+            applied_samples: None,
         }
     }
 
@@ -274,6 +278,8 @@ impl MidiClockThread {
         let device_generation = Arc::clone(&self.device_generation);
         let latency = self.latency;
         let control = Arc::clone(&self.control);
+        #[cfg(test)]
+        let applied_samples = self.applied_samples.clone();
 
         let handle = thread::Builder::new()
             .name("midi-clock".to_string())
@@ -288,6 +294,8 @@ impl MidiClockThread {
                     device_generation,
                     latency,
                     control,
+                    #[cfg(test)]
+                    applied_samples,
                 );
             })
             .expect("Failed to spawn MIDI clock thread");
@@ -823,6 +831,7 @@ fn run_clock_thread(
     device_generation: Arc<AtomicU64>,
     latency: &'static MidiLatencyCompensation,
     control: ControlQueue,
+    #[cfg(test)] applied_samples: Option<Sender<Duration>>,
 ) {
     tracing::info!("[MIDI_CLOCK] Thread started with beat-grid scheduler");
     let mut core = ClockCore::new();
@@ -874,6 +883,12 @@ fn run_clock_thread(
         }
         let delay = &mut core.delay;
         latency.publish_applied(delay.applied());
+        #[cfg(test)]
+        if action.clock {
+            if let Some(samples) = &applied_samples {
+                let _ = samples.send(latency.clock_applied().expect("clock publisher registered"));
+            }
+        }
 
         let release_now = Instant::now();
         while let Some((target, event)) = delay.pop_due(release_now) {
@@ -1777,13 +1792,17 @@ mod tests {
         device: MidiDeviceId,
     }
 
-    fn live_clock(comp: &'static MidiLatencyCompensation) -> LiveClock {
+    fn live_clock(
+        comp: &'static MidiLatencyCompensation,
+        applied_samples: Option<Sender<Duration>>,
+    ) -> LiveClock {
         let channels = clock_channels();
         let device = MidiDeviceId::new(3);
         let (tx, rx) = crossbeam_channel::bounded(4096);
         channels.lock().unwrap().insert(device, tx);
         let transport = Arc::new(TransportSnapshot::new());
         let mut thread = MidiClockThread::new(transport.clone(), channels).with_latency(comp);
+        thread.applied_samples = applied_samples;
         thread.enable_clock_output(device);
         thread.start();
         LiveClock {
@@ -1823,7 +1842,7 @@ mod tests {
     #[test]
     fn live_clock_queued_stop_leaves_after_queued_ticks_with_the_compensation() {
         let comp = leaked_comp(60);
-        let live = live_clock(comp);
+        let live = live_clock(comp, None);
         play(&live.transport);
         std::thread::sleep(Duration::from_millis(200));
         let queued_at = Instant::now();
@@ -1861,7 +1880,7 @@ mod tests {
     #[test]
     fn live_clock_quantized_start_is_delayed_like_the_ticks() {
         let comp = leaked_comp(40);
-        let live = live_clock(comp);
+        let live = live_clock(comp, None);
         // Requested while stopped (cold boot): nothing queued, the
         // transport Start followed by the beat-0 tick starts the device.
         assert_eq!(
@@ -1904,30 +1923,46 @@ mod tests {
     #[test]
     fn live_clock_publishes_its_slewed_compensation() {
         let comp = leaked_comp(30);
-        let live = live_clock(comp);
-        std::thread::sleep(Duration::from_millis(20));
+        let (samples_tx, samples_rx) = crossbeam_channel::unbounded();
+        let live = live_clock(comp, Some(samples_tx));
+        // The worker has registered its publisher before it delivers a control event.
+        assert!(live
+            .thread
+            .queue_control(live.device, QueuedMidiEvent::Stop));
+        assert!(matches!(
+            live.rx.recv_timeout(Duration::from_secs(2)),
+            Ok(QueuedMidiEvent::Stop)
+        ));
         assert_eq!(comp.clock_applied(), Some(Duration::from_millis(30)));
         play(&live.transport);
-        std::thread::sleep(Duration::from_millis(100));
+        let mut previous = samples_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("running clock publishes compensation on a tick");
+        assert_eq!(previous, Duration::from_millis(30));
         comp.set(crate::midi_latency::MidiLatencySetting::Fixed(
             Duration::ZERO,
         ));
-        // Ticks at 120 BPM are 20.8 ms apart: the published value moves at
-        // most one slew step per tick instead of jumping.
-        let mut previous = comp.clock_applied().unwrap();
-        let mut samples = 0;
-        let until = Instant::now() + Duration::from_millis(400);
-        while Instant::now() < until {
-            let now = comp.clock_applied().unwrap();
+        // Twenty ticks cover roughly 400 ms at 120 BPM. Sample at the
+        // publisher so a descheduled test thread cannot merge slew steps.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let samples: Vec<_> = std::iter::from_fn(|| {
+            Some(
+                samples_rx
+                    .recv_deadline(deadline)
+                    .expect("clock tick sample"),
+            )
+        })
+        .skip_while(|applied| *applied == previous)
+        .take(20)
+        .collect();
+        for &now in &samples {
             assert!(
                 previous.saturating_sub(now) <= COMPENSATION_SLEW_PER_TICK,
                 "{previous:?} -> {now:?}"
             );
             previous = now;
-            samples += 1;
-            std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(samples > 10);
+        assert!(samples.len() > 10);
         assert!(
             previous >= Duration::from_millis(15),
             "still slewing: {previous:?}"

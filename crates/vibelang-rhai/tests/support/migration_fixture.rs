@@ -130,6 +130,9 @@ pub struct Fixture {
 }
 impl Fixture {
     pub async fn new() -> Self {
+        #[cfg(all(feature = "native", feature = "midi"))]
+        super::runtime_ownership_integration::install_deploy_recorder();
+        #[cfg(not(all(feature = "native", feature = "midi")))]
         vibelang_dsp::set_deploy_callback(|_| Ok(()));
         let backend = Recorder::default();
         let runtime = Runtime::new(backend.clone());
