@@ -2862,40 +2862,47 @@ mod tests {
 
     #[test]
     fn static_artifacts_match_committed_snapshots() {
-        let root = root();
-        let manifest = crate::public_api::committed_manifest(&root).unwrap();
-        validate_manifest_availability(&manifest).unwrap();
-        validate_example_imports(&root).unwrap();
-        validate_editor_consumers(&root, &manifest).unwrap();
-        assert_eq!(
-            render_ugen_reference(&manifest).unwrap(),
-            fs::read_to_string(root.join(UGEN_REFERENCE_PATH)).unwrap()
-        );
-        assert_eq!(
-            render_wasm_types(&root).unwrap(),
-            fs::read_to_string(root.join(WASM_TYPES_PATH)).unwrap()
-        );
-        let v2 = crate::effective_contract::current_manifest(&root).unwrap();
-        for path in [EDITOR_RHAI_PATH, LSP_RHAI_PATH] {
-            assert_eq!(
-                versioned_editor_rhai(&manifest, &v2).unwrap(),
-                crate::public_api::read_current(&root, path).unwrap()
-            );
-        }
-        assert_eq!(
-            render_editor_stdlib(&root, &manifest).unwrap(),
-            fs::read_to_string(root.join(EDITOR_STDLIB_PATH)).unwrap()
-        );
-        let http = build_http_snapshot(&root).unwrap();
-        assert_eq!(
-            pretty_json(&http).unwrap(),
-            crate::public_api::read_current(&root, CURRENT_HTTP_PATH).unwrap()
-        );
-        assert_eq!(
-            render_http_reference(&http),
-            fs::read_to_string(root.join(HTTP_REFERENCE_PATH)).unwrap()
-        );
-        sync_ugen_projections(&root, true).unwrap();
+        std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(|| {
+                let root = root();
+                let manifest = crate::public_api::committed_manifest(&root).unwrap();
+                validate_manifest_availability(&manifest).unwrap();
+                validate_example_imports(&root).unwrap();
+                validate_editor_consumers(&root, &manifest).unwrap();
+                assert_eq!(
+                    render_ugen_reference(&manifest).unwrap(),
+                    fs::read_to_string(root.join(UGEN_REFERENCE_PATH)).unwrap()
+                );
+                assert_eq!(
+                    render_wasm_types(&root).unwrap(),
+                    fs::read_to_string(root.join(WASM_TYPES_PATH)).unwrap()
+                );
+                let v2 = crate::effective_contract::current_manifest(&root).unwrap();
+                for path in [EDITOR_RHAI_PATH, LSP_RHAI_PATH] {
+                    assert_eq!(
+                        versioned_editor_rhai(&manifest, &v2).unwrap(),
+                        crate::public_api::read_current(&root, path).unwrap()
+                    );
+                }
+                assert_eq!(
+                    render_editor_stdlib(&root, &manifest).unwrap(),
+                    fs::read_to_string(root.join(EDITOR_STDLIB_PATH)).unwrap()
+                );
+                let http = build_http_snapshot(&root).unwrap();
+                assert_eq!(
+                    pretty_json(&http).unwrap(),
+                    crate::public_api::read_current(&root, CURRENT_HTTP_PATH).unwrap()
+                );
+                assert_eq!(
+                    render_http_reference(&http),
+                    fs::read_to_string(root.join(HTTP_REFERENCE_PATH)).unwrap()
+                );
+                sync_ugen_projections(&root, true).unwrap();
+            })
+            .unwrap()
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
     }
 
     #[test]
