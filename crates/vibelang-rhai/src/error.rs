@@ -65,7 +65,16 @@ impl Error {
 
 impl From<Box<rhai::EvalAltResult>> for Error {
     fn from(err: Box<rhai::EvalAltResult>) -> Self {
-        Error::Script(err.to_string())
+        let mut message = err.to_string();
+        if let rhai::EvalAltResult::ErrorModuleNotFound(path, _) = err.unwrap_inner() {
+            if vibelang_std::is_removed_melody_import(path) {
+                message.push_str(
+                    "\nThis bundled melody module was removed in VibeLang 0.5.1. \
+                     See RELEASE_NOTES.md#removed-bundled-melodies for migration to melody(...).notes(...).",
+                );
+            }
+        }
+        Error::Script(message)
     }
 }
 

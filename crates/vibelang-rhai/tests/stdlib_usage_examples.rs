@@ -6,6 +6,7 @@
 //! (rhai dev-depends on std; wasm32 normal-depends on std).
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::PathBuf;
 
 use vibelang_std::get_stdlib_files;
@@ -16,6 +17,52 @@ fn std_crate_dir() -> PathBuf {
         .parent()
         .expect("crates dir")
         .join("vibelang-std")
+}
+
+#[test]
+fn removed_melody_imports_report_migration_and_retained_theory_resolves() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("removed-melody-imports-{}", std::process::id()));
+    let stdlib = root.join("stdlib");
+    fs::create_dir_all(&stdlib).unwrap();
+    vibelang_std::embedded_stdlib().extract(&stdlib).unwrap();
+    let mut engine = vibelang_rhai::ScriptEngine::new();
+    engine.add_import_path(&root);
+    engine.setup_module_resolver(root.clone());
+    engine
+        .execute(r#"import "stdlib/theory/index.vibe";"#)
+        .unwrap();
+
+    for path in [
+        "stdlib/theory/melodies/classical.vibe",
+        "stdlib:theory/melodies/classical",
+        "stdlib/theory/melodies/custom.vibe",
+    ] {
+        let error = engine
+            .execute(&format!(r#"import "{path}" as tune;"#))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains(&format!("Module not found: {path}")),
+            "{error}"
+        );
+        assert_eq!(
+            error.contains("RELEASE_NOTES.md#removed-bundled-melodies"),
+            !path.ends_with("/custom.vibe"),
+            "{error}"
+        );
+    }
+
+    let project_module = stdlib.join("theory/melodies/classical.vibe");
+    fs::create_dir_all(project_module.parent().unwrap()).unwrap();
+    fs::write(project_module, "fn project_control() { 1 }").unwrap();
+    engine
+        .execute(
+            r#"import "stdlib/theory/melodies/classical.vibe" as local;
+               if local::project_control() != 1 { throw "unexpected module"; }"#,
+        )
+        .unwrap();
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

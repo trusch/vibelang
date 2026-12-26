@@ -307,7 +307,7 @@ fn project_import_path(importer: Option<&str>, path: &str) -> Option<String> {
 mod wasm_resolver {
     use crate::version::{select_import_language, LanguageVersion};
     use rhai::module_resolvers::ModuleResolver;
-    use rhai::{Engine, Module, Position, Scope, AST};
+    use rhai::{Engine, EvalAltResult, Module, Position, Scope, AST};
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::sync::Arc;
@@ -316,6 +316,15 @@ mod wasm_resolver {
         /// Files of the project being evaluated: path relative to the
         /// project root -> source. Imports look here before the stdlib.
         static PROJECT_FILES: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+    }
+
+    fn missing_module(path: &str, normalized: &str, pos: Position) -> Box<EvalAltResult> {
+        let description = if vibelang_std::is_removed_melody_import(path) {
+            path.to_owned()
+        } else {
+            format!("Module not found: {} (looked for: {})", path, normalized)
+        };
+        Box::new(EvalAltResult::ErrorModuleNotFound(description, pos))
     }
 
     /// Replace the in-memory project. An empty map means a single script.
@@ -428,12 +437,10 @@ mod wasm_resolver {
             }
 
             // Look up the module source
-            let source = self.modules.get(&normalized).ok_or_else(|| {
-                Box::new(rhai::EvalAltResult::ErrorModuleNotFound(
-                    format!("Module not found: {} (looked for: {})", path, normalized),
-                    pos,
-                ))
-            })?;
+            let source = self
+                .modules
+                .get(&normalized)
+                .ok_or_else(|| missing_module(path, &normalized, pos))?;
 
             select_import_language(source, self.importer).map_err(|error| {
                 Box::new(rhai::EvalAltResult::ErrorInModule(
@@ -512,12 +519,7 @@ mod wasm_resolver {
             // Look up the module source
             let source = match self.modules.get(&normalized) {
                 Some(s) => s,
-                None => {
-                    return Some(Err(Box::new(rhai::EvalAltResult::ErrorModuleNotFound(
-                        format!("Module not found: {} (looked for: {})", path, normalized),
-                        pos,
-                    ))))
-                }
+                None => return Some(Err(missing_module(path, &normalized, pos))),
             };
 
             if let Err(error) = select_import_language(source, self.importer) {

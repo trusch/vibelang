@@ -40,7 +40,21 @@ static STDLIB_DIR: Dir = include_dir!("$CARGO_MANIFEST_DIR/stdlib");
 
 const STDLIB_VERSION: &str = env!("CARGO_PKG_VERSION");
 // Bump when a cache needs replacing without a package version change.
-const EXTRACTION_REVISION: &str = "3";
+const EXTRACTION_REVISION: &str = "4";
+const REMOVED_MELODY_DIR: &str = "theory/melodies";
+const REMOVED_MELODY_MODULES: &[&str] = &[
+    "classical",
+    "folk_songs",
+    "holiday_songs",
+    "jazz_standards",
+    "movie_themes",
+    "national_anthems",
+    "nursery_rhymes",
+    "pop_rock",
+    "tv_themes",
+    "video_games",
+    "world_music",
+];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DefinitionKind {
@@ -889,6 +903,21 @@ pub fn shipped_source(path: &str) -> Option<&'static str> {
     STDLIB_DIR.get_file(path)?.contents_utf8()
 }
 
+/// Whether an unresolved import names a melody module removed in 0.5.1.
+pub fn is_removed_melody_import(path: &str) -> bool {
+    let path = path.strip_prefix("stdlib:").unwrap_or(path);
+    let path = path
+        .strip_prefix("./")
+        .or_else(|| path.strip_prefix('/'))
+        .unwrap_or(path);
+    let path = path.strip_prefix("stdlib/").unwrap_or(path);
+    path.strip_prefix(REMOVED_MELODY_DIR)
+        .and_then(|path| path.strip_prefix('/'))
+        .is_some_and(|module| {
+            REMOVED_MELODY_MODULES.contains(&module.strip_suffix(".vibe").unwrap_or(module))
+        })
+}
+
 /// Resolve an extracted alias marker to its sibling in the same stdlib tree.
 /// A project or include path can still provide an ordinary file at this name.
 pub fn deprecated_import_file(path: &Path) -> Option<(PathBuf, &'static DefinitionAlias)> {
@@ -982,6 +1011,8 @@ fn refresh_stdlib(target_path: &Path) -> io::Result<bool> {
         return Ok(false);
     }
 
+    remove_retired_melody_files(target_path)?;
+
     if same_version && !same_revision {
         migrate_stdlib(target_path, data_dir)?;
     } else {
@@ -997,6 +1028,34 @@ fn refresh_stdlib(target_path: &Path) -> io::Result<bool> {
     }
     eprintln!("Stdlib extracted successfully");
     Ok(true)
+}
+
+fn remove_retired_melody_files(target: &Path) -> io::Result<()> {
+    let directory = target.join(REMOVED_MELODY_DIR);
+    // Only descend into cache-owned directories. A symlink can point outside them.
+    for path in [target, &target.join("theory"), &directory] {
+        match fs::symlink_metadata(path) {
+            Ok(metadata) if metadata.is_dir() => {}
+            Ok(_) => return Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        }
+    }
+
+    let filenames = REMOVED_MELODY_MODULES
+        .iter()
+        .map(|module| format!("{module}.vibe"))
+        .chain(["CATALOG.md".to_owned(), "README.md".to_owned()]);
+    for name in filenames {
+        let path = directory.join(name);
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) if !metadata.is_dir() => fs::remove_file(path)?,
+            Ok(_) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 fn migrate_stdlib(target: &Path, data_dir: &Path) -> io::Result<()> {
@@ -1398,6 +1457,43 @@ mod extraction_upgrade_tests {
             fs::read_to_string(install.0.join("obsolete-user.vibe")).unwrap(),
             "retained"
         );
+    }
+
+    #[test]
+    fn refresh_removes_retired_melody_files_and_preserves_user_files() {
+        for version in ["0.5.0", STDLIB_VERSION] {
+            let install = InstallDir::new();
+            let module = Path::new(REMOVED_MELODY_DIR).join("classical.vibe");
+            let catalog = Path::new(REMOVED_MELODY_DIR).join("CATALOG.md");
+            let readme = Path::new(REMOVED_MELODY_DIR).join("README.md");
+            let custom = Path::new(REMOVED_MELODY_DIR).join("custom.vibe");
+            fs::create_dir_all(install.0.join(REMOVED_MELODY_DIR)).unwrap();
+            fs::write(install.0.join("index.vibe"), "// previous index").unwrap();
+            fs::write(install.0.join(".version"), version).unwrap();
+            fs::write(install.0.join(".revision"), "3").unwrap();
+            for path in [&module, &catalog, &readme, &custom] {
+                fs::write(install.0.join(path), "// fixture").unwrap();
+            }
+
+            assert!(refresh_stdlib(&install.0).unwrap());
+            assert_embedded_bytes(&install.0, &STDLIB_DIR);
+            assert!(marker_matches(&install.0, ".revision", EXTRACTION_REVISION));
+            let previous_files = if version == STDLIB_VERSION {
+                install
+                    .0
+                    .parent()
+                    .unwrap()
+                    .join(format!("stdlib-backup-{STDLIB_VERSION}-1/stdlib"))
+            } else {
+                install.0.clone()
+            };
+            for path in [&module, &catalog, &readme] {
+                assert!(!install.0.join(path).exists());
+                assert!(!previous_files.join(path).exists());
+            }
+            assert!(previous_files.join(custom).is_file());
+            assert!(!refresh_stdlib(&install.0).unwrap());
+        }
     }
 
     #[test]

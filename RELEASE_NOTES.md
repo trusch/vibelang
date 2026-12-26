@@ -4,6 +4,9 @@ VibeLang 0.5.1 is a patch release for the native runtime and `vibe` CLI.
 
 ## Changes in 0.5.1
 
+- **Breaking change.** The unverified melody collections have been removed
+  from the stdlib. See [removed bundled melodies](#removed-bundled-melodies)
+  for the affected imports and migration.
 - The standard library and editor discovery use descriptive names for classic
   instruments, effects and UGens. For example, import
   `stdlib/bass/acid/acid_classic.vibe` and select `acid_classic` for the
@@ -22,14 +25,132 @@ VibeLang 0.5.1 is a patch release for the native runtime and `vibe` CLI.
 `set_quantization(4)` controls swaps of already playing content. New parts
 follow the existing song grid and can first play mid-bar.
 
-The first run that needs the stdlib refreshes the 0.5.0 cache in place.
-Save edits to bundled files before upgrading. Files outside the bundled
-paths remain in the cache.
-
 On the tested Linux build of stock SuperCollider 3.14.1, the matched stereo
 chorus NRT score can write PCM and then crash. The CLI reports a render
 failure. This also occurs in 0.5.0. Native API 2 still rejects the tested
 ladder-effect graphs during planning with `source_lowering_unavailable`.
+
+## Removed bundled melodies
+
+**Breaking change.** VibeLang 0.5.1 removes 160 bundled melody functions and
+the 11 import paths listed below because the shipped versions lacked verified
+provenance. The standard-library indexes no longer load these collections.
+The release also removes `stdlib/theory/melodies/CATALOG.md` and
+`stdlib/theory/melodies/README.md`.
+
+To migrate a script, remove the affected imports and replace calls to the
+listed functions with your own melody definition. Use
+[`melody(...).on(...).notes(...)`](README.md#melodies--note-sequences) in your
+script or in a module in your project. Import that module from its project
+path. The melody builder and the theory utilities for scales, chords and
+melody generation remain available.
+
+An unresolved import of one of these paths reports `Module not found` and
+points here. If you remove the import and leave a call in the script, Rhai
+reports a missing module for an undefined namespace, or a missing function
+when the namespace resolves to a module without that export.
+
+The first CLI load that needs the stdlib refreshes the 0.5.0 cache in place
+and removes the retired bundled files by path, including the two catalog
+files. Back up edits to bundled files before upgrading. Other cache files
+are preserved. An earlier 0.5.1 candidate's cache is replaced on revision
+change. Its other files are saved in the usual stdlib backup, outside the
+active import paths.
+
+The function identifiers below use the original catalog's import aliases.
+A script may have chosen other aliases for the same paths.
+
+### `stdlib/theory/melodies/classical.vibe`
+
+`classical::ode_to_joy`, `classical::fur_elise`, `classical::fur_elise_2`,
+`classical::swan_lake`, `classical::eine_kleine_nachtmusik`,
+`classical::carmen_habanera`, `classical::william_tell_overture`,
+`classical::blue_danube`, `classical::ride_of_valkyries`,
+`classical::spring_vivaldi`, `classical::canon_in_d`, `classical::moonlight_sonata`,
+`classical::turkish_march`, `classical::minuet_in_g`, `classical::toccata_fugue`,
+`classical::hall_mountain_king`, `classical::hungarian_dance_5`,
+`classical::clair_de_lune`, `classical::gymnopedie_1`,
+`classical::sugar_plum_fairy`, `classical::winter_vivaldi`,
+`classical::hallelujah_chorus`, `classical::mozart_symphony_40`,
+`classical::nocturne_op9_no2`.
+
+### `stdlib/theory/melodies/folk_songs.vibe`
+
+`folk::greensleeves`, `folk::scarborough_fair`, `folk::oh_susanna`,
+`folk::yankee_doodle`, `folk::home_on_the_range`, `folk::coming_round_the_mountain`,
+`folk::this_old_man`, `folk::skip_to_my_lou`, `folk::camptown_races`,
+`folk::clementine`, `folk::old_smokey`, `folk::down_by_riverside`,
+`folk::amazing_grace`, `folk::auld_lang_syne`, `folk::danny_boy`.
+
+### `stdlib/theory/melodies/holiday_songs.vibe`
+
+`holiday::auld_lang_syne_holiday`, `holiday::jingle_bells`, `holiday::silent_night`,
+`holiday::deck_the_halls`, `holiday::merry_christmas`, `holiday::o_christmas_tree`,
+`holiday::joy_to_world`, `holiday::first_noel`, `holiday::hark_herald_angels`,
+`holiday::happy_birthday`.
+
+### `stdlib/theory/melodies/jazz_standards.vibe`
+
+`jazz::when_saints_go_marching`, `jazz::take_five`, `jazz::caravan`,
+`jazz::the_entertainer`, `jazz::maple_leaf_rag`, `jazz::st_louis_blues`,
+`jazz::in_the_mood`, `jazz::sing_sing_sing`, `jazz::summertime`, `jazz::blue_monk`,
+`jazz::swing_low_sweet_chariot`, `jazz::black_bottom_stomp`.
+
+### `stdlib/theory/melodies/movie_themes.vibe`
+
+`movie::the_entertainer_movie`, `movie::also_sprach_zarathustra`,
+`movie::jaws_theme`, `movie::good_bad_ugly_theme`, `movie::chariots_of_fire`,
+`movie::imperial_march`, `movie::james_bond_theme`, `movie::axel_f`,
+`movie::halloween_theme`, `movie::ghostbusters_theme`,
+`movie::back_to_future_theme`, `movie::gonna_fly_now`, `movie::close_encounters`,
+`movie::superman_theme`, `movie::indiana_jones_theme`.
+
+### `stdlib/theory/melodies/national_anthems.vibe`
+
+`anthems::star_spangled_banner`, `anthems::god_save_queen`,
+`anthems::la_marseillaise`, `anthems::o_canada`, `anthems::advance_australia_fair`,
+`anthems::deutschlandlied`, `anthems::kimigayo`, `anthems::la_brabanconne`,
+`anthems::fratelli_italia`, `anthems::mexican_anthem`.
+
+### `stdlib/theory/melodies/nursery_rhymes.vibe`
+
+`nursery::twinkle_twinkle`, `nursery::mary_had_little_lamb`,
+`nursery::baa_baa_black_sheep`, `nursery::row_row_row_boat`,
+`nursery::london_bridge`, `nursery::pop_goes_weasel`, `nursery::humpty_dumpty`,
+`nursery::jack_and_jill`, `nursery::old_macdonald`, `nursery::wheels_on_bus`.
+
+### `stdlib/theory/melodies/pop_rock.vibe`
+
+`rock::house_rising_sun`, `rock::louie_louie`, `rock::la_bamba`,
+`rock::smoke_on_water`, `rock::seven_nation_army`, `rock::sweet_child_opening`,
+`rock::iron_man_riff`, `rock::satisfaction_riff`, `rock::sunshine_love_riff`,
+`rock::superstition_riff`, `rock::another_one_bites_dust`, `rock::billie_jean_bass`,
+`rock::come_together_riff`, `rock::day_tripper_riff`, `rock::pretty_woman_riff`.
+
+### `stdlib/theory/melodies/tv_themes.vibe`
+
+`tv::simpsons_theme`, `tv::star_trek_theme`, `tv::doctor_who_theme`,
+`tv::flintstones_theme`, `tv::pink_panther_theme`, `tv::mission_impossible_theme`,
+`tv::x_files_theme`, `tv::addams_family_theme`, `tv::sesame_street_theme`,
+`tv::twilight_zone_theme`, `tv::i_love_lucy_theme`, `tv::cheers_theme`,
+`tv::brady_bunch_theme`, `tv::scooby_doo_theme`, `tv::inspector_gadget_theme`.
+
+### `stdlib/theory/melodies/video_games.vibe`
+
+`vg::tetris_theme`, `vg::mario_theme`, `vg::zelda_theme`, `vg::sonic_green_hill`,
+`vg::megaman_theme`, `vg::pokemon_theme`, `vg::ff_victory_fanfare`,
+`vg::pacman_theme`, `vg::donkey_kong_theme`, `vg::kirby_green_greens`,
+`vg::street_fighter_ryu`, `vg::castlevania_vampire_killer`, `vg::metroid_theme`,
+`vg::contra_jungle`, `vg::frogger_theme`, `vg::space_invaders`, `vg::galaga_theme`,
+`vg::duck_hunt_theme`, `vg::punch_out_theme`, `vg::chrono_trigger_theme`.
+
+### `stdlib/theory/melodies/world_music.vibe`
+
+`world::hava_nagila`, `world::la_cucaracha`, `world::sakura_sakura`,
+`world::kalinka`, `world::bella_ciao`, `world::waltzing_matilda`,
+`world::frere_jacques`, `world::malaguena`, `world::siyahamba`,
+`world::guantanamera`, `world::irish_washerwoman`, `world::scotland_brave`,
+`world::hatikvah`, `world::zorbas_dance`.
 
 ## VibeLang 0.5.0
 
