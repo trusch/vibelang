@@ -1578,8 +1578,8 @@ async fn run_simple_mode(
     }
     info!("Synthdefs loaded, applying state...");
 
-    // Check if script requested early exit (for integration tests)
-    if let Some(exit_code) = vibelang_rhai::get_exit_code() {
+    // Only legacy script evaluation supports an early exit.
+    if let Some(exit_code) = output.exit_code {
         info!("Script requested exit with code {}", exit_code);
         let terminal = submit_cli_reload_attempt(&handle, initial_pending, output.state)
             .await?
@@ -1997,6 +1997,7 @@ fn build_extension_config(
 /// CLI can hand them off to `midi_dispatcher` for live event delivery.
 struct ScriptOutput {
     state: ReloadMessage,
+    exit_code: Option<i32>,
     #[cfg(feature = "midi")]
     ast: rhai::AST,
     #[cfg(feature = "midi")]
@@ -2070,6 +2071,7 @@ fn execute_script(
         };
         return Ok(ScriptOutput {
             state: ReloadMessage::ApplyCandidate { candidate },
+            exit_code: None,
             #[cfg(feature = "midi")]
             ast: rhai::AST::empty(),
             #[cfg(feature = "midi")]
@@ -2081,6 +2083,7 @@ fn execute_script(
         let (state, ast, midi_callbacks) = engine.execute_file_full(file)?;
         Ok(ScriptOutput {
             state: state.into(),
+            exit_code: vibelang_rhai::get_exit_code(),
             ast,
             midi_callbacks,
         })
@@ -2090,6 +2093,7 @@ fn execute_script(
         let state = engine.execute_file(file)?;
         Ok(ScriptOutput {
             state: state.into(),
+            exit_code: vibelang_rhai::get_exit_code(),
         })
     }
 }
@@ -2539,6 +2543,7 @@ mod receipt_tests {
                 &output.state,
                 ReloadMessage::ApplyCandidate { .. }
             ));
+            assert_eq!(output.exit_code, None);
             let tracked = submit_cli_reload_attempt(&handle, pending, output.state)
                 .await
                 .unwrap();
