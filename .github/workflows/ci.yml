@@ -135,6 +135,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch the v0.4.0 migration baseline
+        run: |
+          tag=refs/tags/v0.4.0
+          # Keep the shallow checkout and fetch historical blobs only on demand.
+          git fetch --no-tags --no-recurse-submodules --no-write-fetch-head \
+            --depth=1 --filter=blob:none origin "$tag:$tag"
+          test "$(git rev-parse --verify "$tag")" = 8546337c3516de645bfdaf34ae755f052e49c916
+          test "$(git rev-parse --verify "$tag^{commit}")" = a1f2e90ec5c8f8cc4b4388d755bb6f1864e96174
+          for path in lfo/lfo_sine.vibe envelope/envelope_follower.vibe index.vibe; do
+            git cat-file blob "$tag:crates/vibelang-std/stdlib/modulators/$path" > /dev/null
+          done
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
