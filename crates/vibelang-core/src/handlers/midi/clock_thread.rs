@@ -41,7 +41,20 @@ const COMPENSATION_SLEW_PER_TICK: Duration = COMPENSATION_SLEW_STEP;
 /// Transport messages (Start/Stop/Continue) queued by direct sends; they
 /// pass through the clock thread's delay line so they stay ordered with the
 /// ticks and carry the same compensation.
-type ControlQueue = Arc<parking_lot::Mutex<Vec<(Instant, MidiDeviceId, QueuedMidiEvent)>>>;
+struct QueuedControl {
+    observed: Instant,
+    output: ClockOutput,
+    event: QueuedMidiEvent,
+    detached: bool,
+}
+
+#[derive(Default)]
+struct ControlBatch {
+    messages: Vec<QueuedControl>,
+    disabled_clocks: Vec<MidiDeviceId>,
+}
+
+type ControlQueue = Arc<parking_lot::Mutex<ControlBatch>>;
 
 /// A bar-quantized Start waiting for its downbeat tick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,7 +106,7 @@ pub enum QuantizedStartDecision {
     NotRunning,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 struct ClockOutput {
     device: MidiDeviceId,
     sender: Sender<QueuedMidiEvent>,
@@ -141,7 +154,7 @@ impl MidiClockThread {
             beats_per_bar: Arc::new(AtomicU64::new(4.0_f64.to_bits())),
             device_generation: Arc::new(AtomicU64::new(0)),
             latency: MidiLatencyCompensation::global(),
-            control: Arc::new(parking_lot::Mutex::new(Vec::new())),
+            control: ControlQueue::default(),
             #[cfg(test)]
             applied_samples: None,
         }
@@ -163,15 +176,23 @@ impl MidiClockThread {
         if !self.is_running() {
             return false;
         }
-        let has_channel = self
+        // A later reload can retire this output or reuse its ID before release.
+        // Keep only this direct command bound to the accepted connection.
+        let mut controls = self.control.lock();
+        let Some(sender) = self
             .clock_channels
             .lock()
-            .map(|channels| channels.contains_key(&device))
-            .unwrap_or(false);
-        if !has_channel {
+            .ok()
+            .and_then(|channels| channels.get(&device).cloned())
+        else {
             return false;
-        }
-        self.control.lock().push((Instant::now(), device, event));
+        };
+        controls.messages.push(QueuedControl {
+            observed: Instant::now(),
+            output: ClockOutput { device, sender },
+            event,
+            detached: false,
+        });
         if let Some(handle) = &self.handle {
             handle.thread().unpark();
         }
@@ -348,7 +369,19 @@ impl MidiClockThread {
 
     /// Disable clock output for a device.
     pub fn disable_clock_output(&self, device: MidiDeviceId) {
-        self.clock_devices.write().remove(&device);
+        // A command accepted before this disable still owns its send, but it
+        // must never start or cancel a later clock using the same numeric ID.
+        let mut controls = self.control.lock();
+        for control in controls
+            .messages
+            .iter_mut()
+            .filter(|c| c.output.device == device)
+        {
+            control.detached = true;
+        }
+        if self.clock_devices.write().remove(&device) {
+            controls.disabled_clocks.push(device);
+        }
         self.pending_starts.lock().remove(&device);
         self.started.write().remove(&device);
         self.device_generation.fetch_add(1, Ordering::Release);
@@ -607,12 +640,14 @@ fn next_tick_after(mapping: &TransportMapping, clock: &dyn AudioClock, now: Inst
 }
 
 /// Recipient of a delayed clock/control event.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 enum DelayTarget {
     /// Every clock-enabled output.
     All,
     /// A single device (quantized Start).
     Device(MidiDeviceId),
+    /// An accepted one-shot command, independent of clock membership.
+    Control(ClockOutput),
 }
 
 /// FIFO that delays the clock thread's output by the audio output latency
@@ -703,6 +738,29 @@ impl ClockDelayLine {
             .map(|(_, target, event, _)| (target, event))
     }
 
+    fn dispatch_due(&mut self, release_now: Instant, outputs: &[ClockOutput]) {
+        while let Some((target, event)) = self.pop_due(release_now) {
+            match target {
+                DelayTarget::All => {
+                    let is_clock = matches!(event, QueuedMidiEvent::Clock);
+                    let output_drops = send_to_outputs(outputs, event);
+                    if is_clock && output_drops > 0 {
+                        tracing::warn!(
+                            "[MIDI_CLOCK] Dropped {} clock event(s) because output channel was full",
+                            output_drops
+                        );
+                    }
+                }
+                DelayTarget::Device(device) => {
+                    if let Some(output) = outputs.iter().find(|output| output.device == device) {
+                        output.send_control(event);
+                    }
+                }
+                DelayTarget::Control(output) => output.send_control(event),
+            }
+        }
+    }
+
     /// [`Self::pop_due`] plus the clock tick index of a released tick.
     #[cfg(test)]
     fn pop_due_with_tick(
@@ -756,13 +814,20 @@ impl ClockCore {
         outputs: &[MidiDeviceId],
         pending_starts: &PendingStarts,
         started: &RwLock<HashSet<MidiDeviceId>>,
-        control: Vec<(Instant, MidiDeviceId, QueuedMidiEvent)>,
+        control: ControlBatch,
         target: Duration,
     ) -> SchedulerAction {
         let action = self
             .scheduler
             .poll(now, mapping, clock, playing, transport_generation);
         let delay = &mut self.delay;
+        // A bar Start already in the delay line belongs to the old clock.
+        // Cancel it even if its ID was enabled again between wake-ups.
+        if !control.disabled_clocks.is_empty() {
+            delay.queue.retain(|(_, target, _, _)| {
+                !matches!(target, DelayTarget::Device(id) if control.disabled_clocks.contains(id))
+            });
+        }
         if !playing && delay.is_empty() {
             delay.track(target, None);
         }
@@ -804,18 +869,25 @@ impl ClockCore {
             let tick = action.tick.unwrap_or_default();
             push_tick_with_due_starts(delay, pending_starts, started, outputs, deadline, tick);
         }
-        for (observed, device, event) in control {
-            match event {
-                QueuedMidiEvent::Start | QueuedMidiEvent::Continue => {
-                    started.write().insert(device);
+        for control in control.messages {
+            if !control.detached {
+                let device = control.output.device;
+                match control.event {
+                    QueuedMidiEvent::Start | QueuedMidiEvent::Continue => {
+                        started.write().insert(device);
+                    }
+                    QueuedMidiEvent::Stop => {
+                        started.write().remove(&device);
+                        pending_starts.lock().remove(&device);
+                    }
+                    _ => {}
                 }
-                QueuedMidiEvent::Stop => {
-                    started.write().remove(&device);
-                    pending_starts.lock().remove(&device);
-                }
-                _ => {}
             }
-            delay.push(observed, DelayTarget::Device(device), event);
+            delay.push(
+                control.observed,
+                DelayTarget::Control(control.output),
+                control.event,
+            );
         }
         action
     }
@@ -848,6 +920,9 @@ fn run_clock_thread(
         let now = Instant::now();
         let (beat, playing, transport_generation, mapping) = transport.read_with_mapping();
 
+        // Serialize disable with this wake-up through fan-out, including any
+        // cached senders. Never hold the guard while waiting for the next tick.
+        let mut controls = control.lock();
         let current_device_generation = device_generation.load(Ordering::Acquire);
         if current_device_generation != cached_device_generation {
             cached_outputs = refresh_clock_outputs(&clock_devices, &clock_channels);
@@ -865,7 +940,7 @@ fn run_clock_thread(
             &devices,
             &pending_starts,
             &started,
-            std::mem::take(&mut *control.lock()),
+            std::mem::take(&mut *controls),
             latency.compensation(),
         );
         if action.start {
@@ -890,24 +965,8 @@ fn run_clock_thread(
             }
         }
 
-        let release_now = Instant::now();
-        while let Some((target, event)) = delay.pop_due(release_now) {
-            match target {
-                DelayTarget::All => {
-                    let is_clock = matches!(event, QueuedMidiEvent::Clock);
-                    let output_drops = send_to_outputs(&cached_outputs, event);
-                    if is_clock && output_drops > 0 {
-                        tracing::warn!(
-                            "[MIDI_CLOCK] Dropped {} clock event(s) because output channel was full",
-                            output_drops
-                        );
-                    }
-                }
-                DelayTarget::Device(device) => {
-                    send_to_device(&clock_channels, device, event);
-                }
-            }
-        }
+        delay.dispatch_due(Instant::now(), &cached_outputs);
+        drop(controls);
 
         let after = Instant::now();
         let mut sleep_for = core.scheduler.sleep_duration(after);
@@ -965,30 +1024,16 @@ fn send_to_outputs(outputs: &[ClockOutput], event: QueuedMidiEvent) -> u64 {
     dropped
 }
 
-fn send_to_device(
-    clock_channels: &ClockOutputChannels,
-    device: MidiDeviceId,
-    event: QueuedMidiEvent,
-) -> bool {
-    let Ok(channels) = clock_channels.lock() else {
-        tracing::warn!("[MIDI_CLOCK] Failed to lock clock channels (mutex poisoned)");
-        return false;
-    };
-
-    let Some(sender) = channels.get(&device) else {
-        return false;
-    };
-
-    if let Err(e) = sender.try_send(event) {
-        tracing::warn!(
-            "[MIDI_CLOCK] Failed to send clock/control event to device {}: {}",
-            device.0,
-            e
-        );
-        return false;
+impl ClockOutput {
+    fn send_control(&self, event: QueuedMidiEvent) {
+        if let Err(e) = self.sender.try_send(event) {
+            tracing::warn!(
+                "[MIDI_CLOCK] Failed to send clock/control event to device {}: {}",
+                self.device.0,
+                e
+            );
+        }
     }
-
-    true
 }
 
 /// Push clock tick `tick` preceded by the pending Starts due on it: a device
@@ -1097,6 +1142,46 @@ fn take_due_starts(
 
 #[cfg(test)]
 impl<B: crate::Backend> super::MidiHandler<B> {
+    // Drive the real control queue and delay line without sleeps or process-wide latency changes.
+    pub(crate) fn test_control_clock(
+        &self,
+        transport: Arc<TransportSnapshot>,
+        compensation: Duration,
+    ) -> impl FnMut(u64) {
+        let channels = self.output_manager.clock_channels.clone();
+        let thread = MidiClockThread::new(transport.clone(), channels.clone());
+        thread.running.store(true, Ordering::SeqCst);
+        let clock_thread = self.clock_thread.clone();
+        *clock_thread.write() = Some(thread);
+        let mut core = ClockCore::new();
+        core.delay.track(compensation, None);
+        let epoch = Instant::now();
+        move |millis| {
+            let now = epoch + Duration::from_millis(millis);
+            let (_, playing, generation, mapping) = transport.read_with_mapping();
+            let guard = clock_thread.read();
+            let thread = guard.as_ref().unwrap();
+            let outputs = refresh_clock_outputs(&thread.clock_devices, &channels);
+            let mut batch = std::mem::take(&mut *thread.control.lock());
+            for control in &mut batch.messages {
+                control.observed = now;
+            }
+            core.step(
+                now,
+                mapping,
+                transport.audio_clock().as_ref(),
+                playing,
+                generation,
+                &outputs.iter().map(|o| o.device).collect::<Vec<_>>(),
+                &thread.pending_starts,
+                &thread.started,
+                batch,
+                compensation,
+            );
+            core.delay.dispatch_due(now, &outputs);
+        }
+    }
+
     pub(crate) fn dispatch_test_clock_tick(&self) -> usize {
         let thread = self.clock_thread.read();
         let thread = thread.as_ref().unwrap();
@@ -1377,13 +1462,14 @@ mod tests {
                 &self.outputs,
                 &self.thread.pending_starts,
                 &self.thread.started,
-                Vec::new(),
+                std::mem::take(&mut *self.thread.control.lock()),
                 comp,
             );
             while let Some((target, event, tick)) = self.core.delay.pop_due_with_tick(now) {
                 let to_device = match target {
                     DelayTarget::All => self.outputs.contains(&self.device),
                     DelayTarget::Device(d) => d == self.device,
+                    DelayTarget::Control(output) => output.device == self.device,
                 };
                 if !to_device {
                     continue;
@@ -1525,6 +1611,27 @@ mod tests {
         assert_eq!(sim.starts(), vec![Some(ticks(4.0))]);
         sim.assert_start_then_tick();
         assert_eq!(pattern_first_downbeat(stale, 4.0), 4.0);
+    }
+
+    #[test]
+    fn disabled_clock_cannot_pass_a_delayed_bar_start_to_a_reused_id() {
+        let mut sim = BarSim::new(120.0, Duration::from_millis(300));
+        sim.thread.enable_clock_output(DEV);
+        sim.play_fresh();
+        sim.run_until(sim.at_ms(1800.0));
+        sim.forget_start();
+        assert_eq!(sim.reload_start(4.0), QuantizedStartDecision::Queued);
+        sim.run_until(sim.at_ms(2100.0));
+        assert!(sim.thread.is_started(DEV));
+        assert!(sim.starts().is_empty());
+        sim.thread.disable_clock_output(DEV);
+        // Queue the replacement on the simulated grid before enable can use wall time.
+        assert_eq!(sim.reload_start(4.0), QuantizedStartDecision::Queued);
+        sim.thread.enable_clock_output(DEV);
+        sim.run_until(sim.at_ms(2400.0));
+        assert!(sim.starts().is_empty());
+        sim.run_until(sim.at_ms(4400.0));
+        assert_eq!(sim.starts(), vec![Some(ticks(8.0))]);
     }
 
     #[test]
@@ -1719,7 +1826,7 @@ mod tests {
             &sim.outputs,
             &sim.thread.pending_starts,
             &sim.thread.started,
-            Vec::new(),
+            ControlBatch::default(),
             comp,
         );
         let mut releases = Vec::new();
@@ -1734,7 +1841,7 @@ mod tests {
                 &sim.outputs,
                 &sim.thread.pending_starts,
                 &sim.thread.started,
-                Vec::new(),
+                ControlBatch::default(),
                 comp,
             );
         }

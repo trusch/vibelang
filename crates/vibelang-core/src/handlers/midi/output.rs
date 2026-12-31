@@ -301,8 +301,35 @@ impl MidiOutputManager {
         )
     }
 
+    /// Unregister a script-only writer without cancelling its pending controls.
+    /// The output thread drains the realtime channel, then exits on its own.
+    pub(super) fn retire_control_output(&self, id: MidiDeviceId) {
+        self.remove_output_channel(id, true);
+    }
+
     /// Close an output channel and stop its background thread.
     pub fn close_output_channel(&self, id: MidiDeviceId) {
+        if let Some(state) = self.remove_output_channel(id, false) {
+            let _ = state.handle.join();
+            tracing::info!("Closed MIDI output channel for device {}", id.0);
+        }
+    }
+
+    fn remove_output_channel(
+        &self,
+        id: MidiDeviceId,
+        drain_controls: bool,
+    ) -> Option<OutputThreadState> {
+        let state = self
+            .output_threads
+            .lock()
+            .ok()
+            .and_then(|mut t| t.remove(&id));
+        if !drain_controls {
+            if let Some(state) = &state {
+                state.running.store(false, Ordering::SeqCst);
+            }
+        }
         // Remove the sender
         if let Ok(mut channels) = self.output_channels.lock() {
             channels.remove(&id);
@@ -318,19 +345,7 @@ impl MidiOutputManager {
             named.remove(&id);
         }
 
-        // Stop the thread
-        if let Some(state) = self
-            .output_threads
-            .lock()
-            .ok()
-            .and_then(|mut t| t.remove(&id))
-        {
-            state.running.store(false, Ordering::SeqCst);
-            // The thread will exit when it sees the running flag is false
-            // or when the channel is disconnected
-            let _ = state.handle.join();
-            tracing::info!("Closed MIDI output channel for device {}", id.0);
-        }
+        state
     }
 
     /// Get the output channel sender for a device (if it exists).
@@ -384,7 +399,7 @@ fn run_output_thread<P: MidiOutputPort>(
     let poll_duration = Duration::from_micros(MIDI_THREAD_POLL_INTERVAL_US);
     let mut compensation_state = OutputCompensation::new(Instant::now());
 
-    while running.load(Ordering::Relaxed) {
+    'active: while running.load(Ordering::Relaxed) {
         // 1. Clock/control messages have priority and independent coalescing.
         send_clock_channel_events(&mut conn, &clock_rx, device_id, capability);
 
@@ -395,10 +410,7 @@ fn run_output_thread<P: MidiOutputPort>(
                     scheduled.push(event);
                 }
                 Err(crossbeam_channel::TryRecvError::Empty) => break,
-                Err(crossbeam_channel::TryRecvError::Disconnected) => {
-                    tracing::info!("[MIDI_OUT_{}] Channel disconnected, exiting", device_id);
-                    return;
-                }
+                Err(crossbeam_channel::TryRecvError::Disconnected) => break 'active,
             }
         }
 
@@ -469,24 +481,29 @@ fn run_output_thread<P: MidiOutputPort>(
             crossbeam_channel::select! {
                 recv(rx) -> msg => match msg {
                     Ok(event) => scheduled.push(event),
-                    Err(_) => {
-                        tracing::info!(
-                            "[MIDI_OUT_{}] Channel disconnected, exiting",
-                            device_id
-                        );
-                        return;
-                    }
+                    Err(_) => break 'active,
                 },
                 recv(clock_rx) -> msg => {
                     if let Ok(event) = msg {
                         // Realtime clock/control: send immediately; the next
                         // loop iteration drains and coalesces any remainder.
                         send_event_to_connection(&mut conn, &event, device_id, capability);
+                    } else {
+                        break 'active;
                     }
-                    // On clock disconnect we fall through: the running-flag
-                    // check at the top of the loop drives shutdown.
                 },
                 default(block) => {}
+            }
+        }
+    }
+
+    // A retiring control-only output has lost its normal sender. Only accepted
+    // controls can outlive clock membership. Their sender clones are released
+    // at dispatch, so the last delivery also disconnects this receiver.
+    if running.load(Ordering::SeqCst) {
+        for event in clock_rx {
+            if !matches!(event, QueuedMidiEvent::Clock) {
+                send_event_to_connection(&mut conn, &event, device_id, capability);
             }
         }
     }

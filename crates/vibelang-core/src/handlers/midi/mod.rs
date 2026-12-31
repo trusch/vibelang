@@ -1265,6 +1265,10 @@ impl<B: Backend> MidiHandler<B> {
         self.output_manager.take_scheduled_errors()
     }
 
+    pub(crate) fn retire_control_output(&self, id: MidiDeviceId) {
+        self.output_manager.retire_control_output(id);
+    }
+
     /// Close an output channel.
     ///
     /// This unregisters the device from the realtime service and closes the output thread.

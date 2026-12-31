@@ -4322,8 +4322,7 @@ impl<B: Backend> Runtime<B> {
         Ok(())
     }
 
-    // Never recycle a private ID. A transport command in the clock delay
-    // line can still address the old ID after its channel has closed.
+    // Keep private IDs distinct across generations of named outputs.
     #[cfg(feature = "midi")]
     fn install_named_midi_output(
         &mut self,
@@ -4403,7 +4402,7 @@ impl<B: Backend> Runtime<B> {
             }
             // Named voices retain their connection for outstanding deliveries.
             if retained.is_none() && self.named_midi_voice_connections.get(name) != Some(&old.id) {
-                self.midi.close_output_channel(old.id);
+                self.midi.retire_control_output(old.id);
             }
         }
         self.midi_control_outputs = next;
@@ -14174,6 +14173,152 @@ mod native_tests {
                 actual.sort();
                 assert_eq!(actual, expected);
             }
+        }
+
+        fn delayed_runtime() -> (
+            Runtime<MockBackend>,
+            impl FnMut(u64),
+            crossbeam_channel::Receiver<(String, Vec<u8>)>,
+        ) {
+            let mut runtime = Runtime::new(MockBackend);
+            let advance = runtime
+                .midi
+                .test_control_clock(runtime.transport_snapshot(), Duration::from_millis(300));
+            let (tx, writes) = crossbeam_channel::unbounded();
+            runtime.set_midi_output_opener(Arc::new(Ports {
+                names: &["B", "C"],
+                writes: tx,
+            }));
+            (runtime, advance, writes)
+        }
+
+        #[tokio::test]
+        async fn delayed_stop_survives_tempo_only_save() {
+            let (mut runtime, mut advance, writes) = delayed_runtime();
+            let mut tempo = clocks(&[]);
+            tempo.tempo = 130.0;
+            runtime.apply_reload(tempo.clone()).await.unwrap();
+            runtime.send(TransportMessage::Start.into()).await.unwrap();
+            runtime.tick().await;
+            let endpoint = MidiOutputEndpoint {
+                id: MidiDeviceId::new(1),
+                stable_name: "C".into(),
+            };
+            let mut resume = tempo.clone();
+            resume
+                .midi_output_messages
+                .push(MidiOutputMessage::Continue {
+                    endpoint: endpoint.clone(),
+                });
+            runtime.apply_reload(resume).await.unwrap();
+            advance(0);
+            advance(300);
+            assert_eq!(
+                writes.recv_timeout(Duration::from_secs(2)).unwrap(),
+                ("C".into(), vec![0xfb])
+            );
+
+            let mut stop = tempo.clone();
+            stop.midi_output_messages
+                .push(MidiOutputMessage::Stop { endpoint });
+            runtime.apply_reload(stop).await.unwrap();
+            advance(400);
+            advance(550);
+            runtime.apply_reload(tempo).await.unwrap();
+            assert!(runtime.midi.output_channels().lock().unwrap().is_empty());
+            // Only the port itself can keep the recorder connected from here on.
+            runtime.set_midi_output_opener(Arc::new(Ports {
+                names: &["B", "C"],
+                writes: crossbeam_channel::unbounded().0,
+            }));
+            advance(699);
+            assert!(writes.is_empty());
+            advance(700);
+            assert_eq!(
+                writes
+                    .recv_timeout(Duration::from_secs(2))
+                    .expect("compensated Stop"),
+                ("C".into(), vec![0xfc])
+            );
+            assert_eq!(
+                writes.recv_timeout(Duration::from_secs(2)),
+                Err(crossbeam_channel::RecvTimeoutError::Disconnected)
+            );
+        }
+
+        #[tokio::test]
+        async fn delayed_controls_keep_their_writer_even_if_id_is_reused_before_clock_poll() {
+            let (mut runtime, mut advance, writes) = delayed_runtime();
+            let endpoint = MidiOutputEndpoint {
+                id: MidiDeviceId::new(1),
+                stable_name: "C".into(),
+            };
+            let mut script = clocks(&[]);
+            script.midi_output_messages.extend([
+                MidiOutputMessage::Start {
+                    endpoint: endpoint.clone(),
+                },
+                MidiOutputMessage::Continue { endpoint },
+            ]);
+            runtime.apply_reload(script).await.unwrap();
+            let id = runtime.midi_control_outputs["C"].id;
+            runtime.apply_reload(clocks(&[])).await.unwrap();
+            let (other, replacement) = crossbeam_channel::unbounded();
+            runtime
+                .install_midi_output(id, Box::new(Port("B".into(), other)))
+                .unwrap();
+            runtime.send(TransportMessage::Start.into()).await.unwrap();
+            runtime.tick().await;
+            advance(0);
+            // The old Start and Continue must not mark the replacement as started.
+            assert_eq!(
+                runtime.midi.queue_quantized_start(id, false),
+                crate::handlers::QuantizedStartDecision::Queued
+            );
+            runtime.midi.send_stop(id).await.unwrap();
+            advance(0);
+            advance(299);
+            assert!(writes.is_empty() && replacement.is_empty());
+            advance(300);
+            for status in [0xfa, 0xfb] {
+                assert_eq!(
+                    writes.recv_timeout(Duration::from_secs(2)).unwrap(),
+                    ("C".into(), vec![status])
+                );
+            }
+            assert_eq!(
+                replacement.recv_timeout(Duration::from_secs(2)).unwrap(),
+                ("B".into(), vec![0xfc])
+            );
+            assert!(writes.is_empty() && replacement.is_empty());
+        }
+
+        #[tokio::test]
+        async fn delayed_stop_does_not_keep_clock_subscription_alive() {
+            let (mut runtime, mut advance, writes) = delayed_runtime();
+            let mut script = clocks(&[("C", 1, true)]);
+            runtime.apply_reload(script.clone()).await.unwrap();
+            runtime.send(TransportMessage::Start.into()).await.unwrap();
+            runtime.tick().await;
+            let endpoint = script.midi_clock_outputs[0].endpoint.clone();
+            script
+                .midi_output_messages
+                .push(MidiOutputMessage::Stop { endpoint });
+            runtime.apply_reload(script).await.unwrap();
+            advance(0);
+            advance(150);
+            runtime
+                .apply_reload(clocks(&[("C", 1, false)]))
+                .await
+                .unwrap();
+            assert_eq!(runtime.midi.dispatch_test_clock_tick(), 0);
+            advance(300);
+            advance(600);
+            assert_eq!(
+                writes.recv_timeout(Duration::from_secs(2)).unwrap(),
+                ("C".into(), vec![0xfc])
+            );
+            assert!(writes.is_empty());
         }
 
         #[tokio::test]
