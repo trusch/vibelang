@@ -21,6 +21,8 @@ runs separately.
 - Managed SuperCollider startup waits for the spawned server to bind and
   connects to that server's endpoint. `--no-boot` still connects to the
   explicitly configured server.
+- Reloading a script keeps one MIDI clock per named output when ports
+  change order. Removing or disabling the clock stops its ticks.
 - `vibe render` supports SuperCollider scores starting at timestamp zero.
   It rejects descending timestamps before starting SuperCollider or replacing
   the destination.

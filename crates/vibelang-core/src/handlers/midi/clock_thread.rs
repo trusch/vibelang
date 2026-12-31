@@ -1096,6 +1096,17 @@ fn take_due_starts(
 }
 
 #[cfg(test)]
+impl<B: crate::Backend> super::MidiHandler<B> {
+    pub(crate) fn dispatch_test_clock_tick(&self) -> usize {
+        let thread = self.clock_thread.read();
+        let thread = thread.as_ref().unwrap();
+        let outputs = refresh_clock_outputs(&thread.clock_devices, &thread.clock_channels);
+        assert_eq!(send_to_outputs(&outputs, QueuedMidiEvent::Clock), 0);
+        outputs.len()
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::looper::{LooperAction, LooperClock, LooperManager};

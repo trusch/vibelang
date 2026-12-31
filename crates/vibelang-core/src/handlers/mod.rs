@@ -117,8 +117,8 @@ pub use recordings::RecordingsHandler;
 pub use midi::QuantizedStartDecision;
 #[cfg(feature = "midi")]
 pub(crate) use midi::{
-    direct_output_event, open_named_midi_output, preflight_output_event, send_output_event,
-    MidirOutputOpener,
+    direct_output_event, open_named_midi_output, preflight_output_event, resolve_named_midi_output,
+    send_output_event, MidirOutputOpener,
 };
 #[cfg(feature = "midi")]
 pub use midi::{

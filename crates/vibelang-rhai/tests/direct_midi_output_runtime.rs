@@ -1399,6 +1399,47 @@ async fn scheduled_voice_evaluation_open_reorder_retains_name_through_real_sched
 }
 
 #[tokio::test]
+async fn clock_removal_preserves_held_voice_and_reused_slot_routes_transport_by_name() {
+    let (mut runtime, inventory, observed) = named_runtime(&["Other", "Synth"]);
+    let voice = scheduled_voice_script("\"Synth\"", 60, 1, None);
+    let with_clock = discovered_engine(discovery(&[], &["Other", "Synth"]))
+        .execute(&format!(
+            r#"{voice}
+            let d = midi_device("Synth");
+            d.enable_clock();
+            d.send_continue();
+        "#
+        ))
+        .unwrap();
+    apply(&mut runtime, with_clock).await.unwrap();
+    wait_for_output(&observed, "Synth", &[0xfb]).await;
+    wait_for_output(&observed, "Synth", &[0x90, 60, 88]).await;
+    assert_eq!(observed.lock().unwrap().opens.len(), 1);
+    let id = *runtime.state().read().await.voices.keys().next().unwrap();
+
+    inventory.lock().unwrap().names = vec!["Synth".into(), "Other".into()];
+    let without_clock = discovered_engine(discovery(&[], &["Synth", "Other"]))
+        .execute(&format!(r#"{voice} midi_device("Other").send_continue();"#))
+        .unwrap();
+    apply(&mut runtime, without_clock).await.unwrap();
+    wait_for_output(&observed, "Other", &[0xfb]).await;
+    runtime
+        .send(
+            vibelang_core::VoiceMessage::NoteOff {
+                voice: id,
+                note: 60,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    runtime.tick().await;
+    wait_for_output(&observed, "Synth", &[0x80, 60, 0]).await;
+    let observed = observed.lock().unwrap();
+    assert_eq!(observed.writes.len(), 4, "{:?}", observed.writes);
+}
+
+#[tokio::test]
 async fn scheduled_same_named_reload_validates_reordered_inventory_and_keeps_held_connection() {
     let authored = author_scheduled(&["Synth"], &["Other", "Synth"], "\"Synth\"", 60, 1, None);
     let (mut runtime, inventory, observed) = named_runtime(&["Other", "Synth"]);

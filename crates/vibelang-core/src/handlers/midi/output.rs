@@ -311,6 +311,13 @@ impl MidiOutputManager {
             channels.remove(&id);
         }
 
+        if let Ok(mut capabilities) = self.device_capabilities.lock() {
+            capabilities.remove(&id);
+        }
+        if let Ok(mut named) = self.named_output_ids.lock() {
+            named.remove(&id);
+        }
+
         // Stop the thread
         if let Some(state) = self
             .output_threads
@@ -1755,23 +1762,31 @@ impl MidiOutputInventory for MidirOutputInventory {
     }
 }
 
+pub(crate) fn resolve_named_midi_output(
+    opener: &dyn MidiOutputOpener,
+    name: &str,
+) -> crate::Result<(
+    crate::midi::MidiOutputEndpoint,
+    Box<dyn MidiOutputInventory>,
+)> {
+    let inventory = opener.enumerate()?;
+    let endpoint = crate::midi::resolve_midi_output_endpoint_from(name, &inventory.candidates())
+        .map_err(|error| Error::MidiError(error.to_string()))?;
+    let current_name = inventory.current_name(endpoint.id)?;
+    if current_name != endpoint.stable_name {
+        return Err(Error::MidiError(format!(
+            "{endpoint} is stale; retained output port is now {current_name:?}; no MIDI write was made"
+        )));
+    }
+    Ok((endpoint, inventory))
+}
+
 pub(crate) fn open_named_midi_output(
     opener: &dyn MidiOutputOpener,
     requested: &crate::midi::MidiOutputEndpoint,
 ) -> crate::Result<(crate::midi::MidiOutputEndpoint, Box<dyn MidiOutputPort>)> {
     let resolve_and_open = || {
-        let inventory = opener.enumerate()?;
-        let endpoint = crate::midi::resolve_midi_output_endpoint_from(
-            &requested.stable_name,
-            &inventory.candidates(),
-        )
-        .map_err(|error| Error::MidiError(error.to_string()))?;
-        let current_name = inventory.current_name(endpoint.id)?;
-        if current_name != endpoint.stable_name {
-            return Err(Error::MidiError(format!(
-                "{endpoint} is stale; retained output port is now {current_name:?}; no MIDI write was made"
-            )));
-        }
+        let (endpoint, inventory) = resolve_named_midi_output(opener, &requested.stable_name)?;
         let port = inventory.connect(&endpoint)?;
         Ok((endpoint, port))
     };

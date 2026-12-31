@@ -50,7 +50,8 @@ pub use output::{
     direct_output_event, MidiOutputInventory, MidiOutputManager, MidiOutputOpener, MidiOutputPort,
 };
 pub(crate) use output::{
-    open_named_midi_output, preflight_output_event, send_output_event, MidirOutputOpener,
+    open_named_midi_output, preflight_output_event, resolve_named_midi_output, send_output_event,
+    MidirOutputOpener,
 };
 pub use recording::MidiRecordingManager;
 pub use routing::MidiRoutingManager;
