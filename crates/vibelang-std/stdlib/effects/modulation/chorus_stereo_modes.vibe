@@ -1,0 +1,72 @@
+// kind=fx | category=modulation | flavor=chorus_stereo_modes | stereo=true | params=mode,rate,mix,level
+//
+// Stereo Mode Chorus
+//
+//
+// Classic ensemble chorus with multiple modes creating rich, dimensional sound.
+// Famous for its ability to widen sounds without obvious "chorus" effect.
+//
+// Parameters:
+//   mode:  Intensity mode (0.25=subtle, 0.5=warm, 0.75=rich, 1.0=full)
+//   rate:  Modulation speed (0.0 to 1.0)
+//   mix:   Dry/wet mix (0.0 = dry, 1.0 = wet)
+//   level: Output trim applied after the dry/wet mix
+
+define_fx("chorus_stereo_modes", |builder| {
+    builder
+        .param("mode", 0.5) // units: selector, range: 0..N, default: 0.5. Selects mode, table, or algorithm.
+        .param("rate", 0.5) // units: Hz, range: 0..100, default: 0.5. Clock or modulation rate in Hz; higher values make motion faster.
+        .param("mix", 0.3) // units: ratio, range: 0..1, default: 0.3. Dry/wet balance; 0 is dry and 1 is fully processed.
+        .param("level", 1.0) // units: linear, range: 0..1, default: 1.0. Output level multiplier; higher is louder.
+        .body(|input, mode, rate, mix, level| {
+            let lfo_rate = 0.3 + rate * 1.2;
+
+            // Four BBD-style delay lines with different phases
+            let lfo1 = sin_osc_ar(lfo_rate) * mode * 0.003;
+            let lfo2 = sin_osc_ar(lfo_rate, 1.57) * mode * 0.003;  // 90 degrees
+            let lfo3 = sin_osc_ar(lfo_rate, 3.14) * mode * 0.003; // 180 degrees
+            let lfo4 = sin_osc_ar(lfo_rate, 4.71) * mode * 0.003; // 270 degrees
+
+            // Base delay times (BBD character)
+            let base_delay = 0.005 + mode * 0.005;
+
+            // Chorus voices - left channel
+            let voice1_l = delay_c_ar(input[0], 0.05, base_delay + lfo1);
+            let voice2_l = delay_c_ar(input[0], 0.05, base_delay * 1.1 + lfo3);
+
+            // Chorus voices - right channel
+            let voice1_r = delay_c_ar(input[1], 0.05, base_delay + lfo2);
+            let voice2_r = delay_c_ar(input[1], 0.05, base_delay * 1.1 + lfo4);
+
+            // Subtle high frequency roll-off (BBD character)
+            let chorus_l = lpf_ar((voice1_l + voice2_l) * 0.5, 12000.0);
+            let chorus_r = lpf_ar((voice1_r + voice2_r) * 0.5, 12000.0);
+
+            // Mix with slight cross-feed for dimension
+            let processed_l = chorus_l + chorus_r * 0.15;
+            let processed_r = chorus_r + chorus_l * 0.15;
+
+            let wet_l = leak_dc_ar(processed_l, 0.995);
+            let wet_r = leak_dc_ar(processed_r, 0.995);
+
+            [
+                ((1.0 - mix) * input[0] + mix * wet_l) * level,
+                ((1.0 - mix) * input[1] + mix * wet_r) * level
+            ]
+        })
+});
+
+//
+// # Usage: chorus_stereo_modes
+//
+// ```rhai
+// import "stdlib/effects/modulation/chorus_stereo_modes.vibe" as chorus_stereo_modes;
+//
+// let doc_chorus_stereo_modes = fx("doc_chorus_stereo_modes")
+//     .synth("chorus_stereo_modes")
+//     .param("mode", 0.5)
+//     .param("rate", 0.5)
+//     .param("mix", 0.3)
+//     .param("level", 1.0)
+//     .apply();
+// ```

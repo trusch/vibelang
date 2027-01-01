@@ -262,8 +262,8 @@ Try different bass sounds from the standard library:
 
 ```rhai
 // Acid bass
-import "stdlib/bass/acid/acid_303_classic.vibe";
-let bass = voice("bass").synth("acid_303_classic").gain(db(-10)).poly(1);
+import "stdlib/bass/acid/acid_classic.vibe";
+let bass = voice("bass").synth("acid_classic").gain(db(-10)).poly(1);
 
 // Reese bass (thick, detuned)
 import "stdlib/bass/reese/reese_classic.vibe";
@@ -531,10 +531,10 @@ fx("dub").synth("dub_delay").param("time", 0.5).param("feedback", 0.6).param("mi
 
 // Filters
 import "stdlib/effects/filters/lowpass.vibe";
-import "stdlib/effects/filters/moog_filter.vibe";
+import "stdlib/effects/filters/ladder_lowpass_24.vibe";
 
 fx("lowpass").synth("lowpass").param("cutoff", 800.0).param("resonance", 0.3).apply();
-fx("moog").synth("moog_filter").param("cutoff", 1200.0).param("resonance", 0.5).apply();
+fx("ladder_filter").synth("ladder_lowpass_24").param("cutoff", 1200.0).param("resonance", 0.5).apply();
 
 // Dynamics
 import "stdlib/effects/dynamics/compressor.vibe";
@@ -693,7 +693,7 @@ Add movement with fades and automation. Create `with_automation.vibe`:
 import "stdlib/drums/kicks/kick_808.vibe";
 import "stdlib/drums/snares/snare_808.vibe";
 import "stdlib/drums/hihats/hihat_808_closed.vibe";
-import "stdlib/bass/acid/acid_303_classic.vibe";
+import "stdlib/bass/acid/acid_classic.vibe";
 import "stdlib/leads/synth/lead_saw.vibe";
 
 // Import effects
@@ -715,7 +715,7 @@ group("Drums").body(|| {
 
 group("Bass").body(|| {
     let bass = voice("bass")
-        .synth("acid_303_classic")  // Acid bass has a filter cutoff parameter
+        .synth("acid_classic")  // Acid bass has a filter cutoff parameter
         .gain(db(-10))
         .poly(1)
         .set_param("cutoff", 400.0);  // Start with low cutoff
@@ -1275,8 +1275,8 @@ VibeLang supports hot-reloading. While your track is playing:
 Connect MIDI controllers:
 
 ```rhai
-import "stdlib/synths/tb303.vibe";
-let lead = voice("lead").synth("tb303_bass");
+import "stdlib/synths/acid_mono.vibe";
+let lead = voice("lead").synth("acid_envelope_bass");
 midi_device("Keyboard").keys().channel(1).to(lead);
 ```
 

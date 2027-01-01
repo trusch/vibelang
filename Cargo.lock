@@ -3138,7 +3138,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vibelang-api-manifest"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -3147,7 +3147,7 @@ dependencies = [
 
 [[package]]
 name = "vibelang-cli"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3177,7 +3177,7 @@ dependencies = [
 
 [[package]]
 name = "vibelang-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "crossbeam-channel",
@@ -3217,7 +3217,7 @@ dependencies = [
 
 [[package]]
 name = "vibelang-dsp"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "byteorder",
@@ -3232,7 +3232,7 @@ dependencies = [
 
 [[package]]
 name = "vibelang-http"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -3252,7 +3252,7 @@ dependencies = [
 
 [[package]]
 name = "vibelang-keys"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -3272,7 +3272,7 @@ dependencies = [
 
 [[package]]
 name = "vibelang-lsp"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3294,7 +3294,7 @@ dependencies = [
 
 [[package]]
 name = "vibelang-rhai"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "getrandom 0.3.4",
@@ -3315,7 +3315,7 @@ dependencies = [
 
 [[package]]
 name = "vibelang-sfz"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "log",
@@ -3327,7 +3327,7 @@ dependencies = [
 
 [[package]]
 name = "vibelang-std"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "dirs",
  "include_dir",
@@ -3335,7 +3335,7 @@ dependencies = [
 
 [[package]]
 name = "vibelang-wasm"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "console_error_panic_hook",

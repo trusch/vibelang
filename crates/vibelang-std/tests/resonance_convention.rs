@@ -7,7 +7,7 @@
 //! peak"* that is handed straight to one of those slots is inverted against
 //! its own docstring: turning it up takes resonance away.
 //!
-//! `minimoog.vibe:37,73` is the shape that is correct — it exposes a direct
+//! `triple_osc_mono.vibe:37,73` is the shape that is correct — it exposes a direct
 //! 0..1 `resonance` and converts in-body (`1.0 - resonance * 0.9`), so the
 //! ugen owns the inversion and the parameter means what it says.
 //!
@@ -58,12 +58,12 @@ const RQ_SLOTS: &[(&str, usize)] = &[
 /// an `rq` slot without converting, as `stdlib_relative_path :: param`.
 ///
 /// Frozen. Each entry is a real inversion of the same kind that was fixed in
-/// `acid_303_classic.vibe` and `stereo_peak_filter.vibe`; they are listed rather than fixed
+/// `acid_classic.vibe` and `stereo_peak_filter.vibe`; they are listed rather than fixed
 /// because each one moves a shipped default and needs its own downstream
 /// re-tune. **Removing an entry is the fix — adding one is a regression.**
 const KNOWN_INVERSIONS: &[&str] = &[
-    "bass/synth/bass_moog.vibe::res",
-    "effects/filters/eq_neve_1073.vibe::mid_q",
+    "bass/synth/bass_detuned_resonant.vibe::res",
+    "effects/filters/eq_console_three_band.vibe::mid_q",
     "leads/modern/lead_psytrance.vibe::acid",
     "processors/filters/lowpass_mono.vibe::resonance",
     "processors/filters/lowpass_stereo.vibe::resonance",
@@ -147,7 +147,7 @@ fn claims_higher_is_more_resonance(doc: &str) -> bool {
 }
 
 /// Does the expression (with `let` aliases expanded) convert out of the direct
-/// domain? `1.0 - x * k` (minimoog) or `k / (x * a + b)` (acid_bass) both count.
+/// domain? `1.0 - x * k` (triple-oscillator synths) and `k / (x * a + b)` (acid_bass) both count.
 fn is_converted(expr: &str) -> bool {
     let flat: String = expr.chars().filter(|c| !c.is_whitespace()).collect();
     flat.contains("1.0-") || flat.contains("1-") || flat.contains('/')
@@ -316,7 +316,7 @@ fn no_new_documented_resonance_reaches_an_rq_slot_unconverted() {
          rq slot unconverted: {new:?}. rq is reciprocal Q -- LOWER is more \
          resonance -- so turning that parameter up takes resonance AWAY, and \
          its docstring is a lie. Convert in the ugen body the way \
-         stdlib/synths/minimoog.vibe:37 does (`rlpf_ar(mix, cutoff, \
+         stdlib/synths/triple_osc_mono.vibe:37 does (`rlpf_ar(mix, cutoff, \
          1.0 - resonance * 0.9)`), or re-document the parameter as rq."
     );
     assert!(
@@ -330,24 +330,26 @@ fn no_new_documented_resonance_reaches_an_rq_slot_unconverted() {
 /// The two files this ticket fixed, pinned individually so the conversion
 /// cannot be dropped while the frozen list above still passes.
 #[test]
-fn the_fixed_instruments_convert_in_body_like_minimoog() {
+fn the_fixed_instruments_convert_in_body_like_triple_osc_mono() {
     let root = stdlib_root();
 
-    let minimoog = std::fs::read_to_string(root.join("synths/minimoog.vibe")).unwrap();
+    let triple_osc_mono =
+        std::fs::read_to_string(root.join("synths/triple_osc_mono.vibe")).unwrap();
     assert!(
-        minimoog.contains("rlpf_ar(mix, cutoff, 1.0 - resonance * 0.9)"),
-        "minimoog.vibe is the reference shape for this convention; it moved"
+        triple_osc_mono.contains("rlpf_ar(mix, cutoff, 1.0 - resonance * 0.9)"),
+        "triple_osc_mono.vibe is the reference shape for this convention; it moved"
     );
 
-    let acid = std::fs::read_to_string(root.join("bass/acid/acid_303_classic.vibe")).unwrap();
+    let acid = std::fs::read_to_string(root.join("bass/acid/acid_classic.vibe")).unwrap();
     assert!(
         acid.contains("rlpf_ar(osc, mod_cutoff, 1.0 - res * 0.9)"),
-        "acid_303_classic.vibe:8 documents `res` as \"higher values emphasize \
+        "acid_classic.vibe:8 documents `res` as \"higher values emphasize \
          the cutoff peak\". It must convert to rq in the body -- passing `res` \
          straight to rlpf_ar inverts it against its own docstring."
     );
 
-    let stereo_peak_filter = std::fs::read_to_string(root.join("processors/filters/stereo_peak_filter.vibe")).unwrap();
+    let stereo_peak_filter =
+        std::fs::read_to_string(root.join("processors/filters/stereo_peak_filter.vibe")).unwrap();
     for expected in [
         "let q = clip(1.0 - q_res * 0.9, 0.05, 1.0);",
         "let q_low = clip(1.0 - q_low_res * 0.9, 0.05, 1.0);",

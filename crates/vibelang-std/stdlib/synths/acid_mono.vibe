@@ -1,0 +1,144 @@
+// Monophonic acid synths
+// Classic 1982 | Character: Acidic, squelchy, resonant
+
+// Envelope Bass - Classic acid bass
+define_synthdef("acid_envelope_bass", |builder| {
+    builder
+        .param("freq", 110.0) // units: Hz, range: 20..20000, default: 110.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.6) // units: linear, range: 0..1, default: 0.6. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .param("cutoff", 1000.0) // units: Hz, range: 20..20000, default: 1000.0. Filter cutoff or tone point; higher keeps more high-frequency brightness.
+        .param("resonance", 0.7) // units: resonance, range: 0..1, default: 0.7. Filter resonance amount; higher emphasizes a narrower frequency peak.
+        .param("env_mod", 0.5) // units: normalized, range: 0..1, default: 0.5. Env modulation input; bipolar values push that macro around its base value.
+        .param("decay", 0.3) // units: seconds, range: 0..10, default: 0.3. Envelope time or level; higher values make that stage last longer or sustain higher.
+        .body(|freq, amp, gate, cutoff, resonance, env_mod, decay| {
+            let env = envelope()
+                .asr(0.003, 1.0, 0.05)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Filter envelope - shapes the acid bass tone
+            // Use env_perc with base time of 1.0, then scale by decay parameter
+            let filt_env = envelope()
+                .perc(0.003, 1.0)
+                .time_scale(decay)
+                .build();
+
+            // Single saw oscillator
+            let osc = saw_ar(freq);
+
+            // Characteristic resonant filter
+            let mod_cutoff = cutoff + filt_env * env_mod * 8000.0;
+            let filtered = rlpf_ar(osc, mod_cutoff, 1.0 - resonance * 0.95);
+
+            // Slight overdrive
+            let driven = (filtered * 1.5).tanh() * 0.7;
+
+            driven * env * amp
+        })
+});
+
+// Portamento Acid - Portamento acid line
+define_synthdef("acid_portamento", |builder| {
+    builder
+        .param("freq", 110.0) // units: Hz, range: 20..20000, default: 110.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.6) // units: linear, range: 0..1, default: 0.6. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .param("cutoff", 800.0) // units: Hz, range: 20..20000, default: 800.0. Filter cutoff or tone point; higher keeps more high-frequency brightness.
+        .param("resonance", 0.75) // units: resonance, range: 0..1, default: 0.75. Filter resonance amount; higher emphasizes a narrower frequency peak.
+        .body(|freq, amp, gate, cutoff, resonance| {
+            let env = envelope()
+                .asr(0.001, 1.0, 0.08)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            let filt_env = envelope()
+                .perc(0.001, 0.2)
+                .build();
+
+            let osc = saw_ar(freq);
+
+            let mod_cutoff = cutoff + filt_env * 6000.0;
+            let filtered = rlpf_ar(osc, mod_cutoff, 1.0 - resonance * 0.97);
+
+            let driven = (filtered * 1.8).tanh() * 0.65;
+
+            driven * env * amp
+        })
+});
+
+// Accented Acid - Accented acid hit
+define_synthdef("acid_accented", |builder| {
+    builder
+        .param("freq", 110.0) // units: Hz, range: 20..20000, default: 110.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.7) // units: linear, range: 0..1, default: 0.7. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .body(|freq, amp, gate| {
+            let env = envelope()
+                .asr(0.001, 1.0, 0.06)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            let filt_env = envelope()
+                .perc(0.001, 0.15)
+                .build();
+
+            let osc = saw_ar(freq);
+
+            // High resonance, big envelope sweep
+            let mod_cutoff = 400.0 + filt_env * 10000.0;
+            let filtered = rlpf_ar(osc, mod_cutoff, 0.08);
+
+            let driven = (filtered * 2.0).tanh() * 0.6;
+
+            driven * env * amp
+        })
+});
+
+//
+// # Usage: `acid_envelope_bass`
+//
+// ```rhai
+// import "stdlib/synths/acid_mono.vibe" as acid_mono;
+//
+// let acid_envelope_bass = voice("doc_acid_envelope_bass")
+//     .synth("acid_envelope_bass")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0)
+//     .set_param("cutoff", 1200.0);
+// acid_envelope_bass.output("out").to_main();
+// acid_envelope_bass.run();
+// ```
+//
+// # Usage: `acid_portamento`
+//
+// ```rhai
+// import "stdlib/synths/acid_mono.vibe" as acid_mono;
+//
+// let acid_portamento = voice("doc_acid_portamento")
+//     .synth("acid_portamento")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0)
+//     .set_param("cutoff", 1200.0);
+// acid_portamento.output("out").to_main();
+// acid_portamento.run();
+// ```
+//
+// # Usage: `acid_accented`
+//
+// ```rhai
+// import "stdlib/synths/acid_mono.vibe" as acid_mono;
+//
+// let acid_accented = voice("doc_acid_accented")
+//     .synth("acid_accented")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0);
+// acid_accented.output("out").to_main();
+// acid_accented.run();
+// ```

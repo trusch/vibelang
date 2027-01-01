@@ -3,11 +3,11 @@
 // Classic synthesizer bass emulations.
 // Usage: import "stdlib/bass/synth/index.vibe"
 
-import "stdlib/bass/synth/bass_moog.vibe";
-import "stdlib/bass/synth/bass_prophet.vibe";
-import "stdlib/bass/synth/bass_juno.vibe";
-import "stdlib/bass/synth/bass_dx7.vibe";
-import "stdlib/bass/synth/bass_101.vibe";
-import "stdlib/bass/synth/bass_ms20.vibe";
+import "stdlib/bass/synth/bass_detuned_resonant.vibe";
+import "stdlib/bass/synth/bass_dual_saw_punch.vibe";
+import "stdlib/bass/synth/bass_pwm_sub.vibe";
+import "stdlib/bass/synth/bass_fm_punch.vibe";
+import "stdlib/bass/synth/bass_mono_sub.vibe";
+import "stdlib/bass/synth/bass_driven_dual_filter.vibe";
 import "stdlib/bass/synth/bass_wavetable.vibe";
 import "stdlib/bass/synth/bass_granular.vibe";

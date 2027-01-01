@@ -32,7 +32,9 @@ fn spectral_analyzer_osc_examples(root: &Path) -> Vec<PathBuf> {
                 && path
                     .file_name()
                     .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.starts_with("spectral_analyzer_osc_") && name.ends_with(".vibe"))
+                    .is_some_and(|name| {
+                        name.starts_with("spectral_analyzer_osc_") && name.ends_with(".vibe")
+                    })
         })
         .collect::<Vec<_>>();
     examples.sort();

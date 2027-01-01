@@ -135,6 +135,37 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch the v0.4.0 migration baseline
+        run: |
+          tag=refs/tags/v0.4.0
+          # Keep the shallow checkout and fetch historical blobs only on demand.
+          git fetch --no-tags --no-recurse-submodules --no-write-fetch-head \
+            --depth=1 --filter=blob:none origin "$tag:$tag"
+          test "$(git rev-parse --verify "$tag")" = 8546337c3516de645bfdaf34ae755f052e49c916
+          test "$(git rev-parse --verify "$tag^{commit}")" = a1f2e90ec5c8f8cc4b4388d755bb6f1864e96174
+          for path in lfo/lfo_sine.vibe envelope/envelope_follower.vibe index.vibe; do
+            git cat-file blob "$tag:crates/vibelang-std/stdlib/modulators/$path" > /dev/null
+          done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Node dependencies for workspace tests
+        env:
+          # The migration tests parse JSX and do not launch a browser.
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+        run: |
+          node --version
+          npm --version
+          npm ci --include=dev --prefix vscode-extension
+          npm ci --include=dev --prefix crates/vibelang-wasm
+          # Replace the tracked local-worktree symlink with a fresh install.
+          if [ -L landing-page/node_modules ]; then
+            unlink landing-page/node_modules
+          fi
+          npm ci --include=dev --prefix landing-page
+          node --no-global-search-paths -p 'require.resolve("typescript", { paths: ["./vscode-extension/tests"] })'
+          node --no-global-search-paths -p 'require.resolve("typescript", { paths: ["./crates/vibelang-wasm/tests"] })'
+          node --no-global-search-paths -p 'require.resolve("@babel/parser", { paths: ["./landing-page"] })'
       - name: Install system dependencies
         # Same rationale as the clippy job: ALSA for midir, PipeWire headers
         # for the default pipewire-midi2 feature, JACK + X11/XCB for the
@@ -156,4 +187,4 @@ jobs:
         # is excluded here. Audio-dependent end-to-end tests live in
         # tests/integration/run_tests.sh (needs scsynth + a sound server) and
         # are intentionally NOT run in CI.
-        run: cargo test --workspace
+        run: cargo test --locked --workspace --no-fail-fast

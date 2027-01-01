@@ -133,7 +133,7 @@ fx("reverb").synth("reverb")
 ### Filter Sweep
 ```rhai
 // Start with closed filter
-fx("sweep").synth("moog_filter")
+fx("sweep").synth("ladder_lowpass_24")
     .param("cutoff", 200.0)
     .param("resonance", 3.0)
     .param("mix", 1.0)
@@ -222,7 +222,7 @@ group("Master").body(|| {
 
 ## Effect Categories
 
-- **Filters** (7): lowpass, highpass, bandpass, moog_filter, comb_filter, formant_filter
+- **Filters** (7): lowpass, highpass, bandpass, ladder_lowpass_24, comb_filter, formant_filter
 - **Modulation** (8): chorus, flanger, phaser, tremolo, vibrato, auto_pan, rotary, ring_mod
 - **Delay** (3): delay, ping_pong_delay, tape_delay
 - **Reverb** (3): reverb, gverb, plate_reverb

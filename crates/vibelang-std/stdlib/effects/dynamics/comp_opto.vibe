@@ -1,6 +1,6 @@
 // kind=fx | category=dynamics | flavor=opto | stereo=true | params=threshold,ratio,attack,release,mix,level
 //
-// Opto Compressor (LA-2A style)
+// Opto Compressor
 //
 // Slow, smooth compression with a soft knee and a program-dependent release.
 // Models the lazy attack and bloom-recovery feel of a vactrol-driven optical
@@ -35,7 +35,7 @@ define_fx("comp_opto")
     .body(|input, threshold, ratio, attack, release, mix, level| {
         // Program-dependent release: a slow envelope follower drags the
         // release time longer when the signal sits above threshold for a
-        // while, giving the LA-2A "bloom" recovery instead of pumping.
+        // while, giving a gradual recovery.
         let prog_l = lag_ar(amplitude_ar(input[0], 0.05, 0.4), 0.6);
         let prog_r = lag_ar(amplitude_ar(input[1], 0.05, 0.4), 0.6);
         let release_l = release * (0.5 + prog_l * 4.0);

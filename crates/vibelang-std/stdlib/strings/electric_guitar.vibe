@@ -7,7 +7,7 @@
 // - Tube amp saturation modeling
 // - Cabinet impulse-style filtering
 
-// Clean Electric Guitar - Fender-style single coil
+// Clean Electric Guitar - single-coil pickup
 define_synthdef("electric_guitar_clean", |builder| {
     builder
         .param("freq", 220.0) // units: Hz, range: 20..20000, default: 220.0. Pitch frequency in Hz; higher raises the note or resonator center.

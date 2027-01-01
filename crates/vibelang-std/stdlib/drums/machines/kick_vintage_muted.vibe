@@ -1,0 +1,43 @@
+// Genre: Vintage, New Wave, Synthpop | Character: Vintage filtered analog kick - warm, muted analog
+define_synthdef("kick_vintage_muted")
+    .param("freq", 50.0) // units: Hz, range: 20..20000, default: 50.0. Pitch frequency in Hz; higher raises the note or resonator center.
+    .param("amp", 1.0) // units: linear, range: 0..1, default: 1.0. Output level multiplier; higher is louder.
+    .body(|freq, amp| {
+        // Soft, warm decay
+        let amp_env = envelope()
+            .perc(0.002, 0.3)
+            .cleanup_on_finish()
+            .build();
+
+        // Gentle pitch sweep
+        let pitch_env = envelope()
+            .perc(0.001, 0.05)
+            .build();
+        let freq_mod = pitch_env * freq * 2.5;
+
+        // Warm sine body
+        let body = sin_osc_ar(freq + freq_mod);
+
+        // Soft attack
+        let attack_env = envelope()
+            .perc(0.001, 0.015)
+            .build();
+        let attack = lpf_ar(white_noise_ar(), 1000.0) * attack_env * 0.1;
+
+        (body + attack) * amp_env * amp
+    });
+
+//
+// # Usage: kick_vintage_muted
+//
+// ```rhai
+// import "stdlib/drums/machines/kick_vintage_muted.vibe" as kick_vintage_muted;
+//
+// let doc_kick_vintage_muted = voice("doc_kick_vintage_muted")
+//     .synth("kick_vintage_muted")
+//     .set_param("freq", 50.0)
+//     .set_param("amp", 1.0)
+//     ;
+// doc_kick_vintage_muted.output("out").to_main();
+// doc_kick_vintage_muted.run();
+// ```

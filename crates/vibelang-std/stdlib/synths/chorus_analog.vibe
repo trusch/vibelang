@@ -1,0 +1,133 @@
+// Chorused analog synths
+// Classic 1981 | Character: Warm, lush, chorus-rich
+
+// Analog Chorus Pad - Warm chorus pad
+define_synthdef("pad_analog_chorus", |builder| {
+    builder
+        .param("freq", 220.0) // units: Hz, range: 20..20000, default: 220.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.45) // units: linear, range: 0..1, default: 0.45. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .body(|freq, amp, gate| {
+            let env = envelope()
+                .asr(0.4, 1.0, 0.5)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Single oscillator with sub
+            let osc = saw_ar(freq);
+            let sub = pulse_ar(freq * 0.5, 0.5) * 0.3;
+
+            // Built-in ensemble effect simulation
+            let lfo1 = sin_osc_ar(0.5) * 0.003;
+            let lfo2 = sin_osc_ar(0.7) * 0.003;
+            let chorus1 = saw_ar(freq * (1.0 + lfo1)) * 0.3;
+            let chorus2 = saw_ar(freq * (1.0 + lfo2)) * 0.3;
+
+            let mix = osc * 0.4 + sub + chorus1 + chorus2;
+
+            let filtered = lpf_ar(mix, 2500.0);
+
+            filtered * env * amp
+        })
+});
+
+// Analog Chorus Strings - Classic string machine sound
+define_synthdef("strings_analog_chorus", |builder| {
+    builder
+        .param("freq", 220.0) // units: Hz, range: 20..20000, default: 220.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.4) // units: linear, range: 0..1, default: 0.4. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .body(|freq, amp, gate| {
+            let env = envelope()
+                .asr(0.25, 1.0, 0.4)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Ensemble detuning
+            let lfo = sin_osc_ar(6.0) * 0.004;
+            let osc1 = saw_ar(freq * (0.998 + lfo));
+            let osc2 = saw_ar(freq);
+            let osc3 = saw_ar(freq * (1.002 - lfo));
+
+            let mix = (osc1 + osc2 + osc3) * 0.35;
+
+            let filtered = lpf_ar(mix, 3500.0);
+
+            filtered * env * amp
+        })
+});
+
+// Polyphonic Analog Bass - Punchy poly bass
+define_synthdef("bass_poly_analog", |builder| {
+    builder
+        .param("freq", 110.0) // units: Hz, range: 20..20000, default: 110.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.55) // units: linear, range: 0..1, default: 0.55. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .body(|freq, amp, gate| {
+            let env = envelope()
+                .asr(0.01, 1.0, 0.12)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            let filt_env = envelope()
+                .asr(0.01, 1.0, 0.15)
+                .gate(gate)
+                .build();
+
+            let osc = saw_ar(freq);
+            let sub = pulse_ar(freq * 0.5, 0.5) * 0.5;
+
+            let mix = (osc + sub) * 0.5;
+
+            let cutoff = 500.0 + filt_env * 1500.0;
+            let filtered = rlpf_ar(mix, cutoff, 0.6);
+
+            filtered * env * amp
+        })
+});
+
+//
+// # Usage: `pad_analog_chorus`
+//
+// ```rhai
+// import "stdlib/synths/chorus_analog.vibe" as chorus_analog;
+//
+// let pad_analog_chorus = voice("doc_pad_analog_chorus")
+//     .synth("pad_analog_chorus")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0);
+// pad_analog_chorus.output("out").to_main();
+// pad_analog_chorus.run();
+// ```
+//
+// # Usage: `strings_analog_chorus`
+//
+// ```rhai
+// import "stdlib/synths/chorus_analog.vibe" as chorus_analog;
+//
+// let strings_analog_chorus = voice("doc_strings_analog_chorus")
+//     .synth("strings_analog_chorus")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0);
+// strings_analog_chorus.output("out").to_main();
+// strings_analog_chorus.run();
+// ```
+//
+// # Usage: `bass_poly_analog`
+//
+// ```rhai
+// import "stdlib/synths/chorus_analog.vibe" as chorus_analog;
+//
+// let bass_poly_analog = voice("doc_bass_poly_analog")
+//     .synth("bass_poly_analog")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0);
+// bass_poly_analog.output("out").to_main();
+// bass_poly_analog.run();
+// ```

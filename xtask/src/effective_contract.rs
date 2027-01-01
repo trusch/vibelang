@@ -2066,7 +2066,11 @@ fn discover(root: &Path) -> Result<Discovery, String> {
     audit_native_http(&http, &historical_http)?;
     let baseline: ArtifactBaseline = serde_json::from_str(&read(root, BASELINE_PATH)?)
         .map_err(|error| format!("{BASELINE_PATH}: {error}"))?;
-    for file in baseline.categories.values().flat_map(|category| &category.files) {
+    for file in baseline
+        .categories
+        .values()
+        .flat_map(|category| &category.files)
+    {
         if !root.join(&file.path).is_file() {
             return Err(format!("{BASELINE_PATH} lists missing file {}", file.path));
         }
@@ -4519,7 +4523,7 @@ fn derive_semantic_requirements(discovery: &Discovery) -> Result<Vec<SemanticReq
             .filter(|entry| {
                 entry.surface == "stdlib"
                     && entry.kind == "synthdef"
-                    && entry.registered_name == "dmx_kick"
+                    && entry.registered_name == "kick_electro_tight"
             })
             .map(|entry| (entry.id.clone(), entry_owner(entry).to_string()))
             .collect(),

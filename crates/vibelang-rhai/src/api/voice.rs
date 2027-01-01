@@ -746,7 +746,8 @@ impl Voice {
         if synth.is_empty() {
             return legacy_output_ports();
         }
-        vibelang_dsp::get_synthdef_outputs(synth).unwrap_or_else(legacy_output_ports)
+        let effective = crate::stdlib_compat::selection(vibelang_std::DefinitionKind::Synth, synth);
+        vibelang_dsp::get_synthdef_outputs(effective).unwrap_or_else(legacy_output_ports)
     }
 
     /// Mute the voice (chainable).
@@ -935,10 +936,11 @@ impl Voice {
         let Some(synth) = self.synth_name.as_deref() else {
             return Vec::new();
         };
-        if synth.is_empty() || !vibelang_dsp::synthdef_exists(synth) {
+        let effective = crate::stdlib_compat::selection(vibelang_std::DefinitionKind::Synth, synth);
+        if effective.is_empty() || !vibelang_dsp::synthdef_exists(effective) {
             return Vec::new();
         }
-        let declared = vibelang_dsp::get_synthdef_param_defaults(synth);
+        let declared = vibelang_dsp::get_synthdef_param_defaults(effective);
         if declared.is_empty() {
             return Vec::new();
         }

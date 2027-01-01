@@ -24,10 +24,15 @@
 
 ---
 
-**This is VibeLang 0.5.0.** See the [0.4.0 migration guide](RELEASE_NOTES.md#migrating-from-v040),
+**This is VibeLang 0.5.1.** See the [patch release notes](RELEASE_NOTES.md#changes-in-051),
+the [score-backed melody catalogue](crates/vibelang-std/stdlib/theory/melodies/CATALOG.md)
+and [melody migration](RELEASE_NOTES.md#removed-bundled-melodies),
+the [0.4.0 migration guide](RELEASE_NOTES.md#migrating-from-v040),
 the [0.5.0 prerelease cache upgrade](RELEASE_NOTES.md#upgrading-from-a-050-prerelease),
-and the [known limitations](REVIEW_TODO.md). This release targets Linux and
-includes a Windows x86_64 preview. The browser playground runs separately.
+and the [known limitations](REVIEW_TODO.md). Public 0.5.1 binaries are for
+Linux x86_64 and ARM64. Windows and macOS installers are in development, and
+native audio on those platforms remains unqualified. The browser playground
+runs separately.
 
 VibeLang is a programming language for making music. Write beats, melodies, and full tracks in code — then edit, save, and **hear it change instantly**.
 
@@ -66,11 +71,11 @@ That's a whole beat. Just run it and edit while it plays.
 
 ### Install
 
-**Linux.** The installer is available from the published v0.5.0 GitHub release.
-Run it to install `vibe` into `~/.local/bin`.
+**Linux.** Once v0.5.1 is published, run its GitHub release installer to install
+`vibe` into `~/.local/bin`.
 
 ```bash
-curl -fsSL https://github.com/trusch/vibelang/releases/download/v0.5.0/install.sh | VIBE_VERSION=0.5.0 sh
+curl -fsSL https://github.com/trusch/vibelang/releases/download/v0.5.1/install.sh | VIBE_VERSION=0.5.1 sh
 ```
 
 The script selects a build for x86_64 or ARM64. It verifies the archive checksum
@@ -79,19 +84,19 @@ before replacing `vibe`. The default install directory needs no root. The script
 can offer to install missing audio dependencies through your package manager
 using root privileges. Set `VIBE_INSTALL_DEPS=no` to skip package changes.
 
-**Manual download.** The archives, including a Windows preview build, are on
-the [GitHub releases page](https://github.com/trusch/vibelang/releases).
-See the [0.5.0 installation guide](https://github.com/trusch/vibelang/blob/v0.5.0/.github/release/INSTALL.md)
-for audio prerequisites, installer settings and the Windows manual scsynth steps.
-The guide is included as `INSTALL.md` in each archive.
+**Manual download.** Once v0.5.1 is published, get the portable or PipeWire
+Linux archive and its checksum from the
+[v0.5.1 release page](https://github.com/trusch/vibelang/releases/tag/v0.5.1).
+The [installation guide](.github/release/INSTALL.md) covers audio prerequisites
+and installer settings. It is included as `INSTALL.md` in each archive.
 
-**From source.** With a Rust toolchain:
+**From source.** With a Rust toolchain, build from the v0.5.1 tag once it exists:
 
 ```bash
 # Debian/Ubuntu build dependencies; use your distribution's equivalents elsewhere
 sudo apt install libasound2-dev libjack-jackd2-dev libpipewire-0.3-dev clang pkg-config cmake g++
 
-cargo install --locked --git https://github.com/trusch/vibelang --tag v0.5.0 vibelang-cli
+cargo install --locked --git https://github.com/trusch/vibelang --tag v0.5.1 vibelang-cli
 ```
 
 `libpipewire-0.3-dev` must be version 1.0 or newer (Ubuntu 24.04, Debian 13).
@@ -102,7 +107,7 @@ which is still 0.4.0.
 
 Check the result with `vibe --version`. If an earlier install takes precedence,
 run `command -v vibe` to see the path, or invoke `~/.local/bin/vibe --version`
-directly. The 0.5.0 binary prints `vibe 0.5.0`.
+directly. The 0.5.1 binary prints `vibe 0.5.1`.
 
 ### Your First Beat
 
@@ -343,10 +348,10 @@ VibeLang comes with **880+ ready-to-use instruments and effects**:
 | Category | Examples |
 |----------|----------|
 | **Drums** (125) | kick_808, snare_909, hihat_closed, clap, toms, percussion |
-| **Bass** (75) | sub_deep, acid_303, reese, moog, upright |
+| **Bass** (75) | sub_deep, acid_classic, reese_classic, bass_detuned_resonant, upright_bass |
 | **Leads** (50) | supersaw, pluck, brass, strings |
 | **Pads** (41) | warm, shimmer, analog, cinematic |
-| **Keys** (19) | grand_piano, rhodes, wurlitzer, hammond |
+| **Keys** (19) | grand_piano, tine_ep_dark, reed_ep, organ_drawbar_percussion |
 | **World** (24) | sitar, tabla, kalimba, koto, erhu |
 | **Effects** (66) | reverb, delay, chorus, distortion, compressor |
 
@@ -395,7 +400,7 @@ later ([LICENSE-GPL](LICENSE-GPL)).
 **Ableton Link builds are GPL.** The prebuilt binaries use VibeLang's MIT
 licensing option and link the GPL-2.0-or-later Ableton Link SDK through
 `rusty_link`. The corresponding VibeLang source and build instructions are in
-the [v0.5.0 source tag](https://github.com/trusch/vibelang/tree/v0.5.0).
+the [v0.5.1 source tag](https://github.com/trusch/vibelang/tree/v0.5.1).
 `Cargo.lock` pins `rusty_link` to 0.4.9. The
 [rusty_link 0.4.9 source archive](https://static.crates.io/crates/rusty_link/rusty_link-0.4.9.crate)
 includes the SDK source used by that build.
@@ -404,7 +409,7 @@ For a Link-free binary under MIT/Apache terms only, drop the default
 features and re-add everything except `link`:
 
 ```bash
-cargo install --locked --git https://github.com/trusch/vibelang --tag v0.5.0 vibelang-cli \
+cargo install --locked --git https://github.com/trusch/vibelang --tag v0.5.1 vibelang-cli \
     --no-default-features --features "midi,pipewire-midi2,api,lsp,extensions,jack-latency"
 ```
 

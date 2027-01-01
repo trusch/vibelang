@@ -35,8 +35,10 @@ legacy authoring handle, not a separate v2 Ref/revision contract.
 ## Example
 
 ```rhai
+import "stdlib/bass/acid/acid_classic.vibe";
+
 let bass = voice("bass")
-    .synth("acid_303_classic")
+    .synth("acid_classic")
     .gain(db(-10))
     .poly(1)
     .set_param("cutoff", 800.0);

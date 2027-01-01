@@ -21,7 +21,7 @@ updated: 2026-03-11T08:36:07.204765751+01:00
 
 ## Acid Bass (10)
 
-`stdlib/bass/acid/` — acid_303_classic, acid_squelchy, acid_distorted, acid_bubbly, acid_minimal, acid_aggressive, acid_modulated, acid_detuned, acid_filtered_square, acid_resonant_sweep
+`stdlib/bass/acid/` — acid_classic, acid_squelchy, acid_distorted, acid_bubbly, acid_minimal, acid_aggressive, acid_modulated, acid_detuned, acid_filtered_square, acid_resonant_sweep
 
 ## Pluck Bass (10)
 

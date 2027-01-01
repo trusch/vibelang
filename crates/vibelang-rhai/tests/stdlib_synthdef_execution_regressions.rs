@@ -366,3 +366,530 @@ async fn utility_lfo_alias_and_canonical_import_share_one_definition() {
     )
     .await;
 }
+
+const ACID_OLD: &str = r#"import "stdlib/bass/acid/acid_303_classic.vibe" as old;"#;
+const ACID_NEW: &str = r#"import "stdlib/bass/acid/acid_classic.vibe" as acid;"#;
+const FX_OLD: &str = r#"import "stdlib/effects/filters/moog_filter.vibe" as old_fx;"#;
+const FX_NEW: &str = r#"import "stdlib/effects/filters/ladder_lowpass_24.vibe" as filter;"#;
+const SELECT_LEGACY: &str = r#"
+    let bass = voice("bass").on("acid_303_classic");
+    if bass.synth_name != "acid_303_classic" { throw "authored selector changed"; }
+    let wet = fx("wet").synth("moog_filter").apply();
+"#;
+
+fn gear_engine() -> ScriptEngine {
+    let stdlib = project_root().join("crates/vibelang-std");
+    let mut engine = ScriptEngine::new();
+    engine.add_import_path(stdlib.join("stdlib"));
+    engine.add_import_path(stdlib);
+    engine
+}
+
+#[test]
+fn deprecated_gear_paths_and_names_share_definitions_and_validate_routes() {
+    let _registry = registry_lock();
+    vibelang_dsp::clear_synthdef_hash_registry();
+    vibelang_dsp::clear_synthdef_registry();
+    vibelang_dsp::clear_effect_registry();
+    let uploads = Arc::new(Mutex::new(Vec::new()));
+    let recorded = uploads.clone();
+    vibelang_dsp::set_deploy_callback(move |data| {
+        let name = std::str::from_utf8(&data[11..11 + data[10] as usize]).unwrap();
+        recorded.lock().unwrap().push(name.to_owned());
+        Ok(())
+    });
+    let selected_new = r#"
+        let bass = voice("bass").synth("acid_classic");
+        let wet = fx("wet").synth("ladder_lowpass_24").apply();
+    "#;
+    let routing = r#"
+        define_synthdef("gear_test_cv", |b| b.output_kr("out").body(|| [dc_kr(1.0)]));
+        let modulator = voice("modulator").synth("gear_test_cv");
+        bass.param("cutoff").modulate_by(modulator, "out");
+        wet.param("cutoff").modulate_by(modulator, "out");
+        let extra = voice("extra").synth("acid_classic");
+        bass.output("out").to_param_audio(extra, "cutoff");
+    "#;
+    let indexes = r#"
+        import "stdlib/bass/index.vibe";
+        import "stdlib/effects/filters/index.vibe";
+    "#;
+    let path = temp_script_path();
+    let mut engine = gear_engine();
+    let mut warnings = vibelang_rhai::StdlibWarningSession::default();
+    for (imports, selection, expected_warnings) in [
+        (format!("{ACID_NEW}{FX_NEW}"), selected_new, 0),
+        (format!("{ACID_OLD}{FX_OLD}"), SELECT_LEGACY, 4),
+        (format!("{ACID_NEW}{FX_NEW}"), SELECT_LEGACY, 2),
+        (format!("{ACID_OLD}{FX_OLD}"), selected_new, 2),
+        (
+            format!("{ACID_NEW}{ACID_OLD}{FX_OLD}{FX_NEW}{ACID_OLD}"),
+            SELECT_LEGACY,
+            4,
+        ),
+        (format!("{indexes}{ACID_OLD}{FX_OLD}"), SELECT_LEGACY, 4),
+        (indexes.to_owned(), selected_new, 0),
+        (indexes.to_owned(), SELECT_LEGACY, 2),
+        (
+            r#"import "stdlib:bass/acid/acid_303_classic"; import "effects/filters/moog_filter";"#
+                .to_owned(),
+            SELECT_LEGACY,
+            4,
+        ),
+    ] {
+        fs::write(&path, format!("{imports}{selection}{routing}")).unwrap();
+        let state = warnings
+            .evaluate(|| engine.execute_file(&path))
+            .unwrap_or_else(|error| panic!("{imports}: {error}"));
+        assert_eq!(
+            warnings.deprecations().count(),
+            expected_warnings,
+            "{imports}"
+        );
+        assert_eq!(
+            state
+                .voices
+                .values()
+                .find(|voice| voice.name == "bass")
+                .unwrap()
+                .synthdef,
+            "acid_classic"
+        );
+        assert_eq!(
+            state.effects.values().next().unwrap().synthdef,
+            "ladder_lowpass_24"
+        );
+        for name in ["acid_classic", "ladder_lowpass_24"] {
+            assert_eq!(
+                state.synthdef_hashes.get(name).copied(),
+                vibelang_dsp::get_synthdef_deploy_hash(name)
+            );
+            assert!(state.synthdef_hashes.contains_key(name));
+        }
+    }
+    fs::remove_file(path).unwrap();
+
+    let uploaded = uploads.lock().unwrap();
+    for canonical in ["acid_classic", "ladder_lowpass_24"] {
+        assert_eq!(uploaded.iter().filter(|name| *name == canonical).count(), 1);
+    }
+    assert!(!uploaded
+        .iter()
+        .any(|name| matches!(name.as_str(), "acid_303_classic" | "moog_filter")));
+}
+
+#[test]
+fn gear_aliases_respect_project_modules_include_paths_and_exact_registrations() {
+    let _registry = registry_lock();
+    vibelang_dsp::set_deploy_callback(|_| Ok(()));
+    vibelang_dsp::clear_synthdef_registry();
+    vibelang_dsp::clear_effect_registry();
+    let path = temp_script_path();
+    let dir = path.with_extension("");
+    let old = "stdlib/bass/acid/acid_303_classic.vibe";
+    let new = "stdlib/bass/acid/acid_classic.vibe";
+    let project = dir.join("project");
+    let include = dir.join("include");
+    for root in [&project, &include] {
+        fs::create_dir_all(root.join(old).parent().unwrap()).unwrap();
+    }
+    let path = project.join("song.vibe");
+    fs::write(project.join(old), "const id = 1; export id;").unwrap();
+    fs::write(include.join(old), "const id = 2; export id;").unwrap();
+    let mut engine = ScriptEngine::new();
+    engine.add_import_path(&include);
+    engine.add_import_path(project_root().join("crates/vibelang-std"));
+    for id in [1, 2] {
+        fs::write(
+            &path,
+            format!("{ACID_OLD} if old::id != {id} {{throw \"shadowed\";}}"),
+        )
+        .unwrap();
+        engine.execute_file(&path).unwrap();
+        if id == 1 {
+            fs::remove_file(project.join(old)).unwrap();
+        }
+    }
+
+    // Exercise Rhai's export namespace and cache identity through two resolvers.
+    fs::write(
+        include.join(old),
+        vibelang_std::shipped_source("bass/acid/acid_303_classic.vibe").unwrap(),
+    )
+    .unwrap();
+    let evaluations = Arc::new(Mutex::new(0));
+    let count = evaluations.clone();
+    engine.engine_mut().register_fn("next_id", move || {
+        let mut count = count.lock().unwrap();
+        *count += 1;
+        *count
+    });
+    fs::write(include.join(new), "let id = next_id(); export id;").unwrap();
+    let canonical_absolute = include.join(new).to_string_lossy().replace('\\', "/");
+    fs::write(
+        &path,
+        format!(
+            r#"
+        {ACID_OLD}
+        import "{canonical_absolute}" as canonical;
+        if old::id != canonical::id {{ throw "duplicated module"; }}
+    "#
+        ),
+    )
+    .unwrap();
+    engine.execute_file(&path).unwrap();
+    assert_eq!(*evaluations.lock().unwrap(), 1);
+    fs::remove_dir_all(dir).unwrap();
+
+    let mut engine = gear_engine();
+    let path = temp_script_path();
+    let superseding = r#"
+        define_synthdef("acid_classic", |b| b.param("freq", 300.0).body(|freq| sin_osc_ar(freq)));
+        define_fx("ladder_lowpass_24", |b| b.param("mix", 0.6).body(|input, mix| [input[0] * mix, input[1] * mix]));
+    "#;
+    let exact = r#"
+        define_synthdef("acid_303_classic", |b| b.param("freq", 220.0).body(|freq| sin_osc_ar(freq)));
+        define_fx("moog_filter", |b| b.param("mix", 0.3).body(|input, mix| [input[0] * mix, input[1] * mix]));
+    "#;
+    let mut warnings = vibelang_rhai::StdlibWarningSession::default();
+    for declarations in [superseding, exact, ""] {
+        fs::write(
+            &path,
+            format!("{ACID_NEW}{FX_NEW}{declarations}{SELECT_LEGACY}"),
+        )
+        .unwrap();
+        let state = warnings.evaluate(|| engine.execute_file(&path)).unwrap();
+        assert_eq!(warnings.deprecations().count(), 0);
+        assert!(state
+            .voices
+            .values()
+            .any(|voice| voice.synthdef == "acid_303_classic"));
+        assert!(state
+            .effects
+            .values()
+            .any(|fx| fx.synthdef == "moog_filter"));
+    }
+    assert_eq!(
+        vibelang_dsp::get_synthdef_param_defaults("acid_303_classic")["freq"],
+        220.0
+    );
+    assert_eq!(
+        vibelang_dsp::get_effect_param_defaults("moog_filter")["mix"],
+        0.3
+    );
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn native_api_2_preserves_published_imports_and_candidate_local_selectors() {
+    use vibelang_core::candidate::{
+        AuthoringDeclaration, ContractDigest, DeclarationPayload, VoiceSourceAuthoring,
+    };
+    use vibelang_core::mutation::RuntimeEpoch;
+    use vibelang_rhai::{ScriptEvaluation, V2EngineConfig};
+
+    let mut engine = gear_engine();
+    engine
+        .enable_v2(V2EngineConfig::new(
+            ContractDigest::from_bytes(b"stdlib compatibility test"),
+            RuntimeEpoch::new(),
+        ))
+        .unwrap();
+    engine.setup_module_resolver(project_root());
+    let mut warnings = vibelang_rhai::StdlibWarningSession::default();
+    let select = r#"
+        voice("bass").synth("acid_303_classic").apply();
+        voice("new_bass").synth("acid_classic").apply();
+        group("wet", || { fx("filter").definition(effectdef_ref("moog_filter")).apply(); });
+        synthdef_ref("acid_303_classic").remove();
+    "#;
+    let canonical = select
+        .replace("acid_303_classic", "acid_classic")
+        .replace("moog_filter", "ladder_lowpass_24");
+    let indexed = select.replace(
+        ".definition(effectdef_ref(\"moog_filter\"))",
+        ".synth(\"moog_filter\")",
+    );
+    for (imports, selection, expected_warnings) in [
+        (format!("{ACID_OLD}{FX_OLD}"), select, 4),
+        (format!("{ACID_NEW}{FX_NEW}"), select, 2),
+        (format!("{ACID_NEW}{FX_NEW}"), canonical.as_str(), 0),
+        (format!("{ACID_NEW}{ACID_OLD}{FX_OLD}{FX_NEW}"), select, 4),
+        (
+            format!(r#"{ACID_NEW} import "stdlib/effects/filters/index.vibe";"#),
+            indexed.as_str(),
+            2,
+        ),
+    ] {
+        let script = format!("// vibe-api: 2\n{selection}{imports}");
+        let ScriptEvaluation::V2(candidate) =
+            warnings.evaluate(|| engine.evaluate(&script)).unwrap()
+        else {
+            panic!("expected API 2 candidate");
+        };
+        assert_eq!(
+            warnings.deprecations().count(),
+            expected_warnings,
+            "{imports}"
+        );
+        assert!(candidate
+            .dsp_definitions()
+            .definitions()
+            .any(|definition| definition.name().ends_with("::acid_classic")));
+        assert!(candidate
+            .dsp_definitions()
+            .definitions()
+            .any(|definition| definition.name().ends_with("::ladder_lowpass_24")));
+        assert!(candidate.dsp_definitions().definitions().all(|definition| {
+            !definition.name().ends_with("::acid_303_classic")
+                && !definition.name().ends_with("::moog_filter")
+        }));
+        for declaration in candidate.declarations() {
+            if let DeclarationPayload::Authoring { declaration, .. } = declaration.payload() {
+                match declaration {
+                    AuthoringDeclaration::Voice(voice) => assert_eq!(
+                        voice.source,
+                        VoiceSourceAuthoring::SynthDef("acid_classic".into())
+                    ),
+                    AuthoringDeclaration::Effect(effect) => assert_eq!(
+                        effect.definition.address().erase().key().as_str(),
+                        "ladder_lowpass_24"
+                    ),
+                    _ => {}
+                }
+            }
+        }
+        assert!(candidate.operations().iter().any(|operation| operation
+            .target()
+            .address()
+            .key()
+            .as_str()
+            == "acid_classic"));
+    }
+
+    let exact = r#"
+        define_synthdef("acid_303_classic")
+            .param("freq", 220.0).body(|freq| sin_osc_ar(freq, 0.0)).apply();
+        define_fx("moog_filter")
+            .param("mix", 0.3).body(|input, mix| [input[0] * mix, input[1] * mix]).apply();
+    "#;
+    let script = format!("// vibe-api: 2\n{select}{ACID_NEW}{FX_NEW}{exact}");
+    let ScriptEvaluation::V2(candidate) = warnings.evaluate(|| engine.evaluate(&script)).unwrap()
+    else {
+        panic!("expected API 2 candidate");
+    };
+    assert_eq!(warnings.deprecations().count(), 0);
+    for declaration in candidate.declarations() {
+        if let DeclarationPayload::Authoring {
+            declaration: authoring,
+            ..
+        } = declaration.payload()
+        {
+            match authoring {
+                AuthoringDeclaration::Voice(voice)
+                    if declaration.address().key().as_str() == "bass" =>
+                {
+                    assert_eq!(
+                        voice.source,
+                        VoiceSourceAuthoring::SynthDef("acid_303_classic".into())
+                    );
+                }
+                AuthoringDeclaration::Effect(effect) => {
+                    assert_eq!(
+                        effect.definition.address().erase().key().as_str(),
+                        "moog_filter"
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(candidate.operations().iter().any(|operation| operation
+        .target()
+        .address()
+        .key()
+        .as_str()
+        == "acid_303_classic"));
+
+    // The full bass index failed on strict UGen defaults before the rename.
+    let error = engine
+        .evaluate(
+            r#"// vibe-api: 2
+import "stdlib/bass/index.vibe";"#,
+        )
+        .unwrap_err();
+    assert!(error
+        .to_string()
+        .contains("sin_osc_ar argument 'phase' must be supplied explicitly"));
+}
+
+#[test]
+fn native_api_2_file_warns_for_applied_legacy_synth_selectors() {
+    use vibelang_core::candidate::{ContractDigest, EntityKind};
+    use vibelang_core::mutation::RuntimeEpoch;
+    use vibelang_rhai::{
+        ScriptEvaluation, StdlibDeprecation, StdlibWarningSession, V2EngineConfig,
+    };
+
+    let mut engine = gear_engine();
+    engine
+        .enable_v2(V2EngineConfig::new(
+            ContractDigest::from_bytes(b"stdlib compatibility test"),
+            RuntimeEpoch::new(),
+        ))
+        .unwrap();
+    let path = temp_script_path();
+    fs::write(&path, "").unwrap();
+
+    let canonical = r#"voice("bass").synth("acid_classic").apply();"#;
+    let legacy = r#"voice("bass").synth("acid_303_classic").apply();"#;
+    let duplicate = format!(r#"{legacy} voice("extra").synth("acid_303_classic").apply();"#);
+    let unused = format!(r#"{canonical} voice("unused").synth("acid_303_classic");"#);
+    let local_definition = |name| {
+        format!(
+            r#"define_synthdef("{name}").param("freq", 220.0)
+                .body(|freq| sin_osc_ar(freq, 0.0)).apply();"#
+        )
+    };
+    let exact = format!("{ACID_NEW} {}", local_definition("acid_303_classic"));
+    let local_canonical = local_definition("acid_classic");
+    let mixed = format!("{ACID_NEW}{ACID_OLD}");
+    let synth_warning = StdlibDeprecation {
+        kind: "synth",
+        old: "acid_303_classic",
+        replacement: "acid_classic",
+    };
+    let import_warning = StdlibDeprecation {
+        kind: "import",
+        old: "bass/acid/acid_303_classic.vibe",
+        replacement: "bass/acid/acid_classic.vibe",
+    };
+    let mut warnings = StdlibWarningSession::default();
+    for (imports, voices, expected_voices, expected_warnings) in [
+        (
+            r#"import "stdlib/bass/acid/acid_classic.vibe";"#,
+            legacy,
+            1,
+            &[synth_warning][..],
+        ),
+        (ACID_OLD, legacy, 1, &[synth_warning, import_warning]),
+        (
+            mixed.as_str(),
+            duplicate.as_str(),
+            2,
+            &[synth_warning, import_warning],
+        ),
+        (ACID_NEW, canonical, 1, &[]),
+        (ACID_NEW, unused.as_str(), 1, &[]),
+        (exact.as_str(), legacy, 1, &[]),
+        (local_canonical.as_str(), legacy, 1, &[]),
+    ] {
+        let script = format!("// vibe-api: 2\n{imports}\n{voices}");
+        let ScriptEvaluation::V2(candidate) = warnings
+            .evaluate(|| engine.evaluate_file_source(&path, &script))
+            .unwrap_or_else(|error| panic!("{script}: {error}"))
+        else {
+            panic!("expected API 2 candidate");
+        };
+        assert_eq!(
+            candidate
+                .declarations()
+                .iter()
+                .filter(|declaration| declaration.address().kind() == EntityKind::Voice)
+                .count(),
+            expected_voices,
+            "{script}"
+        );
+        let actual: std::collections::HashSet<_> = warnings.deprecations().copied().collect();
+        assert_eq!(
+            actual,
+            expected_warnings.iter().copied().collect(),
+            "{script}"
+        );
+    }
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn classic_catalog_resolves_all_legacy_selectors_to_one_canonical_definition() {
+    use std::{collections::BTreeSet, fmt::Write};
+    use vibelang_std::{DefinitionKind, DEFINITION_ALIASES};
+
+    let _registry = registry_lock();
+    vibelang_dsp::set_deploy_callback(|_| Ok(()));
+    vibelang_dsp::clear_synthdef_hash_registry();
+    vibelang_dsp::clear_synthdef_registry();
+    vibelang_dsp::clear_effect_registry();
+
+    let mut imports = String::new();
+    let mut selectors = String::new();
+    let mut legacy_paths = BTreeSet::new();
+    let mut canonical_paths = BTreeSet::new();
+    for (index, alias) in DEFINITION_ALIASES.iter().enumerate() {
+        let legacy = alias.legacy_path;
+        let canonical = alias.canonical_path;
+        if legacy != canonical && legacy_paths.insert(legacy) {
+            let path = legacy.trim_end_matches(".vibe");
+            writeln!(imports, "import \"stdlib:{path}\" as legacy_{index};").unwrap();
+        }
+        if canonical_paths.insert(canonical) {
+            writeln!(imports, "import \"{canonical}\" as current_{index};").unwrap();
+        }
+        for (prefix, name) in [
+            ("legacy", alias.legacy_name),
+            ("current", alias.canonical_name),
+        ] {
+            let entity = match alias.kind {
+                DefinitionKind::Synth => "voice",
+                DefinitionKind::Effect => "fx",
+            };
+            writeln!(
+                selectors,
+                "{entity}(\"{prefix}_{index}\").synth(\"{name}\").apply();"
+            )
+            .unwrap();
+        }
+    }
+
+    let path = temp_script_path();
+    let mut engine = gear_engine();
+    let mut warnings = vibelang_rhai::StdlibWarningSession::default();
+    fs::write(&path, format!("{imports}{selectors}")).unwrap();
+    let result = warnings.evaluate(|| engine.execute_file(&path));
+    fs::remove_file(path).unwrap();
+    let state = result.unwrap();
+    assert_eq!(
+        warnings.deprecations().count(),
+        legacy_paths.len() + DEFINITION_ALIASES.len()
+    );
+    for (index, alias) in DEFINITION_ALIASES.iter().enumerate() {
+        for prefix in ["legacy", "current"] {
+            let name = format!("{prefix}_{index}");
+            let actual = match alias.kind {
+                DefinitionKind::Synth => state
+                    .voices
+                    .values()
+                    .find(|voice| voice.name == name)
+                    .map(|voice| &voice.synthdef),
+                DefinitionKind::Effect => state
+                    .effects
+                    .values()
+                    .find(|effect| effect.name == name)
+                    .map(|effect| &effect.synthdef),
+            };
+            assert_eq!(
+                actual.map(String::as_str),
+                Some(alias.canonical_name),
+                "{alias:?}"
+            );
+        }
+        assert!(
+            state.synthdef_hashes.contains_key(alias.canonical_name),
+            "{alias:?}"
+        );
+        assert!(
+            !state.synthdef_hashes.contains_key(alias.legacy_name),
+            "{alias:?}"
+        );
+    }
+}

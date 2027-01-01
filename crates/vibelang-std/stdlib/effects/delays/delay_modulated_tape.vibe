@@ -1,7 +1,7 @@
 // kind=fx | category=delay | flavor=modulated_tape | stereo=true | params=time,feedback,modulation,sat,hiss_amount,mix,level
 //
 // Modulated Tape Delay
-// Inspired by: Roland RE-201 with worn heads + tape hiss
+//
 //
 // Tape echo with wow + flutter, tanh saturation, post-tape EQ (HP at 60 Hz,
 // gentle mid bump around 1.2 kHz, LP at 9 kHz) and an audible tape-hiss

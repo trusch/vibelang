@@ -1,7 +1,7 @@
 // kind=fx | category=dynamics | flavor=parallel | stereo=true | params=ratio,attack,release,makeup,blend,mix,level
 //
 // Parallel Compression Effect
-// Inspired by: New York compression technique, SSL bus compression
+//
 //
 // Heavy compression mixed with dry signal for punch without losing dynamics.
 // Industry standard technique for drums, bass, and mix bus. The internal

@@ -1,5 +1,5 @@
 
-// Warm Rhodes-style keys with gentle filtering
+// Warm tine electric piano with gentle filtering
 define_synthdef("lofi_keys")
     .param("freq", 440.0).param("amp", 0.4).param("gate", 1.0)
     .body(|freq, amp, gate| {

@@ -2,7 +2,7 @@
 //
 // Ladder Filter Effect
 //
-// Moog-style ladder filter with resonance.
+// Ladder filter with resonance.
 //
 // Usage:
 //   group.add_effect("lad", "ladder_filter", #{

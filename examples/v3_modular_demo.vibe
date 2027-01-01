@@ -23,7 +23,7 @@
 //                                      │     ┌── env.ch4 (kr) ──.modulate_by(env, "ch4").scale(60).offset(0)
 //                                      │     │
 //   ┌───────────────────────┐     ┌────┴─────┴────┐
-//   │ env (dual_function_generator)           │     │ bass (tb303)  │ ── melody → main_mix
+//   │ env (dual_function_generator)           │     │ acid bass      │ ── melody → main_mix
 //   │ ch1, ch4, eor1 (kr)   │     │ cutoff, freq  │
 //   └───────────────────────┘     └───────────────┘
 //                                          ▲
@@ -51,7 +51,7 @@
 // through .to_param_audio.
 
 import "stdlib/instruments/eurorack/dual_function_generator.vibe";
-import "stdlib/synths/tb303.vibe";
+import "stdlib/synths/acid_mono.vibe";
 import "stdlib/effects/reverbs/reverb.vibe";
 
 set_tempo(96);
@@ -158,13 +158,13 @@ let env = voice("env")
     .set_param("trig4", 1.0);
 
 // ============================================================
-// Voice 2: tb303 bass (target of CV-to-param routes)
+// Voice 2: acid bass (target of CV-to-param routes)
 // ============================================================
 //
-// env_mod=0 disables tb303's internal env→cutoff modulation so all
+// env_mod=0 disables the acid bass's internal env→cutoff modulation so all
 // audible filter movement comes from routed kr sources only.
 let bass = voice("bass")
-    .synth("tb303_bass")
+    .synth("acid_envelope_bass")
     .group("main_mix")
     .set_param("freq", 55.0)
     .set_param("amp", 0.5)

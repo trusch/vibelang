@@ -897,8 +897,14 @@ mod tests {
     #[test]
     fn setting_above_maximum_is_clamped_when_applied() {
         let parsed: MidiLatencySetting = "600".parse().unwrap();
-        assert_eq!(parsed, MidiLatencySetting::Fixed(Duration::from_millis(600)));
-        assert_eq!("none".parse(), Ok(MidiLatencySetting::Fixed(Duration::ZERO)));
+        assert_eq!(
+            parsed,
+            MidiLatencySetting::Fixed(Duration::from_millis(600))
+        );
+        assert_eq!(
+            "none".parse(),
+            Ok(MidiLatencySetting::Fixed(Duration::ZERO))
+        );
         let comp = MidiLatencyCompensation::new();
         comp.set(parsed);
         assert_eq!(comp.compensation(), MAX_MIDI_LATENCY_COMPENSATION);
@@ -945,10 +951,7 @@ mod tests {
             similar_jack_clients("SuperCollider", ports),
             vec!["SuperCollider-01".to_string(), "Super".to_string()]
         );
-        assert_eq!(
-            sanitize_jack_client_name("a\0b"),
-            ("ab".to_string(), true)
-        );
+        assert_eq!(sanitize_jack_client_name("a\0b"), ("ab".to_string(), true));
         assert_eq!(sanitize_jack_client_name("ab"), ("ab".to_string(), false));
     }
 }

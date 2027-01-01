@@ -4,12 +4,15 @@
 //! It handles starting the server, waiting for it to become available, and
 //! graceful shutdown.
 
-use std::io;
+use std::io::{self, BufRead, BufReader, Write};
+use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
+
+use super::ScsynthBackend;
 
 use crate::audio::{AudioConnector, PortDirection};
 
@@ -198,6 +201,8 @@ impl ScsynthConfig {
         let mut args = vec![
             "-u".to_string(),
             self.port.to_string(),
+            "-B".to_string(),
+            Ipv4Addr::LOCALHOST.to_string(),
             "-a".to_string(),
             self.audio_bus_channels.to_string(),
             "-c".to_string(),
@@ -254,6 +259,12 @@ pub enum ProcessError {
     ExecutableNotFound,
     /// Process is not running.
     NotRunning,
+    /// A managed endpoint could not be opened.
+    EndpointUnavailable(SocketAddrV4, io::Error),
+    /// The managed process did not become ready.
+    StartupFailed(String),
+    /// Could not check or reap the process during shutdown.
+    StopFailed(io::Error),
 }
 
 impl std::fmt::Display for ProcessError {
@@ -269,6 +280,14 @@ impl std::fmt::Display for ProcessError {
             }
             ProcessError::ExecutableNotFound => write!(f, "scsynth executable not found"),
             ProcessError::NotRunning => write!(f, "scsynth is not running"),
+            ProcessError::EndpointUnavailable(endpoint, error) => {
+                write!(
+                    f,
+                    "Managed scsynth UDP endpoint {endpoint} is unavailable: {error}"
+                )
+            }
+            ProcessError::StartupFailed(reason) => write!(f, "{reason}"),
+            ProcessError::StopFailed(e) => write!(f, "Failed to stop scsynth: {e}"),
         }
     }
 }
@@ -276,7 +295,9 @@ impl std::fmt::Display for ProcessError {
 impl std::error::Error for ProcessError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            ProcessError::SpawnFailed(e) => Some(e),
+            ProcessError::SpawnFailed(e)
+            | ProcessError::EndpointUnavailable(_, e)
+            | ProcessError::StopFailed(e) => Some(e),
             _ => None,
         }
     }
@@ -288,8 +309,8 @@ pub struct ScsynthProcess {
     child: Child,
     /// Configuration used to spawn the process.
     config: ScsynthConfig,
-    /// Flag indicating if the process should be kept running.
-    running: Arc<AtomicBool>,
+    /// Set from this child's stdout after it has bound, with its JACK name if present.
+    ready: Arc<OnceLock<Option<String>>>,
 }
 
 impl ScsynthProcess {
@@ -336,39 +357,21 @@ impl ScsynthProcess {
         Err(ProcessError::ExecutableNotFound)
     }
 
-    /// Kill any existing scsynth process that might be using the same port.
-    ///
-    /// This prevents "duplicate node ID" errors caused by connecting to a stale
-    /// scsynth instance from a previous run.
-    fn kill_stale_scsynth(port: u16) {
-        // Try to find and kill any scsynth using this port
-        // Use lsof on Unix to find processes using the UDP port
-        #[cfg(unix)]
-        {
-            // Try lsof first (more reliable for finding UDP ports)
-            if let Ok(output) = Command::new("lsof")
-                .args(["-i", &format!("UDP:{}", port), "-t"])
-                .output()
-            {
-                if output.status.success() {
-                    let pids = String::from_utf8_lossy(&output.stdout);
-                    for pid in pids.split_whitespace() {
-                        if let Ok(pid) = pid.parse::<u32>() {
-                            tracing::debug!("Killing stale process on port {}: PID {}", port, pid);
-                            let _ = Command::new("kill").args(["-9", &pid.to_string()]).output();
-                        }
-                    }
-                    // Give the OS time to clean up
-                    std::thread::sleep(Duration::from_millis(100));
-                }
-            }
-        }
-    }
-
     /// Spawn a new scsynth process with the given configuration.
     pub fn spawn(config: ScsynthConfig) -> Result<Self, ProcessError> {
-        // Kill any stale scsynth that might be using the same port
-        Self::kill_stale_scsynth(config.port);
+        let endpoint = SocketAddrV4::new(Ipv4Addr::LOCALHOST, config.port);
+        if config.port == 0 {
+            return Err(ProcessError::EndpointUnavailable(
+                endpoint,
+                io::Error::new(io::ErrorKind::InvalidInput, "port must be nonzero"),
+            ));
+        }
+        // Stock scsynth binds its own socket. Its private ready message confirms
+        // that it won the bind after this preflight socket was released.
+        drop(
+            UdpSocket::bind(endpoint)
+                .map_err(|error| ProcessError::EndpointUnavailable(endpoint, error))?,
+        );
 
         let executable = Self::find_executable(&config)?;
         let args = config.build_args();
@@ -413,11 +416,7 @@ impl ScsynthProcess {
         );
 
         cmd.stdin(Stdio::null());
-        cmd.stdout(if config.verbose {
-            Stdio::inherit()
-        } else {
-            Stdio::null()
-        });
+        cmd.stdout(Stdio::piped());
         cmd.stderr(if config.verbose {
             Stdio::inherit()
         } else {
@@ -425,14 +424,103 @@ impl ScsynthProcess {
         });
 
         let child = cmd.spawn().map_err(ProcessError::SpawnFailed)?;
-
-        tracing::info!("scsynth started with PID {}", child.id());
-
-        Ok(Self {
+        let mut process = Self {
             child,
             config,
-            running: Arc::new(AtomicBool::new(true)),
-        })
+            ready: Arc::new(OnceLock::new()),
+        };
+        let stdout = process
+            .child
+            .stdout
+            .take()
+            .expect("scsynth stdout is piped");
+        let ready = process.ready.clone();
+        let verbose = process.config.verbose;
+        std::thread::Builder::new()
+            .name("scsynth-stdout".into())
+            .spawn(move || Self::read_startup_output(stdout, &ready, verbose))
+            .map_err(ProcessError::SpawnFailed)?;
+
+        tracing::info!("scsynth started with PID {} at {endpoint}", process.pid());
+        Ok(process)
+    }
+
+    fn read_startup_output(stdout: impl io::Read, ready: &OnceLock<Option<String>>, verbose: bool) {
+        let mut reader = BufReader::new(stdout);
+        let mut line = Vec::new();
+        let mut jack_client = None;
+        while let Ok(1..) = reader.read_until(b'\n', &mut line) {
+            let text = String::from_utf8_lossy(&line);
+            let text = text.trim_end();
+            if let Some(name) = text
+                .strip_prefix("JackDriver: client name is '")
+                .and_then(|name| name.strip_suffix('\''))
+            {
+                jack_client = Some(name.to_owned());
+            }
+            if matches!(
+                text,
+                "SuperCollider 3 server ready." | "SuperCollider 3 server ready (debug build)."
+            ) {
+                let _ = ready.set(jack_client.take());
+            }
+            if verbose {
+                let _ = io::stdout().write_all(&line);
+            }
+            line.clear();
+        }
+    }
+
+    /// Connect after this child has bound its endpoint and initialized audio.
+    /// The timeout covers both the child boot and the OSC handshake.
+    pub async fn connect(
+        &mut self,
+        timeout: Duration,
+        running: &AtomicBool,
+    ) -> Result<ScsynthBackend, ProcessError> {
+        let addr = self.addr();
+        let pid = self.pid();
+        let startup_error = |reason| {
+            ProcessError::StartupFailed(format!("Managed scsynth at {addr} (PID {pid}) {reason}"))
+        };
+        let connection = async {
+            while self.ready.get().is_none() {
+                self.check_startup(running)?;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            ScsynthBackend::connect_managed(&addr, || self.check_startup(running)).await
+        };
+        let result = tokio::time::timeout(timeout, connection).await;
+        self.check_startup(running)
+            .map_err(|error| startup_error(error.to_string()))?;
+        match result {
+            Ok(Ok(backend)) => Ok(backend),
+            Ok(Err(error)) => Err(startup_error(format!("failed the OSC handshake: {error}"))),
+            Err(_) => {
+                let phase = if self.ready.get().is_some() {
+                    "to complete the OSC handshake"
+                } else {
+                    "to bind and report ready; the child is still starting"
+                };
+                Err(startup_error(format!(
+                    "timed out after {}s waiting {phase}",
+                    timeout.as_secs_f64()
+                )))
+            }
+        }
+    }
+
+    fn check_startup(&mut self, running: &AtomicBool) -> io::Result<()> {
+        match self.child.try_wait()? {
+            Some(status) => Err(io::Error::other(format!(
+                "exited during startup ({status})"
+            ))),
+            None if !running.load(Ordering::SeqCst) => Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "startup cancelled",
+            )),
+            None => Ok(()),
+        }
     }
 
     /// Spawn with default configuration.
@@ -469,6 +557,20 @@ impl ScsynthProcess {
         tokio::time::sleep(startup_delay).await;
     }
 
+    /// The exact JACK client name reported by the child, if available.
+    pub fn jack_client_name(&self) -> Option<&str> {
+        self.ready.get().and_then(|name| name.as_deref())
+    }
+
+    #[cfg(unix)]
+    fn routing_client_name(&self) -> Option<&str> {
+        match self.ready.get() {
+            Some(name) => name.as_deref(),
+            // Callers of the legacy delay-only wait may still route by configuration.
+            None => Some(self.config.device.as_deref().unwrap_or("SuperCollider")),
+        }
+    }
+
     /// Check if auto JACK connection is enabled.
     pub fn should_auto_connect(&self) -> bool {
         self.config.auto_connect_jack
@@ -484,8 +586,9 @@ impl ScsynthProcess {
     pub fn disconnect_all_jack_ports(&self) {
         tracing::debug!("Disconnecting all audio ports from SuperCollider");
 
-        // Get the client name (defaults to "SuperCollider" but can be custom via -H flag)
-        let client_name = self.config.device.as_deref().unwrap_or("SuperCollider");
+        let Some(client_name) = self.routing_client_name() else {
+            return;
+        };
 
         let connector = match AudioConnector::detect() {
             Ok(c) => c,
@@ -527,11 +630,9 @@ impl ScsynthProcess {
 
         #[cfg(unix)]
         {
-            // Give JACK a moment to register the ports
-            std::thread::sleep(Duration::from_millis(200));
-
-            // Get the JACK client name
-            let client_name = self.config.device.as_deref().unwrap_or("SuperCollider");
+            let Some(client_name) = self.routing_client_name() else {
+                return;
+            };
 
             // Handle output connections
             let outputs_connected = if let Some(ref ports) = self.config.jack_connect_outputs {
@@ -539,7 +640,7 @@ impl ScsynthProcess {
                 self.try_connect_outputs_to_ports(client_name, ports)
             } else {
                 // Auto-discover outputs
-                self.try_pipewire_connect() || self.try_jack_connect()
+                self.try_pipewire_connect(client_name) || self.try_jack_connect(client_name)
             };
 
             if !outputs_connected {
@@ -677,7 +778,7 @@ impl ScsynthProcess {
 
     /// Try to connect using PipeWire's pw-link command.
     #[cfg(unix)]
-    fn try_pipewire_connect(&self) -> bool {
+    fn try_pipewire_connect(&self, client_name: &str) -> bool {
         // First, discover available output ports using pw-link -o
         let output = match Command::new("pw-link").arg("-o").output() {
             Ok(o) if o.status.success() => o,
@@ -686,11 +787,12 @@ impl ScsynthProcess {
 
         let outputs = String::from_utf8_lossy(&output.stdout);
 
-        // Find SuperCollider output ports
-        let sc_out_1 = outputs.lines().find(|l| l.contains("SuperCollider:out_1"));
-        let sc_out_2 = outputs.lines().find(|l| l.contains("SuperCollider:out_2"));
-
-        if sc_out_1.is_none() || sc_out_2.is_none() {
+        let out_1 = format!("{client_name}:out_1");
+        let out_2 = format!("{client_name}:out_2");
+        if ![&out_1, &out_2]
+            .iter()
+            .all(|port| outputs.lines().any(|line| line.trim() == *port))
+        {
             tracing::debug!("SuperCollider JACK ports not found yet");
             return false;
         }
@@ -713,14 +815,10 @@ impl ScsynthProcess {
             );
 
             // Connect left channel
-            let result_l = Command::new("pw-link")
-                .args(["SuperCollider:out_1", &left])
-                .output();
+            let result_l = Command::new("pw-link").args([&out_1, &left]).output();
 
             // Connect right channel
-            let result_r = Command::new("pw-link")
-                .args(["SuperCollider:out_2", &right])
-                .output();
+            let result_r = Command::new("pw-link").args([&out_2, &right]).output();
 
             match (result_l, result_r) {
                 (Ok(l), Ok(r)) if l.status.success() && r.status.success() => {
@@ -793,7 +891,7 @@ impl ScsynthProcess {
 
     /// Try to connect using JACK's jack_connect command.
     #[cfg(unix)]
-    fn try_jack_connect(&self) -> bool {
+    fn try_jack_connect(&self, client_name: &str) -> bool {
         // List JACK ports
         let output = match Command::new("jack_lsp").output() {
             Ok(o) if o.status.success() => o,
@@ -802,8 +900,12 @@ impl ScsynthProcess {
 
         let ports = String::from_utf8_lossy(&output.stdout);
 
-        // Check if SuperCollider ports exist
-        if !ports.contains("SuperCollider:out_1") {
+        let out_1 = format!("{client_name}:out_1");
+        let out_2 = format!("{client_name}:out_2");
+        if ![&out_1, &out_2]
+            .iter()
+            .all(|port| ports.lines().any(|line| line.trim() == *port))
+        {
             return false;
         }
 
@@ -819,11 +921,11 @@ impl ScsynthProcess {
             tracing::info!("Auto-connecting SuperCollider via JACK to: {}", left);
 
             let result_l = Command::new("jack_connect")
-                .args(["SuperCollider:out_1", left.trim()])
+                .args([out_1.as_str(), left.trim()])
                 .output();
 
             let result_r = Command::new("jack_connect")
-                .args(["SuperCollider:out_2", right.trim()])
+                .args([out_2.as_str(), right.trim()])
                 .output();
 
             match (result_l, result_r) {
@@ -842,11 +944,16 @@ impl ScsynthProcess {
 
     /// Stop the scsynth process gracefully.
     pub fn stop(&mut self) -> Result<(), ProcessError> {
-        if !self.running.load(Ordering::Relaxed) {
+        // A reaped child no longer reserves its PID. Check the Child handle
+        // before sending a signal so an exited child's PID cannot be reused here.
+        if self
+            .child
+            .try_wait()
+            .map_err(ProcessError::StopFailed)?
+            .is_some()
+        {
             return Ok(());
         }
-
-        self.running.store(false, Ordering::Relaxed);
 
         tracing::info!("Stopping scsynth (PID {})", self.child.id());
 
@@ -874,7 +981,7 @@ impl ScsynthProcess {
         }
 
         // Wait for the process to fully exit
-        let _ = self.child.wait();
+        self.child.wait().map_err(ProcessError::StopFailed)?;
 
         tracing::info!("scsynth stopped");
         Ok(())
@@ -940,12 +1047,109 @@ mod tests {
         let config = ScsynthConfig::new().port(57111).sample_rate(48000);
         let args = config.build_args();
 
-        assert!(args.contains(&"-u".to_string()));
-        assert!(args.contains(&"57111".to_string()));
+        assert_eq!(&args[..4], ["-u", "57111", "-B", "127.0.0.1"]);
         assert!(args.contains(&"-S".to_string()));
         assert!(args.contains(&"48000".to_string()));
         assert!(args.contains(&"-m".to_string()));
         assert!(args.contains(&"65536".to_string()));
+    }
+
+    #[test]
+    fn startup_output_requires_the_child_ready_line() {
+        let output = b"waiting for SuperCollider 3 server ready.\n";
+        let ready = OnceLock::new();
+        ScsynthProcess::read_startup_output(&output[..], &ready, false);
+        assert!(ready.get().is_none());
+
+        let output = b"JackDriver: client name is 'SuperCollider-01'\r\n\
+            SuperCollider 3 server ready (debug build).\r\n";
+        ScsynthProcess::read_startup_output(&output[..], &ready, false);
+        assert_eq!(ready.get().unwrap().as_deref(), Some("SuperCollider-01"));
+    }
+
+    #[test]
+    fn spawn_refuses_an_occupied_endpoint() {
+        let occupant = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let addr = occupant.local_addr().unwrap();
+        let error = ScsynthProcess::spawn(ScsynthConfig::new().port(addr.port()))
+            .err()
+            .expect("an occupied endpoint should prevent spawn");
+        assert!(
+            matches!(error, ProcessError::EndpointUnavailable(endpoint, source)
+            if endpoint.port() == addr.port() && source.kind() == io::ErrorKind::AddrInUse)
+        );
+        occupant.set_nonblocking(true).unwrap();
+        assert_eq!(
+            occupant.recv(&mut [0; 1]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+    }
+
+    #[cfg(unix)]
+    fn startup_test_child(port: u16, script: &str) -> ScsynthProcess {
+        ScsynthProcess {
+            child: Command::new("/bin/sh")
+                .args(["-c", script])
+                .spawn()
+                .unwrap(),
+            config: ScsynthConfig::new().port(port),
+            ready: Arc::new(OnceLock::new()),
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn startup_times_out_without_contacting_a_race_winner() {
+        let mut process = startup_test_child(0, "exec sleep 30");
+        let occupant = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let addr = occupant.local_addr().unwrap();
+        process.config.port = addr.port();
+
+        let error = process
+            .connect(Duration::from_millis(100), &AtomicBool::new(true))
+            .await
+            .err()
+            .expect("only the managed child can report boot readiness")
+            .to_string();
+        assert!(error.contains(&addr.to_string()), "{error}");
+        assert!(error.contains("the child is still starting"), "{error}");
+        assert!(process.is_running());
+        occupant.set_nonblocking(true).unwrap();
+        assert_eq!(
+            occupant.recv(&mut [0; 1]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        process.stop().unwrap();
+        assert!(!process.is_running());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn startup_reports_child_exit_and_cancellation() {
+        let running = AtomicBool::new(true);
+        let mut exited = startup_test_child(57111, "exit 37");
+        let error = exited
+            .connect(Duration::from_secs(2), &running)
+            .await
+            .err()
+            .expect("the child exited")
+            .to_string();
+        assert!(error.contains("127.0.0.1:57111"), "{error}");
+        assert!(error.contains("exit status: 37"), "{error}");
+        assert!(!exited.is_running());
+        exited.stop().unwrap();
+
+        let mut cancelled = startup_test_child(57111, "exec sleep 30");
+        running.store(false, Ordering::SeqCst);
+        let error = cancelled
+            .connect(Duration::from_secs(2), &running)
+            .await
+            .err()
+            .expect("startup was cancelled")
+            .to_string();
+        assert!(error.contains("startup cancelled"), "{error}");
+        cancelled.stop().unwrap();
+        assert!(!cancelled.is_running());
     }
 
     #[test]

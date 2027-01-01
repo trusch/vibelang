@@ -18,101 +18,190 @@ use vibelang_core::{MutationAttempt, ReloadMessage, RuntimeHandle};
 
 use crate::api;
 use crate::context;
-use crate::error::{Error, Result};
+use crate::error::Error;
+type Result<T, E = Error> = std::result::Result<T, E>;
 use crate::foundation;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::version::select_import_language;
 use crate::version::{select_language, LanguageSelectionError, LanguageVersion};
 
 #[cfg(not(target_arch = "wasm32"))]
+type NativeModuleCache = Arc<Mutex<std::collections::HashMap<String, rhai::Shared<rhai::Module>>>>;
+
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug)]
 struct VersionedFileModuleResolver {
     inner: rhai::module_resolvers::FileModuleResolver,
     importer: LanguageVersion,
+    shipped_cache: NativeModuleCache,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct ResolvedImport {
+    file: String,
+    text: String,
+    shipped: Option<&'static str>,
+    alias: Option<&'static vibelang_std::DefinitionAlias>,
+    shared: bool,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl VersionedFileModuleResolver {
-    fn new(base_path: Option<PathBuf>, importer: LanguageVersion) -> Self {
+    fn new(
+        base_path: Option<PathBuf>,
+        importer: LanguageVersion,
+        shipped_cache: NativeModuleCache,
+    ) -> Self {
         let mut inner = rhai::module_resolvers::FileModuleResolver::new();
         if let Some(base_path) = base_path {
             inner.set_base_path(base_path);
         }
         inner.set_extension("vibe");
-        Self { inner, importer }
+        Self {
+            inner,
+            importer,
+            shipped_cache,
+        }
     }
 
-    fn v2_ast(
+    fn import_file(
         &self,
-        engine: &Engine,
         source: Option<&str>,
         path: &str,
         pos: rhai::Position,
-    ) -> std::result::Result<rhai::AST, Box<rhai::EvalAltResult>> {
-        self.validate(source, path, pos)?;
-        let source_path = source.and_then(|source| Path::new(source).parent());
-        let file = self.inner.get_file_path(path, source_path);
-        let file = file
-            .canonicalize()
-            .map_err(|_| Box::new(rhai::EvalAltResult::ErrorModuleNotFound(path.into(), pos)))?;
-        let mut ast = engine.compile_file(file.clone()).map_err(|error| {
-            Box::new(rhai::EvalAltResult::ErrorInModule(path.into(), error, pos))
-        })?;
-        ast.set_source(file.to_string_lossy().to_string());
-        Ok(ast)
+    ) -> Result<ResolvedImport, Box<rhai::EvalAltResult>> {
+        let missing = || {
+            Box::new(rhai::EvalAltResult::ErrorModuleNotFound(
+                path.to_owned(),
+                pos,
+            ))
+        };
+        let source_dir = source.and_then(|source| Path::new(source).parent());
+        let find = |path: &str| {
+            self.inner
+                .get_file_path(path, source_dir)
+                .canonicalize()
+                .ok()
+        };
+        let original = find(path)
+            .or_else(|| {
+                let tail = path.strip_prefix("stdlib:")?;
+                find(&format!("stdlib/{tail}"))
+            })
+            .ok_or_else(missing)?;
+        let (file, alias) = match vibelang_std::deprecated_import_file(&original) {
+            Some((target, alias)) => (target.canonicalize().map_err(|_| missing())?, Some(alias)),
+            None => (original, None),
+        };
+        let text = std::fs::read_to_string(&file).map_err(|_| missing())?;
+        let alias_target = crate::stdlib_compat::shipped_module(&file);
+        let shipped = alias_target
+            .filter(|module| vibelang_std::shipped_source(module) == Some(text.as_str()));
+        Ok(ResolvedImport {
+            file: file.to_string_lossy().into_owned(),
+            text,
+            shipped,
+            alias,
+            shared: alias_target.is_some() || alias.is_some(),
+        })
     }
 
     fn validate(
         &self,
-        source: Option<&str>,
+        import: &ResolvedImport,
         path: &str,
         pos: rhai::Position,
-    ) -> std::result::Result<(), Box<rhai::EvalAltResult>> {
-        let source_path = source.and_then(|source| Path::new(source).parent());
-        let file_path = self.inner.get_file_path(path, source_path);
-        let Ok(module_source) = std::fs::read_to_string(file_path) else {
-            return Ok(());
-        };
-        select_import_language(&module_source, self.importer).map_err(|error| {
-            Box::new(rhai::EvalAltResult::ErrorInModule(
-                path.to_string(),
-                Box::new(rhai::EvalAltResult::ErrorRuntime(
+    ) -> Result<(), Box<rhai::EvalAltResult>> {
+        select_import_language(&import.text, self.importer)
+            .map(|_| ())
+            .map_err(|error| {
+                in_module(path, pos)(Box::new(rhai::EvalAltResult::ErrorRuntime(
                     error.to_string().into(),
                     pos,
-                )),
-                pos,
-            ))
-        })?;
-        Ok(())
+                )))
+            })
+    }
+
+    fn evaluate_module(
+        &self,
+        engine: &Engine,
+        import: ResolvedImport,
+        path: &str,
+        pos: rhai::Position,
+        evaluate: impl FnOnce(&rhai::AST) -> Result<rhai::Module, Box<rhai::EvalAltResult>>,
+    ) -> Result<rhai::Shared<rhai::Module>, Box<rhai::EvalAltResult>> {
+        if let Some(alias) = import.alias {
+            crate::stdlib_compat::warn_import(alias.legacy_path, alias.canonical_path);
+        }
+        let cached = if self.importer == LanguageVersion::V2 {
+            foundation::cached_module(&import.file)
+        } else {
+            self.shipped_cache
+                .lock()
+                .unwrap()
+                .get(&import.file)
+                .cloned()
+        };
+        if let Some(module) = cached {
+            return Ok(module);
+        }
+
+        let ast = import.compile(engine, path, pos)?;
+        let run = || evaluate(&ast).map_err(in_module(path, pos));
+        let module: rhai::Shared<_> = match import.shipped {
+            Some(shipped) => vibelang_dsp::with_shipped_module(&import.file, shipped, run),
+            None => run(),
+        }?
+        .into();
+        if self.importer == LanguageVersion::V2 {
+            foundation::cache_module(import.file, module.clone());
+        } else {
+            self.shipped_cache
+                .lock()
+                .unwrap()
+                .insert(import.file, module.clone());
+        }
+        Ok(module)
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-impl VersionedFileModuleResolver {
-    /// The existing file an import names, as an absolute path.
-    ///
-    /// Rhai records the string it is asked to resolve as the module's source,
-    /// and a module's own relative imports are looked up next to that source.
-    /// Given the import as written (`parts/drums.vibe`), `../instruments.vibe`
-    /// inside it would only resolve when the process runs in the project
-    /// directory; given the file, it resolves wherever the script is run from.
-    fn module_file(&self, source: Option<&str>, path: &str) -> Option<String> {
-        let source_dir = source.and_then(|source| Path::new(source).parent());
-        let file = self.inner.get_file_path(path, source_dir).canonicalize().ok()?;
-        Some(file.to_string_lossy().into_owned())
+impl ResolvedImport {
+    fn compile(
+        &self,
+        engine: &Engine,
+        path: &str,
+        pos: rhai::Position,
+    ) -> Result<rhai::AST, Box<rhai::EvalAltResult>> {
+        let mut ast = engine
+            .compile(&self.text)
+            .map_err(|error| in_module(path, pos)(error.into()))?;
+        ast.set_source(self.file.clone());
+        Ok(ast)
     }
 }
 
-/// Report a failing module under the import as written, not its resolved file.
+fn in_module(
+    path: &str,
+    pos: rhai::Position,
+) -> impl FnOnce(Box<rhai::EvalAltResult>) -> Box<rhai::EvalAltResult> + '_ {
+    move |error| {
+        Box::new(rhai::EvalAltResult::ErrorInModule(
+            path.to_owned(),
+            error,
+            pos,
+        ))
+    }
+}
+
+/// Report a failing module under the import as written.
 #[cfg(not(target_arch = "wasm32"))]
 fn relabel<T>(
-    result: std::result::Result<T, Box<rhai::EvalAltResult>>,
+    result: Result<T, Box<rhai::EvalAltResult>>,
     path: &str,
-) -> std::result::Result<T, Box<rhai::EvalAltResult>> {
+) -> Result<T, Box<rhai::EvalAltResult>> {
     result.map_err(|error| match *error {
-        rhai::EvalAltResult::ErrorInModule(_, inner, pos) => {
-            Box::new(rhai::EvalAltResult::ErrorInModule(path.into(), inner, pos))
-        }
+        rhai::EvalAltResult::ErrorInModule(_, inner, pos) => in_module(path, pos)(inner),
         other => Box::new(other),
     })
 }
@@ -125,27 +214,15 @@ impl rhai::module_resolvers::ModuleResolver for VersionedFileModuleResolver {
         source: Option<&str>,
         path: &str,
         pos: rhai::Position,
-    ) -> std::result::Result<rhai::Shared<rhai::Module>, Box<rhai::EvalAltResult>> {
-        if self.importer == LanguageVersion::V2 {
-            let ast = self.v2_ast(engine, source, path, pos)?;
-            let key = ast.source().expect("resolved file source").to_string();
-            if let Some(module) = foundation::cached_module(&key) {
-                return Ok(module);
-            }
-            let module: rhai::Shared<_> =
-                rhai::Module::eval_ast_as_new(rhai::Scope::new(), &ast, engine)
-                    .map_err(|error| {
-                        Box::new(rhai::EvalAltResult::ErrorInModule(path.into(), error, pos))
-                    })?
-                    .into();
-            foundation::cache_module(key, module.clone());
-            return Ok(module);
+    ) -> Result<rhai::Shared<rhai::Module>, Box<rhai::EvalAltResult>> {
+        let import = self.import_file(source, path, pos)?;
+        self.validate(&import, path, pos)?;
+        if self.importer == LanguageVersion::V2 || import.shared {
+            return self.evaluate_module(engine, import, path, pos, |ast| {
+                rhai::Module::eval_ast_as_new(rhai::Scope::new(), ast, engine)
+            });
         }
-        self.validate(source, path, pos)?;
-        match self.module_file(source, path) {
-            Some(file) => relabel(self.inner.resolve(engine, source, &file, pos), path),
-            None => self.inner.resolve(engine, source, path, pos),
-        }
+        relabel(self.inner.resolve(engine, source, &import.file, pos), path)
     }
 
     fn resolve_raw(
@@ -155,27 +232,19 @@ impl rhai::module_resolvers::ModuleResolver for VersionedFileModuleResolver {
         scope: &mut rhai::Scope,
         path: &str,
         pos: rhai::Position,
-    ) -> std::result::Result<rhai::Shared<rhai::Module>, Box<rhai::EvalAltResult>> {
-        if self.importer == LanguageVersion::V2 {
-            let ast = self.v2_ast(engine, global.source(), path, pos)?;
-            let key = ast.source().expect("resolved file source").to_string();
-            if let Some(module) = foundation::cached_module(&key) {
-                return Ok(module);
-            }
-            let module: rhai::Shared<_> =
-                rhai::Module::eval_ast_as_new_raw(engine, scope, global, &ast)
-                    .map_err(|error| {
-                        Box::new(rhai::EvalAltResult::ErrorInModule(path.into(), error, pos))
-                    })?
-                    .into();
-            foundation::cache_module(key, module.clone());
-            return Ok(module);
+    ) -> Result<rhai::Shared<rhai::Module>, Box<rhai::EvalAltResult>> {
+        let import = self.import_file(global.source(), path, pos)?;
+        self.validate(&import, path, pos)?;
+        if self.importer == LanguageVersion::V2 || import.shared {
+            return self.evaluate_module(engine, import, path, pos, |ast| {
+                rhai::Module::eval_ast_as_new_raw(engine, scope, global, ast)
+            });
         }
-        self.validate(global.source(), path, pos)?;
-        match self.module_file(global.source(), path) {
-            Some(file) => relabel(self.inner.resolve_raw(engine, global, scope, &file, pos), path),
-            None => self.inner.resolve_raw(engine, global, scope, path, pos),
-        }
+        relabel(
+            self.inner
+                .resolve_raw(engine, global, scope, &import.file, pos),
+            path,
+        )
     }
 
     fn resolve_ast(
@@ -184,14 +253,11 @@ impl rhai::module_resolvers::ModuleResolver for VersionedFileModuleResolver {
         source: Option<&str>,
         path: &str,
         pos: rhai::Position,
-    ) -> Option<std::result::Result<rhai::AST, Box<rhai::EvalAltResult>>> {
-        if self.importer == LanguageVersion::V2 {
-            return Some(self.v2_ast(engine, source, path, pos));
-        }
-        if let Err(error) = self.validate(source, path, pos) {
-            return Some(Err(error));
-        }
-        self.inner.resolve_ast(engine, source, path, pos)
+    ) -> Option<Result<rhai::AST, Box<rhai::EvalAltResult>>> {
+        Some(self.import_file(source, path, pos).and_then(|import| {
+            self.validate(&import, path, pos)?;
+            import.compile(engine, path, pos)
+        }))
     }
 }
 
@@ -241,7 +307,7 @@ fn project_import_path(importer: Option<&str>, path: &str) -> Option<String> {
 mod wasm_resolver {
     use crate::version::{select_import_language, LanguageVersion};
     use rhai::module_resolvers::ModuleResolver;
-    use rhai::{Engine, Module, Position, Scope, AST};
+    use rhai::{Engine, EvalAltResult, Module, Position, Scope, AST};
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::sync::Arc;
@@ -250,6 +316,15 @@ mod wasm_resolver {
         /// Files of the project being evaluated: path relative to the
         /// project root -> source. Imports look here before the stdlib.
         static PROJECT_FILES: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+    }
+
+    fn missing_module(path: &str, normalized: &str, pos: Position) -> Box<EvalAltResult> {
+        let description = if vibelang_std::is_removed_melody_import(path) {
+            path.to_owned()
+        } else {
+            format!("Module not found: {} (looked for: {})", path, normalized)
+        };
+        Box::new(EvalAltResult::ErrorModuleNotFound(description, pos))
     }
 
     /// Replace the in-memory project. An empty map means a single script.
@@ -297,7 +372,7 @@ mod wasm_resolver {
 
         /// Normalize a module path for lookup.
         fn normalize_path(&self, path: &str) -> String {
-            let mut normalized = path.to_string();
+            let mut normalized = path.strip_prefix("stdlib:").unwrap_or(path).to_string();
 
             // Remove leading "./" or "/"
             if normalized.starts_with("./") {
@@ -317,6 +392,23 @@ mod wasm_resolver {
             }
 
             normalized
+        }
+
+        fn embedded_import(
+            &self,
+            path: &str,
+        ) -> (String, Option<&'static vibelang_std::DefinitionAlias>) {
+            let normalized = self.normalize_path(path);
+            let alias = vibelang_std::DEFINITION_ALIASES.iter().find(|alias| {
+                alias.legacy_path != alias.canonical_path
+                    && normalized == alias.legacy_path
+                    && self.modules.get(&normalized).map(String::as_str)
+                        == vibelang_std::shipped_source(alias.legacy_path)
+            });
+            match alias {
+                Some(alias) => (alias.canonical_path.to_owned(), Some(alias)),
+                None => (normalized, None),
+            }
         }
     }
 
@@ -339,15 +431,16 @@ mod wasm_resolver {
                     Module::eval_ast_as_new(Scope::new(), &ast, engine).map_err(in_module)?;
                 return Ok(rhai::Shared::new(module));
             }
-            let normalized = self.normalize_path(path);
+            let (normalized, alias) = self.embedded_import(path);
+            if let Some(alias) = alias {
+                crate::stdlib_compat::warn_import(alias.legacy_path, alias.canonical_path);
+            }
 
             // Look up the module source
-            let source = self.modules.get(&normalized).ok_or_else(|| {
-                Box::new(rhai::EvalAltResult::ErrorModuleNotFound(
-                    format!("Module not found: {} (looked for: {})", path, normalized),
-                    pos,
-                ))
-            })?;
+            let source = self
+                .modules
+                .get(&normalized)
+                .ok_or_else(|| missing_module(path, &normalized, pos))?;
 
             select_import_language(source, self.importer).map_err(|error| {
                 Box::new(rhai::EvalAltResult::ErrorInModule(
@@ -360,10 +453,17 @@ mod wasm_resolver {
                 ))
             })?;
 
-            if self.importer == LanguageVersion::V2 {
-                if let Some(module) = crate::foundation::cached_module(&normalized) {
-                    return Ok(module);
-                }
+            let shipped = crate::stdlib_compat::shipped_module(std::path::Path::new(&normalized))
+                .filter(|module| vibelang_std::shipped_source(module) == Some(source.as_str()));
+            let cached = if self.importer == LanguageVersion::V2 {
+                crate::foundation::cached_module(&normalized)
+            } else if shipped.is_some() || alias.is_some() {
+                crate::stdlib_compat::cached_module(&normalized)
+            } else {
+                None
+            };
+            if let Some(module) = cached {
+                return Ok(module);
             }
             // Compile and create module
             let mut ast = engine.compile(source).map_err(|e| {
@@ -376,13 +476,20 @@ mod wasm_resolver {
 
             ast.set_source(normalized.clone());
             // Create module from AST
-            let module = Module::eval_ast_as_new(Scope::new(), &ast, engine).map_err(|e| {
-                Box::new(rhai::EvalAltResult::ErrorInModule(path.to_string(), e, pos))
-            })?;
+            let evaluate = || {
+                Module::eval_ast_as_new(Scope::new(), &ast, engine)
+                    .map_err(super::in_module(path, pos))
+            };
+            let module = match shipped {
+                Some(shipped) => vibelang_dsp::with_shipped_module(&normalized, shipped, evaluate),
+                None => evaluate(),
+            }?;
 
             let module = rhai::Shared::new(module);
             if self.importer == LanguageVersion::V2 {
                 crate::foundation::cache_module(normalized, module.clone());
+            } else if shipped.is_some() || alias.is_some() {
+                crate::stdlib_compat::cache_module(normalized, module.clone());
             }
             Ok(module)
         }
@@ -407,17 +514,12 @@ mod wasm_resolver {
                         }),
                 );
             }
-            let normalized = self.normalize_path(path);
+            let (normalized, _) = self.embedded_import(path);
 
             // Look up the module source
             let source = match self.modules.get(&normalized) {
                 Some(s) => s,
-                None => {
-                    return Some(Err(Box::new(rhai::EvalAltResult::ErrorModuleNotFound(
-                        format!("Module not found: {} (looked for: {})", path, normalized),
-                        pos,
-                    ))))
-                }
+                None => return Some(Err(missing_module(path, &normalized, pos))),
             };
 
             if let Err(error) = select_import_language(source, self.importer) {
@@ -432,13 +534,21 @@ mod wasm_resolver {
             }
 
             // Compile the source
-            Some(engine.compile(source).map_err(|e| {
-                Box::new(rhai::EvalAltResult::ErrorInModule(
-                    path.to_string(),
-                    e.into(),
-                    pos,
-                ))
-            }))
+            Some(
+                engine
+                    .compile(source)
+                    .map(|mut ast| {
+                        ast.set_source(normalized);
+                        ast
+                    })
+                    .map_err(|e| {
+                        Box::new(rhai::EvalAltResult::ErrorInModule(
+                            path.to_string(),
+                            e.into(),
+                            pos,
+                        ))
+                    }),
+            )
         }
     }
 }
@@ -452,8 +562,14 @@ mod project_import_tests {
 
     #[test]
     fn imports_resolve_relative_to_the_importing_project_file() {
-        assert_eq!(resolve(None, "instruments.vibe").as_deref(), Some("instruments.vibe"));
-        assert_eq!(resolve(None, "parts/drums").as_deref(), Some("parts/drums.vibe"));
+        assert_eq!(
+            resolve(None, "instruments.vibe").as_deref(),
+            Some("instruments.vibe")
+        );
+        assert_eq!(
+            resolve(None, "parts/drums").as_deref(),
+            Some("parts/drums.vibe")
+        );
         assert_eq!(
             resolve(Some("parts/drums.vibe"), "../instruments.vibe").as_deref(),
             Some("instruments.vibe")
@@ -472,7 +588,10 @@ mod project_import_tests {
     fn stdlib_and_paths_above_the_project_root_are_not_project_files() {
         assert_eq!(resolve(None, "stdlib/drums/kicks/kick_909.vibe"), None);
         assert_eq!(resolve(None, "../outside.vibe"), None);
-        assert_eq!(resolve(Some("parts/drums.vibe"), "../../outside.vibe"), None);
+        assert_eq!(
+            resolve(Some("parts/drums.vibe"), "../../outside.vibe"),
+            None
+        );
         assert_eq!(resolve(None, "."), None);
     }
 }
@@ -991,6 +1110,7 @@ impl ScriptEngine {
                 v2.identity
                     .ensure_compatible(compiled_identity)
                     .map_err(foundation::FoundationError::from)?;
+                crate::stdlib_compat::reset();
                 foundation::begin_evaluation(v2.identity.clone())?;
                 #[cfg(not(target_arch = "wasm32"))]
                 if let Err(error) = foundation::configure_source_roots(
@@ -1445,15 +1565,21 @@ impl ScriptEngine {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn setup_module_resolver(&mut self, base_path: PathBuf) {
         self.module_base_path = Some(base_path.clone());
+        let shipped_cache = NativeModuleCache::default();
         let mut v1_collection = rhai::module_resolvers::ModuleResolversCollection::new();
 
         // 1. Source-relative resolver (highest priority)
-        v1_collection.push(VersionedFileModuleResolver::new(None, LanguageVersion::V1));
+        v1_collection.push(VersionedFileModuleResolver::new(
+            None,
+            LanguageVersion::V1,
+            shipped_cache.clone(),
+        ));
 
         // 2. Base path resolver
         v1_collection.push(VersionedFileModuleResolver::new(
             Some(base_path.clone()),
             LanguageVersion::V1,
+            shipped_cache.clone(),
         ));
 
         // 3. Additional import paths
@@ -1461,6 +1587,7 @@ impl ScriptEngine {
             v1_collection.push(VersionedFileModuleResolver::new(
                 Some(import_path.clone()),
                 LanguageVersion::V1,
+                shipped_cache.clone(),
             ));
         }
 
@@ -1468,15 +1595,21 @@ impl ScriptEngine {
 
         if let Some(v2) = self.v2.as_mut() {
             let mut v2_collection = rhai::module_resolvers::ModuleResolversCollection::new();
-            v2_collection.push(VersionedFileModuleResolver::new(None, LanguageVersion::V2));
+            v2_collection.push(VersionedFileModuleResolver::new(
+                None,
+                LanguageVersion::V2,
+                shipped_cache.clone(),
+            ));
             v2_collection.push(VersionedFileModuleResolver::new(
                 Some(base_path),
                 LanguageVersion::V2,
+                shipped_cache.clone(),
             ));
             for import_path in &self.import_paths {
                 v2_collection.push(VersionedFileModuleResolver::new(
                     Some(import_path.clone()),
                     LanguageVersion::V2,
+                    shipped_cache.clone(),
                 ));
             }
             v2.engine.set_module_resolver(v2_collection);

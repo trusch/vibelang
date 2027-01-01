@@ -1,7 +1,7 @@
-// Electric Piano (Rhodes-style)
+// Tine Electric Piano
 // Genre: Jazz, R&B, Neo-Soul | Character: Warm, bell-like, mellow
 //
-// Classic Rhodes-style electric piano with characteristic bell tone
+// Classic tine electric piano with characteristic bell tone
 // and warm decay.
 
 define_synthdef("electric_piano", |builder| {

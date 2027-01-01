@@ -1,13 +1,13 @@
 // kind=fx | category=modulation | flavor=harmonic_tremolo | stereo=true | params=rate,depth,mix,level
 //
-// Harmonic Tremolo (Vox AC30 / Brownface Fender style)
+// Harmonic Tremolo
 //
 // Crossover at 800Hz splits the signal into low and high bands. An LFO
 // drives both bands at opposite phase: as the bass dips the treble peaks
 // and vice versa. Recombined, the result is a harmonic see-saw — the
 // timbre appears to sweep rather than the volume pulsing, which is the
-// signature trick of the AC30 "Vibrato" channel and the early-60s Fender
-// Brownface bias-modulated tremolo.
+// two-band technique used in early guitar amplifiers.
+//
 //
 // Usage:
 //   group.add_effect("htrem", "harmonic_tremolo", #{

@@ -35,8 +35,26 @@ const MIDI_THREAD_SPIN_WINDOW: Duration = Duration::from_millis(1);
 
 pub type ClockOutputChannels = Arc<Mutex<HashMap<MidiDeviceId, Sender<QueuedMidiEvent>>>>;
 
+// A numeric open can still succeed without a shareable name. Check uniqueness
+// and reread the retained port handle just before connecting it.
+fn verified_numeric_name(
+    index: usize,
+    count: usize,
+    mut name_at: impl FnMut(usize) -> Option<String>,
+) -> Option<String> {
+    let name = name_at(index).filter(|name| !name.is_empty())?;
+    for other in 0..count {
+        if other != index && name_at(other)? == name {
+            return None;
+        }
+    }
+    name_at(index).filter(|current| *current == name)
+}
+
 /// State for a background MIDI output thread.
 pub struct OutputThreadState {
+    // This writer can outlive its original inventory position.
+    numeric_name: Option<String>,
     /// Thread handle.
     pub handle: JoinHandle<()>,
     /// Running flag.
@@ -138,9 +156,13 @@ impl MidiOutputManager {
             .get(id.0 as usize)
             .ok_or_else(|| Error::MidiError(format!("MIDI device {} not found", id.0)))?;
 
-        let port_name = midi_out
-            .port_name(port)
-            .unwrap_or_else(|_| format!("Unknown {}", id.0));
+        let numeric_name = verified_numeric_name(id.raw() as usize, ports.len(), |index| {
+            midi_out.port_name(&ports[index]).ok()
+        });
+        let port_name = numeric_name
+            .clone()
+            .or_else(|| midi_out.port_name(port).ok())
+            .unwrap_or_else(|| format!("Unknown {}", id.0));
 
         // Detect MIDI 2.0 capability based on device name
         let capability = detect_midi2_capability(&port_name);
@@ -193,6 +215,7 @@ impl MidiOutputManager {
             .insert(
                 id,
                 OutputThreadState {
+                    numeric_name,
                     handle,
                     running,
                     capability,
@@ -272,6 +295,7 @@ impl MidiOutputManager {
             .insert(
                 id,
                 OutputThreadState {
+                    numeric_name: None,
                     handle,
                     running,
                     capability,
@@ -301,8 +325,35 @@ impl MidiOutputManager {
         )
     }
 
+    /// Unregister a script-only writer without cancelling its pending controls.
+    /// The output thread drains the realtime channel, then exits on its own.
+    pub(super) fn retire_control_output(&self, id: MidiDeviceId) {
+        self.remove_output_channel(id, true);
+    }
+
     /// Close an output channel and stop its background thread.
     pub fn close_output_channel(&self, id: MidiDeviceId) {
+        if let Some(state) = self.remove_output_channel(id, false) {
+            let _ = state.handle.join();
+            tracing::info!("Closed MIDI output channel for device {}", id.0);
+        }
+    }
+
+    fn remove_output_channel(
+        &self,
+        id: MidiDeviceId,
+        drain_controls: bool,
+    ) -> Option<OutputThreadState> {
+        let state = self
+            .output_threads
+            .lock()
+            .ok()
+            .and_then(|mut t| t.remove(&id));
+        if !drain_controls {
+            if let Some(state) = &state {
+                state.running.store(false, Ordering::SeqCst);
+            }
+        }
         // Remove the sender
         if let Ok(mut channels) = self.output_channels.lock() {
             channels.remove(&id);
@@ -311,19 +362,14 @@ impl MidiOutputManager {
             channels.remove(&id);
         }
 
-        // Stop the thread
-        if let Some(state) = self
-            .output_threads
-            .lock()
-            .ok()
-            .and_then(|mut t| t.remove(&id))
-        {
-            state.running.store(false, Ordering::SeqCst);
-            // The thread will exit when it sees the running flag is false
-            // or when the channel is disconnected
-            let _ = state.handle.join();
-            tracing::info!("Closed MIDI output channel for device {}", id.0);
+        if let Ok(mut capabilities) = self.device_capabilities.lock() {
+            capabilities.remove(&id);
         }
+        if let Ok(mut named) = self.named_output_ids.lock() {
+            named.remove(&id);
+        }
+
+        state
     }
 
     /// Get the output channel sender for a device (if it exists).
@@ -377,7 +423,7 @@ fn run_output_thread<P: MidiOutputPort>(
     let poll_duration = Duration::from_micros(MIDI_THREAD_POLL_INTERVAL_US);
     let mut compensation_state = OutputCompensation::new(Instant::now());
 
-    while running.load(Ordering::Relaxed) {
+    'active: while running.load(Ordering::Relaxed) {
         // 1. Clock/control messages have priority and independent coalescing.
         send_clock_channel_events(&mut conn, &clock_rx, device_id, capability);
 
@@ -388,10 +434,7 @@ fn run_output_thread<P: MidiOutputPort>(
                     scheduled.push(event);
                 }
                 Err(crossbeam_channel::TryRecvError::Empty) => break,
-                Err(crossbeam_channel::TryRecvError::Disconnected) => {
-                    tracing::info!("[MIDI_OUT_{}] Channel disconnected, exiting", device_id);
-                    return;
-                }
+                Err(crossbeam_channel::TryRecvError::Disconnected) => break 'active,
             }
         }
 
@@ -462,24 +505,29 @@ fn run_output_thread<P: MidiOutputPort>(
             crossbeam_channel::select! {
                 recv(rx) -> msg => match msg {
                     Ok(event) => scheduled.push(event),
-                    Err(_) => {
-                        tracing::info!(
-                            "[MIDI_OUT_{}] Channel disconnected, exiting",
-                            device_id
-                        );
-                        return;
-                    }
+                    Err(_) => break 'active,
                 },
                 recv(clock_rx) -> msg => {
                     if let Ok(event) = msg {
                         // Realtime clock/control: send immediately; the next
                         // loop iteration drains and coalesces any remainder.
                         send_event_to_connection(&mut conn, &event, device_id, capability);
+                    } else {
+                        break 'active;
                     }
-                    // On clock disconnect we fall through: the running-flag
-                    // check at the top of the loop drives shutdown.
                 },
                 default(block) => {}
+            }
+        }
+    }
+
+    // A retiring control-only output has lost its normal sender. Only accepted
+    // controls can outlive clock membership. Their sender clones are released
+    // at dispatch, so the last delivery also disconnects this receiver.
+    if running.load(Ordering::SeqCst) {
+        for event in clock_rx {
+            if !matches!(event, QueuedMidiEvent::Clock) {
+                send_event_to_connection(&mut conn, &event, device_id, capability);
             }
         }
     }
@@ -599,9 +647,8 @@ impl OutputCompensation {
             self.initialized = true;
             return self.slewer.track(target, None);
         }
-        let step = COMPENSATION_SLEW_STEP.mul_f64(
-            elapsed.as_secs_f64() / OUTPUT_SLEW_INTERVAL.as_secs_f64(),
-        );
+        let step = COMPENSATION_SLEW_STEP
+            .mul_f64(elapsed.as_secs_f64() / OUTPUT_SLEW_INTERVAL.as_secs_f64());
         self.slewer.track(target, Some(step))
     }
 
@@ -736,6 +783,23 @@ fn encode_event_for_capability(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numeric_sharing_requires_a_unique_unchanged_port_name() {
+        let verify = |names: &[Option<&str>]| {
+            verified_numeric_name(1, names.len(), |i| names[i].map(str::to_owned))
+        };
+        assert_eq!(verify(&[Some("B"), Some("C")]).as_deref(), Some("C"));
+        assert_eq!(verify(&[Some("C"), Some("C")]), None);
+        assert_eq!(verify(&[None, Some("C")]), None);
+        assert_eq!(verify(&[Some("B"), None]), None);
+        assert_eq!(verify(&[Some("B"), Some("")]), None);
+        let mut changed = ["C", "A", "B"].into_iter();
+        assert_eq!(
+            verified_numeric_name(1, 2, |_| changed.next().map(str::to_owned)),
+            None
+        );
+    }
 
     struct RejectingPort;
     impl MidiOutputPort for RejectingPort {
@@ -1102,7 +1166,10 @@ mod tests {
 
     impl MidiOutputPort for RecordingPort {
         fn send_midi1(&mut self, bytes: &[u8]) -> std::result::Result<(), String> {
-            self.0.lock().unwrap().push((Instant::now(), bytes.to_vec()));
+            self.0
+                .lock()
+                .unwrap()
+                .push((Instant::now(), bytes.to_vec()));
             Ok(())
         }
     }
@@ -1177,7 +1244,10 @@ mod tests {
         let base = Instant::now() + Duration::from_millis(30);
         let sent = run_live(
             comp,
-            vec![note(60).at(base), note(61).at(base + Duration::from_millis(100))],
+            vec![
+                note(60).at(base),
+                note(61).at(base + Duration::from_millis(100)),
+            ],
             |_, _| {
                 std::thread::sleep(Duration::from_millis(80));
                 comp.publish_applied(Duration::from_millis(12));
@@ -1213,7 +1283,9 @@ mod tests {
             events,
             |_, _| {
                 std::thread::sleep(Duration::from_millis(90));
-                comp.set(crate::midi_latency::MidiLatencySetting::Fixed(Duration::ZERO));
+                comp.set(crate::midi_latency::MidiLatencySetting::Fixed(
+                    Duration::ZERO,
+                ));
             },
             Duration::from_millis(400),
         );
@@ -1520,6 +1592,36 @@ pub fn direct_output_event(
 }
 
 impl<B: crate::Backend> super::MidiHandler<B> {
+    pub(crate) fn numeric_output_name(&self, id: MidiDeviceId) -> Option<String> {
+        let threads = self.output_manager.output_threads.lock().ok()?;
+        let thread = threads.get(&id)?;
+        if !thread.running.load(Ordering::SeqCst) {
+            return None;
+        }
+        thread.numeric_name.clone()
+    }
+
+    pub(crate) fn is_private_output(&self, id: MidiDeviceId) -> bool {
+        self.output_manager
+            .named_output_ids
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&id)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn install_test_numeric_output(
+        &self,
+        id: MidiDeviceId,
+        name: &str,
+        port: Box<dyn MidiOutputPort>,
+    ) -> crate::Result<()> {
+        self.install_direct_output(id, port)?;
+        let mut threads = self.output_manager.output_threads.lock().unwrap();
+        threads.get_mut(&id).unwrap().numeric_name = Some(name.into());
+        Ok(())
+    }
+
     /// Install an already-connected direct output, including a native UMP transport.
     /// Direct and scheduled writes share this same connected transport.
     pub fn install_direct_output(
@@ -1748,23 +1850,31 @@ impl MidiOutputInventory for MidirOutputInventory {
     }
 }
 
+pub(crate) fn resolve_named_midi_output(
+    opener: &dyn MidiOutputOpener,
+    name: &str,
+) -> crate::Result<(
+    crate::midi::MidiOutputEndpoint,
+    Box<dyn MidiOutputInventory>,
+)> {
+    let inventory = opener.enumerate()?;
+    let endpoint = crate::midi::resolve_midi_output_endpoint_from(name, &inventory.candidates())
+        .map_err(|error| Error::MidiError(error.to_string()))?;
+    let current_name = inventory.current_name(endpoint.id)?;
+    if current_name != endpoint.stable_name {
+        return Err(Error::MidiError(format!(
+            "{endpoint} is stale; retained output port is now {current_name:?}; no MIDI write was made"
+        )));
+    }
+    Ok((endpoint, inventory))
+}
+
 pub(crate) fn open_named_midi_output(
     opener: &dyn MidiOutputOpener,
     requested: &crate::midi::MidiOutputEndpoint,
 ) -> crate::Result<(crate::midi::MidiOutputEndpoint, Box<dyn MidiOutputPort>)> {
     let resolve_and_open = || {
-        let inventory = opener.enumerate()?;
-        let endpoint = crate::midi::resolve_midi_output_endpoint_from(
-            &requested.stable_name,
-            &inventory.candidates(),
-        )
-        .map_err(|error| Error::MidiError(error.to_string()))?;
-        let current_name = inventory.current_name(endpoint.id)?;
-        if current_name != endpoint.stable_name {
-            return Err(Error::MidiError(format!(
-                "{endpoint} is stale; retained output port is now {current_name:?}; no MIDI write was made"
-            )));
-        }
+        let (endpoint, inventory) = resolve_named_midi_output(opener, &requested.stable_name)?;
         let port = inventory.connect(&endpoint)?;
         Ok((endpoint, port))
     };

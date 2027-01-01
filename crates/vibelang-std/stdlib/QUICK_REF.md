@@ -12,7 +12,7 @@
 
 ### Bass (47) ⭐
 - **Sub**: 10 sounds (pure sine, triangle, filtered, octave, modulated, warm, deep, mono, stereo, harmonic)
-- **Acid**: 10 sounds (303 classic, squelchy, distorted, bubbly, minimal, aggressive, modulated, detuned, filtered square, resonant sweep)
+- **Acid**: 10 sounds (classic acid, squelchy, distorted, bubbly, minimal, aggressive, modulated, detuned, filtered square, resonant sweep)
 - **Pluck**: 10 sounds (short, long, bright, dark, resonant, muted, funky, elastic, bell, percussive)
 - **Reese**: 6 sounds (classic, deep, aggressive, smooth, evolving, distorted) ⭐ NEW
 - **Wobble**: 6 sounds (classic, aggressive, smooth, squelch, deep, fm) ⭐ NEW
@@ -54,7 +54,7 @@ pattern("beat")
 ### Bass Line
 ```rhai
 // Load acid bass
-let bass = voice("bass").synth("acid_303_classic").gain(db(-6));
+let bass = voice("bass").synth("acid_classic").gain(db(-6));
 
 melody("bassline")
     .on(bass)
@@ -94,7 +94,7 @@ Each sound is in its own `.vibe` file:
 ```
 stdlib/
 ├── drums/kicks/kick_808.vibe
-├── bass/acid/acid_303_classic.vibe
+├── bass/acid/acid_classic.vibe
 ├── leads/synth/lead_saw.vibe
 └── ...
 ```

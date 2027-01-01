@@ -13,12 +13,12 @@ Standard library of VibeLang sound design files.
 | Category | Count | Description |
 |----------|-------|-------------|
 | **drums/** | 125 | Kicks, snares, hihats, toms, cymbals, percussion, claps, drum machines, breakbeats, foley, latin |
-| **bass/** | 75 | Sub bass, acid, reese, moog, acoustic, pluck, genre-specific |
+| **bass/** | 75 | Sub bass, acid, reese, resonant analog, acoustic, pluck, genre-specific |
 | **leads/** | 50 | Classic synth leads, modern leads, organic leads, pluck variations |
 | **pads/** | 41 | Analog pads, cinematic, textural, movement-based |
-| **keys/** | 19 | Grand piano, rhodes, wurlitzer, hammond, harpsichord, mellotron, organ |
-| **synths/** | 16 | Classic synths: minimoog, juno, jupiter, tb303, ms20, cs80, prophet |
-| **world/** | 24 | Sitar, tabla, kalimba, koto, oud, erhu, didgeridoo, hang drum |
+| **keys/** | 19 | Grand piano, tine and reed electric pianos, harpsichord, tape keys, drawbar organ |
+| **synths/** | 16 | Classic synths including triple-oscillator monos, chorused polys, and resonant acid basses |
+| **world/** | 24 | Sitar, tabla, kalimba, koto, oud, erhu, didgeridoo, handpan |
 | **orchestral/** | 28 | Strings, brass, woodwinds, timpani, bells |
 | **strings/** | 4 | Acoustic guitar, electric guitar, bass, string ensemble |
 | **brass/** | 1 | Brass section |
@@ -29,6 +29,7 @@ Standard library of VibeLang sound design files.
 | **effects/** | 66 | Delays, reverbs, filters, modulation, dynamics, distortion, spatial |
 | **utility/** | 6 | Noise generators, click track, tuner, silence |
 | **theory/** | - | Scales, chords, progressions helpers |
+| **theory/melodies/** | - | [Score-backed classical, folk and ragtime excerpts](stdlib/theory/melodies/CATALOG.md) |
 
 ## Spectral resynth rack catalogue
 
@@ -140,6 +141,10 @@ package version changes. A stale extraction revision within the same package
 version triggers a fresh extraction and preserves the prior directory in a
 numbered sibling backup. A matching version and revision with an existing
 index keeps the cache as-is.
+
+An upgrade to the 0.5.1 score-backed catalogue clears the previous bundled
+melody files before installing the fresh excerpts. See the [catalogue](stdlib/theory/melodies/CATALOG.md)
+for the callable names, sources and loop lengths.
 
 ## Customization
 

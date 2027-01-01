@@ -6,9 +6,10 @@
 #[path = "support/runtime_backend.rs"]
 mod runtime_backend;
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Once};
 use std::time::Duration;
 
 use runtime_backend::{Call, Event, RecordedBackend, Suspension};
@@ -25,6 +26,26 @@ use vibelang_core::{
 };
 use vibelang_dsp::{GraphIR, InputPort, OutputPort, ParamSpec, PortRate};
 use vibelang_rhai::ScriptEngine;
+
+thread_local! {
+    static DEPLOYED: RefCell<Option<Vec<Vec<u8>>>> = const { RefCell::new(None) };
+}
+
+// The migration fixtures and the standalone test share this process-wide
+// callback. Only the thread evaluating the definition records its deployment.
+pub(crate) fn install_deploy_recorder() {
+    static INSTALL: Once = Once::new();
+    INSTALL.call_once(|| {
+        vibelang_dsp::set_deploy_callback(|bytes| {
+            DEPLOYED.with_borrow_mut(|capture| {
+                if let Some(capture) = capture {
+                    capture.push(bytes);
+                }
+            });
+            Ok(())
+        });
+    });
+}
 
 struct Fixture {
     source: String,
@@ -515,30 +536,34 @@ async fn script_staging_defers_both_receipts_and_keeps_original_load_and_sync_er
 async fn queued_synthdef_load_and_script_apply_do_not_hide_backend_load_failure() {
     let backend = RecordedBackend::default();
     let mut runtime = Runtime::new(backend.clone());
-    let deployed = Arc::new(Mutex::new(Vec::new()));
-    let collected = deployed.clone();
-    vibelang_dsp::set_deploy_callback(move |bytes| {
-        collected.lock().unwrap().push(bytes);
-        Ok(())
-    });
+    install_deploy_recorder();
     let mut author = engine(&runtime).await;
     let def = "independent_real_script_definition";
-    let authored = author
-        .execute(&format!(
-            r#"
+    DEPLOYED.set(Some(Vec::new()));
+    // Another fixture can initialize and compile while this capture is armed.
+    std::thread::spawn(|| {
+        install_deploy_recorder();
+        ScriptEngine::new()
+            .execute(r#"define_synthdef("independent_unrelated_definition").body(|| dc_ar(0.0));"#)
+            .unwrap();
+    })
+    .join()
+    .unwrap();
+    let authored = author.execute(&format!(
+        r#"
         define_synthdef("{def}").param("freq", 440.0).body(|freq| {{
             let signal = saw_ar(freq) * 0.1;
             [signal, signal]
         }});
         voice("defined").synth("{def}").run();
     "#
-        ))
-        .unwrap();
+    ));
+    let mut deployed = DEPLOYED.take().unwrap();
+    let authored = authored.unwrap();
     let bytes = deployed
-        .lock()
-        .unwrap()
         .pop()
         .expect("real exported definition compiler deploys bytes");
+    assert!(deployed.is_empty());
     assert!(bytes.starts_with(b"SCgf"));
     assert!(authored.synthdef_hashes.contains_key(def));
     backend.fail_once(Call::LoadSynth(def.into()), "independent d_recv rejected");

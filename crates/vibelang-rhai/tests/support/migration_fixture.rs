@@ -129,8 +129,7 @@ pub struct Fixture {
     pub assets: Assets,
 }
 impl Fixture {
-    pub async fn new() -> Self {
-        vibelang_dsp::set_deploy_callback(|_| Ok(()));
+    pub async fn with_builtins() -> Self {
         let backend = Recorder::default();
         let runtime = Runtime::new(backend.clone());
         runtime

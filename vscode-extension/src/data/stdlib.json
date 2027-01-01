@@ -2,37 +2,6 @@
   "version": "source-v1",
   "synthdefs": [
     {
-      "name": "acid_303_classic",
-      "type": "instrument",
-      "description": "Genre: Acid House, Techno | Character: Classic 303 with resonant filter sweep",
-      "category": "bass",
-      "subcategory": "acid",
-      "importPath": "stdlib/bass/acid/acid_303_classic.vibe",
-      "sourcePath": "bass/acid/acid_303_classic.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 110
-        },
-        {
-          "name": "amp",
-          "default": 0.7
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "cutoff",
-          "default": 1200
-        },
-        {
-          "name": "res",
-          "default": 0.7
-        }
-      ]
-    },
-    {
       "name": "acid_aggressive",
       "type": "instrument",
       "description": "Genre: Hard Acid, Industrial | Character: Aggressive, fast sweep",
@@ -75,6 +44,37 @@
         {
           "name": "gate",
           "default": 1
+        }
+      ]
+    },
+    {
+      "name": "acid_classic",
+      "type": "instrument",
+      "description": "Genre: Acid House, Techno | Character: Classic acid bass with resonant filter sweep",
+      "category": "bass",
+      "subcategory": "acid",
+      "importPath": "stdlib/bass/acid/acid_classic.vibe",
+      "sourcePath": "bass/acid/acid_classic.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.7
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "cutoff",
+          "default": 1200
+        },
+        {
+          "name": "res",
+          "default": 0.7
         }
       ]
     },
@@ -1437,13 +1437,13 @@
       ]
     },
     {
-      "name": "bass_101",
+      "name": "bass_detuned_resonant",
       "type": "instrument",
-      "description": "Genre: Acid, Techno, Electronic | Character: Roland SH-101 bass - classic mono synth",
+      "description": "Genre: Funk, Electronic, Classic | Character: Detuned analog bass - fat and warm",
       "category": "bass",
       "subcategory": "synth",
-      "importPath": "stdlib/bass/synth/bass_101.vibe",
-      "sourcePath": "bass/synth/bass_101.vibe",
+      "importPath": "stdlib/bass/synth/bass_detuned_resonant.vibe",
+      "sourcePath": "bass/synth/bass_detuned_resonant.vibe",
       "params": [
         {
           "name": "freq",
@@ -1459,18 +1459,72 @@
         },
         {
           "name": "cutoff",
-          "default": 1000
+          "default": 800
+        },
+        {
+          "name": "res",
+          "default": 0.3
         }
       ]
     },
     {
-      "name": "bass_dx7",
+      "name": "bass_driven_dual_filter",
       "type": "instrument",
-      "description": "Genre: 80s Pop, R&B, Electronic | Character: DX7 FM bass - punchy and clear",
+      "description": "Genre: Industrial, Techno, Experimental | Character: Driven dual-filter bass - aggressive and nasty",
       "category": "bass",
       "subcategory": "synth",
-      "importPath": "stdlib/bass/synth/bass_dx7.vibe",
-      "sourcePath": "bass/synth/bass_dx7.vibe",
+      "importPath": "stdlib/bass/synth/bass_driven_dual_filter.vibe",
+      "sourcePath": "bass/synth/bass_driven_dual_filter.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 60
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "drive",
+          "default": 2
+        }
+      ]
+    },
+    {
+      "name": "bass_dual_saw_punch",
+      "type": "instrument",
+      "description": "Genre: Synth-pop, Electronic | Character: Dual-saw bass - punchy and rich",
+      "category": "bass",
+      "subcategory": "synth",
+      "importPath": "stdlib/bass/synth/bass_dual_saw_punch.vibe",
+      "sourcePath": "bass/synth/bass_dual_saw_punch.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 60
+        },
+        {
+          "name": "amp",
+          "default": 0.8
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_fm_punch",
+      "type": "instrument",
+      "description": "Genre: 80s Pop, R&B, Electronic | Character: FM bass - punchy and clear",
+      "category": "bass",
+      "subcategory": "synth",
+      "importPath": "stdlib/bass/synth/bass_fm_punch.vibe",
+      "sourcePath": "bass/synth/bass_fm_punch.vibe",
       "params": [
         {
           "name": "freq",
@@ -1514,36 +1568,13 @@
       ]
     },
     {
-      "name": "bass_juno",
+      "name": "bass_mono_sub",
       "type": "instrument",
-      "description": "Genre: House, Disco, Synthwave | Character: Roland Juno-style bass - warm and punchy",
+      "description": "Genre: Acid, Techno, Electronic | Character: Sub-oscillator bass - classic mono synth",
       "category": "bass",
       "subcategory": "synth",
-      "importPath": "stdlib/bass/synth/bass_juno.vibe",
-      "sourcePath": "bass/synth/bass_juno.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 60
-        },
-        {
-          "name": "amp",
-          "default": 0.8
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "bass_moog",
-      "type": "instrument",
-      "description": "Genre: Funk, Electronic, Classic | Character: Classic Minimoog bass - fat and warm",
-      "category": "bass",
-      "subcategory": "synth",
-      "importPath": "stdlib/bass/synth/bass_moog.vibe",
-      "sourcePath": "bass/synth/bass_moog.vibe",
+      "importPath": "stdlib/bass/synth/bass_mono_sub.vibe",
+      "sourcePath": "bass/synth/bass_mono_sub.vibe",
       "params": [
         {
           "name": "freq",
@@ -1559,49 +1590,18 @@
         },
         {
           "name": "cutoff",
-          "default": 800
-        },
-        {
-          "name": "res",
-          "default": 0.3
+          "default": 1000
         }
       ]
     },
     {
-      "name": "bass_ms20",
+      "name": "bass_pwm_sub",
       "type": "instrument",
-      "description": "Genre: Industrial, Techno, Experimental | Character: Korg MS-20 bass - aggressive and nasty",
+      "description": "Genre: House, Disco, Synthwave | Character: Pulse-width bass - warm and punchy",
       "category": "bass",
       "subcategory": "synth",
-      "importPath": "stdlib/bass/synth/bass_ms20.vibe",
-      "sourcePath": "bass/synth/bass_ms20.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 60
-        },
-        {
-          "name": "amp",
-          "default": 0.8
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "drive",
-          "default": 2
-        }
-      ]
-    },
-    {
-      "name": "bass_prophet",
-      "type": "instrument",
-      "description": "Genre: Synth-pop, Electronic | Character: Prophet-5 style bass - punchy and rich",
-      "category": "bass",
-      "subcategory": "synth",
-      "importPath": "stdlib/bass/synth/bass_prophet.vibe",
-      "sourcePath": "bass/synth/bass_prophet.vibe",
+      "importPath": "stdlib/bass/synth/bass_pwm_sub.vibe",
+      "sourcePath": "bass/synth/bass_pwm_sub.vibe",
       "params": [
         {
           "name": "freq",
@@ -2284,33 +2284,6 @@
       ]
     },
     {
-      "name": "trumpet_harmon_mute",
-      "type": "instrument",
-      "description": "Realistic Brass Instruments",
-      "category": "brass",
-      "subcategory": null,
-      "importPath": "stdlib/brass/brass_realistic.vibe",
-      "sourcePath": "brass/brass_realistic.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 349.23
-        },
-        {
-          "name": "amp",
-          "default": 0.55
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "stem_in",
-          "default": 0.5
-        }
-      ]
-    },
-    {
       "name": "trumpet_realistic",
       "type": "instrument",
       "description": "Realistic Brass Instruments",
@@ -2342,6 +2315,33 @@
         {
           "name": "air_pressure",
           "default": 0.7
+        }
+      ]
+    },
+    {
+      "name": "trumpet_wah_mute",
+      "type": "instrument",
+      "description": "Realistic Brass Instruments",
+      "category": "brass",
+      "subcategory": null,
+      "importPath": "stdlib/brass/brass_realistic.vibe",
+      "sourcePath": "brass/brass_realistic.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 349.23
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "stem_in",
+          "default": 0.5
         }
       ]
     },
@@ -5258,249 +5258,13 @@
       ]
     },
     {
-      "name": "cr78_kick",
+      "name": "kick_analog_deep",
       "type": "instrument",
-      "description": "Genre: Vintage, New Wave, Synthpop | Character: Roland CR-78 kick - warm, muted analog",
+      "description": "Genre: Electronic, Techno | Character: Modern analog kick - modern analog, deep",
       "category": "drums",
       "subcategory": "machines",
-      "importPath": "stdlib/drums/machines/cr78_kick.vibe",
-      "sourcePath": "drums/machines/cr78_kick.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 50
-        },
-        {
-          "name": "amp",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "cr78_snare",
-      "type": "instrument",
-      "description": "Genre: Vintage, New Wave, Synthpop | Character: Roland CR-78 snare - lo-fi, filtered",
-      "category": "drums",
-      "subcategory": "machines",
-      "importPath": "stdlib/drums/machines/cr78_snare.vibe",
-      "sourcePath": "drums/machines/cr78_snare.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 180
-        },
-        {
-          "name": "amp",
-          "default": 0.8
-        }
-      ]
-    },
-    {
-      "name": "dmx_kick",
-      "type": "instrument",
-      "description": "Genre: 80s Hip-hop, Electro | Character: Oberheim DMX kick - tight, punchy",
-      "category": "drums",
-      "subcategory": "machines",
-      "importPath": "stdlib/drums/machines/dmx_kick.vibe",
-      "sourcePath": "drums/machines/dmx_kick.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 52
-        },
-        {
-          "name": "amp",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "dmx_snare",
-      "type": "instrument",
-      "description": "Genre: 80s Hip-hop, Electro | Character: Oberheim DMX snare - sharp, cutting",
-      "category": "drums",
-      "subcategory": "machines",
-      "importPath": "stdlib/drums/machines/dmx_snare.vibe",
-      "sourcePath": "drums/machines/dmx_snare.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.9
-        }
-      ]
-    },
-    {
-      "name": "linn_kick",
-      "type": "instrument",
-      "description": "Genre: 80s Pop, R&B, Hip-hop | Character: LinnDrum kick - punchy, bright attack",
-      "category": "drums",
-      "subcategory": "machines",
-      "importPath": "stdlib/drums/machines/linn_kick.vibe",
-      "sourcePath": "drums/machines/linn_kick.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 55
-        },
-        {
-          "name": "amp",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "linn_snare",
-      "type": "instrument",
-      "description": "Genre: 80s Pop, R&B, Hip-hop | Character: LinnDrum snare - bright, crisp, sampled feel",
-      "category": "drums",
-      "subcategory": "machines",
-      "importPath": "stdlib/drums/machines/linn_snare.vibe",
-      "sourcePath": "drums/machines/linn_snare.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 200
-        },
-        {
-          "name": "amp",
-          "default": 0.9
-        }
-      ]
-    },
-    {
-      "name": "machinedrum_kick",
-      "type": "instrument",
-      "description": "Genre: IDM, Techno, Experimental | Character: Elektron Machinedrum-style kick - digital, versatile",
-      "category": "drums",
-      "subcategory": "machines",
-      "importPath": "stdlib/drums/machines/machinedrum_kick.vibe",
-      "sourcePath": "drums/machines/machinedrum_kick.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 50
-        },
-        {
-          "name": "amp",
-          "default": 1
-        },
-        {
-          "name": "shape",
-          "default": 0.5
-        }
-      ]
-    },
-    {
-      "name": "machinedrum_snare",
-      "type": "instrument",
-      "description": "Genre: IDM, Techno, Experimental | Character: Elektron Machinedrum-style snare - digital, morphable",
-      "category": "drums",
-      "subcategory": "machines",
-      "importPath": "stdlib/drums/machines/machinedrum_snare.vibe",
-      "sourcePath": "drums/machines/machinedrum_snare.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 200
-        },
-        {
-          "name": "amp",
-          "default": 0.9
-        },
-        {
-          "name": "metallic",
-          "default": 0.4
-        }
-      ]
-    },
-    {
-      "name": "mpc_kick",
-      "type": "instrument",
-      "description": "Genre: Hip-hop, R&B, Production | Character: MPC-style kick - clean, punchy",
-      "category": "drums",
-      "subcategory": "machines",
-      "importPath": "stdlib/drums/machines/mpc_kick.vibe",
-      "sourcePath": "drums/machines/mpc_kick.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 50
-        },
-        {
-          "name": "amp",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "mpc_snare",
-      "type": "instrument",
-      "description": "Genre: Hip-hop, R&B, Production | Character: MPC-style snare - versatile, balanced",
-      "category": "drums",
-      "subcategory": "machines",
-      "importPath": "stdlib/drums/machines/mpc_snare.vibe",
-      "sourcePath": "drums/machines/mpc_snare.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 200
-        },
-        {
-          "name": "amp",
-          "default": 0.9
-        }
-      ]
-    },
-    {
-      "name": "sp1200_kick",
-      "type": "instrument",
-      "description": "Genre: 90s Hip-hop, Boom Bap | Character: E-mu SP-1200 kick - crunchy, 12-bit warmth",
-      "category": "drums",
-      "subcategory": "machines",
-      "importPath": "stdlib/drums/machines/sp1200_kick.vibe",
-      "sourcePath": "drums/machines/sp1200_kick.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 48
-        },
-        {
-          "name": "amp",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "sp1200_snare",
-      "type": "instrument",
-      "description": "Genre: 90s Hip-hop, Boom Bap | Character: E-mu SP-1200 snare - gritty, lo-fi",
-      "category": "drums",
-      "subcategory": "machines",
-      "importPath": "stdlib/drums/machines/sp1200_snare.vibe",
-      "sourcePath": "drums/machines/sp1200_snare.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 190
-        },
-        {
-          "name": "amp",
-          "default": 0.9
-        }
-      ]
-    },
-    {
-      "name": "tempest_kick",
-      "type": "instrument",
-      "description": "Genre: Electronic, Techno | Character: DSI Tempest-style kick - modern analog, deep",
-      "category": "drums",
-      "subcategory": "machines",
-      "importPath": "stdlib/drums/machines/tempest_kick.vibe",
-      "sourcePath": "drums/machines/tempest_kick.vibe",
+      "importPath": "stdlib/drums/machines/kick_analog_deep.vibe",
+      "sourcePath": "drums/machines/kick_analog_deep.vibe",
       "params": [
         {
           "name": "freq",
@@ -5517,36 +5281,55 @@
       ]
     },
     {
-      "name": "tempest_snare",
+      "name": "kick_digital_percussive",
       "type": "instrument",
-      "description": "Genre: Electronic, Techno | Character: DSI Tempest-style snare - analog synthesis",
+      "description": "Genre: IDM, Techno, Experimental | Character: Digital kick - digital, versatile",
       "category": "drums",
       "subcategory": "machines",
-      "importPath": "stdlib/drums/machines/tempest_snare.vibe",
-      "sourcePath": "drums/machines/tempest_snare.vibe",
+      "importPath": "stdlib/drums/machines/kick_digital_percussive.vibe",
+      "sourcePath": "drums/machines/kick_digital_percussive.vibe",
       "params": [
         {
           "name": "freq",
-          "default": 210
+          "default": 50
         },
         {
           "name": "amp",
-          "default": 0.9
+          "default": 1
         },
         {
-          "name": "tone",
+          "name": "shape",
           "default": 0.5
         }
       ]
     },
     {
-      "name": "volca_kick",
+      "name": "kick_electro_tight",
       "type": "instrument",
-      "description": "Genre: Electronic, Lo-fi | Character: Korg Volca Beats style kick - analog, characterful",
+      "description": "Genre: 80s Hip-hop, Electro | Character: Tight electro kick - tight, punchy",
       "category": "drums",
       "subcategory": "machines",
-      "importPath": "stdlib/drums/machines/volca_kick.vibe",
-      "sourcePath": "drums/machines/volca_kick.vibe",
+      "importPath": "stdlib/drums/machines/kick_electro_tight.vibe",
+      "sourcePath": "drums/machines/kick_electro_tight.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 52
+        },
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "kick_lofi_analog",
+      "type": "instrument",
+      "description": "Genre: Electronic, Lo-fi | Character: Lo-fi analog kick - analog, characterful",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/kick_lofi_analog.vibe",
+      "sourcePath": "drums/machines/kick_lofi_analog.vibe",
       "params": [
         {
           "name": "freq",
@@ -5563,13 +5346,154 @@
       ]
     },
     {
-      "name": "volca_snare",
+      "name": "kick_lofi_sampler",
       "type": "instrument",
-      "description": "Genre: Electronic, Lo-fi | Character: Korg Volca Beats style snare - analog, snappy",
+      "description": "Genre: 90s Hip-hop, Boom Bap | Character: Lo-fi sampler kick - crunchy, 12-bit warmth",
       "category": "drums",
       "subcategory": "machines",
-      "importPath": "stdlib/drums/machines/volca_snare.vibe",
-      "sourcePath": "drums/machines/volca_snare.vibe",
+      "importPath": "stdlib/drums/machines/kick_lofi_sampler.vibe",
+      "sourcePath": "drums/machines/kick_lofi_sampler.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 48
+        },
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "kick_sample_style_bright",
+      "type": "instrument",
+      "description": "Genre: 80s Pop, R&B, Hip-hop | Character: Sample-style kick - punchy, bright attack",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/kick_sample_style_bright.vibe",
+      "sourcePath": "drums/machines/kick_sample_style_bright.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 55
+        },
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "kick_sampler_punch",
+      "type": "instrument",
+      "description": "Genre: Hip-hop, R&B, Production | Character: Sampler-style kick - clean, punchy",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/kick_sampler_punch.vibe",
+      "sourcePath": "drums/machines/kick_sampler_punch.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 50
+        },
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "kick_vintage_muted",
+      "type": "instrument",
+      "description": "Genre: Vintage, New Wave, Synthpop | Character: Vintage filtered analog kick - warm, muted analog",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/kick_vintage_muted.vibe",
+      "sourcePath": "drums/machines/kick_vintage_muted.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 50
+        },
+        {
+          "name": "amp",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "snare_analog_synth",
+      "type": "instrument",
+      "description": "Genre: Electronic, Techno | Character: Modern analog snare - analog synthesis",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/snare_analog_synth.vibe",
+      "sourcePath": "drums/machines/snare_analog_synth.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 210
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        },
+        {
+          "name": "tone",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "snare_digital_morph",
+      "type": "instrument",
+      "description": "Genre: IDM, Techno, Experimental | Character: Digital snare - digital, morphable",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/snare_digital_morph.vibe",
+      "sourcePath": "drums/machines/snare_digital_morph.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 200
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        },
+        {
+          "name": "metallic",
+          "default": 0.4
+        }
+      ]
+    },
+    {
+      "name": "snare_electro_cut",
+      "type": "instrument",
+      "description": "Genre: 80s Hip-hop, Electro | Character: Tight electro snare - sharp, cutting",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/snare_electro_cut.vibe",
+      "sourcePath": "drums/machines/snare_electro_cut.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        }
+      ]
+    },
+    {
+      "name": "snare_lofi_analog",
+      "type": "instrument",
+      "description": "Genre: Electronic, Lo-fi | Character: Lo-fi analog snare - analog, snappy",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/snare_lofi_analog.vibe",
+      "sourcePath": "drums/machines/snare_lofi_analog.vibe",
       "params": [
         {
           "name": "freq",
@@ -5582,6 +5506,82 @@
         {
           "name": "snappy",
           "default": 0.6
+        }
+      ]
+    },
+    {
+      "name": "snare_lofi_sampler",
+      "type": "instrument",
+      "description": "Genre: 90s Hip-hop, Boom Bap | Character: Lo-fi sampler snare - gritty, lo-fi",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/snare_lofi_sampler.vibe",
+      "sourcePath": "drums/machines/snare_lofi_sampler.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 190
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        }
+      ]
+    },
+    {
+      "name": "snare_sample_style_crisp",
+      "type": "instrument",
+      "description": "Genre: 80s Pop, R&B, Hip-hop | Character: Sample-style snare - bright, crisp, sampled feel",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/snare_sample_style_crisp.vibe",
+      "sourcePath": "drums/machines/snare_sample_style_crisp.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 200
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        }
+      ]
+    },
+    {
+      "name": "snare_sampler_balanced",
+      "type": "instrument",
+      "description": "Genre: Hip-hop, R&B, Production | Character: Sampler-style snare - versatile, balanced",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/snare_sampler_balanced.vibe",
+      "sourcePath": "drums/machines/snare_sampler_balanced.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 200
+        },
+        {
+          "name": "amp",
+          "default": 0.9
+        }
+      ]
+    },
+    {
+      "name": "snare_vintage_filtered",
+      "type": "instrument",
+      "description": "Genre: Vintage, New Wave, Synthpop | Character: Vintage filtered analog snare - lo-fi, filtered",
+      "category": "drums",
+      "subcategory": "machines",
+      "importPath": "stdlib/drums/machines/snare_vintage_filtered.vibe",
+      "sourcePath": "drums/machines/snare_vintage_filtered.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 180
+        },
+        {
+          "name": "amp",
+          "default": 0.8
         }
       ]
     },
@@ -7917,13 +7917,13 @@
       ]
     },
     {
-      "name": "eq_neve_1073",
+      "name": "eq_console_three_band",
       "type": "effect",
-      "description": "kind=fx | category=filter | flavor=neve_1073 | stereo=true | params=low_freq,low_gain,mid_freq,mid_gain,mid_q,high_freq,high_gain,mix,level",
+      "description": "kind=fx | category=filter | flavor=console_three_band | stereo=true | params=low_freq,low_gain,mid_freq,mid_gain,mid_q,high_freq,high_gain,mix,level",
       "category": "effects",
       "subcategory": "filters",
-      "importPath": "stdlib/effects/filters/eq_neve_1073.vibe",
-      "sourcePath": "effects/filters/eq_neve_1073.vibe",
+      "importPath": "stdlib/effects/filters/eq_console_three_band.vibe",
+      "sourcePath": "effects/filters/eq_console_three_band.vibe",
       "params": [
         {
           "name": "low_freq",
@@ -7964,13 +7964,13 @@
       ]
     },
     {
-      "name": "eq_pultec_low",
+      "name": "eq_low_push_pull",
       "type": "effect",
-      "description": "kind=fx | category=filter | flavor=pultec_low | stereo=true | params=freq,boost,cut,mix,level",
+      "description": "kind=fx | category=filter | flavor=low_push_pull | stereo=true | params=freq,boost,cut,mix,level",
       "category": "effects",
       "subcategory": "filters",
-      "importPath": "stdlib/effects/filters/eq_pultec_low.vibe",
-      "sourcePath": "effects/filters/eq_pultec_low.vibe",
+      "importPath": "stdlib/effects/filters/eq_low_push_pull.vibe",
+      "sourcePath": "effects/filters/eq_low_push_pull.vibe",
       "params": [
         {
           "name": "freq",
@@ -8119,6 +8119,33 @@
       ]
     },
     {
+      "name": "ladder_lowpass_24",
+      "type": "effect",
+      "description": "kind=fx | category=filter | flavor=ladder | stereo=true | params=cutoff,resonance,mix,level",
+      "category": "effects",
+      "subcategory": "filters",
+      "importPath": "stdlib/effects/filters/ladder_lowpass_24.vibe",
+      "sourcePath": "effects/filters/ladder_lowpass_24.vibe",
+      "params": [
+        {
+          "name": "cutoff",
+          "default": 1000
+        },
+        {
+          "name": "resonance",
+          "default": 2.5
+        },
+        {
+          "name": "mix",
+          "default": 1
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
       "name": "lowpass",
       "type": "effect",
       "description": "kind=fx | category=filter | flavor=lowpass | stereo=true | params=cutoff,resonance,mix,level",
@@ -8134,33 +8161,6 @@
         {
           "name": "resonance",
           "default": 0.5
-        },
-        {
-          "name": "mix",
-          "default": 1
-        },
-        {
-          "name": "level",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "moog_filter",
-      "type": "effect",
-      "description": "kind=fx | category=filter | flavor=moog | stereo=true | params=cutoff,resonance,mix,level",
-      "category": "effects",
-      "subcategory": "filters",
-      "importPath": "stdlib/effects/filters/moog_filter.vibe",
-      "sourcePath": "effects/filters/moog_filter.vibe",
-      "params": [
-        {
-          "name": "cutoff",
-          "default": 1000
-        },
-        {
-          "name": "resonance",
-          "default": 2.5
         },
         {
           "name": "mix",
@@ -8790,6 +8790,29 @@
       ]
     },
     {
+      "name": "chorus_crossfed_stereo",
+      "type": "effect",
+      "description": "kind=fx | category=modulation | flavor=chorus_crossfed_stereo | stereo=true | params=mode,mix,level",
+      "category": "effects",
+      "subcategory": "modulation",
+      "importPath": "stdlib/effects/modulation/chorus_crossfed_stereo.vibe",
+      "sourcePath": "effects/modulation/chorus_crossfed_stereo.vibe",
+      "params": [
+        {
+          "name": "mode",
+          "default": 0.5
+        },
+        {
+          "name": "mix",
+          "default": 1
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
       "name": "chorus_dimension_3d",
       "type": "effect",
       "description": "kind=fx | category=modulation | flavor=chorus_dimension_3d | stereo=true | params=rate,depth,spread,mix,level",
@@ -8821,13 +8844,13 @@
       ]
     },
     {
-      "name": "dimension_chorus",
+      "name": "chorus_stereo_modes",
       "type": "effect",
-      "description": "kind=fx | category=modulation | flavor=dimension_chorus | stereo=true | params=mode,rate,mix,level",
+      "description": "kind=fx | category=modulation | flavor=chorus_stereo_modes | stereo=true | params=mode,rate,mix,level",
       "category": "effects",
       "subcategory": "modulation",
-      "importPath": "stdlib/effects/modulation/dimension_chorus.vibe",
-      "sourcePath": "effects/modulation/dimension_chorus.vibe",
+      "importPath": "stdlib/effects/modulation/chorus_stereo_modes.vibe",
+      "sourcePath": "effects/modulation/chorus_stereo_modes.vibe",
       "params": [
         {
           "name": "mode",
@@ -8840,29 +8863,6 @@
         {
           "name": "mix",
           "default": 0.3
-        },
-        {
-          "name": "level",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "dimension_d",
-      "type": "effect",
-      "description": "kind=fx | category=modulation | flavor=dimension_d | stereo=true | params=mode,mix,level",
-      "category": "effects",
-      "subcategory": "modulation",
-      "importPath": "stdlib/effects/modulation/dimension_d.vibe",
-      "sourcePath": "effects/modulation/dimension_d.vibe",
-      "params": [
-        {
-          "name": "mode",
-          "default": 0.5
-        },
-        {
-          "name": "mix",
-          "default": 1
         },
         {
           "name": "level",
@@ -8971,37 +8971,6 @@
         {
           "name": "depth",
           "default": 0.7
-        },
-        {
-          "name": "mix",
-          "default": 1
-        },
-        {
-          "name": "level",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "leslie_pro",
-      "type": "effect",
-      "description": "kind=fx | category=modulation | flavor=leslie_pro | stereo=true | params=speed,depth,brake,mix,level",
-      "category": "effects",
-      "subcategory": "modulation",
-      "importPath": "stdlib/effects/modulation/leslie_pro.vibe",
-      "sourcePath": "effects/modulation/leslie_pro.vibe",
-      "params": [
-        {
-          "name": "speed",
-          "default": 1
-        },
-        {
-          "name": "depth",
-          "default": 1
-        },
-        {
-          "name": "brake",
-          "default": 0
         },
         {
           "name": "mix",
@@ -9211,6 +9180,37 @@
       ]
     },
     {
+      "name": "rotary_dual_rotor",
+      "type": "effect",
+      "description": "kind=fx | category=modulation | flavor=rotary_dual_rotor | stereo=true | params=speed,depth,brake,mix,level",
+      "category": "effects",
+      "subcategory": "modulation",
+      "importPath": "stdlib/effects/modulation/rotary_dual_rotor.vibe",
+      "sourcePath": "effects/modulation/rotary_dual_rotor.vibe",
+      "params": [
+        {
+          "name": "speed",
+          "default": 1
+        },
+        {
+          "name": "depth",
+          "default": 1
+        },
+        {
+          "name": "brake",
+          "default": 0
+        },
+        {
+          "name": "mix",
+          "default": 1
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
       "name": "tremolo",
       "type": "effect",
       "description": "kind=fx | category=modulation | flavor=tremolo | stereo=true | params=rate,depth,mix,level",
@@ -9284,37 +9284,6 @@
         {
           "name": "drift_amount",
           "default": 0.5
-        },
-        {
-          "name": "mix",
-          "default": 1
-        },
-        {
-          "name": "level",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "auto_tune_vibe",
-      "type": "effect",
-      "description": "kind=fx | category=pitch | flavor=auto_tune_vibe | stereo=true | params=scale_root,scale_mode,snap_strength,mix,level",
-      "category": "effects",
-      "subcategory": "pitch",
-      "importPath": "stdlib/effects/pitch/auto_tune_vibe.vibe",
-      "sourcePath": "effects/pitch/auto_tune_vibe.vibe",
-      "params": [
-        {
-          "name": "scale_root",
-          "default": 0
-        },
-        {
-          "name": "scale_mode",
-          "default": 1
-        },
-        {
-          "name": "snap_strength",
-          "default": 1
         },
         {
           "name": "mix",
@@ -9485,6 +9454,37 @@
         {
           "name": "mix",
           "default": 0.5
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pitch_snap",
+      "type": "effect",
+      "description": "kind=fx | category=pitch | flavor=pitch_snap | stereo=true | params=scale_root,scale_mode,snap_strength,mix,level",
+      "category": "effects",
+      "subcategory": "pitch",
+      "importPath": "stdlib/effects/pitch/pitch_snap.vibe",
+      "sourcePath": "effects/pitch/pitch_snap.vibe",
+      "params": [
+        {
+          "name": "scale_root",
+          "default": 0
+        },
+        {
+          "name": "scale_mode",
+          "default": 1
+        },
+        {
+          "name": "snap_strength",
+          "default": 1
+        },
+        {
+          "name": "mix",
+          "default": 1
         },
         {
           "name": "level",
@@ -14505,33 +14505,6 @@
       ]
     },
     {
-      "name": "clavinet",
-      "type": "instrument",
-      "description": "Clavinet",
-      "category": "keys",
-      "subcategory": null,
-      "importPath": "stdlib/keys/clavinet.vibe",
-      "sourcePath": "keys/clavinet.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "brightness",
-          "default": 0.7
-        }
-      ]
-    },
-    {
       "name": "crotales",
       "type": "instrument",
       "description": "Mallet Percussion Instruments",
@@ -14555,9 +14528,36 @@
       ]
     },
     {
+      "name": "electric_clavichord",
+      "type": "instrument",
+      "description": "Electric Clavichord",
+      "category": "keys",
+      "subcategory": null,
+      "importPath": "stdlib/keys/electric_clavichord.vibe",
+      "sourcePath": "keys/electric_clavichord.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "brightness",
+          "default": 0.7
+        }
+      ]
+    },
+    {
       "name": "electric_piano",
       "type": "instrument",
-      "description": "Electric Piano (Rhodes-style)",
+      "description": "Tine Electric Piano",
       "category": "keys",
       "subcategory": null,
       "importPath": "stdlib/keys/electric_piano.vibe",
@@ -14671,33 +14671,6 @@
       ]
     },
     {
-      "name": "hammond_organ",
-      "type": "instrument",
-      "description": "Hammond Organ",
-      "category": "keys",
-      "subcategory": null,
-      "importPath": "stdlib/keys/hammond_organ.vibe",
-      "sourcePath": "keys/hammond_organ.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "percussion",
-          "default": 0.5
-        }
-      ]
-    },
-    {
       "name": "harpsichord",
       "type": "instrument",
       "description": "Baroque keyboard | Character: Plucked string, bright",
@@ -14748,59 +14721,13 @@
       ]
     },
     {
-      "name": "mellotron_choir",
+      "name": "organ_drawbar_mellow",
       "type": "instrument",
-      "description": "Sampler-style | Character: Classic mellotron choir",
+      "description": "Genre: Gospel, Jazz, Rock | Character: Mellow drawbar organ",
       "category": "keys",
       "subcategory": null,
-      "importPath": "stdlib/keys/mellotron_choir.vibe",
-      "sourcePath": "keys/mellotron_choir.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "mellotron_flute",
-      "type": "instrument",
-      "description": "Sampler-style | Character: Classic mellotron flute sound",
-      "category": "keys",
-      "subcategory": null,
-      "importPath": "stdlib/keys/mellotron_flute.vibe",
-      "sourcePath": "keys/mellotron_flute.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "mellotron_strings",
-      "type": "instrument",
-      "description": "Genre: Progressive Rock, Psychedelic | Character: Mellotron string sound",
-      "category": "keys",
-      "subcategory": null,
-      "importPath": "stdlib/keys/mellotron_strings.vibe",
-      "sourcePath": "keys/mellotron_strings.vibe",
+      "importPath": "stdlib/keys/organ_drawbar_mellow.vibe",
+      "sourcePath": "keys/organ_drawbar_mellow.vibe",
       "params": [
         {
           "name": "freq",
@@ -14817,13 +14744,13 @@
       ]
     },
     {
-      "name": "organ_b3",
+      "name": "organ_drawbar_percussion",
       "type": "instrument",
-      "description": "Genre: Gospel, Jazz, Rock | Character: Hammond B3 organ with drawbars",
+      "description": "Percussive Drawbar Organ",
       "category": "keys",
       "subcategory": null,
-      "importPath": "stdlib/keys/organ_b3.vibe",
-      "sourcePath": "keys/organ_b3.vibe",
+      "importPath": "stdlib/keys/organ_drawbar_percussion.vibe",
+      "sourcePath": "keys/organ_drawbar_percussion.vibe",
       "params": [
         {
           "name": "freq",
@@ -14831,11 +14758,15 @@
         },
         {
           "name": "amp",
-          "default": 0.55
+          "default": 0.5
         },
         {
           "name": "gate",
           "default": 1
+        },
+        {
+          "name": "percussion",
+          "default": 0.5
         }
       ]
     },
@@ -14905,13 +14836,13 @@
       ]
     },
     {
-      "name": "rhodes_bright",
+      "name": "reed_ep",
       "type": "instrument",
-      "description": "Genre: Jazz, R&B, Soul | Character: Bright Rhodes electric piano",
+      "description": "Reed Electric Piano",
       "category": "keys",
       "subcategory": null,
-      "importPath": "stdlib/keys/rhodes_bright.vibe",
-      "sourcePath": "keys/rhodes_bright.vibe",
+      "importPath": "stdlib/keys/reed_ep.vibe",
+      "sourcePath": "keys/reed_ep.vibe",
       "params": [
         {
           "name": "freq",
@@ -14919,34 +14850,15 @@
         },
         {
           "name": "amp",
-          "default": 0.6
+          "default": 0.5
         },
         {
           "name": "gate",
           "default": 1
-        }
-      ]
-    },
-    {
-      "name": "rhodes_dark",
-      "type": "instrument",
-      "description": "Genre: Jazz, Neo-Soul | Character: Dark, mellow Rhodes",
-      "category": "keys",
-      "subcategory": null,
-      "importPath": "stdlib/keys/rhodes_dark.vibe",
-      "sourcePath": "keys/rhodes_dark.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
         },
         {
-          "name": "amp",
-          "default": 0.6
-        },
-        {
-          "name": "gate",
-          "default": 1
+          "name": "drive",
+          "default": 0.3
         }
       ]
     },
@@ -14978,6 +14890,121 @@
       ]
     },
     {
+      "name": "tape_choir",
+      "type": "instrument",
+      "description": "Sampler-style | Character: Classic tape choir",
+      "category": "keys",
+      "subcategory": null,
+      "importPath": "stdlib/keys/tape_choir.vibe",
+      "sourcePath": "keys/tape_choir.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "tape_flute",
+      "type": "instrument",
+      "description": "Sampler-style | Character: Classic tape flute sound",
+      "category": "keys",
+      "subcategory": null,
+      "importPath": "stdlib/keys/tape_flute.vibe",
+      "sourcePath": "keys/tape_flute.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "tape_strings",
+      "type": "instrument",
+      "description": "Genre: Progressive Rock, Psychedelic | Character: Tape string sound",
+      "category": "keys",
+      "subcategory": null,
+      "importPath": "stdlib/keys/tape_strings.vibe",
+      "sourcePath": "keys/tape_strings.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "tine_ep_bright",
+      "type": "instrument",
+      "description": "Genre: Jazz, R&B, Soul | Character: Bright tine electric piano",
+      "category": "keys",
+      "subcategory": null,
+      "importPath": "stdlib/keys/tine_ep_bright.vibe",
+      "sourcePath": "keys/tine_ep_bright.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "tine_ep_dark",
+      "type": "instrument",
+      "description": "Genre: Jazz, Neo-Soul | Character: Dark, mellow tine electric piano",
+      "category": "keys",
+      "subcategory": null,
+      "importPath": "stdlib/keys/tine_ep_dark.vibe",
+      "sourcePath": "keys/tine_ep_dark.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
       "name": "upright_piano",
       "type": "instrument",
       "description": "Grand Piano (Acoustic Piano)",
@@ -15005,40 +15032,13 @@
       ]
     },
     {
-      "name": "wurlitzer",
+      "name": "lead_cinematic_brass",
       "type": "instrument",
-      "description": "Wurlitzer Electric Piano",
-      "category": "keys",
-      "subcategory": null,
-      "importPath": "stdlib/keys/wurlitzer.vibe",
-      "sourcePath": "keys/wurlitzer.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "drive",
-          "default": 0.3
-        }
-      ]
-    },
-    {
-      "name": "lead_arp",
-      "type": "instrument",
-      "description": "Genre: Progressive Rock, Electronic | Character: ARP Odyssey-style lead - bright and buzzy",
+      "description": "Genre: Cinematic, Synthwave | Character: Expressive saw brass lead - expressive and lush",
       "category": "leads",
       "subcategory": "classic",
-      "importPath": "stdlib/leads/classic/lead_arp.vibe",
-      "sourcePath": "leads/classic/lead_arp.vibe",
+      "importPath": "stdlib/leads/classic/lead_cinematic_brass.vibe",
+      "sourcePath": "leads/classic/lead_cinematic_brass.vibe",
       "params": [
         {
           "name": "freq",
@@ -15055,109 +15055,13 @@
       ]
     },
     {
-      "name": "lead_cs80",
+      "name": "lead_driven_dual_filter",
       "type": "instrument",
-      "description": "Genre: Cinematic, Synthwave | Character: Yamaha CS-80 brass lead - expressive and lush",
+      "description": "Genre: Industrial, Experimental | Character: Driven dual-filter lead - screaming and aggressive",
       "category": "leads",
       "subcategory": "classic",
-      "importPath": "stdlib/leads/classic/lead_cs80.vibe",
-      "sourcePath": "leads/classic/lead_cs80.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.6
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "lead_dx7",
-      "type": "instrument",
-      "description": "Genre: 80s Pop, R&B | Character: DX7 FM lead - bell-like and cutting",
-      "category": "leads",
-      "subcategory": "classic",
-      "importPath": "stdlib/leads/classic/lead_dx7.vibe",
-      "sourcePath": "leads/classic/lead_dx7.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.55
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "lead_juno_hoover",
-      "type": "instrument",
-      "description": "Genre: Rave, Hardcore, Jungle | Character: Hoover/Mentasm sound - aggressive and iconic",
-      "category": "leads",
-      "subcategory": "classic",
-      "importPath": "stdlib/leads/classic/lead_juno_hoover.vibe",
-      "sourcePath": "leads/classic/lead_juno_hoover.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.55
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "lead_moog",
-      "type": "instrument",
-      "description": "Genre: Funk, Progressive Rock | Character: Classic Minimoog lead - fat and expressive",
-      "category": "leads",
-      "subcategory": "classic",
-      "importPath": "stdlib/leads/classic/lead_moog.vibe",
-      "sourcePath": "leads/classic/lead_moog.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.6
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "cutoff",
-          "default": 2000
-        }
-      ]
-    },
-    {
-      "name": "lead_ms20",
-      "type": "instrument",
-      "description": "Genre: Industrial, Experimental | Character: Korg MS-20 lead - screaming and aggressive",
-      "category": "leads",
-      "subcategory": "classic",
-      "importPath": "stdlib/leads/classic/lead_ms20.vibe",
-      "sourcePath": "leads/classic/lead_ms20.vibe",
+      "importPath": "stdlib/leads/classic/lead_driven_dual_filter.vibe",
+      "sourcePath": "leads/classic/lead_driven_dual_filter.vibe",
       "params": [
         {
           "name": "freq",
@@ -15178,13 +15082,13 @@
       ]
     },
     {
-      "name": "lead_prophet",
+      "name": "lead_dual_osc_buzz",
       "type": "instrument",
-      "description": "Genre: Synthpop, New Wave | Character: Prophet-5 lead - lush and expressive",
+      "description": "Genre: Progressive Rock, Electronic | Character: Dual-oscillator lead - bright and buzzy",
       "category": "leads",
       "subcategory": "classic",
-      "importPath": "stdlib/leads/classic/lead_prophet.vibe",
-      "sourcePath": "leads/classic/lead_prophet.vibe",
+      "importPath": "stdlib/leads/classic/lead_dual_osc_buzz.vibe",
+      "sourcePath": "leads/classic/lead_dual_osc_buzz.vibe",
       "params": [
         {
           "name": "freq",
@@ -15201,13 +15105,36 @@
       ]
     },
     {
-      "name": "lead_sh101",
+      "name": "lead_fm_bell",
       "type": "instrument",
-      "description": "Genre: Acid, Techno, Synthpop | Character: Roland SH-101 lead - clean and versatile",
+      "description": "Genre: 80s Pop, R&B | Character: FM lead - bell-like and cutting",
       "category": "leads",
       "subcategory": "classic",
-      "importPath": "stdlib/leads/classic/lead_sh101.vibe",
-      "sourcePath": "leads/classic/lead_sh101.vibe",
+      "importPath": "stdlib/leads/classic/lead_fm_bell.vibe",
+      "sourcePath": "leads/classic/lead_fm_bell.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_mono_sub",
+      "type": "instrument",
+      "description": "Genre: Acid, Techno, Synthpop | Character: Sub-oscillator lead - clean and versatile",
+      "category": "leads",
+      "subcategory": "classic",
+      "importPath": "stdlib/leads/classic/lead_mono_sub.vibe",
+      "sourcePath": "leads/classic/lead_mono_sub.vibe",
       "params": [
         {
           "name": "freq",
@@ -15224,6 +15151,79 @@
         {
           "name": "pw",
           "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "lead_poly_saw",
+      "type": "instrument",
+      "description": "Genre: Synthpop, New Wave | Character: Polyphonic saw lead - lush and expressive",
+      "category": "leads",
+      "subcategory": "classic",
+      "importPath": "stdlib/leads/classic/lead_poly_saw.vibe",
+      "sourcePath": "leads/classic/lead_poly_saw.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_pwm_hoover",
+      "type": "instrument",
+      "description": "Genre: Rave, Hardcore, Jungle | Character: Hoover/Mentasm sound - aggressive and iconic",
+      "category": "leads",
+      "subcategory": "classic",
+      "importPath": "stdlib/leads/classic/lead_pwm_hoover.vibe",
+      "sourcePath": "leads/classic/lead_pwm_hoover.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_resonant_saw",
+      "type": "instrument",
+      "description": "Genre: Funk, Progressive Rock | Character: Resonant saw lead - fat and expressive",
+      "category": "leads",
+      "subcategory": "classic",
+      "importPath": "stdlib/leads/classic/lead_resonant_saw.vibe",
+      "sourcePath": "leads/classic/lead_resonant_saw.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "cutoff",
+          "default": 2000
         }
       ]
     },
@@ -16214,6 +16214,37 @@
       ]
     },
     {
+      "name": "bass_formant_growl",
+      "type": "instrument",
+      "description": "Modern Modulated Sounds",
+      "category": "modern",
+      "subcategory": null,
+      "importPath": "stdlib/modern/modern_modulated.vibe",
+      "sourcePath": "modern/modern_modulated.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "growl_rate",
+          "default": 8
+        },
+        {
+          "name": "intensity",
+          "default": 0.7
+        }
+      ]
+    },
+    {
       "name": "dubstep_chord",
       "type": "instrument",
       "description": "Dubstep/Bass Music Sounds",
@@ -16460,6 +16491,29 @@
       ]
     },
     {
+      "name": "hoover_stereo_stack",
+      "type": "instrument",
+      "description": "Modern Modulated Sounds",
+      "category": "modern",
+      "subcategory": null,
+      "importPath": "stdlib/modern/modern_modulated.vibe",
+      "sourcePath": "modern/modern_modulated.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
       "name": "hyperpop_bass",
       "type": "instrument",
       "description": "Hyperpop Sounds",
@@ -16694,67 +16748,13 @@
       ]
     },
     {
-      "name": "serum_growl",
+      "name": "pluck_modulated_bright",
       "type": "instrument",
-      "description": "Serum-Style Sound Design",
+      "description": "Modern Modulated Sounds",
       "category": "modern",
       "subcategory": null,
-      "importPath": "stdlib/modern/serum_style.vibe",
-      "sourcePath": "modern/serum_style.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 110
-        },
-        {
-          "name": "amp",
-          "default": 0.6
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "growl_rate",
-          "default": 8
-        },
-        {
-          "name": "intensity",
-          "default": 0.7
-        }
-      ]
-    },
-    {
-      "name": "serum_hoover",
-      "type": "instrument",
-      "description": "Serum-Style Sound Design",
-      "category": "modern",
-      "subcategory": null,
-      "importPath": "stdlib/modern/serum_style.vibe",
-      "sourcePath": "modern/serum_style.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "serum_pluck",
-      "type": "instrument",
-      "description": "Serum-Style Sound Design",
-      "category": "modern",
-      "subcategory": null,
-      "importPath": "stdlib/modern/serum_style.vibe",
-      "sourcePath": "modern/serum_style.vibe",
+      "importPath": "stdlib/modern/modern_modulated.vibe",
+      "sourcePath": "modern/modern_modulated.vibe",
       "params": [
         {
           "name": "freq",
@@ -16771,13 +16771,13 @@
       ]
     },
     {
-      "name": "serum_reese",
+      "name": "reese_modulated",
       "type": "instrument",
-      "description": "Serum-Style Sound Design",
+      "description": "Modern Modulated Sounds",
       "category": "modern",
       "subcategory": null,
-      "importPath": "stdlib/modern/serum_style.vibe",
-      "sourcePath": "modern/serum_style.vibe",
+      "importPath": "stdlib/modern/modern_modulated.vibe",
+      "sourcePath": "modern/modern_modulated.vibe",
       "params": [
         {
           "name": "freq",
@@ -16798,13 +16798,13 @@
       ]
     },
     {
-      "name": "serum_supersaw",
+      "name": "supersaw_ultrawide",
       "type": "instrument",
-      "description": "Serum-Style Sound Design",
+      "description": "Modern Modulated Sounds",
       "category": "modern",
       "subcategory": null,
-      "importPath": "stdlib/modern/serum_style.vibe",
-      "sourcePath": "modern/serum_style.vibe",
+      "importPath": "stdlib/modern/modern_modulated.vibe",
+      "sourcePath": "modern/modern_modulated.vibe",
       "params": [
         {
           "name": "freq",
@@ -17484,13 +17484,13 @@
       ]
     },
     {
-      "name": "pad_cs80",
+      "name": "pad_analog_brass",
       "type": "instrument",
-      "description": "Genre: Cinematic, Synthwave | Character: Yamaha CS-80 pad - expressive and cinematic",
+      "description": "Genre: 80s, Synthpop | Character: Analog brass pad - thick and powerful",
       "category": "pads",
       "subcategory": "analog",
-      "importPath": "stdlib/pads/analog/pad_cs80.vibe",
-      "sourcePath": "pads/analog/pad_cs80.vibe",
+      "importPath": "stdlib/pads/analog/pad_analog_brass.vibe",
+      "sourcePath": "pads/analog/pad_analog_brass.vibe",
       "params": [
         {
           "name": "freq",
@@ -17507,13 +17507,13 @@
       ]
     },
     {
-      "name": "pad_juno",
+      "name": "pad_cinematic_analog",
       "type": "instrument",
-      "description": "Genre: House, Synthwave | Character: Roland Juno chorus pad - lush and warm",
+      "description": "Genre: Cinematic, Synthwave | Character: Expressive analog pad - expressive and cinematic",
       "category": "pads",
       "subcategory": "analog",
-      "importPath": "stdlib/pads/analog/pad_juno.vibe",
-      "sourcePath": "pads/analog/pad_juno.vibe",
+      "importPath": "stdlib/pads/analog/pad_cinematic_analog.vibe",
+      "sourcePath": "pads/analog/pad_cinematic_analog.vibe",
       "params": [
         {
           "name": "freq",
@@ -17530,13 +17530,13 @@
       ]
     },
     {
-      "name": "pad_jupiter",
+      "name": "pad_detuned_strings",
       "type": "instrument",
-      "description": "Genre: Electronic, Synthpop | Character: Roland Jupiter-8 pad - bright and wide",
+      "description": "Genre: Synthpop, New Wave | Character: Detuned strings pad",
       "category": "pads",
       "subcategory": "analog",
-      "importPath": "stdlib/pads/analog/pad_jupiter.vibe",
-      "sourcePath": "pads/analog/pad_jupiter.vibe",
+      "importPath": "stdlib/pads/analog/pad_detuned_strings.vibe",
+      "sourcePath": "pads/analog/pad_detuned_strings.vibe",
       "params": [
         {
           "name": "freq",
@@ -17553,13 +17553,13 @@
       ]
     },
     {
-      "name": "pad_oberheim",
+      "name": "pad_pwm_chorus",
       "type": "instrument",
-      "description": "Genre: 80s, Synthpop | Character: Oberheim brass pad - thick and powerful",
+      "description": "Genre: House, Synthwave | Character: Pulse-width chorus pad - lush and warm",
       "category": "pads",
       "subcategory": "analog",
-      "importPath": "stdlib/pads/analog/pad_oberheim.vibe",
-      "sourcePath": "pads/analog/pad_oberheim.vibe",
+      "importPath": "stdlib/pads/analog/pad_pwm_chorus.vibe",
+      "sourcePath": "pads/analog/pad_pwm_chorus.vibe",
       "params": [
         {
           "name": "freq",
@@ -17576,13 +17576,13 @@
       ]
     },
     {
-      "name": "pad_prophet",
+      "name": "pad_wide_dual_osc",
       "type": "instrument",
-      "description": "Genre: Synthpop, New Wave | Character: Prophet-5 strings pad",
+      "description": "Genre: Electronic, Synthpop | Character: Dual-oscillator pad - bright and wide",
       "category": "pads",
       "subcategory": "analog",
-      "importPath": "stdlib/pads/analog/pad_prophet.vibe",
-      "sourcePath": "pads/analog/pad_prophet.vibe",
+      "importPath": "stdlib/pads/analog/pad_wide_dual_osc.vibe",
+      "sourcePath": "pads/analog/pad_wide_dual_osc.vibe",
       "params": [
         {
           "name": "freq",
@@ -20371,6 +20371,37 @@
       ]
     },
     {
+      "name": "bass_dual_single_coil",
+      "type": "instrument",
+      "description": "Bass Instruments",
+      "category": "strings",
+      "subcategory": null,
+      "importPath": "stdlib/strings/bass_instruments.vibe",
+      "sourcePath": "strings/bass_instruments.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 82.41
+        },
+        {
+          "name": "amp",
+          "default": 0.65
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "neck_pickup",
+          "default": 0.7
+        },
+        {
+          "name": "bridge_pickup",
+          "default": 0.5
+        }
+      ]
+    },
+    {
       "name": "classical_guitar",
       "type": "instrument",
       "description": "Acoustic Guitar",
@@ -20730,37 +20761,6 @@
       ]
     },
     {
-      "name": "jazz_bass",
-      "type": "instrument",
-      "description": "Bass Instruments",
-      "category": "strings",
-      "subcategory": null,
-      "importPath": "stdlib/strings/bass_instruments.vibe",
-      "sourcePath": "strings/bass_instruments.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 82.41
-        },
-        {
-          "name": "amp",
-          "default": 0.65
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "neck_pickup",
-          "default": 0.7
-        },
-        {
-          "name": "bridge_pickup",
-          "default": 0.5
-        }
-      ]
-    },
-    {
       "name": "picked_bass",
       "type": "instrument",
       "description": "Bass Instruments",
@@ -20946,7 +20946,7 @@
       ]
     },
     {
-      "name": "synth_bass_moog",
+      "name": "synth_bass_ladder",
       "type": "instrument",
       "description": "Bass Instruments",
       "category": "strings",
@@ -21097,1352 +21097,13 @@
       ]
     },
     {
-      "name": "arp_2600_lead",
+      "name": "acid_accented",
       "type": "instrument",
-      "description": "ARP Synthesizer Emulations",
+      "description": "Monophonic acid synths",
       "category": "synths",
       "subcategory": null,
-      "importPath": "stdlib/synths/arp.vibe",
-      "sourcePath": "synths/arp.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "filter_freq",
-          "default": 3000
-        }
-      ]
-    },
-    {
-      "name": "arp_odyssey_bass",
-      "type": "instrument",
-      "description": "ARP Synthesizer Emulations",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/arp.vibe",
-      "sourcePath": "synths/arp.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 110
-        },
-        {
-          "name": "amp",
-          "default": 0.6
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "arp_solina",
-      "type": "instrument",
-      "description": "ARP Synthesizer Emulations",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/arp.vibe",
-      "sourcePath": "synths/arp.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.4
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "arp_strings",
-      "type": "instrument",
-      "description": "ARP Synthesizer Emulations",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/arp.vibe",
-      "sourcePath": "synths/arp.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.4
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "cs80_brass",
-      "type": "instrument",
-      "description": "Yamaha CS-80 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/cs80.vibe",
-      "sourcePath": "synths/cs80.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.55
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "cs80_lead",
-      "type": "instrument",
-      "description": "Yamaha CS-80 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/cs80.vibe",
-      "sourcePath": "synths/cs80.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "vibrato",
-          "default": 0.5
-        }
-      ]
-    },
-    {
-      "name": "cs80_strings",
-      "type": "instrument",
-      "description": "Yamaha CS-80 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/cs80.vibe",
-      "sourcePath": "synths/cs80.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.45
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "dx7_bass",
-      "type": "instrument",
-      "description": "Yamaha DX7 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/dx7.vibe",
-      "sourcePath": "synths/dx7.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 110
-        },
-        {
-          "name": "amp",
-          "default": 0.6
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "dx7_bells",
-      "type": "instrument",
-      "description": "Yamaha DX7 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/dx7.vibe",
-      "sourcePath": "synths/dx7.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 880
-        },
-        {
-          "name": "amp",
-          "default": 0.4
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "dx7_brass",
-      "type": "instrument",
-      "description": "Yamaha DX7 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/dx7.vibe",
-      "sourcePath": "synths/dx7.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "dx7_epiano",
-      "type": "instrument",
-      "description": "Yamaha DX7 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/dx7.vibe",
-      "sourcePath": "synths/dx7.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "brightness",
-          "default": 0.6
-        }
-      ]
-    },
-    {
-      "name": "dx7_marimba",
-      "type": "instrument",
-      "description": "Yamaha DX7 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/dx7.vibe",
-      "sourcePath": "synths/dx7.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "juno_bass",
-      "type": "instrument",
-      "description": "Roland Juno-60/106 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/juno.vibe",
-      "sourcePath": "synths/juno.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 110
-        },
-        {
-          "name": "amp",
-          "default": 0.6
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "juno_brass",
-      "type": "instrument",
-      "description": "Roland Juno-60/106 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/juno.vibe",
-      "sourcePath": "synths/juno.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "juno_pad",
-      "type": "instrument",
-      "description": "Roland Juno-60/106 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/juno.vibe",
-      "sourcePath": "synths/juno.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.4
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "chorus",
-          "default": 0.7
-        }
-      ]
-    },
-    {
-      "name": "juno_strings",
-      "type": "instrument",
-      "description": "Roland Juno-60/106 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/juno.vibe",
-      "sourcePath": "synths/juno.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.4
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "jupiter_bass",
-      "type": "instrument",
-      "description": "Roland Jupiter-8 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/jupiter.vibe",
-      "sourcePath": "synths/jupiter.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 110
-        },
-        {
-          "name": "amp",
-          "default": 0.6
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "jupiter_brass",
-      "type": "instrument",
-      "description": "Roland Jupiter-8 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/jupiter.vibe",
-      "sourcePath": "synths/jupiter.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "jupiter_pad",
-      "type": "instrument",
-      "description": "Roland Jupiter-8 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/jupiter.vibe",
-      "sourcePath": "synths/jupiter.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.4
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "spread",
-          "default": 0.6
-        }
-      ]
-    },
-    {
-      "name": "jupiter_supersaw",
-      "type": "instrument",
-      "description": "Roland Jupiter-8 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/jupiter.vibe",
-      "sourcePath": "synths/jupiter.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.4
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "detune",
-          "default": 0.5
-        }
-      ]
-    },
-    {
-      "name": "memorymoog_brass",
-      "type": "instrument",
-      "description": "Memorymoog Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/memorymoog.vibe",
-      "sourcePath": "synths/memorymoog.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "memorymoog_lead",
-      "type": "instrument",
-      "description": "Memorymoog Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/memorymoog.vibe",
-      "sourcePath": "synths/memorymoog.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "memorymoog_pad",
-      "type": "instrument",
-      "description": "Memorymoog Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/memorymoog.vibe",
-      "sourcePath": "synths/memorymoog.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.45
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "minimoog_bass",
-      "type": "instrument",
-      "description": "Minimoog Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/minimoog.vibe",
-      "sourcePath": "synths/minimoog.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 110
-        },
-        {
-          "name": "amp",
-          "default": 0.6
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "filter_freq",
-          "default": 800
-        },
-        {
-          "name": "resonance",
-          "default": 0.3
-        }
-      ]
-    },
-    {
-      "name": "minimoog_lead",
-      "type": "instrument",
-      "description": "Minimoog Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/minimoog.vibe",
-      "sourcePath": "synths/minimoog.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "filter_freq",
-          "default": 2000
-        },
-        {
-          "name": "resonance",
-          "default": 0.4
-        }
-      ]
-    },
-    {
-      "name": "minimoog_pad",
-      "type": "instrument",
-      "description": "Minimoog Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/minimoog.vibe",
-      "sourcePath": "synths/minimoog.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.4
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "ms20_bass",
-      "type": "instrument",
-      "description": "Korg MS-20 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/ms20.vibe",
-      "sourcePath": "synths/ms20.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 110
-        },
-        {
-          "name": "amp",
-          "default": 0.6
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "filter_freq",
-          "default": 600
-        },
-        {
-          "name": "resonance",
-          "default": 0.5
-        }
-      ]
-    },
-    {
-      "name": "ms20_lead",
-      "type": "instrument",
-      "description": "Korg MS-20 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/ms20.vibe",
-      "sourcePath": "synths/ms20.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "filter_freq",
-          "default": 1500
-        },
-        {
-          "name": "resonance",
-          "default": 0.6
-        }
-      ]
-    },
-    {
-      "name": "ms20_sync",
-      "type": "instrument",
-      "description": "Korg MS-20 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/ms20.vibe",
-      "sourcePath": "synths/ms20.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "sync_ratio",
-          "default": 2.5
-        }
-      ]
-    },
-    {
-      "name": "oberheim_bass",
-      "type": "instrument",
-      "description": "Oberheim OB-X/OB-Xa Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/oberheim.vibe",
-      "sourcePath": "synths/oberheim.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 110
-        },
-        {
-          "name": "amp",
-          "default": 0.6
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "oberheim_brass",
-      "type": "instrument",
-      "description": "Oberheim OB-X/OB-Xa Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/oberheim.vibe",
-      "sourcePath": "synths/oberheim.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "oberheim_lead",
-      "type": "instrument",
-      "description": "Oberheim OB-X/OB-Xa Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/oberheim.vibe",
-      "sourcePath": "synths/oberheim.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "oberheim_pad",
-      "type": "instrument",
-      "description": "Oberheim OB-X/OB-Xa Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/oberheim.vibe",
-      "sourcePath": "synths/oberheim.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.4
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "odyssey_bass",
-      "type": "instrument",
-      "description": "ARP Odyssey Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/odyssey.vibe",
-      "sourcePath": "synths/odyssey.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 110
-        },
-        {
-          "name": "amp",
-          "default": 0.6
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "filter_freq",
-          "default": 700
-        }
-      ]
-    },
-    {
-      "name": "odyssey_lead",
-      "type": "instrument",
-      "description": "ARP Odyssey Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/odyssey.vibe",
-      "sourcePath": "synths/odyssey.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "resonance",
-          "default": 0.5
-        }
-      ]
-    },
-    {
-      "name": "odyssey_sh",
-      "type": "instrument",
-      "description": "ARP Odyssey Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/odyssey.vibe",
-      "sourcePath": "synths/odyssey.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.45
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "rate",
-          "default": 8
-        }
-      ]
-    },
-    {
-      "name": "polysix_bass",
-      "type": "instrument",
-      "description": "Korg Polysix Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/polysix.vibe",
-      "sourcePath": "synths/polysix.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 110
-        },
-        {
-          "name": "amp",
-          "default": 0.55
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "polysix_pad",
-      "type": "instrument",
-      "description": "Korg Polysix Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/polysix.vibe",
-      "sourcePath": "synths/polysix.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.45
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "polysix_strings",
-      "type": "instrument",
-      "description": "Korg Polysix Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/polysix.vibe",
-      "sourcePath": "synths/polysix.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.4
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "ppg_bass",
-      "type": "instrument",
-      "description": "PPG Wave Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/ppg_wave.vibe",
-      "sourcePath": "synths/ppg_wave.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 110
-        },
-        {
-          "name": "amp",
-          "default": 0.55
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "ppg_lead",
-      "type": "instrument",
-      "description": "PPG Wave Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/ppg_wave.vibe",
-      "sourcePath": "synths/ppg_wave.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "ppg_pad",
-      "type": "instrument",
-      "description": "PPG Wave Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/ppg_wave.vibe",
-      "sourcePath": "synths/ppg_wave.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.45
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "table_pos",
-          "default": 0.5
-        }
-      ]
-    },
-    {
-      "name": "pro_one_bass",
-      "type": "instrument",
-      "description": "Sequential Circuits Pro-One Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/pro_one.vibe",
-      "sourcePath": "synths/pro_one.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 110
-        },
-        {
-          "name": "amp",
-          "default": 0.6
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "filter_freq",
-          "default": 800
-        },
-        {
-          "name": "resonance",
-          "default": 0.4
-        }
-      ]
-    },
-    {
-      "name": "pro_one_lead",
-      "type": "instrument",
-      "description": "Sequential Circuits Pro-One Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/pro_one.vibe",
-      "sourcePath": "synths/pro_one.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "pw",
-          "default": 0.3
-        }
-      ]
-    },
-    {
-      "name": "pro_one_sync",
-      "type": "instrument",
-      "description": "Sequential Circuits Pro-One Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/pro_one.vibe",
-      "sourcePath": "synths/pro_one.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "sync_ratio",
-          "default": 2
-        }
-      ]
-    },
-    {
-      "name": "prophet_brass",
-      "type": "instrument",
-      "description": "Sequential Circuits Prophet-5 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/prophet.vibe",
-      "sourcePath": "synths/prophet.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "prophet_lead",
-      "type": "instrument",
-      "description": "Sequential Circuits Prophet-5 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/prophet.vibe",
-      "sourcePath": "synths/prophet.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "resonance",
-          "default": 0.4
-        }
-      ]
-    },
-    {
-      "name": "prophet_pad",
-      "type": "instrument",
-      "description": "Sequential Circuits Prophet-5 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/prophet.vibe",
-      "sourcePath": "synths/prophet.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 220
-        },
-        {
-          "name": "amp",
-          "default": 0.4
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "spread",
-          "default": 0.5
-        }
-      ]
-    },
-    {
-      "name": "prophet_strings",
-      "type": "instrument",
-      "description": "Sequential Circuits Prophet-5 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/prophet.vibe",
-      "sourcePath": "synths/prophet.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.4
-        },
-        {
-          "name": "gate",
-          "default": 1
-        }
-      ]
-    },
-    {
-      "name": "sh101_acid",
-      "type": "instrument",
-      "description": "Roland SH-101 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/sh101.vibe",
-      "sourcePath": "synths/sh101.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 110
-        },
-        {
-          "name": "amp",
-          "default": 0.6
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "resonance",
-          "default": 0.7
-        },
-        {
-          "name": "env_mod",
-          "default": 0.8
-        }
-      ]
-    },
-    {
-      "name": "sh101_bass",
-      "type": "instrument",
-      "description": "Roland SH-101 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/sh101.vibe",
-      "sourcePath": "synths/sh101.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 110
-        },
-        {
-          "name": "amp",
-          "default": 0.6
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "filter_env",
-          "default": 0.6
-        }
-      ]
-    },
-    {
-      "name": "sh101_lead",
-      "type": "instrument",
-      "description": "Roland SH-101 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/sh101.vibe",
-      "sourcePath": "synths/sh101.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "resonance",
-          "default": 0.4
-        }
-      ]
-    },
-    {
-      "name": "sh101_sync",
-      "type": "instrument",
-      "description": "Roland SH-101 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/sh101.vibe",
-      "sourcePath": "synths/sh101.vibe",
-      "params": [
-        {
-          "name": "freq",
-          "default": 440
-        },
-        {
-          "name": "amp",
-          "default": 0.5
-        },
-        {
-          "name": "gate",
-          "default": 1
-        },
-        {
-          "name": "sync_ratio",
-          "default": 2.5
-        }
-      ]
-    },
-    {
-      "name": "tb303_accent",
-      "type": "instrument",
-      "description": "Roland TB-303 Emulation",
-      "category": "synths",
-      "subcategory": null,
-      "importPath": "stdlib/synths/tb303.vibe",
-      "sourcePath": "synths/tb303.vibe",
+      "importPath": "stdlib/synths/acid_mono.vibe",
+      "sourcePath": "synths/acid_mono.vibe",
       "params": [
         {
           "name": "freq",
@@ -22459,13 +21120,13 @@
       ]
     },
     {
-      "name": "tb303_bass",
+      "name": "acid_envelope_bass",
       "type": "instrument",
-      "description": "Roland TB-303 Emulation",
+      "description": "Monophonic acid synths",
       "category": "synths",
       "subcategory": null,
-      "importPath": "stdlib/synths/tb303.vibe",
-      "sourcePath": "synths/tb303.vibe",
+      "importPath": "stdlib/synths/acid_mono.vibe",
+      "sourcePath": "synths/acid_mono.vibe",
       "params": [
         {
           "name": "freq",
@@ -22498,13 +21159,13 @@
       ]
     },
     {
-      "name": "tb303_slide",
+      "name": "acid_portamento",
       "type": "instrument",
-      "description": "Roland TB-303 Emulation",
+      "description": "Monophonic acid synths",
       "category": "synths",
       "subcategory": null,
-      "importPath": "stdlib/synths/tb303.vibe",
-      "sourcePath": "synths/tb303.vibe",
+      "importPath": "stdlib/synths/acid_mono.vibe",
+      "sourcePath": "synths/acid_mono.vibe",
       "params": [
         {
           "name": "freq",
@@ -22525,6 +21186,1345 @@
         {
           "name": "resonance",
           "default": 0.75
+        }
+      ]
+    },
+    {
+      "name": "acid_resonant_saw",
+      "type": "instrument",
+      "description": "Sub-oscillator and pulse-width monophonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/sub_pwm_mono.vibe",
+      "sourcePath": "synths/sub_pwm_mono.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "resonance",
+          "default": 0.7
+        },
+        {
+          "name": "env_mod",
+          "default": 0.8
+        }
+      ]
+    },
+    {
+      "name": "bass_detuned_poly",
+      "type": "instrument",
+      "description": "Detuned analog polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/detuned_analog_poly.vibe",
+      "sourcePath": "synths/detuned_analog_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_digital_wave",
+      "type": "instrument",
+      "description": "Digital waves synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/digital_waves.vibe",
+      "sourcePath": "synths/digital_waves.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_dual_filter_resonant",
+      "type": "instrument",
+      "description": "Driven monophonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/driven_mono.vibe",
+      "sourcePath": "synths/driven_mono.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "filter_freq",
+          "default": 600
+        },
+        {
+          "name": "resonance",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "bass_dual_osc_punch",
+      "type": "instrument",
+      "description": "Modular and ensemble synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/modular_string_synths.vibe",
+      "sourcePath": "synths/modular_string_synths.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_dual_osc_sub",
+      "type": "instrument",
+      "description": "Dual-oscillator polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/dual_osc_poly.vibe",
+      "sourcePath": "synths/dual_osc_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_fm_classic",
+      "type": "instrument",
+      "description": "Classic FM synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/fm_classics.vibe",
+      "sourcePath": "synths/fm_classics.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_poly_analog",
+      "type": "instrument",
+      "description": "Chorused analog synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/chorus_analog.vibe",
+      "sourcePath": "synths/chorus_analog.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_poly_saw_sub",
+      "type": "instrument",
+      "description": "Chorused polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/chorused_poly.vibe",
+      "sourcePath": "synths/chorused_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "bass_punchy_mono",
+      "type": "instrument",
+      "description": "Pulse-width monophonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/pwm_mono.vibe",
+      "sourcePath": "synths/pwm_mono.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "filter_freq",
+          "default": 800
+        },
+        {
+          "name": "resonance",
+          "default": 0.4
+        }
+      ]
+    },
+    {
+      "name": "bass_pwm_mono",
+      "type": "instrument",
+      "description": "Sub-oscillator and pulse-width monophonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/sub_pwm_mono.vibe",
+      "sourcePath": "synths/sub_pwm_mono.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "filter_env",
+          "default": 0.6
+        }
+      ]
+    },
+    {
+      "name": "bass_saw_pulse_sub",
+      "type": "instrument",
+      "description": "Dual-oscillator analog synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/dual_osc_analog.vibe",
+      "sourcePath": "synths/dual_osc_analog.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "filter_freq",
+          "default": 700
+        }
+      ]
+    },
+    {
+      "name": "bass_triple_saw",
+      "type": "instrument",
+      "description": "Triple-oscillator monophonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/triple_osc_mono.vibe",
+      "sourcePath": "synths/triple_osc_mono.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 110
+        },
+        {
+          "name": "amp",
+          "default": 0.6
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "filter_freq",
+          "default": 800
+        },
+        {
+          "name": "resonance",
+          "default": 0.3
+        }
+      ]
+    },
+    {
+      "name": "bells_fm_classic",
+      "type": "instrument",
+      "description": "Classic FM synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/fm_classics.vibe",
+      "sourcePath": "synths/fm_classics.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 880
+        },
+        {
+          "name": "amp",
+          "default": 0.4
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "brass_detuned_poly",
+      "type": "instrument",
+      "description": "Dual-oscillator polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/dual_osc_poly.vibe",
+      "sourcePath": "synths/dual_osc_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "brass_expressive_saw",
+      "type": "instrument",
+      "description": "Expressive analog synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/expressive_analog.vibe",
+      "sourcePath": "synths/expressive_analog.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.55
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "brass_fm_classic",
+      "type": "instrument",
+      "description": "Classic FM synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/fm_classics.vibe",
+      "sourcePath": "synths/fm_classics.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "brass_poly_dual_saw",
+      "type": "instrument",
+      "description": "Chorused polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/chorused_poly.vibe",
+      "sourcePath": "synths/chorused_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "brass_saw_stab",
+      "type": "instrument",
+      "description": "Detuned saw polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/detuned_saw_poly.vibe",
+      "sourcePath": "synths/detuned_saw_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "brass_triple_saw",
+      "type": "instrument",
+      "description": "Triple-oscillator polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/triple_osc_poly.vibe",
+      "sourcePath": "synths/triple_osc_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "brass_wide_analog",
+      "type": "instrument",
+      "description": "Detuned analog polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/detuned_analog_poly.vibe",
+      "sourcePath": "synths/detuned_analog_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "ep_fm_classic",
+      "type": "instrument",
+      "description": "Classic FM synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/fm_classics.vibe",
+      "sourcePath": "synths/fm_classics.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "brightness",
+          "default": 0.6
+        }
+      ]
+    },
+    {
+      "name": "lead_detuned_poly",
+      "type": "instrument",
+      "description": "Detuned saw polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/detuned_saw_poly.vibe",
+      "sourcePath": "synths/detuned_saw_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "resonance",
+          "default": 0.4
+        }
+      ]
+    },
+    {
+      "name": "lead_driven_pwm",
+      "type": "instrument",
+      "description": "Pulse-width monophonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/pwm_mono.vibe",
+      "sourcePath": "synths/pwm_mono.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "pw",
+          "default": 0.3
+        }
+      ]
+    },
+    {
+      "name": "lead_dual_filter_resonant",
+      "type": "instrument",
+      "description": "Driven monophonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/driven_mono.vibe",
+      "sourcePath": "synths/driven_mono.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "filter_freq",
+          "default": 1500
+        },
+        {
+          "name": "resonance",
+          "default": 0.6
+        }
+      ]
+    },
+    {
+      "name": "lead_hard_sync_mono",
+      "type": "instrument",
+      "description": "Pulse-width monophonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/pwm_mono.vibe",
+      "sourcePath": "synths/pwm_mono.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "sync_ratio",
+          "default": 2
+        }
+      ]
+    },
+    {
+      "name": "lead_metallic_wave",
+      "type": "instrument",
+      "description": "Digital waves synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/digital_waves.vibe",
+      "sourcePath": "synths/digital_waves.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_modular_resonant",
+      "type": "instrument",
+      "description": "Modular and ensemble synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/modular_string_synths.vibe",
+      "sourcePath": "synths/modular_string_synths.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "filter_freq",
+          "default": 3000
+        }
+      ]
+    },
+    {
+      "name": "lead_resonant_mono",
+      "type": "instrument",
+      "description": "Sub-oscillator and pulse-width monophonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/sub_pwm_mono.vibe",
+      "sourcePath": "synths/sub_pwm_mono.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "resonance",
+          "default": 0.4
+        }
+      ]
+    },
+    {
+      "name": "lead_ringmod_bite",
+      "type": "instrument",
+      "description": "Dual-oscillator analog synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/dual_osc_analog.vibe",
+      "sourcePath": "synths/dual_osc_analog.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "resonance",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "lead_sample_hold",
+      "type": "instrument",
+      "description": "Dual-oscillator analog synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/dual_osc_analog.vibe",
+      "sourcePath": "synths/dual_osc_analog.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.45
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "rate",
+          "default": 8
+        }
+      ]
+    },
+    {
+      "name": "lead_sync_dual_filter",
+      "type": "instrument",
+      "description": "Driven monophonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/driven_mono.vibe",
+      "sourcePath": "synths/driven_mono.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "sync_ratio",
+          "default": 2.5
+        }
+      ]
+    },
+    {
+      "name": "lead_sync_mono",
+      "type": "instrument",
+      "description": "Sub-oscillator and pulse-width monophonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/sub_pwm_mono.vibe",
+      "sourcePath": "synths/sub_pwm_mono.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "sync_ratio",
+          "default": 2.5
+        }
+      ]
+    },
+    {
+      "name": "lead_triple_osc_mono",
+      "type": "instrument",
+      "description": "Triple-oscillator monophonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/triple_osc_mono.vibe",
+      "sourcePath": "synths/triple_osc_mono.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "filter_freq",
+          "default": 2000
+        },
+        {
+          "name": "resonance",
+          "default": 0.4
+        }
+      ]
+    },
+    {
+      "name": "lead_triple_osc_poly",
+      "type": "instrument",
+      "description": "Triple-oscillator polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/triple_osc_poly.vibe",
+      "sourcePath": "synths/triple_osc_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "lead_vibrato_saw",
+      "type": "instrument",
+      "description": "Expressive analog synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/expressive_analog.vibe",
+      "sourcePath": "synths/expressive_analog.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "vibrato",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "lead_wide_analog",
+      "type": "instrument",
+      "description": "Detuned analog polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/detuned_analog_poly.vibe",
+      "sourcePath": "synths/detuned_analog_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "marimba_fm",
+      "type": "instrument",
+      "description": "Classic FM synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/fm_classics.vibe",
+      "sourcePath": "synths/fm_classics.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.5
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_analog_chorus",
+      "type": "instrument",
+      "description": "Chorused analog synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/chorus_analog.vibe",
+      "sourcePath": "synths/chorus_analog.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.45
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_detuned_poly",
+      "type": "instrument",
+      "description": "Detuned saw polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/detuned_saw_poly.vibe",
+      "sourcePath": "synths/detuned_saw_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.4
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "spread",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "pad_digital_wave",
+      "type": "instrument",
+      "description": "Digital waves synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/digital_waves.vibe",
+      "sourcePath": "synths/digital_waves.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.45
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "table_pos",
+          "default": 0.5
+        }
+      ]
+    },
+    {
+      "name": "pad_lush_detuned",
+      "type": "instrument",
+      "description": "Detuned analog polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/detuned_analog_poly.vibe",
+      "sourcePath": "synths/detuned_analog_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.4
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_poly_chorus",
+      "type": "instrument",
+      "description": "Chorused polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/chorused_poly.vibe",
+      "sourcePath": "synths/chorused_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.4
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "chorus",
+          "default": 0.7
+        }
+      ]
+    },
+    {
+      "name": "pad_triple_osc_poly",
+      "type": "instrument",
+      "description": "Triple-oscillator polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/triple_osc_poly.vibe",
+      "sourcePath": "synths/triple_osc_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.45
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_triple_osc_warm",
+      "type": "instrument",
+      "description": "Triple-oscillator monophonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/triple_osc_mono.vibe",
+      "sourcePath": "synths/triple_osc_mono.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.4
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "pad_warm_dual_osc",
+      "type": "instrument",
+      "description": "Dual-oscillator polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/dual_osc_poly.vibe",
+      "sourcePath": "synths/dual_osc_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.4
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "spread",
+          "default": 0.6
+        }
+      ]
+    },
+    {
+      "name": "strings_analog_chorus",
+      "type": "instrument",
+      "description": "Chorused analog synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/chorus_analog.vibe",
+      "sourcePath": "synths/chorus_analog.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.4
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "strings_detuned_poly",
+      "type": "instrument",
+      "description": "Detuned saw polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/detuned_saw_poly.vibe",
+      "sourcePath": "synths/detuned_saw_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.4
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "strings_ensemble_detuned",
+      "type": "instrument",
+      "description": "Modular and ensemble synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/modular_string_synths.vibe",
+      "sourcePath": "synths/modular_string_synths.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.4
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "strings_ensemble_shimmer",
+      "type": "instrument",
+      "description": "Modular and ensemble synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/modular_string_synths.vibe",
+      "sourcePath": "synths/modular_string_synths.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.4
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "strings_expressive_analog",
+      "type": "instrument",
+      "description": "Expressive analog synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/expressive_analog.vibe",
+      "sourcePath": "synths/expressive_analog.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 220
+        },
+        {
+          "name": "amp",
+          "default": 0.45
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "strings_poly_chorus",
+      "type": "instrument",
+      "description": "Chorused polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/chorused_poly.vibe",
+      "sourcePath": "synths/chorused_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.4
+        },
+        {
+          "name": "gate",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "supersaw_trance_stack",
+      "type": "instrument",
+      "description": "Dual-oscillator polyphonic synths",
+      "category": "synths",
+      "subcategory": null,
+      "importPath": "stdlib/synths/dual_osc_poly.vibe",
+      "sourcePath": "synths/dual_osc_poly.vibe",
+      "params": [
+        {
+          "name": "freq",
+          "default": 440
+        },
+        {
+          "name": "amp",
+          "default": 0.4
+        },
+        {
+          "name": "gate",
+          "default": 1
+        },
+        {
+          "name": "detune",
+          "default": 0.5
         }
       ]
     },
@@ -24374,13 +24374,13 @@
       ]
     },
     {
-      "name": "hang_drum",
+      "name": "handpan",
       "type": "instrument",
       "description": "Region: Swiss | Character: Handpan with bell-like, ethereal tones",
       "category": "world",
       "subcategory": null,
-      "importPath": "stdlib/world/hang_drum.vibe",
-      "sourcePath": "world/hang_drum.vibe",
+      "importPath": "stdlib/world/handpan.vibe",
+      "sourcePath": "world/handpan.vibe",
       "params": [
         {
           "name": "freq",

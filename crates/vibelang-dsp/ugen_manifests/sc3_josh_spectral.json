@@ -2286,7 +2286,7 @@
   },
   {
     "name": "MoogVCF",
-    "description": "Moog ladder VCF emulation. Four-pole low-pass filter with self-oscillating resonance modelled on the classic Moog voltage-controlled filter. From sc3-plugins JoshUGens.",
+    "description": "Voltage-controlled four-pole ladder low-pass filter with self-oscillating resonance. From sc3-plugins JoshUGens.",
     "rates": [
       "ar"
     ],

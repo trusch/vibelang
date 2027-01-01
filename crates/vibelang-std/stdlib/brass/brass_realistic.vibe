@@ -4,7 +4,7 @@
 // Advanced brass synthesis using:
 // - Lip reed modeling with attack transients
 // - Formant filtering for bell/bore characteristics
-// - Mute simulations (cup, harmon, straight)
+// - Mute simulations (cup, wah-wah, straight)
 // - Breath and valve noise
 // - Dynamic timbral response
 
@@ -72,8 +72,8 @@ define_synthdef("trumpet_realistic", |builder| {
         })
 });
 
-// Muted Trumpet - Harmon mute (wah-wah)
-define_synthdef("trumpet_harmon_mute", |builder| {
+// Muted Trumpet - Wah mute (wah-wah)
+define_synthdef("trumpet_wah_mute", |builder| {
     builder
         .param("freq", 349.23) // units: Hz, range: 20..20000, default: 349.23. Pitch frequency in Hz; higher raises the note or resonator center.
         .param("amp", 0.55) // units: linear, range: 0..1, default: 0.55. Output level multiplier; higher is louder.
@@ -101,7 +101,7 @@ define_synthdef("trumpet_harmon_mute", |builder| {
 
             let harmonics = h1 + h2 + h3 + h4 + h5 + h6 + h7;
 
-            // Harmon mute creates a nasal, buzzy quality
+            // Wah mute creates a nasal, buzzy quality
             // Strong resonance around 1kHz-2kHz
             let mute_freq = 1500.0 + ((1.0 - stem_in) * 800.0);
             let muted = rlpf_ar(harmonics, mute_freq, 0.15);  // Very resonant
@@ -516,19 +516,19 @@ define_synthdef("brass_section_realistic", |builder| {
 // trumpet_realistic.run();
 // ```
 //
-// # Usage: `trumpet_harmon_mute`
+// # Usage: `trumpet_wah_mute`
 //
 // ```rhai
 // import "stdlib/brass/brass_realistic.vibe" as brass_realistic;
 //
-// let trumpet_harmon_mute = voice("doc_trumpet_harmon_mute")
-//     .synth("trumpet_harmon_mute")
+// let trumpet_wah_mute = voice("doc_trumpet_wah_mute")
+//     .synth("trumpet_wah_mute")
 //     .set_param("freq", 440.0)
 //     .set_param("amp", 0.5)
 //     .set_param("gate", 1.0)
 //     .set_param("stem_in", 0.5);
-// trumpet_harmon_mute.output("out").to_main();
-// trumpet_harmon_mute.run();
+// trumpet_wah_mute.output("out").to_main();
+// trumpet_wah_mute.run();
 // ```
 //
 // # Usage: `trumpet_cup_mute`

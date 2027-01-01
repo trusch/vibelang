@@ -1,0 +1,144 @@
+// Driven monophonic synths
+// Classic 1978 | Character: Aggressive, gritty, raw analog
+
+// Dual-Filter Bass - Aggressive filter bass
+define_synthdef("bass_dual_filter_resonant", |builder| {
+    builder
+        .param("freq", 110.0) // units: Hz, range: 20..20000, default: 110.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.6) // units: linear, range: 0..1, default: 0.6. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .param("filter_freq", 600.0) // units: Hz, range: 20..20000, default: 600.0. Filter Freq in Hz; higher values move that tone or filter point upward.
+        .param("resonance", 0.5) // units: resonance, range: 0..1, default: 0.5. Filter resonance amount; higher emphasizes a narrower frequency peak.
+        .body(|freq, amp, gate, filter_freq, resonance| {
+            let env = envelope()
+                .asr(0.01, 1.0, 0.1)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            let filt_env = envelope()
+                .asr(0.02, 1.0, 0.15)
+                .gate(gate)
+                .build();
+
+            // Dual oscillators
+            let osc1 = saw_ar(freq);
+            let osc2 = pulse_ar(freq * 0.5, 0.4) * 0.7;
+
+            let mix = (osc1 + osc2) * 0.5;
+
+            // Aggressive high-pass followed by low-pass
+            let hp = hpf_ar(mix, 80.0);
+            let cutoff = filter_freq + filt_env * 1500.0;
+            let filtered = rlpf_ar(hp, cutoff, 1.0 - resonance * 0.95);
+
+            filtered * env * amp
+        })
+});
+
+// Dual-Filter Lead - Screaming acid lead
+define_synthdef("lead_dual_filter_resonant", |builder| {
+    builder
+        .param("freq", 440.0) // units: Hz, range: 20..20000, default: 440.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.5) // units: linear, range: 0..1, default: 0.5. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .param("filter_freq", 1500.0) // units: Hz, range: 20..20000, default: 1500.0. Filter Freq in Hz; higher values move that tone or filter point upward.
+        .param("resonance", 0.6) // units: resonance, range: 0..1, default: 0.6. Filter resonance amount; higher emphasizes a narrower frequency peak.
+        .body(|freq, amp, gate, filter_freq, resonance| {
+            let env = envelope()
+                .asr(0.01, 1.0, 0.12)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            let filt_env = envelope()
+                .asr(0.01, 1.0, 0.2)
+                .gate(gate)
+                .build();
+
+            // Ring mod style cross modulation
+            let osc1 = saw_ar(freq);
+            let osc2 = pulse_ar(freq * 1.002, 0.3);
+            let ring = osc1 * sin_osc_ar(freq * 2.0) * 0.3;
+
+            let mix = (osc1 + osc2 * 0.5 + ring) * 0.4;
+
+            let cutoff = filter_freq + filt_env * 3000.0;
+            let filtered = rlpf_ar(mix, cutoff, 1.0 - resonance * 0.9);
+
+            filtered * env * amp
+        })
+});
+
+// Dual-Filter Sync Lead - Oscillator sync sound
+define_synthdef("lead_sync_dual_filter", |builder| {
+    builder
+        .param("freq", 440.0) // units: Hz, range: 20..20000, default: 440.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.5) // units: linear, range: 0..1, default: 0.5. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .param("sync_ratio", 2.5) // units: ratio, range: 0..8, default: 2.5. Frequency ratio; higher values tune the related oscillator or clock upward.
+        .body(|freq, amp, gate, sync_ratio| {
+            let env = envelope()
+                .asr(0.01, 1.0, 0.15)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Simulated sync with multiple harmonics
+            let fund = saw_ar(freq) * 0.4;
+            let sync_freq = freq * sync_ratio;
+            let sync1 = saw_ar(sync_freq) * 0.3;
+            let sync2 = sin_osc_ar(sync_freq * 2.0) * 0.15;
+
+            let mix = fund + sync1 + sync2;
+            let filtered = lpf_ar(mix, 4000.0);
+
+            filtered * env * amp
+        })
+});
+
+//
+// # Usage: `bass_dual_filter_resonant`
+//
+// ```rhai
+// import "stdlib/synths/driven_mono.vibe" as driven_mono;
+//
+// let bass_dual_filter_resonant = voice("doc_bass_dual_filter_resonant")
+//     .synth("bass_dual_filter_resonant")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0)
+//     .set_param("filter_freq", 1200.0);
+// bass_dual_filter_resonant.output("out").to_main();
+// bass_dual_filter_resonant.run();
+// ```
+//
+// # Usage: `lead_dual_filter_resonant`
+//
+// ```rhai
+// import "stdlib/synths/driven_mono.vibe" as driven_mono;
+//
+// let lead_dual_filter_resonant = voice("doc_lead_dual_filter_resonant")
+//     .synth("lead_dual_filter_resonant")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0)
+//     .set_param("filter_freq", 1200.0);
+// lead_dual_filter_resonant.output("out").to_main();
+// lead_dual_filter_resonant.run();
+// ```
+//
+// # Usage: `lead_sync_dual_filter`
+//
+// ```rhai
+// import "stdlib/synths/driven_mono.vibe" as driven_mono;
+//
+// let lead_sync_dual_filter = voice("doc_lead_sync_dual_filter")
+//     .synth("lead_sync_dual_filter")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0)
+//     .set_param("sync_ratio", 2.5);
+// lead_sync_dual_filter.output("out").to_main();
+// lead_sync_dual_filter.run();
+// ```

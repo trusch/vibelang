@@ -137,7 +137,7 @@ stdlib/
 
 ### Genre-Specific Authenticity
 - Classic 808/909 drum machine emulation
-- TB-303 acid bass techniques
+- Resonant acid bass techniques
 - Reese bass detuning methods
 - Modern wobble bass design
 - Professional FM synthesis

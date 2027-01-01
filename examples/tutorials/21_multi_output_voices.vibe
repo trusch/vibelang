@@ -9,7 +9,7 @@
 // parameters of other voices.
 
 import "stdlib/effects/reverbs/reverb.vibe";
-import "stdlib/synths/tb303.vibe";
+import "stdlib/synths/acid_mono.vibe";
 
 set_tempo(110);
 
@@ -93,7 +93,7 @@ lead.output("shimmer").to(group("ShimmerFX")); // wet -> reverb -> main
 // into useful values: here 300..1200 Hz on the bass filter.
 
 let bass = voice("bass")
-    .synth("tb303_bass")
+    .synth("acid_envelope_bass")
     .group("Leads")
     .set_param("resonance", 0.5)
     .set_param("env_mod", 0.0)    // disable internal env->cutoff

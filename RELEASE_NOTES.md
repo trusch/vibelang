@@ -1,4 +1,193 @@
-# VibeLang 0.5.0
+# VibeLang 0.5.1
+
+VibeLang 0.5.1 is a patch release for the native runtime and `vibe` CLI.
+
+Public 0.5.1 downloads cover Linux x86_64 and ARM64, with portable and PipeWire
+builds for each architecture. Windows and macOS installers are in development,
+and native audio on those platforms remains unqualified. The browser playground
+runs separately.
+
+## Changes in 0.5.1
+
+- **Breaking change.** The bundled melody pack has been replaced with 13 short
+  excerpts transcribed from historical scores. See [melody migration](#removed-bundled-melodies)
+  for restored and retired imports.
+- The standard library and editor discovery use descriptive names for classic
+  instruments, effects and UGens. For example, import
+  `stdlib/bass/acid/acid_classic.vibe` and select `acid_classic` for the
+  classic acid bass. The shipped compatibility aliases keep 0.5.0 imports
+  and selectors working and warn on use, including supported native API 2
+  applies. Canonical names appear in new completions and examples.
+- Managed SuperCollider startup waits for the spawned server to bind and
+  connects to that server's endpoint. `--no-boot` still connects to the
+  explicitly configured server.
+- Manual and script clock requests share one MIDI clock when the output
+  can be verified by its unique name, even if ports change order on reload.
+  Ticks stop when the last request is removed or disabled.
+  A save preserves pending latency-compensated MIDI transport commands
+  on the original output.
+- `vibe render` supports SuperCollider scores starting at timestamp zero.
+  It rejects descending timestamps before starting SuperCollider or replacing
+  the destination.
+- The Cargo archive qualification tooling checks the candidate's actual
+  package version and packaged API fixtures.
+
+`set_quantization(4)` controls swaps of already playing content. New parts
+follow the existing song grid and can first play mid-bar.
+
+On the tested Linux build of stock SuperCollider 3.14.1, the matched stereo
+chorus NRT score can write PCM and then crash. The CLI reports a render
+failure. This also occurs in 0.5.0. Native API 2 still rejects the tested
+ladder-effect graphs during planning with `source_lowering_unavailable`.
+
+## Removed bundled melodies
+
+VibeLang 0.5.1 removes the 160 previous bundled melody definitions. Thirteen names
+return at their original import paths with fresh excerpts from historical scores.
+The passages, lengths and timing may differ from earlier releases. See the
+[score-backed melody catalogue](crates/vibelang-std/stdlib/theory/melodies/CATALOG.md)
+for source credits, return types and loop lengths.
+
+### Restored imports and names
+
+Paths in this table are under `stdlib/theory/melodies/`. Function names use the
+original catalogue’s import aliases.
+
+| Module | Restored callables |
+|---|---|
+| `classical.vibe` | `classical::ode_to_joy`, `classical::fur_elise`, `classical::moonlight_sonata`, `classical::eine_kleine_nachtmusik`, `classical::turkish_march`, `classical::canon_in_d`, `classical::hall_mountain_king`, `classical::swan_lake` |
+| `folk_songs.vibe` | `folk::amazing_grace`, `folk::auld_lang_syne`, `folk::greensleeves` |
+| `jazz_standards.vibe` | `jazz::the_entertainer`, `jazz::maple_leaf_rag` |
+
+### Retired imports and names
+
+The 147 retired names are listed below. The classical, folk and ragtime modules
+remain importable and report `Function not found` for a retired callable. The
+eight retired modules report `Module not found` and link to this section.
+Replace retired calls with your own melody definition using
+[`melody(...).on(...).notes(...)`](README.md#melodies--note-sequences). Remove any
+imports of retired modules and import your own modules from your project.
+
+The proposed Vivaldi excerpt lacked an independent reading of the second
+historical score. The opening of BWV 565 required a further editorial decision
+about rhythm. The retired list also includes the holiday and film aliases.
+
+On the first stdlib load, the CLI clears the legacy pack files by path and
+installs the fresh files. This includes clearing the old catalogue and README.
+Ordinary upgrades from 0.5.0 refresh the cache in place and preserve unrelated
+files. Upgrades from earlier 0.5.1 extraction revisions, including the
+removal-only revision 4, activate a fresh cache at revision 5 and save the other
+files in a numbered stdlib backup outside the active import paths.
+
+#### `stdlib/theory/melodies/classical.vibe`
+
+Retired functions in this restored module.
+
+`classical::fur_elise_2`, `classical::carmen_habanera`,
+`classical::william_tell_overture`, `classical::blue_danube`,
+`classical::ride_of_valkyries`, `classical::spring_vivaldi`, `classical::minuet_in_g`,
+`classical::toccata_fugue`, `classical::hungarian_dance_5`,
+`classical::clair_de_lune`, `classical::gymnopedie_1`, `classical::sugar_plum_fairy`,
+`classical::winter_vivaldi`, `classical::hallelujah_chorus`,
+`classical::mozart_symphony_40`, `classical::nocturne_op9_no2`.
+
+#### `stdlib/theory/melodies/folk_songs.vibe`
+
+Retired functions in this restored module.
+
+`folk::scarborough_fair`, `folk::oh_susanna`, `folk::yankee_doodle`,
+`folk::home_on_the_range`, `folk::coming_round_the_mountain`, `folk::this_old_man`,
+`folk::skip_to_my_lou`, `folk::camptown_races`, `folk::clementine`,
+`folk::old_smokey`, `folk::down_by_riverside`, `folk::danny_boy`.
+
+#### `stdlib/theory/melodies/holiday_songs.vibe`
+
+Retired module and its functions.
+
+`holiday::auld_lang_syne_holiday`, `holiday::jingle_bells`, `holiday::silent_night`,
+`holiday::deck_the_halls`, `holiday::merry_christmas`, `holiday::o_christmas_tree`,
+`holiday::joy_to_world`, `holiday::first_noel`, `holiday::hark_herald_angels`,
+`holiday::happy_birthday`.
+
+#### `stdlib/theory/melodies/jazz_standards.vibe`
+
+Retired functions in this restored module.
+
+`jazz::when_saints_go_marching`, `jazz::take_five`, `jazz::caravan`,
+`jazz::st_louis_blues`, `jazz::in_the_mood`, `jazz::sing_sing_sing`,
+`jazz::summertime`, `jazz::blue_monk`, `jazz::swing_low_sweet_chariot`,
+`jazz::black_bottom_stomp`.
+
+#### `stdlib/theory/melodies/movie_themes.vibe`
+
+Retired module and its functions.
+
+`movie::the_entertainer_movie`, `movie::also_sprach_zarathustra`, `movie::jaws_theme`,
+`movie::good_bad_ugly_theme`, `movie::chariots_of_fire`, `movie::imperial_march`,
+`movie::james_bond_theme`, `movie::axel_f`, `movie::halloween_theme`,
+`movie::ghostbusters_theme`, `movie::back_to_future_theme`, `movie::gonna_fly_now`,
+`movie::close_encounters`, `movie::superman_theme`, `movie::indiana_jones_theme`.
+
+#### `stdlib/theory/melodies/national_anthems.vibe`
+
+Retired module and its functions.
+
+`anthems::star_spangled_banner`, `anthems::god_save_queen`,
+`anthems::la_marseillaise`, `anthems::o_canada`, `anthems::advance_australia_fair`,
+`anthems::deutschlandlied`, `anthems::kimigayo`, `anthems::la_brabanconne`,
+`anthems::fratelli_italia`, `anthems::mexican_anthem`.
+
+#### `stdlib/theory/melodies/nursery_rhymes.vibe`
+
+Retired module and its functions.
+
+`nursery::twinkle_twinkle`, `nursery::mary_had_little_lamb`,
+`nursery::baa_baa_black_sheep`, `nursery::row_row_row_boat`, `nursery::london_bridge`,
+`nursery::pop_goes_weasel`, `nursery::humpty_dumpty`, `nursery::jack_and_jill`,
+`nursery::old_macdonald`, `nursery::wheels_on_bus`.
+
+#### `stdlib/theory/melodies/pop_rock.vibe`
+
+Retired module and its functions.
+
+`rock::house_rising_sun`, `rock::louie_louie`, `rock::la_bamba`,
+`rock::smoke_on_water`, `rock::seven_nation_army`, `rock::sweet_child_opening`,
+`rock::iron_man_riff`, `rock::satisfaction_riff`, `rock::sunshine_love_riff`,
+`rock::superstition_riff`, `rock::another_one_bites_dust`, `rock::billie_jean_bass`,
+`rock::come_together_riff`, `rock::day_tripper_riff`, `rock::pretty_woman_riff`.
+
+#### `stdlib/theory/melodies/tv_themes.vibe`
+
+Retired module and its functions.
+
+`tv::simpsons_theme`, `tv::star_trek_theme`, `tv::doctor_who_theme`,
+`tv::flintstones_theme`, `tv::pink_panther_theme`, `tv::mission_impossible_theme`,
+`tv::x_files_theme`, `tv::addams_family_theme`, `tv::sesame_street_theme`,
+`tv::twilight_zone_theme`, `tv::i_love_lucy_theme`, `tv::cheers_theme`,
+`tv::brady_bunch_theme`, `tv::scooby_doo_theme`, `tv::inspector_gadget_theme`.
+
+#### `stdlib/theory/melodies/video_games.vibe`
+
+Retired module and its functions.
+
+`vg::tetris_theme`, `vg::mario_theme`, `vg::zelda_theme`, `vg::sonic_green_hill`,
+`vg::megaman_theme`, `vg::pokemon_theme`, `vg::ff_victory_fanfare`,
+`vg::pacman_theme`, `vg::donkey_kong_theme`, `vg::kirby_green_greens`,
+`vg::street_fighter_ryu`, `vg::castlevania_vampire_killer`, `vg::metroid_theme`,
+`vg::contra_jungle`, `vg::frogger_theme`, `vg::space_invaders`, `vg::galaga_theme`,
+`vg::duck_hunt_theme`, `vg::punch_out_theme`, `vg::chrono_trigger_theme`.
+
+#### `stdlib/theory/melodies/world_music.vibe`
+
+Retired module and its functions.
+
+`world::hava_nagila`, `world::la_cucaracha`, `world::sakura_sakura`, `world::kalinka`,
+`world::bella_ciao`, `world::waltzing_matilda`, `world::frere_jacques`,
+`world::malaguena`, `world::siyahamba`, `world::guantanamera`,
+`world::irish_washerwoman`, `world::scotland_brave`, `world::hatikvah`,
+`world::zorbas_dance`.
+
+## VibeLang 0.5.0
 
 VibeLang 0.5.0 is a feature release of the native runtime and the `vibe` CLI.
 It reworks routing and modulation, unifies loopers, adds Ableton Link and
@@ -108,14 +297,13 @@ also changes spelling; use actual paths rather than a blanket prefix rewrite:
 | `stdlib/modulators/index.vibe` | `stdlib/cv/index.vibe` |
 
 
-Before (historical v0.4.0 API; fails on 0.5.0):
+Before (historical v0.4.0 API, with an existing `bass` voice):
 
 ```rhai
 import "stdlib/modulators/lfo/lfo_sine.vibe";
-import "stdlib/synths/tb303.vibe";
 let sweep = modulator("sweep").synth("lfo_sine")
     .param("rate", 0.5).param("lo", 300.0).param("hi", 1800.0).apply();
-let bass = voice("bass").synth("tb303_bass").modulate("cutoff", sweep);
+bass.modulate("cutoff", sweep);
 melody("line").on(bass).notes("C2 - G2 -").start();
 ```
 
@@ -123,10 +311,10 @@ After (0.5.0 SET replacement):
 
 ```rhai
 import "stdlib/cv/lfo/lfo_sine.vibe";
-import "stdlib/synths/tb303.vibe";
+import "stdlib/synths/acid_mono.vibe";
 let sweep = voice("sweep").synth("lfo_sine")
     .set_param("rate", 0.5).set_param("lo", 300.0).set_param("hi", 1800.0);
-let bass = voice("bass").synth("tb303_bass").set_param("env_mod", 0.0);
+let bass = voice("bass").synth("acid_envelope_bass").set_param("env_mod", 0.0);
 sweep.output("out").to_param(bass, "cutoff");
 sweep.run();
 melody("line").on(bass).notes("C2 - G2 -").start();
@@ -235,8 +423,8 @@ The old MIDI sugar remains; there is one named `looper(...)` for MIDI and
 audio, rather than separate audio/MIDI constructors:
 
 ```rhai
-import "stdlib/synths/tb303.vibe";
-let lead = voice("lead").synth("tb303_bass");
+import "stdlib/synths/acid_mono.vibe";
+let lead = voice("lead").synth("acid_envelope_bass");
 // Before and after: auto MIDI capture, playback through lead.
 midi_device("Keyboard").looper().quantize(0.125).to(lead);
 // New explicit named declaration; use instead of the sugar above.

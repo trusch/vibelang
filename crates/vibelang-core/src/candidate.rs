@@ -2961,6 +2961,7 @@ pub struct DeclarationIr {
     source: SourceAnchor,
     lifecycle: LifecycleMetadata,
     payload: DeclarationPayload,
+    shipped_dsp_module: Option<&'static str>,
 }
 
 impl DeclarationIr {
@@ -2978,6 +2979,7 @@ impl DeclarationIr {
             source,
             lifecycle,
             payload,
+            shipped_dsp_module: None,
         }
     }
 
@@ -2995,7 +2997,14 @@ impl DeclarationIr {
             source,
             lifecycle,
             payload,
+            shipped_dsp_module: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_shipped_dsp_module(mut self, module: Option<&'static str>) -> Self {
+        self.shipped_dsp_module = module;
+        self
     }
 
     #[must_use]
@@ -3850,6 +3859,108 @@ impl CandidateDraft {
         }
         *self = staged;
         Ok(())
+    }
+
+    /// Resolve a deprecated DSP selector after all exact authoring declarations
+    /// are known. The canonical declaration must come from the verified module.
+    pub fn resolve_dsp_alias(
+        &mut self,
+        kind: vibelang_dsp::DspDefinitionKind,
+        shipped_module: &str,
+        old: &str,
+        new: &str,
+        catalog: &ReferenceCatalog,
+    ) -> Result<bool, CandidateError> {
+        let kind = match kind {
+            vibelang_dsp::DspDefinitionKind::SynthDef => EntityKind::SynthDef,
+            vibelang_dsp::DspDefinitionKind::Effect => EntityKind::EffectDef,
+        };
+        let Some(canonical) = self
+            .declarations
+            .values()
+            .find(|declaration| {
+                let address = declaration.address();
+                address.kind() == kind
+                    && address.key().as_str() == new
+                    && declaration.shipped_dsp_module == Some(shipped_module)
+            })
+            .map(|declaration| declaration.address().clone())
+        else {
+            return Ok(false);
+        };
+        let mut legacy = canonical.clone();
+        legacy.key = DeclarationKey::new(old)?;
+        if self.declarations.contains_key(&legacy) || catalog.contains(&legacy) {
+            return Ok(false);
+        }
+
+        let mut used = false;
+        for declaration in self.declarations.values_mut() {
+            let DeclarationPayload::Authoring {
+                declaration: authoring,
+                canonical_bytes,
+            } = &mut declaration.payload
+            else {
+                continue;
+            };
+            match authoring {
+                AuthoringDeclaration::Voice(voice)
+                    if kind == EntityKind::SynthDef
+                        && declaration.address.project == canonical.project =>
+                {
+                    let VoiceSourceAuthoring::SynthDef(name) = &mut voice.source else {
+                        continue;
+                    };
+                    if name != old {
+                        continue;
+                    }
+                    if declaration.address.module != canonical.module {
+                        // Native file voices have a source module separate from DSP
+                        // definitions in main. Only the diagnostic crosses modules.
+                        used |= cfg!(not(target_arch = "wasm32"));
+                        continue;
+                    }
+                    *name = new.to_owned();
+                }
+                AuthoringDeclaration::Effect(effect)
+                    if kind == EntityKind::EffectDef
+                        && effect.definition.address().erase() == legacy =>
+                {
+                    effect.definition = TypedRef::new(
+                        self.identity.clone(),
+                        TypedAddress::from_untyped(canonical.clone())?,
+                    );
+                }
+                _ => continue,
+            }
+            *canonical_bytes = authoring.canonical_bytes();
+            used = true;
+        }
+
+        if let Some(mut reference) = self.references.remove(&legacy) {
+            reference.reference.address = canonical.clone();
+            self.references
+                .entry(canonical.clone())
+                .or_insert(reference);
+            used = true;
+        }
+        for id in self
+            .operation_order
+            .iter_mut()
+            .filter(|id| id.target == legacy)
+        {
+            let mut operation = self.operations.remove(id).expect("registered operation");
+            operation.target.address = canonical.clone();
+            operation.id.target = canonical.clone();
+            let entry = self.operations.entry(operation.id.clone());
+            let std::collections::btree_map::Entry::Vacant(entry) = entry else {
+                return Err(CandidateError::DuplicateLifecycleOperation(operation.id));
+            };
+            *id = operation.id.clone();
+            entry.insert(operation);
+            used = true;
+        }
+        Ok(used)
     }
 
     pub fn finish(mut self, catalog: &ReferenceCatalog) -> Result<Candidate, CandidateError> {

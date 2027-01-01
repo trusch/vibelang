@@ -1,7 +1,7 @@
 // kind=fx | category=reverb | flavor=shimmer | stereo=true | params=size,shimmer,pitch,decay,mix,level
 //
 // Shimmer Reverb Effect
-// Inspired by: Strymon BigSky, Eventide Space, Brian Eno ambient productions
+//
 //
 // Ethereal reverb with pitch-shifted feedback creating cascading harmonics.
 // Perfect for ambient, post-rock, and cinematic soundscapes.

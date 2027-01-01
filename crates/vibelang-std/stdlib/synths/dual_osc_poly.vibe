@@ -1,0 +1,195 @@
+// Dual-oscillator polyphonic synths
+// Classic 1981 | Character: Thick, massive, supersaw
+//
+// A dual-oscillator architecture voiced for
+// incredibly thick, rich sound and arpeggiator.
+
+// Warm Dual-Oscillator Pad - Massive warm pad
+define_synthdef("pad_warm_dual_osc", |builder| {
+    builder
+        .param("freq", 220.0) // units: Hz, range: 20..20000, default: 220.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.4) // units: linear, range: 0..1, default: 0.4. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .param("spread", 0.6) // units: normalized, range: 0..1, default: 0.6. Spread width; higher values distribute energy across a wider range.
+        .body(|freq, amp, gate, spread| {
+            let env = envelope()
+                .asr(0.5, 1.0, 0.6)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Two VCOs with cross-modulation
+            let detune = spread * 0.012;
+            let vco1 = saw_ar(freq * (1.0 - detune));
+            let vco2 = saw_ar(freq * (1.0 + detune));
+
+            // Sub oscillator
+            let sub = sin_osc_ar(freq * 0.5) * 0.35;
+
+            let mix = (vco1 + vco2) * 0.4 + sub;
+
+            // HPF for clarity then LPF for warmth
+            let filtered = lpf_ar(hpf_ar(mix, 60.0), 3000.0);
+
+            filtered * env * amp
+        })
+});
+
+// Trance Supersaw - The trance staple
+define_synthdef("supersaw_trance_stack", |builder| {
+    builder
+        .param("freq", 440.0) // units: Hz, range: 20..20000, default: 440.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.4) // units: linear, range: 0..1, default: 0.4. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .param("detune", 0.5) // units: semitones, range: -12..12, default: 0.5. Oscillator detune amount; higher spreads voices farther apart in pitch.
+        .body(|freq, amp, gate, detune| {
+            let env = envelope()
+                .asr(0.02, 1.0, 0.2)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // 7 detuned sawtooth oscillators
+            let spread = detune * 0.03;
+            let v1 = saw_ar(freq * (1.0 - spread * 3.0));
+            let v2 = saw_ar(freq * (1.0 - spread * 2.0));
+            let v3 = saw_ar(freq * (1.0 - spread));
+            let v4 = saw_ar(freq);
+            let v5 = saw_ar(freq * (1.0 + spread));
+            let v6 = saw_ar(freq * (1.0 + spread * 2.0));
+            let v7 = saw_ar(freq * (1.0 + spread * 3.0));
+
+            let stack = (v1 + v2 + v3 + v4 + v5 + v6 + v7) * 0.18;
+
+            // Bright filter
+            let filtered = lpf_ar(stack, 8000.0);
+
+            filtered * env * amp
+        })
+});
+
+// Detuned Poly Brass - Thick brass stab
+define_synthdef("brass_detuned_poly", |builder| {
+    builder
+        .param("freq", 220.0) // units: Hz, range: 20..20000, default: 220.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.5) // units: linear, range: 0..1, default: 0.5. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .body(|freq, amp, gate| {
+            let env = envelope()
+                .asr(0.04, 1.0, 0.1)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Filter envelope
+            let filt_env = envelope()
+                .asr(0.02, 1.0, 0.12)
+                .gate(gate)
+                .build();
+
+            // Thick detuned oscillators
+            let v1 = saw_ar(freq * 0.995);
+            let v2 = saw_ar(freq);
+            let v3 = saw_ar(freq * 1.005);
+
+            let mix = (v1 + v2 + v3) * 0.4;
+
+            // Brass filter sweep
+            let cutoff = 400.0 + filt_env * 4000.0;
+            let filtered = rlpf_ar(mix, cutoff, 0.3);
+
+            filtered * env * amp
+        })
+});
+
+// Dual-Oscillator Sub Bass - Deep punchy bass
+define_synthdef("bass_dual_osc_sub", |builder| {
+    builder
+        .param("freq", 110.0) // units: Hz, range: 20..20000, default: 110.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.6) // units: linear, range: 0..1, default: 0.6. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .body(|freq, amp, gate| {
+            let env = envelope()
+                .asr(0.005, 1.0, 0.1)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Filter envelope
+            let filt_env = envelope()
+                .perc(0.001, 0.2)
+                .build();
+
+            // Two oscillators plus sub
+            let saw1 = saw_ar(freq);
+            let saw2 = saw_ar(freq * 1.002);
+            let sub = sin_osc_ar(freq * 0.5) * 0.5;
+
+            let mix = (saw1 + saw2) * 0.4 + sub;
+
+            // Punchy filter
+            let cutoff = 300.0 + filt_env * 2500.0;
+            let filtered = rlpf_ar(mix, cutoff, 0.35);
+
+            filtered * env * amp
+        })
+});
+
+//
+// # Usage: `pad_warm_dual_osc`
+//
+// ```rhai
+// import "stdlib/synths/dual_osc_poly.vibe" as dual_osc_poly;
+//
+// let pad_warm_dual_osc = voice("doc_pad_warm_dual_osc")
+//     .synth("pad_warm_dual_osc")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0)
+//     .set_param("spread", 0.6);
+// pad_warm_dual_osc.output("out").to_main();
+// pad_warm_dual_osc.run();
+// ```
+//
+// # Usage: `supersaw_trance_stack`
+//
+// ```rhai
+// import "stdlib/synths/dual_osc_poly.vibe" as dual_osc_poly;
+//
+// let supersaw_trance_stack = voice("doc_supersaw_trance_stack")
+//     .synth("supersaw_trance_stack")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0)
+//     .set_param("detune", 0.5);
+// supersaw_trance_stack.output("out").to_main();
+// supersaw_trance_stack.run();
+// ```
+//
+// # Usage: `brass_detuned_poly`
+//
+// ```rhai
+// import "stdlib/synths/dual_osc_poly.vibe" as dual_osc_poly;
+//
+// let brass_detuned_poly = voice("doc_brass_detuned_poly")
+//     .synth("brass_detuned_poly")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0);
+// brass_detuned_poly.output("out").to_main();
+// brass_detuned_poly.run();
+// ```
+//
+// # Usage: `bass_dual_osc_sub`
+//
+// ```rhai
+// import "stdlib/synths/dual_osc_poly.vibe" as dual_osc_poly;
+//
+// let bass_dual_osc_sub = voice("doc_bass_dual_osc_sub")
+//     .synth("bass_dual_osc_sub")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0);
+// bass_dual_osc_sub.output("out").to_main();
+// bass_dual_osc_sub.run();
+// ```

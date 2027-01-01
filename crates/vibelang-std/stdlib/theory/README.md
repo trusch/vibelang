@@ -33,6 +33,9 @@ let chord = chords::major7_chord("C", 4);
 
 ## Modules
 
+The [score-backed melody catalogue](melodies/CATALOG.md) lists the historical
+classical, folk and ragtime excerpts, their imports and how to play them.
+
 ### 1. Core (`core.vibe`)
 
 **Foundation utilities for all music theory operations**

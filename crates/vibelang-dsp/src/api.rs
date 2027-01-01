@@ -18,9 +18,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 type DeployCallback = Arc<dyn Fn(Vec<u8>) -> Result<(), String> + Send + Sync>;
 
 // Global registry of synthdefs
-static SYNTHDEF_REGISTRY: OnceLock<Mutex<HashMap<String, GraphIR>>> = OnceLock::new();
+static SYNTHDEF_REGISTRY: OnceLock<Mutex<HashMap<String, RegisteredGraph>>> = OnceLock::new();
 // Global registry of effects (separate from regular synthdefs)
-static EFFECT_REGISTRY: OnceLock<Mutex<HashMap<String, GraphIR>>> = OnceLock::new();
+static EFFECT_REGISTRY: OnceLock<Mutex<HashMap<String, RegisteredGraph>>> = OnceLock::new();
 // Per-synthdef declared output port set (script-side; populated alongside the IR
 // at deploy time so the Rhai surface can resolve `voice.output(name|idx)`).
 static SYNTHDEF_OUTPUTS_REGISTRY: OnceLock<Mutex<HashMap<String, Vec<OutputPort>>>> =
@@ -53,11 +53,66 @@ static DEPLOY_CALLBACK: OnceLock<Mutex<Option<DeployCallback>>> = OnceLock::new(
 static SYNTHDEF_PARAM_DEFAULTS_MEMO: OnceLock<Mutex<HashMap<String, Arc<HashMap<String, f32>>>>> =
     OnceLock::new();
 
-fn get_synthdef_registry() -> &'static Mutex<HashMap<String, GraphIR>> {
+struct RegisteredGraph {
+    ir: GraphIR,
+    shipped: Option<(&'static str, u64)>,
+}
+
+thread_local! {
+    static SHIPPED_MODULE: std::cell::RefCell<Option<(String, &'static str)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Associate registrations made by this source with a verified stdlib module.
+pub fn with_shipped_module<T>(
+    source: &str,
+    module: &'static str,
+    evaluate: impl FnOnce() -> T,
+) -> T {
+    struct Restore(Option<(String, &'static str)>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SHIPPED_MODULE.with(|active| active.replace(self.0.take()));
+        }
+    }
+
+    let _restore =
+        Restore(SHIPPED_MODULE.with(|active| active.replace(Some((source.to_owned(), module)))));
+    evaluate()
+}
+
+pub fn shipped_module_for_call(ctx: &NativeCallContext) -> Option<&'static str> {
+    let source = ctx
+        .iter_namespaces()
+        .last()
+        .and_then(rhai::Module::id)
+        .or_else(|| ctx.call_source())?;
+    SHIPPED_MODULE.with(|active| {
+        let active = active.borrow();
+        let (expected, module) = active.as_ref()?;
+        (expected == source).then_some(*module)
+    })
+}
+
+/// Check the currently registered graph as well as the shared server-side name.
+pub fn is_shipped_definition(kind: DspDefinitionKind, name: &str, module: &str) -> bool {
+    let registry = match kind {
+        DspDefinitionKind::SynthDef => get_synthdef_registry(),
+        DspDefinitionKind::Effect => get_effect_registry(),
+    };
+    let shipped = registry
+        .lock()
+        .unwrap()
+        .get(name)
+        .and_then(|entry| entry.shipped);
+    shipped.is_some_and(|(source, hash)| source == module && get_synthdef_hash(name) == Some(hash))
+}
+
+fn get_synthdef_registry() -> &'static Mutex<HashMap<String, RegisteredGraph>> {
     SYNTHDEF_REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn get_effect_registry() -> &'static Mutex<HashMap<String, GraphIR>> {
+fn get_effect_registry() -> &'static Mutex<HashMap<String, RegisteredGraph>> {
     EFFECT_REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -429,11 +484,20 @@ fn dump_synthdefs_enabled() -> bool {
     })
 }
 
-fn deploy_synthdef_ir(name: &str, ir: GraphIR) -> crate::errors::Result<()> {
-    {
-        let mut registry = get_synthdef_registry().lock().unwrap();
-        registry.insert(name.to_string(), ir.clone());
-    }
+fn deploy_synthdef_ir(
+    name: &str,
+    ir: GraphIR,
+    shipped: Option<&'static str>,
+) -> crate::errors::Result<()> {
+    let bytes = encode_synthdef(&ir);
+    let provenance = shipped.zip(bytes.as_ref().ok().map(|bytes| hash_synthdef_bytes(bytes)));
+    get_synthdef_registry().lock().unwrap().insert(
+        name.to_owned(),
+        RegisteredGraph {
+            ir: ir.clone(),
+            shipped: provenance,
+        },
+    );
     // The IR just changed — drop any memoized param defaults for this name so a
     // redefined body with different params can't serve stale values (Fix B).
     invalidate_param_defaults_memo(name);
@@ -448,8 +512,8 @@ fn deploy_synthdef_ir(name: &str, ir: GraphIR) -> crate::errors::Result<()> {
         ir.params.iter().map(|p| &p.name).collect::<Vec<_>>()
     );
 
-    let bytes = encode_synthdef(&ir)?;
-    let hash = hash_synthdef_bytes(&bytes);
+    let bytes = bytes?;
+    let hash = provenance.map_or_else(|| hash_synthdef_bytes(&bytes), |(_, hash)| hash);
 
     // Skip re-sending a byte-identical body. The hash registry is process-global
     // and cleared on scsynth (re)connect, so a fresh server always gets a full
@@ -485,14 +549,23 @@ fn deploy_synthdef_ir(name: &str, ir: GraphIR) -> crate::errors::Result<()> {
     Ok(())
 }
 
-fn deploy_fx_ir(name: &str, ir: GraphIR) -> crate::errors::Result<()> {
-    {
-        let mut registry = get_effect_registry().lock().unwrap();
-        registry.insert(name.to_string(), ir.clone());
-    }
+fn deploy_fx_ir(
+    name: &str,
+    ir: GraphIR,
+    shipped: Option<&'static str>,
+) -> crate::errors::Result<()> {
+    let bytes = encode_synthdef(&ir);
+    let provenance = shipped.zip(bytes.as_ref().ok().map(|bytes| hash_synthdef_bytes(bytes)));
+    get_effect_registry().lock().unwrap().insert(
+        name.to_owned(),
+        RegisteredGraph {
+            ir: ir.clone(),
+            shipped: provenance,
+        },
+    );
 
-    let bytes = encode_synthdef(&ir)?;
-    let hash = hash_synthdef_bytes(&bytes);
+    let bytes = bytes?;
+    let hash = provenance.map_or_else(|| hash_synthdef_bytes(&bytes), |(_, hash)| hash);
     if get_synthdef_hash(name) == Some(hash) {
         log::debug!(
             "[FX] '{}' unchanged (hash {:016x}) — skip redeploy",
@@ -511,12 +584,14 @@ fn deploy_fx_ir(name: &str, ir: GraphIR) -> crate::errors::Result<()> {
 #[derive(Clone, Debug)]
 pub struct SynthDefBuilderHandle {
     synthdef: SynthDef,
+    shipped: Option<&'static str>,
 }
 
 impl SynthDefBuilderHandle {
     pub fn new(name: String) -> Self {
         Self {
             synthdef: SynthDef::new(name),
+            shipped: None,
         }
     }
 
@@ -524,6 +599,7 @@ impl SynthDefBuilderHandle {
         Self {
             synthdef: SynthDef::new(name)
                 .with_ugen_profile(crate::helpers::UgenAdapterProfile::V2Strict),
+            shipped: None,
         }
     }
 
@@ -711,10 +787,11 @@ impl SynthDefBuilderHandle {
         let name = self.synthdef.name.clone();
         let outputs = self.synthdef.outputs.clone();
         let inputs = self.synthdef.inputs.clone();
+        let shipped = self.shipped;
         let ir = self.build(closure).map_err(synthdef_error_to_eval)?;
         register_synthdef_outputs(name.clone(), outputs);
         register_synthdef_inputs(name.clone(), inputs);
-        deploy_synthdef_ir(&name, ir).map_err(synthdef_error_to_eval)
+        deploy_synthdef_ir(&name, ir, shipped).map_err(synthdef_error_to_eval)
     }
 
     pub fn body_map(self, closure: rhai::FnPtr) -> Result<(), Box<EvalAltResult>> {
@@ -727,7 +804,7 @@ impl SynthDefBuilderHandle {
             .map_err(synthdef_error_to_eval)?;
         register_synthdef_outputs(name.clone(), outputs);
         register_synthdef_inputs(name.clone(), inputs);
-        deploy_synthdef_ir(&name, ir).map_err(synthdef_error_to_eval)
+        deploy_synthdef_ir(&name, ir, self.shipped).map_err(synthdef_error_to_eval)
     }
 }
 
@@ -735,6 +812,7 @@ impl SynthDefBuilderHandle {
 #[derive(Clone, Debug)]
 pub struct FxBuilderHandle {
     synthdef: SynthDef,
+    shipped: Option<&'static str>,
     num_channels: usize,
 }
 
@@ -742,6 +820,7 @@ impl FxBuilderHandle {
     pub fn new(name: String) -> Self {
         Self {
             synthdef: SynthDef::new(name),
+            shipped: None,
             num_channels: 2,
         }
     }
@@ -750,6 +829,7 @@ impl FxBuilderHandle {
         Self {
             synthdef: SynthDef::new(name)
                 .with_ugen_profile(crate::helpers::UgenAdapterProfile::V2Strict),
+            shipped: None,
             num_channels: 2,
         }
     }
@@ -782,7 +862,7 @@ impl FxBuilderHandle {
             .synthdef
             .build_effect_closure(closure, self.num_channels)
             .map_err(synthdef_error_to_eval)?;
-        deploy_fx_ir(&name, ir).map_err(synthdef_error_to_eval)
+        deploy_fx_ir(&name, ir, self.shipped).map_err(synthdef_error_to_eval)
     }
 
     pub fn body_map(self, closure: rhai::FnPtr) -> Result<(), Box<EvalAltResult>> {
@@ -796,7 +876,7 @@ impl FxBuilderHandle {
             .synthdef
             .build_effect_map_closure(closure, self.num_channels)
             .map_err(synthdef_error_to_eval)?;
-        deploy_fx_ir(&name, ir).map_err(synthdef_error_to_eval)
+        deploy_fx_ir(&name, ir, self.shipped).map_err(synthdef_error_to_eval)
     }
 
     /// Compile an effect body into detached IR without publishing or deploying.
@@ -865,7 +945,7 @@ pub fn synthdef_or_effect_exists(name: &str) -> bool {
 pub fn register_synthdef_ir(name: String, ir: GraphIR) {
     invalidate_param_defaults_memo(&name);
     let mut registry = get_synthdef_registry().lock().unwrap();
-    registry.insert(name, ir);
+    registry.insert(name, RegisteredGraph { ir, shipped: None });
 }
 
 /// Register an Effect IR in the registry (for auto-generated effects and tests).
@@ -875,7 +955,7 @@ pub fn register_synthdef_ir(name: String, ir: GraphIR) {
 /// `define_fx(...).body(...)` builder pipeline.
 pub fn register_effect_ir(name: String, ir: GraphIR) {
     let mut registry = get_effect_registry().lock().unwrap();
-    registry.insert(name, ir);
+    registry.insert(name, RegisteredGraph { ir, shipped: None });
 }
 
 /// Get default parameter values for a synthdef.
@@ -906,7 +986,7 @@ pub fn get_synthdef_param_defaults_arc(name: &str) -> Option<Arc<HashMap<String,
         let registry = get_synthdef_registry().lock().unwrap();
         let ir = registry.get(name)?;
         let mut defaults = HashMap::new();
-        for param in &ir.params {
+        for param in &ir.ir.params {
             if param.default.len() == 1 {
                 defaults.insert(param.name.clone(), param.default[0]);
             }
@@ -925,7 +1005,7 @@ pub fn get_effect_param_defaults(name: &str) -> HashMap<String, f32> {
     let registry = get_effect_registry().lock().unwrap();
     if let Some(ir) = registry.get(name) {
         let mut defaults = HashMap::new();
-        for param in &ir.params {
+        for param in &ir.ir.params {
             if param.default.len() == 1 {
                 defaults.insert(param.name.clone(), param.default[0]);
             }
@@ -943,7 +1023,7 @@ pub fn get_all_synthdefs_encoded() -> Vec<(String, Vec<u8>)> {
     let registry = get_synthdef_registry().lock().unwrap();
     let mut result = Vec::new();
     for (name, ir) in registry.iter() {
-        if let Ok(bytes) = encode_synthdef(ir) {
+        if let Ok(bytes) = encode_synthdef(&ir.ir) {
             result.push((name.clone(), bytes));
         }
     }
@@ -957,7 +1037,7 @@ pub fn get_all_effects_encoded() -> Vec<(String, Vec<u8>)> {
     let registry = get_effect_registry().lock().unwrap();
     let mut result = Vec::new();
     for (name, ir) in registry.iter() {
-        if let Ok(bytes) = encode_synthdef(ir) {
+        if let Ok(bytes) = encode_synthdef(&ir.ir) {
             result.push((name.clone(), bytes));
         }
     }
@@ -1011,12 +1091,16 @@ pub fn register_synthdef_api(engine: &mut Engine) {
         .register_fn("body_map", FxBuilderHandle::body_map);
 
     // Register entry point functions
-    engine.register_fn("define_synthdef", |name: String| -> SynthDefBuilderHandle {
-        SynthDefBuilderHandle::new(name)
+    engine.register_fn("define_synthdef", |ctx: NativeCallContext, name: String| {
+        let mut builder = SynthDefBuilderHandle::new(name);
+        builder.shipped = shipped_module_for_call(&ctx);
+        builder
     });
 
-    engine.register_fn("define_fx", |name: String| -> FxBuilderHandle {
-        FxBuilderHandle::new(name)
+    engine.register_fn("define_fx", |ctx: NativeCallContext, name: String| {
+        let mut builder = FxBuilderHandle::new(name);
+        builder.shipped = shipped_module_for_call(&ctx);
+        builder
     });
 
     // Backward-compatible overload that accepts a closure receiving the builder
@@ -1026,7 +1110,8 @@ pub fn register_synthdef_api(engine: &mut Engine) {
          name: String,
          closure: rhai::FnPtr|
          -> Result<(), Box<EvalAltResult>> {
-            let builder = SynthDefBuilderHandle::new(name);
+            let mut builder = SynthDefBuilderHandle::new(name);
+            builder.shipped = shipped_module_for_call(&ctx);
             closure
                 .call_within_context::<Dynamic>(&ctx, (builder,))
                 .map(|_| ())
@@ -1039,7 +1124,8 @@ pub fn register_synthdef_api(engine: &mut Engine) {
          name: String,
          closure: rhai::FnPtr|
          -> Result<(), Box<EvalAltResult>> {
-            let builder = FxBuilderHandle::new(name);
+            let mut builder = FxBuilderHandle::new(name);
+            builder.shipped = shipped_module_for_call(&ctx);
             closure
                 .call_within_context::<Dynamic>(&ctx, (builder,))
                 .map(|_| ())
@@ -1120,7 +1206,7 @@ mod tests {
             .lock()
             .unwrap()
             .get(name)
-            .cloned()
+            .map(|entry| entry.ir.clone())
             .expect("registered synthdef")
     }
 

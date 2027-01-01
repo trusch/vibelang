@@ -31,6 +31,7 @@ use vibelang_core::{
 use vibelang_rhai::{Error as RhaiError, ScriptEngine};
 
 const RECEIPT_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
+const SCSYNTH_STARTUP_TIMEOUT: Duration = Duration::from_secs(20);
 
 struct TrackedMutation {
     initial_receipt: MutationReceipt,
@@ -904,7 +905,50 @@ async fn main() -> Result<()> {
             Ok(())
         }
         #[cfg(feature = "lsp")]
-        Commands::Lsp => vibelang_lsp::run_lsp_server().await,
+        Commands::Lsp => {
+            // Validate imported definitions without opening an audio connection.
+            vibelang_dsp::set_deploy_callback(|_| Ok(()));
+            vibelang_lsp::run_lsp_server().await
+        }
+    }
+}
+
+fn managed_scsynth_port(address: &str) -> Result<u16> {
+    if let Some(("127.0.0.1" | "localhost", port)) = address.rsplit_once(':') {
+        if let Ok(port) = port.parse::<u16>() {
+            if port != 0 {
+                return Ok(port);
+            }
+        }
+    }
+    anyhow::bail!(
+        "Unsupported managed scsynth address '{address}'. Use 127.0.0.1:PORT or localhost:PORT \
+         with a nonzero port, or use --no-boot to attach to an external server"
+    )
+}
+
+#[cfg(test)]
+mod managed_scsynth_tests {
+    use super::*;
+
+    #[test]
+    fn managed_endpoint_requires_an_explicit_loopback_port() {
+        assert_eq!(managed_scsynth_port("127.0.0.1:57110").unwrap(), 57110);
+        assert_eq!(managed_scsynth_port("localhost:49152").unwrap(), 49152);
+        for address in [
+            "127.0.0.1:0",
+            "127.0.0.1",
+            "localhost:65536",
+            "[::1]:57110",
+            "0.0.0.0:57110",
+            "other-host:57110",
+        ] {
+            let error = managed_scsynth_port(address).unwrap_err().to_string();
+            assert!(
+                error.contains(address) && error.contains("--no-boot"),
+                "{error}"
+            );
+        }
     }
 }
 
@@ -1016,11 +1060,12 @@ async fn run_simple_mode(
     })?;
 
     // Start or connect to scsynth
-    let _process = if no_boot {
+    let (process, managed_backend) = if no_boot {
         info!("Connecting to scsynth at {}", scsynth_addr);
-        None
+        (None, None)
     } else {
-        info!("Starting scsynth...");
+        let port = managed_scsynth_port(&scsynth_addr)?;
+        info!("Starting managed scsynth at 127.0.0.1:{port}...");
         let profile_output_destinations = startup_profile
             .as_ref()
             .filter(|profile| profile.manages_links())
@@ -1030,6 +1075,7 @@ async fn run_simple_mode(
             .filter(|profile| profile.manages_links())
             .map(startup_profile::StartupProfile::input_sources);
         let mut config = ScsynthConfig::default()
+            .port(port)
             .auto_connect_jack(!no_jack_connect && startup_profile.is_none())
             .sample_rate(sample_rate)
             .input_channels(input_channels)
@@ -1064,9 +1110,9 @@ async fn run_simple_mode(
             }
             config = config.jack_connect_inputs(ports);
         }
-        let process = ScsynthProcess::spawn(config).context("Failed to start scsynth")?;
-        process.wait_startup(Duration::from_secs(3)).await;
-        info!("scsynth started");
+        let mut process = ScsynthProcess::spawn(config)
+            .with_context(|| format!("Failed to start managed scsynth at 127.0.0.1:{port}"))?;
+        let backend = process.connect(SCSYNTH_STARTUP_TIMEOUT, &running).await?;
 
         // Handle JACK port connections
         let externally_managed_links = startup_profile
@@ -1086,7 +1132,7 @@ async fn run_simple_mode(
             }
         }
 
-        Some(process)
+        (Some(process), Some(backend))
     };
 
     // MIDI output latency compensation (see vibelang_core::midi_latency).
@@ -1094,7 +1140,11 @@ async fn run_simple_mode(
     #[cfg(all(feature = "jack-latency", unix))]
     let _latency_monitor = (midi_latency == vibelang_core::MidiLatencySetting::Auto).then(|| {
         vibelang_core::midi_latency::JackLatencyMonitor::spawn(
-            device.as_deref().unwrap_or("SuperCollider"),
+            process
+                .as_ref()
+                .and_then(ScsynthProcess::jack_client_name)
+                .or(device.as_deref())
+                .unwrap_or("SuperCollider"),
             vibelang_core::MidiLatencyCompensation::global(),
         )
     });
@@ -1117,10 +1167,15 @@ async fn run_simple_mode(
         }
     }
 
-    // Connect to scsynth
-    let backend = ScsynthBackend::connect(&scsynth_addr)
-        .await
-        .context("Failed to connect to scsynth")?;
+    let backend = match managed_backend {
+        Some(backend) => backend,
+        None => ScsynthBackend::connect(&scsynth_addr)
+            .await
+            .context("Failed to connect to scsynth")?,
+    };
+    if process.is_some() && !running.load(Ordering::SeqCst) {
+        return Ok(());
+    }
 
     // Create runtime — thread the actual scsynth -i/-o channel counts in so
     // the audio bus allocator starts past the hardware I/O block instead of
@@ -1465,14 +1520,17 @@ async fn run_simple_mode(
         require_applied(terminal)?;
         anyhow::bail!("startup candidate completed before script evaluation");
     }
-    let output = match execute_script(
-        &handle,
-        &file,
-        &include_paths,
-        &ext_config,
-        &mut initial_pending,
-        &buffer_ids,
-    ) {
+    let mut stdlib_warnings = vibelang_rhai::StdlibWarningSession::default();
+    let output = match stdlib_warnings.evaluate(|| {
+        execute_script(
+            &handle,
+            &file,
+            &include_paths,
+            &ext_config,
+            &mut initial_pending,
+            &buffer_ids,
+        )
+    }) {
         Ok(output) => output,
         Err(error) => {
             let terminal =
@@ -1520,8 +1578,8 @@ async fn run_simple_mode(
     }
     info!("Synthdefs loaded, applying state...");
 
-    // Check if script requested early exit (for integration tests)
-    if let Some(exit_code) = vibelang_rhai::get_exit_code() {
+    // Only legacy script evaluation supports an early exit.
+    if let Some(exit_code) = output.exit_code {
         info!("Script requested exit with code {}", exit_code);
         let terminal = submit_cli_reload_attempt(&handle, initial_pending, output.state)
             .await?
@@ -1530,7 +1588,8 @@ async fn run_simple_mode(
         require_applied(terminal)?;
         // Stop the running flag so the runtime task exits
         running.store(false, Ordering::SeqCst);
-        // Exit with the requested code
+        // Process exit skips Drop, so release the managed child explicitly.
+        drop(process);
         std::process::exit(exit_code);
     }
 
@@ -1565,6 +1624,11 @@ async fn run_simple_mode(
 
     if midi_latency == vibelang_core::MidiLatencySetting::Auto && wait_outputs > 0.0 {
         wait_for_outputs(wait_outputs, &running).await;
+    }
+
+    if process.is_some() && !running.load(Ordering::SeqCst) {
+        runtime_task.abort();
+        return Ok(());
     }
 
     // Start transport
@@ -1655,14 +1719,16 @@ async fn run_simple_mode(
                         // returns; block_in_place hands the queue to another
                         // thread first.
                         match tokio::task::block_in_place(|| {
-                            execute_script(
-                                &handle_clone,
-                                &file_clone,
-                                &include_paths_clone,
-                                &ext_config_clone,
-                                &mut pending,
-                                &reload_buffer_ids,
-                            )
+                            stdlib_warnings.evaluate(|| {
+                                execute_script(
+                                    &handle_clone,
+                                    &file_clone,
+                                    &include_paths_clone,
+                                    &ext_config_clone,
+                                    &mut pending,
+                                    &reload_buffer_ids,
+                                )
+                            })
                         }) {
                             Ok(output) => {
                                 if let Err(error) =
@@ -1750,7 +1816,8 @@ async fn run_simple_mode(
     info!("Transport stopped");
     // The MIDI Stop leaves through the output latency delay line.
     tokio::time::sleep(
-        vibelang_core::MidiLatencyCompensation::global().compensation() + Duration::from_millis(100),
+        vibelang_core::MidiLatencyCompensation::global().compensation()
+            + Duration::from_millis(100),
     )
     .await;
 
@@ -1815,7 +1882,10 @@ mod output_gate_tests {
         assert!(!gate.settled(Duration::ZERO, ms(0)));
         assert!(!gate.settled(Duration::ZERO, ms(5000)), "nothing wired yet");
         assert!(!gate.settled(ms(20), ms(5100)));
-        assert!(!gate.settled(ms(39), ms(6500)), "changed while more links appear");
+        assert!(
+            !gate.settled(ms(39), ms(6500)),
+            "changed while more links appear"
+        );
         assert!(!gate.settled(ms(39), ms(7999)));
         assert!(gate.settled(ms(39), ms(8000)));
     }
@@ -1931,6 +2001,7 @@ fn build_extension_config(
 /// CLI can hand them off to `midi_dispatcher` for live event delivery.
 struct ScriptOutput {
     state: ReloadMessage,
+    exit_code: Option<i32>,
     #[cfg(feature = "midi")]
     ast: rhai::AST,
     #[cfg(feature = "midi")]
@@ -2004,6 +2075,7 @@ fn execute_script(
         };
         return Ok(ScriptOutput {
             state: ReloadMessage::ApplyCandidate { candidate },
+            exit_code: None,
             #[cfg(feature = "midi")]
             ast: rhai::AST::empty(),
             #[cfg(feature = "midi")]
@@ -2015,6 +2087,7 @@ fn execute_script(
         let (state, ast, midi_callbacks) = engine.execute_file_full(file)?;
         Ok(ScriptOutput {
             state: state.into(),
+            exit_code: vibelang_rhai::get_exit_code(),
             ast,
             midi_callbacks,
         })
@@ -2024,6 +2097,7 @@ fn execute_script(
         let state = engine.execute_file(file)?;
         Ok(ScriptOutput {
             state: state.into(),
+            exit_code: vibelang_rhai::get_exit_code(),
         })
     }
 }
@@ -2376,6 +2450,75 @@ mod receipt_tests {
         assert!(tracked.initial_receipt.revision.is_some());
     }
 
+    #[test]
+    fn unchanged_watch_reload_does_not_repeat_stdlib_deprecations() {
+        use std::io::{self, Write};
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Clone, Default)]
+        struct Log(Arc<Mutex<Vec<u8>>>);
+        impl Write for Log {
+            fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+                self.0.lock().unwrap().write(data)
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+        vibelang_dsp::set_deploy_callback(|_| Ok(()));
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("watch.vibe");
+        let legacy = r#"
+            import "stdlib/bass/acid/acid_303_classic.vibe";
+            import "stdlib/effects/filters/moog_filter.vibe";
+            voice("bass").on("acid_303_classic");
+            fx("filter").synth("moog_filter").apply();
+        "#;
+        let canonical = legacy
+            .replace("acid_303_classic", "acid_classic")
+            .replace("moog_filter", "ladder_lowpass_24");
+        let mut warnings = vibelang_rhai::StdlibWarningSession::default();
+        for (mode, source, expected) in [
+            (CliMode::Startup, legacy, 4),
+            (CliMode::Watch, legacy, 4),
+            (CliMode::Watch, canonical.as_str(), 4),
+            (CliMode::Watch, legacy, 8),
+        ] {
+            let runtime = Runtime::new(CarrierBackend);
+            let handle = runtime.handle();
+            std::fs::write(&file, source).unwrap();
+            let mut pending = begin_cli_reload(&handle, &file, mode).unwrap();
+            warnings
+                .evaluate(|| {
+                    execute_script(
+                        &handle,
+                        &file,
+                        &[],
+                        &ExtensionSettings::default(),
+                        &mut pending,
+                        &vibelang_core::traits::BufferAllocator::default(),
+                    )
+                })
+                .unwrap();
+            let entries = log.0.lock().unwrap();
+            let entries = std::str::from_utf8(&entries).unwrap();
+            assert_eq!(
+                entries.matches("Deprecated stdlib").count(),
+                expected,
+                "{entries}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn reload_ack_cli_file_watch_uses_runtime_config_and_keeps_v1_default() {
         let mut runtime = Runtime::new(CarrierBackend);
@@ -2404,6 +2547,7 @@ mod receipt_tests {
                 &output.state,
                 ReloadMessage::ApplyCandidate { .. }
             ));
+            assert_eq!(output.exit_code, None);
             let tracked = submit_cli_reload_attempt(&handle, pending, output.state)
                 .await
                 .unwrap();

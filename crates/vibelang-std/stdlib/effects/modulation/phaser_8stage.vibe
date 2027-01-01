@@ -4,9 +4,9 @@
 //
 // Eight cascaded `allpass_c_ar` stages with LFO-modulated delay times and a
 // true feedback path (via `local_in_ar` / `local_out_ar`). Doubling the stage
-// count over a classic 4-stage MXR-style phaser produces a denser comb of
+// count over a classic four-stage phaser produces a denser comb of
 // notches and a deeper sweep — closer in character to studio rack phasers
-// (Eventide Instant Phaser, Bel BF20). Stereo width is provided by a 90°
+// of early eight-stage phasers. Stereo width is provided by a 90°
 // phase offset between the left and right LFOs.
 //
 // Per-stage delays are spread by mildly inharmonic ratios so the eight notches

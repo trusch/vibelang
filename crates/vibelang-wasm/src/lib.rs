@@ -298,7 +298,11 @@ fn summarize(state: &ScriptState) -> std::collections::BTreeMap<String, String> 
     for sequence in state.sequences.values() {
         summary.insert(
             format!("sequence:{}", sequence.name),
-            format!("length={} clips={:?}", sequence.length.to_f64(), sequence.clips),
+            format!(
+                "length={} clips={:?}",
+                sequence.length.to_f64(),
+                sequence.clips
+            ),
         );
     }
     // Fades carry no name of their own; target and parameter identify them.

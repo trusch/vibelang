@@ -3023,7 +3023,7 @@ export class SampleBrowser {
                     // Type
                     if (stdlib.type) tags.push(stdlib.type);
 
-                    // Parse description: "Genre: Acid House, Techno | Character: Classic 303"
+                    // Parse description: "Genre: Acid House, Techno | Character: Resonant acid bass"
                     if (stdlib.description) {
                         const parts = stdlib.description.split('|');
                         for (const part of parts) {
@@ -3037,7 +3037,7 @@ export class SampleBrowser {
                     }
                 }
 
-                // Parse name: "acid_303_classic" -> ["acid", "303", "classic"]
+                // Parse name: "acid_classic" -> ["acid", "classic"]
                 const nameParts = item.name.split('_').filter(p => p.length > 1 && !/^\\d+$/.test(p));
                 tags.push(...nameParts.map(p => p.toLowerCase()));
             } else if (type === 'sample') {

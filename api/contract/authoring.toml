@@ -13,15 +13,6 @@ domain = "authoring"
 # vibelang:named-instances:7:lexical-modules:1 (including the sha256: prefix).
 
 
-# preserved stdlib stability
-[[records]]
-target_id = "v1:entry:0002c6e95d407c5a"
-owner = "vibelang-std"
-
-[records.stability]
-level = "stable"
-since = "0.4.0"
-
 # voice_builder
 [[records]]
 target_id = "v1:entry:0f5038c96f022550"
@@ -153,6 +144,15 @@ removal_not_before = "not scheduled"
 warning = "effect_builder is an exact forwarding spelling; no deprecation is announced."
 behavior_fixture = "crates/vibelang-rhai/src/api/v2_integration.rs::compat_all_explicit_factories_retain_nonowning_and_create_only_contracts"
 compatibility_classes = ["compatible_addition"]
+
+# preserved stdlib stability
+[[records]]
+target_id = "v1:entry:99f2cfa2d91148d0"
+owner = "vibelang-std"
+
+[records.stability]
+level = "stable"
+since = "0.4.0"
 
 # sequence_ref
 [[records]]

@@ -5,7 +5,7 @@
 // Generates a pitch-shifted voice one octave below the dry signal using
 // time-domain granular pitch shifting, with a low-pass filter on the
 // shifted signal — defaulted to 800 Hz — to keep the sub clean and
-// bass-only, in the style of the Boss OC-2 / Mooer Tender Octaver. Each
+// bass-only, with separate octave-level controls. Each
 // channel is processed independently. The shifted/filtered signal is
 // DC-blocked before the dry/wet blend per the stdlib effects spec.
 //

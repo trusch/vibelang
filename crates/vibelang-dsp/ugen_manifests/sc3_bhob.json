@@ -1,7 +1,7 @@
 [
   {
     "name": "MoogLadder",
-    "description": "Moog ladder filter emulation by Antti Huovilainen. 24 dB/oct resonant low-pass with self-oscillation. From sc3-plugins BhobUGens.",
+    "description": "Antti Huovilainen's 24 dB/oct resonant low-pass ladder filter with self-oscillation. From sc3-plugins BhobUGens.",
     "rates": ["ar", "kr"],
     "inputs": [
       { "name": "in", "type": "signal", "default": 0, "description": "Input signal to be filtered" },
@@ -14,7 +14,7 @@
   },
   {
     "name": "RLPFD",
-    "description": "TB-303 style resonant low-pass filter with overdrive distortion. From sc3-plugins BhobUGens.",
+    "description": "Acid-style resonant low-pass filter with overdrive distortion. From sc3-plugins BhobUGens.",
     "rates": ["ar", "kr"],
     "inputs": [
       { "name": "in", "type": "signal", "default": 0, "description": "Input signal to be filtered" },

@@ -14,7 +14,7 @@ import "stdlib/bass/pluck/pluck_bright.vibe";
 
 import "stdlib/effects/reverbs/reverb.vibe";
 import "stdlib/effects/modulation/phaser.vibe";
-import "stdlib/effects/filters/moog_filter.vibe";
+import "stdlib/effects/filters/ladder_lowpass_24.vibe";
 
 // =============================================================================
 // ARRANGEMENT STRUCTURE (96 bars total = ~3 minutes at 130 BPM)
@@ -420,28 +420,28 @@ let synth = group("Synth").body(|| {
         .over_bars(2)
         .apply();
     let filter_open = fade("filter_open")
-        .on_effect("stab_moog")
+        .on_effect("stab_ladder")
         .param("cutoff")
         .from(800.0)
         .to(6000.0)
         .over_bars(4)
         .apply();
     let filter_close = fade("filter_close")
-        .on_effect("stab_moog")
+        .on_effect("stab_ladder")
         .param("cutoff")
         .from(6000.0)
         .to(800.0)
         .over_bars(2)
         .apply();
     let filter_big_open = fade("filter_big_open")
-        .on_effect("stab_moog")
+        .on_effect("stab_ladder")
         .param("cutoff")
         .from(600.0)
         .to(8000.0)
         .over_bars(8)
         .apply();
     let filter_big_close = fade("filter_big_close")
-        .on_effect("stab_moog")
+        .on_effect("stab_ladder")
         .param("cutoff")
         .from(8000.0)
         .to(600.0)
@@ -532,7 +532,7 @@ let synth = group("Synth").body(|| {
         .start();
 
     // Effects
-    fx("stab_moog").synth("moog_filter")
+    fx("stab_ladder").synth("ladder_lowpass_24")
         .param("cutoff", 2000.0)
         .param("resonance", 1.5)
         .param("mix", 0.8)

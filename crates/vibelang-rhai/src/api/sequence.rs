@@ -1815,7 +1815,10 @@ fn define_synthdef_closure_v2(
     name: String,
     closure: rhai::FnPtr,
 ) -> Result<SynthDefRef, Box<EvalAltResult>> {
-    let builder = define_synthdef_v2(name)?;
+    let base = foundation::authoring_builder::<SynthDefKind>(&name, GroupScope::root())
+        .map_err(|error| sequence_v2_error(error, Position::NONE))?
+        .with_shipped_dsp_module(vibelang_dsp::shipped_module_for_call(&ctx));
+    let builder = SynthDefBuilder::new(base);
     let configured = closure.call_within_context::<Dynamic>(&ctx, (builder,))?;
     let configured = configured
         .try_cast::<SynthDefBuilder>()
@@ -1830,7 +1833,10 @@ fn define_fx_closure_v2(
     name: String,
     closure: rhai::FnPtr,
 ) -> Result<EffectDefRef, Box<EvalAltResult>> {
-    let builder = define_fx_v2(name)?;
+    let base = foundation::authoring_builder::<EffectDefKind>(&name, GroupScope::root())
+        .map_err(|error| sequence_v2_error(error, Position::NONE))?
+        .with_shipped_dsp_module(vibelang_dsp::shipped_module_for_call(&ctx));
+    let builder = EffectDefBuilder::new(base);
     let configured = closure.call_within_context::<Dynamic>(&ctx, (builder,))?;
     let configured = configured
         .try_cast::<EffectDefBuilder>()
@@ -4269,9 +4275,8 @@ mod tests {
         let offset = names(
             r#"define_synthdef("offset_tone").param("freq", 440.0).offset_out().body(|freq| dc_ar(0.0))"#,
         );
-        let plain = names(
-            r#"define_synthdef("plain_tone").param("freq", 440.0).body(|freq| dc_ar(0.0))"#,
-        );
+        let plain =
+            names(r#"define_synthdef("plain_tone").param("freq", 440.0).body(|freq| dc_ar(0.0))"#);
         foundation::abort_evaluation();
         assert_eq!(offset.iter().filter(|n| *n == "OffsetOut").count(), 1);
         assert!(offset.iter().all(|n| n != "Out"));

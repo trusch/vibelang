@@ -1,7 +1,7 @@
 // kind=fx | category=reverb | flavor=room | stereo=true | params=size,brightness,mix,level
 //
 // Room Reverb Effect
-// Inspired by: Universal Audio Ocean Way, Waves IR rooms
+//
 //
 // Natural small room ambience with early reflections.
 // Perfect for adding space to drums, vocals, and instruments.

@@ -2,7 +2,7 @@
 //
 // JPverb Reverb Effect
 //
-// Algorithmic reverb inspired by vintage Lexicon and Alesis units.
+// Algorithmic reverb with independently adjustable diffusion and decay.
 // Produces long, lush, chorused reverberation tails — well-suited to
 // synthetic sources rather than realistic spaces.
 //

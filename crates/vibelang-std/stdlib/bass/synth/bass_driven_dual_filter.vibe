@@ -1,0 +1,51 @@
+// Genre: Industrial, Techno, Experimental | Character: Driven dual-filter bass - aggressive and nasty
+define_synthdef("bass_driven_dual_filter")
+    .param("freq", 60.0) // units: Hz, range: 20..20000, default: 60.0. Pitch frequency in Hz; higher raises the note or resonator center.
+    .param("amp", 0.8) // units: linear, range: 0..1, default: 0.8. Output level multiplier; higher is louder.
+    .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+    .param("drive", 2.0) // units: gain, range: 0..10, default: 2.0. Nonlinear drive amount; higher adds harmonic distortion and compression.
+    .body(|freq, amp, gate, drive| {
+        let env = envelope()
+            .asr(0.003, 1.0, 0.1)
+            .gate(gate)
+            .cleanup_on_finish()
+            .build();
+
+        // Filter envelope
+        let filt_env = envelope()
+            .perc(0.003, 0.25)
+            .build();
+
+        // Ring mod-ish oscillators
+        let osc1 = saw_ar(freq);
+        let osc2 = pulse_ar(freq * 1.01, 0.3);
+
+        let mix = (osc1 + osc2) * 0.4;
+
+        // Driven high-pass followed by low-pass
+        let hp = hpf_ar(mix, 60.0);
+        let driven = (hp * drive).tanh();
+
+        // Aggressive filter
+        let cutoff = 400.0 + filt_env * 2500.0;
+        let filtered = rlpf_ar(driven, cutoff, 0.4);
+
+        filtered * env * amp
+    });
+
+//
+// # Usage: bass_driven_dual_filter
+//
+// ```rhai
+// import "stdlib/bass/synth/bass_driven_dual_filter.vibe" as bass_driven_dual_filter;
+//
+// let doc_bass_driven_dual_filter = voice("doc_bass_driven_dual_filter")
+//     .synth("bass_driven_dual_filter")
+//     .set_param("freq", 60.0)
+//     .set_param("amp", 0.8)
+//     .set_param("gate", 1.0)
+//     .set_param("drive", 2.0)
+//     ;
+// doc_bass_driven_dual_filter.output("out").to_main();
+// doc_bass_driven_dual_filter.run();
+// ```

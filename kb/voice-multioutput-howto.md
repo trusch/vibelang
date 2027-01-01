@@ -298,6 +298,9 @@ Common rules:
 #### SET — source-first
 
 ```rhai
+import "stdlib/instruments/eurorack/dual_function_generator.vibe";
+import "stdlib/synths/acid_mono.vibe";
+
 let env = voice("env")
     .synth("dual_function_generator")               // declares kr ports ch1..ch4
     .group("ctrl")                // logical container; nothing audible
@@ -306,7 +309,7 @@ let env = voice("env")
     .set_param("cycle1", 1.0);
 
 let bass = voice("bass")
-    .synth("tb303_bass")
+    .synth("acid_envelope_bass")
     .group("bass")
     .set_param("cutoff", 800.0);
 
@@ -328,11 +331,14 @@ See `examples/function_generator_to_param.vibe` for the full v2 smoke test
 #### BEND — target-first (multi-source fan-in)
 
 ```rhai
+import "stdlib/cv/lfo/lfo_sine.vibe";
+import "stdlib/synths/acid_mono.vibe";
+
 let env = voice("env").synth("lfo_sine").set_param("rate", 0.3);
 let lfo = voice("vib").synth("lfo_sine").set_param("rate", 5.0);
 
 let bass = voice("bass")
-    .synth("tb303_bass")
+    .synth("acid_envelope_bass")
     .group("bass");
 
 bass.param("freq")
@@ -830,12 +836,12 @@ single voice instance.
 ### 7a. v2 worked example — `examples/function_generator_to_param.vibe`
 
 The v2 CV-to-param smoke test wires the dual function generator channel-1 kr envelope
-into a tb303 voice's filter cutoff via `/n_map` — no audio bus crosses
+into an acid bass voice's filter cutoff via `/n_map` — no audio bus crosses
 voice boundaries:
 
 ```rhai
 import "stdlib/instruments/eurorack/dual_function_generator.vibe";
-import "stdlib/synths/tb303.vibe";
+import "stdlib/synths/acid_mono.vibe";
 
 define_group("ctrl", || { });
 define_group("bass", || { });
@@ -848,7 +854,7 @@ let m = voice("env")
     .set_param("cycle1", 1.0);
 
 let bass = voice("bass")
-    .synth("tb303_bass")
+    .synth("acid_envelope_bass")
     .group("bass")
     .set_param("cutoff", 800.0)
     .set_param("env_mod", 0.0);     // disable internal env→cutoff
@@ -860,7 +866,7 @@ Topology:
 
 ```
 env (dual_function_generator)  ch1 (kr)  ──/n_map──►  bass.cutoff
-bass (tb303_bass)  ─group("bass")─► main
+bass (acid_envelope_bass)  ─group("bass")─► main
 ```
 
 The `ctrl` group is a logical container — the dual function generator's kr ports drive params
@@ -980,7 +986,7 @@ non-crossed bullets are deferred non-features.
 * `examples/spectral_analyzer_osc_multiout.vibe` — v1 multi-output proof-of-life
   (audio routing, dry/wet split via groups).
 * `examples/function_generator_to_param.vibe` — v2 CV-to-param smoke test
-  (dual function generator kr envelope → tb303 cutoff via `/n_map`).
+  (dual function generator kr envelope → acid bass cutoff via `/n_map`).
 * `examples/v3_modular_demo.vibe` — v3 integration demo exercising all
   four v3 features (`.scale` / `.offset`, `.to_param_audio`,
   `.output_tr` + `.to_trigger`, multi-target `.to(...)`) in a single

@@ -112,6 +112,9 @@ fn sync_packaged_api(root: &std::path::Path, check: bool) -> Result<(), String> 
     write_or_check("public-api-manifest-v2.json", &v2)?;
     write_or_check("public-api-manifest-v2.sha256", sha256_hex(&v2).as_bytes())?;
     write_or_check("effective-metadata-v1.json", &metadata)?;
-    write_or_check("effective-metadata-v1.canonical-sha256", complete_digest.as_bytes())?;
+    write_or_check(
+        "effective-metadata-v1.canonical-sha256",
+        complete_digest.as_bytes(),
+    )?;
     write_or_check("capability-metadata-v1.json", capability.as_bytes())
 }

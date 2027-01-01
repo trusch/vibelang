@@ -48,9 +48,7 @@ use crate::message::{
     SynthDefMessage, TransportMessage, VoiceMessage,
 };
 #[cfg(feature = "midi")]
-use crate::midi::{
-    resolve_midi_output_endpoint, MidiOutputEndpoint, QueuedMidiEvent, ScheduledMidiEvent,
-};
+use crate::midi::{MidiOutputEndpoint, QueuedMidiEvent, ScheduledMidiEvent};
 use crate::mutation::{
     Applied, Atomicity, CommitPhase, ComponentOutcome, ComponentState, Confirmation, Diagnostic,
     DiagnosticSeverity, EffectiveAt, EventQueryResult, FailurePhase, LedgerConfig, LiveState,
@@ -89,6 +87,18 @@ use vibelang_dsp::OutputPort;
 
 #[cfg(feature = "midi")]
 use crate::handlers::MidiHandler;
+
+#[cfg(feature = "midi")]
+struct MidiControlOutput {
+    id: MidiDeviceId,
+    clock: bool,
+}
+
+#[cfg(feature = "midi")]
+struct ManualMidiClock {
+    name: String,
+    writer: MidiDeviceId,
+}
 
 /// The VibeLang runtime, generic over a synthesis backend.
 ///
@@ -179,7 +189,12 @@ pub struct Runtime<B: Backend> {
 
     /// Apply-time exact-name output mappings used by MIDI clock and transport.
     #[cfg(feature = "midi")]
-    midi_output_endpoints: std::collections::HashMap<String, MidiOutputEndpoint>,
+    midi_control_outputs: std::collections::BTreeMap<String, MidiControlOutput>,
+    /// Keep the original request ID for disable even when a named writer started first.
+    #[cfg(feature = "midi")]
+    manual_midi_clocks: std::collections::HashMap<MidiDeviceId, ManualMidiClock>,
+    #[cfg(feature = "midi")]
+    next_named_output: u32,
 
     #[cfg(feature = "midi")]
     midi_output_opener: Arc<dyn crate::handlers::MidiOutputOpener>,
@@ -580,7 +595,11 @@ impl<B: Backend> Runtime<B> {
             #[cfg(feature = "midi")]
             midi_runtime_rx,
             #[cfg(feature = "midi")]
-            midi_output_endpoints: std::collections::HashMap::new(),
+            midi_control_outputs: std::collections::BTreeMap::new(),
+            #[cfg(feature = "midi")]
+            manual_midi_clocks: std::collections::HashMap::new(),
+            #[cfg(feature = "midi")]
+            next_named_output: MidiDeviceId::ABSENT.raw(),
             #[cfg(feature = "midi")]
             midi_output_opener: Arc::new(crate::handlers::MidirOutputOpener),
             #[cfg(feature = "midi")]
@@ -629,7 +648,7 @@ impl<B: Backend> Runtime<B> {
         self.midi.install_direct_output(device, port)
     }
 
-    /// Supply the retained-port inventory/opener for named direct and scheduled output.
+    /// Supply the retained-port inventory/opener for named MIDI outputs.
     #[cfg(feature = "midi")]
     pub fn set_midi_output_opener(&mut self, opener: Arc<dyn crate::handlers::MidiOutputOpener>) {
         self.midi_output_opener = opener;
@@ -1550,14 +1569,22 @@ impl<B: Backend> Runtime<B> {
 
                 // Clock output
                 MidiMessage::EnableClockOutput { device } => {
-                    self.midi.enable_clock_output(device).await
+                    self.set_manual_midi_clock(device, true).await
                 }
                 MidiMessage::DisableClockOutput { device } => {
-                    self.midi.disable_clock_output(device).await
+                    self.set_manual_midi_clock(device, false).await
                 }
-                MidiMessage::SendStart { device } => self.midi.send_start(device).await,
-                MidiMessage::SendStop { device } => self.midi.send_stop(device).await,
-                MidiMessage::SendContinue { device } => self.midi.send_continue(device).await,
+                MidiMessage::SendStart { device } => {
+                    self.midi.send_start(self.manual_clock_writer(device)).await
+                }
+                MidiMessage::SendStop { device } => {
+                    self.midi.send_stop(self.manual_clock_writer(device)).await
+                }
+                MidiMessage::SendContinue { device } => {
+                    self.midi
+                        .send_continue(self.manual_clock_writer(device))
+                        .await
+                }
 
                 // Route management
                 MidiMessage::AddKeyboardRoute {
@@ -3178,6 +3205,12 @@ impl<B: Backend> Runtime<B> {
             self.sync_backend("unchanged reload")
                 .await
                 .map_err(|error| Self::reload_failure("backend sync", false, error))?;
+            // An unchanged script can still lose or regain an output.
+            #[cfg(feature = "midi")]
+            {
+                self.reconcile_midi_control_outputs(&new_state).await?;
+                self.enable_script_clocks().await?;
+            }
             self.snapshot_script_config(new_state).await;
             tracing::debug!("Reload: no changes detected, playback continues");
             return Ok(());
@@ -4240,10 +4273,9 @@ impl<B: Backend> Runtime<B> {
                 }
             }
         }
-        if let Some(id) = self
-            .named_midi_voice_connections
-            .values()
-            .find(|id| numeric_ids.contains(*id))
+        if let Some(id) = numeric_ids
+            .iter()
+            .find(|id| self.midi.is_private_output(**id))
         {
             return Err(Error::MidiOutputFailed {
                 device: *id,
@@ -4293,31 +4325,185 @@ impl<B: Backend> Runtime<B> {
             if self.named_midi_voice_connections.contains_key(&name) {
                 continue;
             }
-            // These IDs identify connections, never positions in a device inventory.
-            // Reserve around explicit numeric and installed outputs and never recycle them.
-            let mut raw = MidiDeviceId::ABSENT.raw() - 1;
-            let id = loop {
-                let id = MidiDeviceId::new(raw);
-                if !numeric_ids.contains(&id)
-                    && !self
-                        .named_midi_voice_connections
-                        .values()
-                        .any(|existing| *existing == id)
-                    && self.midi.get_output_channel(id).is_none()
-                {
-                    break id;
-                }
-                raw = raw
-                    .checked_sub(1)
-                    .ok_or_else(|| Error::MidiError("MIDI connection IDs exhausted".into()))?;
+            // Named voice release barriers require a private scheduled output.
+            let id = match self.shared_midi_control(&name) {
+                Some(id) if self.midi.is_private_output(id) => id,
+                _ => self.install_named_midi_output(port, &numeric_ids)?,
             };
-            self.midi.install_named_scheduled_output(id, port)?;
             self.named_midi_voice_connections.insert(name, id);
         }
         for voice in script.voices.values_mut() {
             if let Some(name) = &voice.midi_output_name {
                 voice.midi_output = Some(self.named_midi_voice_connections[name]);
             }
+        }
+        Ok(())
+    }
+
+    // Keep private IDs distinct across generations of named outputs.
+    #[cfg(feature = "midi")]
+    fn install_named_midi_output(
+        &mut self,
+        port: Box<dyn crate::handlers::MidiOutputPort>,
+        numeric_ids: &std::collections::HashSet<MidiDeviceId>,
+    ) -> Result<MidiDeviceId> {
+        loop {
+            self.next_named_output = self
+                .next_named_output
+                .checked_sub(1)
+                .ok_or_else(|| Error::MidiError("MIDI connection IDs exhausted".into()))?;
+            let id = MidiDeviceId::new(self.next_named_output);
+            if !numeric_ids.contains(&id) && self.midi.get_output_channel(id).is_none() {
+                self.midi.install_named_scheduled_output(id, port)?;
+                return Ok(id);
+            }
+        }
+    }
+
+    #[cfg(feature = "midi")]
+    fn shared_midi_control(&self, name: &str) -> Option<MidiDeviceId> {
+        self.manual_midi_clocks
+            .values()
+            .filter(|manual| manual.name == name)
+            .map(|manual| manual.writer)
+            .chain(self.midi_control_outputs.get(name).map(|output| output.id))
+            .find(|id| self.midi.scheduled_output_available(*id))
+    }
+
+    #[cfg(feature = "midi")]
+    fn manual_clock_writer(&self, device: MidiDeviceId) -> MidiDeviceId {
+        self.manual_midi_clocks
+            .get(&device)
+            .map_or(device, |manual| manual.writer)
+    }
+
+    #[cfg(feature = "midi")]
+    async fn set_manual_midi_clock(&mut self, device: MidiDeviceId, enabled: bool) -> Result<()> {
+        if self.midi.is_private_output(device) {
+            return Err(Error::MidiError(format!(
+                "MIDI output {device:?} is private"
+            )));
+        }
+        if !enabled {
+            let writer = self
+                .manual_midi_clocks
+                .remove(&device)
+                .map_or(device, |manual| manual.writer);
+            return self.release_midi_control(writer, true).await;
+        }
+
+        let Some(name) = self.midi.numeric_output_name(device) else {
+            // Opaque connections have no proven identity to share.
+            return self.midi.enable_clock_output(device).await;
+        };
+        let writer = self.shared_midi_control(&name).unwrap_or(device);
+        self.midi.enable_clock_output(writer).await?;
+        if let Some(old) = self
+            .manual_midi_clocks
+            .insert(device, ManualMidiClock { name, writer })
+        {
+            self.release_midi_control(old.writer, true).await?;
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "midi")]
+    async fn release_midi_control(&self, id: MidiDeviceId, was_clock: bool) -> Result<()> {
+        if self
+            .manual_midi_clocks
+            .values()
+            .any(|manual| manual.writer == id)
+        {
+            return Ok(());
+        }
+        let retained = self
+            .midi_control_outputs
+            .values()
+            .find(|output| output.id == id);
+        if retained.is_none_or(|output| was_clock && !output.clock) {
+            self.midi.disable_clock_output(id).await?;
+        }
+        // Numeric users and named voices keep their senders. A retired
+        // private control writer drains already accepted compensated sends.
+        if retained.is_none()
+            && self.midi.is_private_output(id)
+            && !self
+                .named_midi_voice_connections
+                .values()
+                .any(|voice| *voice == id)
+        {
+            self.midi.retire_control_output(id);
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "midi")]
+    fn bind_midi_control_output(
+        &mut self,
+        name: &str,
+        numeric_ids: &std::collections::HashSet<MidiDeviceId>,
+    ) -> Result<MidiDeviceId> {
+        let (endpoint, inventory) =
+            crate::handlers::resolve_named_midi_output(self.midi_output_opener.as_ref(), name)?;
+        let existing = self.shared_midi_control(name).or_else(|| {
+            self.named_midi_voice_connections
+                .get(name)
+                .copied()
+                .filter(|id| self.midi.scheduled_output_available(*id))
+        });
+        let id = match existing {
+            Some(id) => id,
+            None => self.install_named_midi_output(inventory.connect(&endpoint)?, numeric_ids)?,
+        };
+        tracing::info!("MIDI readiness: output endpoint {name:?} -> {endpoint} (ONLINE)");
+        Ok(id)
+    }
+
+    /// The script owns clock membership by exact output name. Inventory
+    /// positions may change independently of the already connected writers.
+    #[cfg(feature = "midi")]
+    async fn reconcile_midi_control_outputs(&mut self, script: &reload::ScriptState) -> Result<()> {
+        let mut desired = std::collections::BTreeMap::new();
+        for request in &script.midi_clock_outputs {
+            desired.insert(&request.endpoint.stable_name, request.enabled);
+        }
+        desired.retain(|_, enabled| *enabled);
+        for message in &script.midi_output_messages {
+            if let MidiOutputMessage::Start { endpoint }
+            | MidiOutputMessage::Stop { endpoint }
+            | MidiOutputMessage::Continue { endpoint } = message
+            {
+                desired.entry(&endpoint.stable_name).or_insert(false);
+            }
+        }
+
+        let mut next = std::collections::BTreeMap::new();
+        for (name, clock) in desired {
+            match self.bind_midi_control_output(name, &script.midi_outputs) {
+                Ok(id) => {
+                    next.insert(name.clone(), MidiControlOutput { id, clock });
+                }
+                Err(error) => tracing::error!(
+                    "MIDI readiness: output endpoint {name:?} is UNRESOLVED: {error}; no clock or transport message will be sent"
+                ),
+            }
+        }
+
+        let previous = std::mem::replace(&mut self.midi_control_outputs, next);
+        for old in previous.into_values() {
+            self.release_midi_control(old.id, old.clock).await?;
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "midi")]
+    async fn enable_script_clocks(&self) -> Result<()> {
+        for output in self
+            .midi_control_outputs
+            .values()
+            .filter(|output| output.clock)
+        {
+            self.midi.enable_clock_output(output.id).await?;
         }
         Ok(())
     }
@@ -4448,74 +4634,29 @@ impl<B: Backend> Runtime<B> {
                 }
             }
 
-            // Clock and realtime transport retain exact output names. Resolve
-            // them again at apply time so enumeration reorder between script
-            // evaluation and reload cannot redirect a send.
-            self.midi_output_endpoints.clear();
-            let mut stable_endpoints = new_state
-                .midi_output_endpoints
-                .iter()
-                .cloned()
-                .collect::<Vec<_>>();
-            stable_endpoints.sort_by(|left, right| left.stable_name.cmp(&right.stable_name));
-            for requested in stable_endpoints {
-                match resolve_midi_output_endpoint(&requested.stable_name) {
-                    Ok(resolved) => match self.midi.open_output(resolved.id).await {
-                        Ok(()) => {
-                            tracing::info!(
-                                "MIDI readiness: output endpoint {:?} -> {} (ONLINE)",
-                                requested.stable_name,
-                                resolved
-                            );
-                            self.midi_output_endpoints
-                                .insert(requested.stable_name, resolved);
-                        }
-                        Err(error) => tracing::error!(
-                            "MIDI readiness: output endpoint {:?} -> output[{}] (FAILED: {}); no clock or transport message will be sent",
-                            requested.stable_name,
-                            resolved.id.raw(),
-                            error
-                        ),
-                    },
-                    Err(error) => tracing::error!(
-                        "MIDI readiness: output endpoint {:?} is UNRESOLVED: {}; no clock or transport message will be sent",
-                        requested.stable_name,
-                        error
-                    ),
-                }
-            }
+            self.reconcile_midi_control_outputs(new_state).await?;
 
             // Process MIDI output messages
             if !new_state.midi_output_messages.is_empty() {
-                // First pass: handle Start/Stop/Continue using direct connection.
+                // First pass: route Start/Stop/Continue through the verified writer.
                 // Track per-device transport state to avoid re-sending on reload.
                 for msg in &new_state.midi_output_messages {
                     match msg {
                         MidiOutputMessage::Start { endpoint } => {
-                            let Some(device_id) = self
-                                .midi_output_endpoints
-                                .get(&endpoint.stable_name)
-                                .map(|resolved| resolved.id)
+                            let Some(output) = self.midi_control_outputs.get(&endpoint.stable_name)
                             else {
-                                tracing::error!(
-                                    "Reload: MIDI Start output endpoint {:?} is not ONLINE; sending nothing",
-                                    endpoint.stable_name
-                                );
                                 continue;
                             };
+                            let device_id = output.id;
                             // A device that follows vibelang's clock starts on the
                             // song bar grid; that Start is queued after the clock
                             // outputs of this reload are enabled
                             // (`queue_reload_bar_starts`), so the device already
                             // receives ticks when its bar line comes.
-                            let clock_requested = reload_clock_requested(new_state, endpoint)
-                                .unwrap_or(self.midi.is_clock_output_enabled(device_id).await);
                             #[cfg(not(target_arch = "wasm32"))]
-                            if clock_requested && self.midi.is_clock_thread_running() {
+                            if output.clock && self.midi.is_clock_thread_running() {
                                 continue;
                             }
-                            #[cfg(target_arch = "wasm32")]
-                            let _ = clock_requested;
                             let transport_playing = self.state.read().await.playing;
                             if transport_playing {
                                 tracing::trace!(
@@ -4535,7 +4676,7 @@ impl<B: Backend> Runtime<B> {
                         }
                         MidiOutputMessage::Stop { endpoint } => {
                             let Some(device_id) = self
-                                .midi_output_endpoints
+                                .midi_control_outputs
                                 .get(&endpoint.stable_name)
                                 .map(|resolved| resolved.id)
                             else {
@@ -4564,7 +4705,7 @@ impl<B: Backend> Runtime<B> {
                         }
                         MidiOutputMessage::Continue { endpoint } => {
                             let Some(device_id) = self
-                                .midi_output_endpoints
+                                .midi_control_outputs
                                 .get(&endpoint.stable_name)
                                 .map(|resolved| resolved.id)
                             else {
@@ -6225,46 +6366,7 @@ impl<B: Backend> Runtime<B> {
             // Reconcile looper instances against the new config list.
             self.midi.reconcile_loopers(&new_state.loopers).await;
 
-            // Apply MIDI clock output requests
-            for clock_req in &new_state.midi_clock_outputs {
-                let Some(device_id) = self
-                    .midi_output_endpoints
-                    .get(&clock_req.endpoint.stable_name)
-                    .map(|resolved| resolved.id)
-                else {
-                    tracing::error!(
-                        "Reload: clock output endpoint {:?} is not ONLINE; sending nothing",
-                        clock_req.endpoint.stable_name
-                    );
-                    continue;
-                };
-                tracing::debug!(
-                    "Reload: {} MIDI clock output for {}",
-                    if clock_req.enabled {
-                        "enabling"
-                    } else {
-                        "disabling"
-                    },
-                    clock_req.endpoint
-                );
-                if clock_req.enabled {
-                    if let Err(e) = self.midi.enable_clock_output(device_id).await {
-                        tracing::error!(
-                            "Reload: failed to enable clock output for {}: {}",
-                            clock_req.endpoint,
-                            e
-                        );
-                        return Err(e);
-                    }
-                } else if let Err(e) = self.midi.disable_clock_output(device_id).await {
-                    tracing::error!(
-                        "Reload: failed to disable clock output for {}: {}",
-                        clock_req.endpoint,
-                        e
-                    );
-                    return Err(e);
-                }
-            }
+            self.enable_script_clocks().await?;
 
             #[cfg(all(not(target_arch = "wasm32"), feature = "midi"))]
             self.queue_reload_bar_starts(new_state).await;
@@ -6290,24 +6392,20 @@ impl<B: Backend> Runtime<B> {
             let MidiOutputMessage::Start { endpoint } = message else {
                 continue;
             };
-            let Some(device_id) = self
-                .midi_output_endpoints
-                .get(&endpoint.stable_name)
-                .map(|resolved| resolved.id)
-            else {
+            let Some(output) = self.midi_control_outputs.get(&endpoint.stable_name) else {
                 continue;
             };
-            let clock_requested = reload_clock_requested(new_state, endpoint)
-                .unwrap_or(self.midi.is_clock_output_enabled(device_id).await);
-            if !clock_requested {
+            if !output.clock {
                 continue;
             }
+            let device_id = output.id;
             let (current_beat, bar_beats) = {
                 let state = self.state.read().await;
                 (state.current_beat, state.time_sig.beats_per_bar())
             };
-            let bar = crate::clock::grid_start(current_beat, crate::types::Beat::from_f64(bar_beats))
-                .next_boundary;
+            let bar =
+                crate::clock::grid_start(current_beat, crate::types::Beat::from_f64(bar_beats))
+                    .next_boundary;
             let decision = self
                 .midi
                 .queue_start_at_beat(device_id, bar, bar_beats, false);
@@ -6319,20 +6417,6 @@ impl<B: Backend> Runtime<B> {
             );
         }
     }
-}
-
-/// The reload's last clock request for `endpoint` (`None` = not mentioned).
-#[cfg(feature = "midi")]
-fn reload_clock_requested(
-    new_state: &reload::ScriptState,
-    endpoint: &MidiOutputEndpoint,
-) -> Option<bool> {
-    new_state
-        .midi_clock_outputs
-        .iter()
-        .rev()
-        .find(|request| request.endpoint.stable_name == endpoint.stable_name)
-        .map(|request| request.enabled)
 }
 
 async fn discard_staged_reload_assets<B: Backend>(
@@ -12932,7 +13016,11 @@ mod native_tests {
         for _ in 0..5 {
             runtime.tick().await;
         }
-        assert_eq!(steps(&runtime), 1, "the step on beat 0 plays with the Start");
+        assert_eq!(
+            steps(&runtime),
+            1,
+            "the step on beat 0 plays with the Start"
+        );
     }
 
     /// One voice per way of sounding: `pulse` is triggered (as a pattern step or a
@@ -14090,6 +14178,750 @@ mod native_tests {
         // (collapses all four cases into one). Only one mono link
         // survives, at bus 3.
         assert_routing_reload_transition(2, 1, 3, 1).await;
+    }
+
+    #[cfg(all(feature = "midi", not(target_arch = "wasm32")))]
+    mod midi_clock_reload {
+        use super::*;
+        use crate::handlers::{MidiOutputInventory, MidiOutputOpener, MidiOutputPort};
+
+        #[derive(Clone)]
+        struct Ports {
+            names: &'static [&'static str],
+            writes: crossbeam_channel::Sender<(String, Vec<u8>)>,
+        }
+
+        impl MidiOutputOpener for Ports {
+            fn enumerate(&self) -> Result<Box<dyn MidiOutputInventory>> {
+                Ok(Box::new(self.clone()))
+            }
+        }
+
+        impl MidiOutputInventory for Ports {
+            fn candidates(&self) -> Vec<(MidiDeviceId, String)> {
+                self.names
+                    .iter()
+                    .enumerate()
+                    .map(|(i, name)| (MidiDeviceId::new(i as u32), name.to_string()))
+                    .collect()
+            }
+
+            fn current_name(&self, id: MidiDeviceId) -> Result<String> {
+                Ok(self.names[id.raw() as usize].into())
+            }
+
+            fn connect(
+                self: Box<Self>,
+                endpoint: &MidiOutputEndpoint,
+            ) -> Result<Box<dyn MidiOutputPort>> {
+                Ok(Box::new(Port(self.current_name(endpoint.id)?, self.writes)))
+            }
+        }
+
+        struct Port(String, crossbeam_channel::Sender<(String, Vec<u8>)>);
+
+        impl MidiOutputPort for Port {
+            fn send_midi1(&mut self, data: &[u8]) -> std::result::Result<(), String> {
+                self.1.send((self.0.clone(), data.to_vec())).unwrap();
+                Ok(())
+            }
+        }
+
+        fn clocks(requests: &[(&str, u32, bool)]) -> reload::ScriptState {
+            let mut script = reload::ScriptState::new();
+            for &(name, index, enabled) in requests {
+                let endpoint = MidiOutputEndpoint {
+                    stable_name: name.into(),
+                    id: MidiDeviceId::new(index),
+                };
+                script.midi_output_endpoints.insert(endpoint.clone());
+                script
+                    .midi_clock_outputs
+                    .push(reload::MidiClockOutputRequest { endpoint, enabled });
+            }
+            script
+        }
+
+        // Keep transport stopped and acknowledge each tick before the next so
+        // worker scheduling and late-tick coalescing cannot change the count.
+        fn beat(
+            runtime: &Runtime<MockBackend>,
+            writes: &crossbeam_channel::Receiver<(String, Vec<u8>)>,
+            expected: &[&str],
+        ) {
+            for _ in 0..24 {
+                assert_eq!(runtime.midi.dispatch_test_clock_tick(), expected.len());
+                let mut actual = Vec::new();
+                for _ in expected {
+                    let (name, data) = writes.recv_timeout(Duration::from_secs(2)).unwrap();
+                    assert_eq!(data, [0xf8]);
+                    actual.push(name);
+                }
+                actual.sort();
+                assert_eq!(actual, expected);
+            }
+        }
+
+        fn delayed_runtime() -> (
+            Runtime<MockBackend>,
+            impl FnMut(u64),
+            crossbeam_channel::Receiver<(String, Vec<u8>)>,
+        ) {
+            let mut runtime = Runtime::new(MockBackend);
+            let advance = runtime
+                .midi
+                .test_control_clock(runtime.transport_snapshot(), Duration::from_millis(300));
+            let (tx, writes) = crossbeam_channel::unbounded();
+            runtime.set_midi_output_opener(Arc::new(Ports {
+                names: &["B", "C"],
+                writes: tx,
+            }));
+            (runtime, advance, writes)
+        }
+
+        #[tokio::test]
+        async fn reload_around_first_start_poll_keeps_moved_clock_and_queues_join() {
+            for poll_first in [true, false] {
+                let (mut runtime, mut advance, writes) = delayed_runtime();
+                runtime
+                    .apply_reload(clocks(&[("C", 1, true)]))
+                    .await
+                    .unwrap();
+                let writer = runtime.midi_control_outputs["C"].id;
+                runtime
+                    .send(
+                        TransportMessage::Seek {
+                            beat: Beat::from_f64(1.0),
+                        }
+                        .into(),
+                    )
+                    .await
+                    .unwrap();
+                runtime.send(TransportMessage::Start.into()).await.unwrap();
+                runtime.tick().await;
+                assert!(runtime.transport_snapshot().is_playing());
+                if poll_first {
+                    advance(0);
+                }
+                let (tx, joined) = crossbeam_channel::unbounded();
+                runtime.set_midi_output_opener(Arc::new(Ports {
+                    names: &["C", "B"],
+                    writes: tx,
+                }));
+                runtime
+                    .apply_reload(clocks(&[("C", 0, true), ("B", 1, true)]))
+                    .await
+                    .unwrap();
+                assert_eq!(runtime.midi_control_outputs["C"].id, writer);
+                if !poll_first {
+                    advance(0);
+                }
+                advance(300);
+                assert_eq!(
+                    writes.recv_timeout(Duration::from_secs(2)).unwrap(),
+                    ("C".into(), vec![0xfa])
+                );
+                assert_eq!(
+                    runtime.midi.pending_test_clock_starts(),
+                    1,
+                    "poll_first={poll_first}"
+                );
+                // Fence both writers. An early Start on B would precede this tick.
+                assert_eq!(runtime.midi.dispatch_test_clock_tick(), 2);
+                for (port, name) in [(&writes, "C"), (&joined, "B")] {
+                    assert_eq!(
+                        port.recv_timeout(Duration::from_secs(2)).unwrap(),
+                        (name.into(), vec![0xf8])
+                    );
+                }
+            }
+        }
+
+        #[tokio::test]
+        async fn reload_before_first_stop_poll_drains_on_c_when_b_takes_its_slot() {
+            stop_with_replacement(false).await;
+        }
+
+        #[tokio::test]
+        async fn delayed_transport_stop_drains_on_c_when_b_takes_its_slot() {
+            stop_with_replacement(true).await;
+        }
+
+        async fn stop_with_replacement(poll_first: bool) {
+            let (mut runtime, mut advance, writes) = delayed_runtime();
+            runtime
+                .apply_reload(clocks(&[("C", 1, true)]))
+                .await
+                .unwrap();
+            runtime.send(TransportMessage::Start.into()).await.unwrap();
+            runtime.tick().await;
+            advance(0);
+            advance(300);
+            assert_eq!(
+                writes.recv_timeout(Duration::from_secs(2)).unwrap(),
+                ("C".into(), vec![0xfa])
+            );
+            runtime.send(TransportMessage::Stop.into()).await.unwrap();
+            runtime.tick().await;
+            assert!(!runtime.transport_snapshot().is_playing());
+            if poll_first {
+                advance(400);
+            }
+
+            let (tx, replacement) = crossbeam_channel::unbounded();
+            runtime.set_midi_output_opener(Arc::new(Ports {
+                names: &["A", "B"],
+                writes: tx,
+            }));
+            runtime
+                .apply_reload(clocks(&[("B", 1, true)]))
+                .await
+                .unwrap();
+            if !poll_first {
+                advance(400);
+            }
+            advance(699);
+            for (name, data) in writes.try_iter() {
+                assert_eq!((name, data), ("C".into(), vec![0xf8]));
+            }
+            advance(700);
+            loop {
+                let (name, data) = writes.recv_timeout(Duration::from_secs(2)).unwrap();
+                assert_eq!(name, "C");
+                if data == [0xfc] {
+                    break;
+                }
+                assert_eq!(data, [0xf8]);
+            }
+            assert_eq!(
+                writes.recv_timeout(Duration::from_secs(2)),
+                Err(crossbeam_channel::RecvTimeoutError::Disconnected)
+            );
+            beat(&runtime, &replacement, &["B"]);
+        }
+
+        #[tokio::test]
+        async fn delayed_stop_survives_tempo_only_save() {
+            let (mut runtime, mut advance, writes) = delayed_runtime();
+            let mut tempo = clocks(&[]);
+            tempo.tempo = 130.0;
+            runtime.apply_reload(tempo.clone()).await.unwrap();
+            runtime.send(TransportMessage::Start.into()).await.unwrap();
+            runtime.tick().await;
+            let endpoint = MidiOutputEndpoint {
+                id: MidiDeviceId::new(1),
+                stable_name: "C".into(),
+            };
+            let mut resume = tempo.clone();
+            resume
+                .midi_output_messages
+                .push(MidiOutputMessage::Continue {
+                    endpoint: endpoint.clone(),
+                });
+            runtime.apply_reload(resume).await.unwrap();
+            advance(0);
+            advance(300);
+            assert_eq!(
+                writes.recv_timeout(Duration::from_secs(2)).unwrap(),
+                ("C".into(), vec![0xfb])
+            );
+
+            let mut stop = tempo.clone();
+            stop.midi_output_messages
+                .push(MidiOutputMessage::Stop { endpoint });
+            runtime.apply_reload(stop).await.unwrap();
+            advance(400);
+            advance(550);
+            runtime.apply_reload(tempo).await.unwrap();
+            assert!(runtime.midi.output_channels().lock().unwrap().is_empty());
+            // Only the port itself can keep the recorder connected from here on.
+            runtime.set_midi_output_opener(Arc::new(Ports {
+                names: &["B", "C"],
+                writes: crossbeam_channel::unbounded().0,
+            }));
+            advance(699);
+            assert!(writes.is_empty());
+            advance(700);
+            assert_eq!(
+                writes
+                    .recv_timeout(Duration::from_secs(2))
+                    .expect("compensated Stop"),
+                ("C".into(), vec![0xfc])
+            );
+            assert_eq!(
+                writes.recv_timeout(Duration::from_secs(2)),
+                Err(crossbeam_channel::RecvTimeoutError::Disconnected)
+            );
+        }
+
+        #[tokio::test]
+        async fn delayed_controls_keep_their_writer_even_if_id_is_reused_before_clock_poll() {
+            let (mut runtime, mut advance, writes) = delayed_runtime();
+            let endpoint = MidiOutputEndpoint {
+                id: MidiDeviceId::new(1),
+                stable_name: "C".into(),
+            };
+            let mut script = clocks(&[]);
+            script.midi_output_messages.extend([
+                MidiOutputMessage::Start {
+                    endpoint: endpoint.clone(),
+                },
+                MidiOutputMessage::Continue { endpoint },
+            ]);
+            runtime.apply_reload(script).await.unwrap();
+            let id = runtime.midi_control_outputs["C"].id;
+            runtime.apply_reload(clocks(&[])).await.unwrap();
+            let (other, replacement) = crossbeam_channel::unbounded();
+            runtime
+                .install_midi_output(id, Box::new(Port("B".into(), other)))
+                .unwrap();
+            runtime.send(TransportMessage::Start.into()).await.unwrap();
+            runtime.tick().await;
+            advance(0);
+            // The old Start and Continue must not mark the replacement as started.
+            assert_eq!(
+                runtime.midi.queue_quantized_start(id, false),
+                crate::handlers::QuantizedStartDecision::Queued
+            );
+            runtime.midi.send_stop(id).await.unwrap();
+            advance(0);
+            advance(299);
+            assert!(writes.is_empty() && replacement.is_empty());
+            advance(300);
+            for status in [0xfa, 0xfb] {
+                assert_eq!(
+                    writes.recv_timeout(Duration::from_secs(2)).unwrap(),
+                    ("C".into(), vec![status])
+                );
+            }
+            assert_eq!(
+                replacement.recv_timeout(Duration::from_secs(2)).unwrap(),
+                ("B".into(), vec![0xfc])
+            );
+            assert!(writes.is_empty() && replacement.is_empty());
+        }
+
+        #[tokio::test]
+        async fn delayed_stop_does_not_keep_clock_subscription_alive() {
+            let (mut runtime, mut advance, writes) = delayed_runtime();
+            let mut script = clocks(&[("C", 1, true)]);
+            runtime.apply_reload(script.clone()).await.unwrap();
+            runtime.send(TransportMessage::Start.into()).await.unwrap();
+            runtime.tick().await;
+            let endpoint = script.midi_clock_outputs[0].endpoint.clone();
+            script
+                .midi_output_messages
+                .push(MidiOutputMessage::Stop { endpoint });
+            runtime.apply_reload(script).await.unwrap();
+            advance(0);
+            advance(150);
+            runtime
+                .apply_reload(clocks(&[("C", 1, false)]))
+                .await
+                .unwrap();
+            assert_eq!(runtime.midi.dispatch_test_clock_tick(), 0);
+            advance(300);
+            advance(600);
+            assert_eq!(
+                writes.recv_timeout(Duration::from_secs(2)).unwrap(),
+                ("C".into(), vec![0xfc])
+            );
+            assert!(writes.is_empty());
+        }
+
+        async fn shared_clock(manual_first: bool, disable_manual_first: bool) {
+            let mut runtime = Runtime::new(MockBackend);
+            let mut advance = runtime
+                .midi
+                .test_control_clock(runtime.transport_snapshot(), Duration::ZERO);
+            let (tx, writes) = crossbeam_channel::unbounded();
+            let ports = |names| {
+                Arc::new(Ports {
+                    names,
+                    writes: tx.clone(),
+                })
+            };
+            runtime.set_midi_output_opener(ports(&["A", "B", "C"]));
+            let device = MidiDeviceId::new(2);
+            let enable = || Message::Midi(MidiMessage::EnableClockOutput { device });
+            let disable = || Message::Midi(MidiMessage::DisableClockOutput { device });
+            let named = clocks(&[("C", 2, true)]);
+            if !manual_first {
+                runtime.apply_reload(named.clone()).await.unwrap();
+            }
+            runtime
+                .midi
+                .install_test_numeric_output(device, "C", Box::new(Port("C-rt".into(), tx.clone())))
+                .unwrap();
+            if manual_first {
+                runtime.dispatch_operation(enable()).await.unwrap();
+            }
+            let writer = if manual_first { "C-rt" } else { "C" };
+            runtime.transport_snapshot().update(0.0, 120.0, true);
+            runtime.state.write().await.playing = true;
+            advance(0);
+            assert_eq!(
+                writes.recv_timeout(Duration::from_secs(2)).unwrap(),
+                (writer.into(), vec![0xfa])
+            );
+            beat(&runtime, &writes, &[writer]);
+
+            for _ in 0..2 {
+                runtime.dispatch_operation(enable()).await.unwrap();
+                runtime.apply_reload(named.clone()).await.unwrap();
+                beat(&runtime, &writes, &[writer]);
+                assert_eq!(runtime.midi.pending_test_clock_starts(), 0);
+            }
+            runtime.set_midi_output_opener(ports(&["B", "C", "A"]));
+            let mut moved = clocks(&[("C", 1, true)]);
+            moved.midi_outputs.insert(device);
+            runtime.apply_reload(moved).await.unwrap();
+            beat(&runtime, &writes, &[writer]);
+
+            for _ in 0..2 {
+                if disable_manual_first {
+                    runtime.dispatch_operation(disable()).await.unwrap();
+                } else {
+                    runtime.apply_reload(clocks(&[])).await.unwrap();
+                }
+                beat(&runtime, &writes, &[writer]);
+                assert_eq!(runtime.midi.pending_test_clock_starts(), 0);
+            }
+            if disable_manual_first {
+                runtime
+                    .apply_reload(clocks(&[("C", 1, false)]))
+                    .await
+                    .unwrap();
+            } else {
+                runtime.dispatch_operation(disable()).await.unwrap();
+            }
+            beat(&runtime, &writes, &[]);
+            assert_eq!(runtime.midi.pending_test_clock_starts(), 0);
+            assert_eq!(runtime.midi.output_channels().lock().unwrap().len(), 1);
+            assert!(runtime.midi.scheduled_output_available(device));
+        }
+
+        #[tokio::test]
+        async fn shared_clock_manual_then_named() {
+            shared_clock(true, false).await;
+            shared_clock(true, true).await;
+        }
+
+        #[tokio::test]
+        async fn shared_clock_named_then_manual() {
+            shared_clock(false, false).await;
+            shared_clock(false, true).await;
+        }
+
+        #[tokio::test]
+        async fn shared_clock_uses_connection_name_when_b_slot_becomes_c() {
+            let mut runtime = Runtime::new(MockBackend);
+            let _advance = runtime
+                .midi
+                .test_control_clock(runtime.transport_snapshot(), Duration::ZERO);
+            let (tx, ports) = crossbeam_channel::unbounded();
+            let device = MidiDeviceId::new(1);
+            runtime
+                .midi
+                .install_test_numeric_output(device, "B", Box::new(Port("B-rt".into(), tx.clone())))
+                .unwrap();
+            runtime.set_midi_output_opener(Arc::new(Ports {
+                names: &["B", "C"],
+                writes: tx,
+            }));
+            runtime
+                .apply_reload(clocks(&[("C", 1, true)]))
+                .await
+                .unwrap();
+            runtime
+                .dispatch_operation(MidiMessage::EnableClockOutput { device }.into())
+                .await
+                .unwrap();
+            beat(&runtime, &ports, &["B-rt", "C"]);
+            runtime
+                .apply_reload(clocks(&[("C", 1, true), ("B", 0, true)]))
+                .await
+                .unwrap();
+            beat(&runtime, &ports, &["B-rt", "C"]);
+            runtime.apply_reload(clocks(&[])).await.unwrap();
+            beat(&runtime, &ports, &["B-rt"]);
+        }
+
+        #[tokio::test]
+        async fn shared_clock_manual_owner_keeps_private_writer_through_missing_and_recovery() {
+            let mut runtime = Runtime::new(MockBackend);
+            let _advance = runtime
+                .midi
+                .test_control_clock(runtime.transport_snapshot(), Duration::ZERO);
+            let (tx, writes) = crossbeam_channel::unbounded();
+            let ports = |names| {
+                Arc::new(Ports {
+                    names,
+                    writes: tx.clone(),
+                })
+            };
+            runtime.set_midi_output_opener(ports(&["B", "C"]));
+            let named = clocks(&[("C", 1, true)]);
+            runtime.apply_reload(named.clone()).await.unwrap();
+            let private = runtime.midi_control_outputs["C"].id;
+            let device = MidiDeviceId::new(1);
+            runtime
+                .midi
+                .install_test_numeric_output(device, "C", Box::new(Port("C-rt".into(), tx.clone())))
+                .unwrap();
+            runtime
+                .dispatch_operation(MidiMessage::EnableClockOutput { device }.into())
+                .await
+                .unwrap();
+            for names in [&["B", "A"][..], &["C", "C"]] {
+                runtime.set_midi_output_opener(ports(names));
+                runtime.apply_reload(named.clone()).await.unwrap();
+                assert!(runtime.midi_control_outputs.is_empty());
+                beat(&runtime, &writes, &["C"]);
+            }
+            let mut collision = clocks(&[]);
+            collision.midi_outputs.insert(private);
+            assert!(runtime.apply_reload(collision).await.is_err());
+            assert!(runtime
+                .dispatch_operation(MidiMessage::DisableClockOutput { device: private }.into())
+                .await
+                .is_err());
+            runtime.set_midi_output_opener(ports(&["C", "B"]));
+            runtime.apply_reload(named).await.unwrap();
+            assert_eq!(runtime.midi_control_outputs["C"].id, private);
+            beat(&runtime, &writes, &["C"]);
+            runtime.apply_reload(clocks(&[])).await.unwrap();
+            runtime
+                .dispatch_operation(MidiMessage::DisableClockOutput { device }.into())
+                .await
+                .unwrap();
+            beat(&runtime, &writes, &[]);
+            assert!(runtime.midi.get_output_channel(private).is_none());
+        }
+
+        #[tokio::test]
+        async fn shared_clock_manual_transport_drains_on_original_writer_after_final_disable() {
+            let (mut runtime, mut advance, writes) = delayed_runtime();
+            runtime
+                .apply_reload(clocks(&[("C", 1, true)]))
+                .await
+                .unwrap();
+            let private = runtime.midi_control_outputs["C"].id;
+            let device = MidiDeviceId::new(1);
+            let (other, unrelated) = crossbeam_channel::unbounded();
+            runtime
+                .midi
+                .install_test_numeric_output(
+                    device,
+                    "C",
+                    Box::new(Port("C-rt".into(), other.clone())),
+                )
+                .unwrap();
+            for message in [
+                MidiMessage::EnableClockOutput { device },
+                // While stopped, the clock's next transport Start covers this request.
+                MidiMessage::SendStart { device },
+                MidiMessage::SendContinue { device },
+                MidiMessage::SendStop { device },
+            ] {
+                runtime.dispatch_operation(message.into()).await.unwrap();
+            }
+            advance(0);
+            advance(150);
+            runtime.apply_reload(clocks(&[])).await.unwrap();
+            runtime
+                .dispatch_operation(MidiMessage::DisableClockOutput { device }.into())
+                .await
+                .unwrap();
+            runtime
+                .install_midi_output(private, Box::new(Port("B".into(), other)))
+                .unwrap();
+            advance(299);
+            assert!(writes.is_empty() && unrelated.is_empty());
+            advance(300);
+            for byte in [0xfb, 0xfc] {
+                assert_eq!(
+                    writes.recv_timeout(Duration::from_secs(2)).unwrap(),
+                    ("C".into(), vec![byte])
+                );
+            }
+            assert!(writes.is_empty() && unrelated.is_empty());
+            beat(&runtime, &writes, &[]);
+        }
+
+        #[tokio::test]
+        async fn shared_clock_keeps_named_voice_barriers_off_the_numeric_writer() {
+            let (mut runtime, _advance, _writes) = delayed_runtime();
+            let device = MidiDeviceId::new(1);
+            let (tx, pulses) = crossbeam_channel::unbounded();
+            runtime
+                .midi
+                .install_test_numeric_output(device, "C", Box::new(Port("C-rt".into(), tx)))
+                .unwrap();
+            runtime
+                .dispatch_operation(MidiMessage::EnableClockOutput { device }.into())
+                .await
+                .unwrap();
+            let mut script = clocks(&[("C", 1, true)]);
+            runtime.apply_reload(script.clone()).await.unwrap();
+            let mut voice =
+                crate::traits::VoiceConfig::new("lead", "", crate::types::GroupId::new(1))
+                    .with_midi_output(device, 0);
+            voice.midi_output_name = Some("C".into());
+            let lead = VoiceId::new(1);
+            script.voices.insert(lead, voice);
+            runtime
+                .prepare_named_midi_voice_outputs(&mut script)
+                .unwrap();
+            let private = script.voices[&lead].midi_output.unwrap();
+            assert_ne!(private, device);
+            assert!(runtime.midi.is_private_output(private));
+            beat(&runtime, &pulses, &["C-rt"]);
+            runtime.apply_reload(clocks(&[])).await.unwrap();
+            runtime
+                .dispatch_operation(MidiMessage::DisableClockOutput { device }.into())
+                .await
+                .unwrap();
+            assert!(runtime.midi.scheduled_output_available(private));
+            assert!(runtime.midi.scheduled_output_available(device));
+        }
+
+        #[tokio::test]
+        async fn rejected_reload_keeps_pending_bar_start_across_occupied_slot_moves() {
+            let mut runtime = Runtime::new(MockBackend);
+            let mut advance = runtime
+                .midi
+                .test_control_clock(runtime.transport_snapshot(), Duration::ZERO);
+            let (sender, writes) = crossbeam_channel::unbounded();
+            let (tx, occupied) = crossbeam_channel::unbounded();
+            runtime
+                .install_midi_output(MidiDeviceId::new(1), Box::new(Port("B".into(), tx)))
+                .unwrap();
+            runtime.transport_snapshot().update(1.0, 120.0, true);
+            runtime.state.write().await.playing = true;
+            advance(0);
+            for (names, index) in [(&["A", "B", "C"][..], 2), (&["B", "C"], 1)] {
+                runtime.set_midi_output_opener(Arc::new(Ports {
+                    names,
+                    writes: sender.clone(),
+                }));
+                runtime
+                    .apply_reload(clocks(&[("C", index, true)]))
+                    .await
+                    .unwrap();
+                assert_eq!(runtime.midi.pending_test_clock_starts(), 1);
+                beat(&runtime, &writes, &["C"]);
+            }
+            let writer = runtime.midi_control_outputs["C"].id;
+
+            let mut rejected = clocks(&[]);
+            rejected
+                .midi_output_messages
+                .push(MidiOutputMessage::OpenNamed {
+                    endpoint: MidiOutputEndpoint {
+                        stable_name: "gone".into(),
+                        id: MidiDeviceId::new(1),
+                    },
+                });
+            let error = runtime.apply_reload(rejected).await.unwrap_err();
+            assert!(error.to_string().contains("missing"), "{error}");
+            assert_eq!(runtime.midi_control_outputs["C"].id, writer);
+            assert_eq!(runtime.midi.pending_test_clock_starts(), 1);
+            beat(&runtime, &writes, &["C"]);
+            runtime
+                .apply_reload(clocks(&[("C", 1, false)]))
+                .await
+                .unwrap();
+            assert_eq!(runtime.midi.pending_test_clock_starts(), 0);
+            beat(&runtime, &writes, &[]);
+            assert!(occupied.is_empty());
+        }
+
+        #[tokio::test]
+        async fn reorder_reuse_and_remove_clock_outputs() {
+            let mut runtime = Runtime::new(MockBackend);
+            runtime.tick().await;
+            let (tx, writes) = crossbeam_channel::unbounded();
+            let ports = |names: &'static [&'static str]| {
+                Arc::new(Ports {
+                    names,
+                    writes: tx.clone(),
+                })
+            };
+            runtime.set_midi_output_opener(ports(&["A", "B", "C"]));
+            let original = clocks(&[("C", 2, true)]);
+            runtime.apply_reload(original.clone()).await.unwrap();
+            beat(&runtime, &writes, &["C"]);
+            let channels = runtime.midi.output_channels();
+            let original_sender = channels.lock().unwrap().values().next().unwrap().clone();
+            runtime.apply_reload(original).await.unwrap();
+            runtime.set_midi_output_opener(ports(&["B", "C"]));
+            let moved = clocks(&[("C", 1, true)]);
+            for _ in 0..2 {
+                runtime.apply_reload(moved.clone()).await.unwrap();
+                {
+                    let channels = channels.lock().unwrap();
+                    assert_eq!(channels.len(), 1);
+                    assert!(channels
+                        .values()
+                        .next()
+                        .unwrap()
+                        .same_channel(&original_sender));
+                }
+                beat(&runtime, &writes, &["C"]);
+            }
+
+            // B takes C's last observed position. Retain both requested clocks
+            // across a swap, then let the final disable for C win.
+            runtime.set_midi_output_opener(ports(&["C", "B"]));
+            runtime
+                .apply_reload(clocks(&[("B", 1, true), ("C", 0, true)]))
+                .await
+                .unwrap();
+            beat(&runtime, &writes, &["B", "C"]);
+            runtime
+                .apply_reload(clocks(&[("B", 1, true), ("C", 0, true), ("C", 0, false)]))
+                .await
+                .unwrap();
+            beat(&runtime, &writes, &["B"]);
+            runtime.apply_reload(clocks(&[])).await.unwrap();
+            beat(&runtime, &writes, &[]);
+            assert!(runtime.midi.output_channels().lock().unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn identical_reload_revalidates_and_retries_without_touching_numeric_clock() {
+            let mut runtime = Runtime::new(MockBackend);
+            runtime.tick().await;
+            let (tx, writes) = crossbeam_channel::unbounded();
+            let id = MidiDeviceId::new(1);
+            runtime
+                .install_midi_output(id, Box::new(Port("manual".into(), tx.clone())))
+                .unwrap();
+            runtime.midi.enable_clock_output(id).await.unwrap();
+            let script = clocks(&[("C", 1, true)]);
+            let both = &["C", "manual"][..];
+            let only_manual = &["manual"][..];
+            for (names, expected) in [
+                (&["B", "C"][..], both),
+                (&["B", "A"], only_manual),
+                (&["C", "C"], only_manual),
+                (&["C", "B"], both),
+            ] {
+                runtime.set_midi_output_opener(Arc::new(Ports {
+                    names,
+                    writes: tx.clone(),
+                }));
+                runtime.apply_reload(script.clone()).await.unwrap();
+                beat(&runtime, &writes, expected);
+                assert_eq!(
+                    runtime.midi.output_channels().lock().unwrap().len(),
+                    expected.len()
+                );
+            }
+            runtime.apply_reload(clocks(&[])).await.unwrap();
+            beat(&runtime, &writes, &["manual"]);
+        }
     }
 
     // Regression: a poly(1) MIDI-output voice driven by a keyboard route must

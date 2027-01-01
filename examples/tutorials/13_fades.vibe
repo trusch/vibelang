@@ -6,7 +6,7 @@
 // You can choose different interpolation curves for different feels.
 
 import "stdlib/leads/synth/lead_saw.vibe";
-import "stdlib/effects/filters/moog_filter.vibe";
+import "stdlib/effects/filters/ladder_lowpass_24.vibe";
 
 set_tempo(120);
 
@@ -23,7 +23,7 @@ group("Synth").body(|| {
     // Add a filter effect with low initial cutoff. Keep the handle: the
     // fades below point at it.
     let filter = fx("filter")
-        .synth("moog_filter")
+        .synth("ladder_lowpass_24")
         .param("cutoff", 200.)
         .param("resonance", 2.0)
         .param("mix", 1.0)

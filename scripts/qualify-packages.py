@@ -17,8 +17,8 @@ import tomllib
 import urllib.error
 import urllib.request
 
-VERSION = "0.5.0"
 CRATES = ["api-manifest", "dsp", "keys", "std", "sfz", "core", "rhai", "http", "lsp", "cli"]
+MAX_COMPRESSED_BYTES = 10 * 1024 ** 2  # crates.io default
 GIB = 1024 ** 3
 # bigbuild pauses its job at 92C; this is the last-resort abort above that pause.
 THERMAL_ABORT_C = 95
@@ -63,7 +63,7 @@ def index_record(manifest, checksum):
                      "default_features": spec.get("default-features", True),
                      "features": spec.get("features", []), "registry": None,
                      **({"package": spec["package"]} if "package" in spec else {})})
-    return {"name": manifest["package"]["name"], "vers": VERSION, "deps": deps,
+    return {"name": manifest["package"]["name"], "vers": manifest["package"]["version"], "deps": deps,
             "cksum": checksum, "features": {}, "features2": manifest.get("features", {}),
             "v": 2, "yanked": False,
             **({"links": manifest["package"]["links"]} if "links" in manifest["package"] else {}),
@@ -71,9 +71,9 @@ def index_record(manifest, checksum):
                if "rust-version" in manifest["package"] else {})}
 
 
-def inspect_archive(archive, candidate, commit, destination):
-    name = archive.name.removesuffix(f"-{VERSION}.crate")
-    prefix = f"{name}-{VERSION}"
+def inspect_archive(archive, candidate, commit, destination, version):
+    name = archive.name.removesuffix(f"-{version}.crate")
+    prefix = f"{name}-{version}"
     with tarfile.open(archive, "r:gz") as tar:
         members = tar.getmembers()
         require(sum(m.size for m in members) < 512 * 1024 ** 2, "archive exceeds 512 MiB")
@@ -86,7 +86,7 @@ def inspect_archive(archive, candidate, commit, destination):
                  for m in members if m.isfile()}
         manifest = tomllib.loads(files["Cargo.toml"].decode())
         require(manifest["package"]["name"] == name and
-                manifest["package"]["version"] == VERSION, "archive identity mismatch")
+                manifest["package"]["version"] == version, "archive identity mismatch")
         require(not any(k in manifest for k in ["patch", "replace", "workspace"]),
                 "archive has workspace overrides")
         require("Cargo.lock" in files and "Cargo.toml.orig" in files, "missing package lock/original")
@@ -95,7 +95,7 @@ def inspect_archive(archive, candidate, commit, destination):
                 "archive provenance mismatch")
         for dep, spec, _, _ in dependencies(manifest):
             if dep.startswith("vibelang-"):
-                require(spec["version"] == VERSION, f"stale internal archive edge: {dep}")
+                require(spec["version"] == version, f"stale internal archive edge: {dep}")
         crate_root = candidate / "crates" / name
         tracked = subprocess.check_output(["git", "-C", str(candidate), "ls-files", "-z",
                                            "--", str(crate_root)], text=True).split("\0")
@@ -303,7 +303,7 @@ def lsp_refresh(binary, case, env, label):
         require(proc.returncode == 0, "installed CLI LSP failed")
 
 
-def installed_upgrade(binary, stage, env, embedded):
+def installed_upgrade(binary, stage, env, embedded, version):
     case = stage / "upgrade"
     case.mkdir()
     data = case / "data"
@@ -314,33 +314,33 @@ def installed_upgrade(binary, stage, env, embedded):
     (install / "custom.vibe").write_text("user owned")
     env = {**env, "XDG_DATA_HOME": str(data), "XDG_CONFIG_HOME": str(case / "config"),
            "XDG_CACHE_HOME": str(case / "cache")}
-    version = subprocess.run([str(binary), "--version"], capture_output=True, env=env)
-    (case / "version.stdout").write_bytes(version.stdout)
-    (case / "version.stderr").write_bytes(version.stderr)
-    (case / "version.exit-code").write_text(str(version.returncode))
-    if version.returncode != 0:
-        raise SystemExit(version.returncode if version.returncode > 0 else 128 - version.returncode)
-    require(version.stdout.strip() == b"vibe 0.5.0", "installed CLI version mismatch")
+    result = subprocess.run([str(binary), "--version"], capture_output=True, env=env)
+    (case / "version.stdout").write_bytes(result.stdout)
+    (case / "version.stderr").write_bytes(result.stderr)
+    (case / "version.exit-code").write_text(str(result.returncode))
+    if result.returncode != 0:
+        raise SystemExit(result.returncode if result.returncode > 0 else 128 - result.returncode)
+    require(result.stdout.strip() == f"vibe {version}".encode(), "installed CLI version mismatch")
     lsp_refresh(binary, case, env, "old-to-new")
     for path, contents in embedded.items():
         if path.startswith("stdlib/"):
             require((install / path.removeprefix("stdlib/")).read_bytes() == contents,
                     f"installed stdlib archive mismatch: {path}")
-    require((install / ".version").read_text() == VERSION, "upgrade version missing")
+    require((install / ".version").read_text() == version, "upgrade version missing")
     require((install / "custom.vibe").read_text() == "user owned", "user file overwritten")
     (install / "index.vibe").write_text("same-version edit")
     lsp_refresh(binary, case, env, "same-version")
     require((install / "index.vibe").read_text() == "same-version edit", "same-version extraction repeated")
-    (case / "result.json").write_text(json.dumps({"old_version": "0.4.0", "new_version": VERSION,
+    (case / "result.json").write_text(json.dumps({"old_version": "0.4.0", "new_version": version,
                                                 "archive_bytes_checked": True, "same_version_retained": True}))
 
 
-def installed_prerelease_upgrade(binary, stage, env, embedded):
+def installed_prerelease_upgrade(binary, stage, env, embedded, version):
     case = stage / "prerelease-upgrade"
     data = case / "data"
     install = data / "vibelang" / "stdlib"
     stale = "instruments/sampler/morphagene.vibe"
-    legacy = {".version": VERSION + "\n", "index.vibe": "local edit",
+    legacy = {".version": version + "\n", "index.vibe": "local edit",
               "custom.vibe": "user module", stale: "legacy module"}
     for path, contents in legacy.items():
         destination = install / path
@@ -360,7 +360,7 @@ def installed_prerelease_upgrade(binary, stage, env, embedded):
     lock.rmdir()
 
     lsp_refresh(binary, case, env, "retry")
-    backup = install.parent / f"stdlib-backup-{VERSION}-1" / "stdlib"
+    backup = install.parent / f"stdlib-backup-{version}-1" / "stdlib"
     for path, contents in legacy.items():
         require((backup / path).read_text() == contents, f"prerelease backup changed {path}")
     for path in ("index.vibe", "instruments/sampler/granular_sampler.vibe",
@@ -368,7 +368,7 @@ def installed_prerelease_upgrade(binary, stage, env, embedded):
         require((install / path).read_bytes() == embedded[f"stdlib/{path}"],
                 f"prerelease upgrade installed the wrong file: {path}")
     require(not (install / stale).exists(), "legacy module still active")
-    require((install / ".version").read_text() == VERSION, "prerelease upgrade version missing")
+    require((install / ".version").read_text() == version, "prerelease upgrade version missing")
     require((install / ".revision").read_text().strip(), "prerelease upgrade revision missing")
 
     (install / "index.vibe").write_text("same-revision edit")
@@ -406,6 +406,7 @@ def main():
                                     text=True).strip() == args.sha, "candidate SHA changed")
     require(not subprocess.check_output(["git", "-C", str(candidate), "status", "--porcelain"]),
             "candidate must be clean")
+    version = tomllib.loads((candidate / "crates/vibelang-cli/Cargo.toml").read_text())["package"]["version"]
     # Configuration is explicit and isolated; no user Cargo settings or credentials copied.
     stage.mkdir()
     target.mkdir(exist_ok=True)
@@ -424,15 +425,18 @@ def main():
     std_files = None
     for suffix in CRATES:
         name = "vibelang-" + suffix
-        original = target / "package" / f"{name}-{VERSION}.crate"
+        original = target / "package" / f"{name}-{version}.crate"
         archive = stage / "archives" / original.name
-        require(original.stat().st_size <= 64 * 1024 ** 2, "compressed archive exceeds 64 MiB")
+        compressed_bytes = original.stat().st_size
+        require(compressed_bytes <= MAX_COMPRESSED_BYTES,
+                f"{original.name}: compressed archive exceeds crates.io's 10 MiB limit ({compressed_bytes} bytes)")
         archive.write_bytes(original.read_bytes())
-        manifest, files, required = inspect_archive(archive, candidate, args.sha, stage / "extracted")
+        manifest, files, required = inspect_archive(archive, candidate, args.sha, stage / "extracted", version)
         checksum = sha256(archive.read_bytes())
-        Registry.archives[name, VERSION] = archive
+        Registry.archives[name, version] = archive
         Registry.records[index_path(name)] = index_record(manifest, checksum)
-        evidence.append({"name": name, "sha256": checksum, "required_paths": required,
+        evidence.append({"name": name, "sha256": checksum, "compressed_bytes": compressed_bytes,
+                         "required_paths": required,
                          "license": manifest["package"].get("license"),
                          "notice_paths": [p for p in files if Path(p).name.startswith(
                              ("LICENSE", "COPYING", "NOTICE"))]})
@@ -456,10 +460,10 @@ def main():
         run_logged("independent-registry", [*independent, "--phase", "registry", "--registry",
                    f"http://127.0.0.1:{server.server_address[1]}/"], stage, env, stage, target)
         run_logged("packaged-stdlib-tests", ["cargo", "--config", str(config), "test", "--manifest-path",
-                   str(stage / "extracted" / f"vibelang-std-{VERSION}" / "Cargo.toml"),
+                   str(stage / "extracted" / f"vibelang-std-{version}" / "Cargo.toml"),
                    "--locked", "--release", "-j", "2"], stage, env, stage, target)
         run_logged("clean-cli-install", ["cargo", "--config", str(config), "install", "--path",
-                   str(stage / "extracted" / f"vibelang-cli-{VERSION}"), "--root", str(stage / "install"),
+                   str(stage / "extracted" / f"vibelang-cli-{version}"), "--root", str(stage / "install"),
                    "--locked", "--profile", "release", "-j", "2", "--no-default-features",
                    "--features", "api,lsp,extensions"], stage, env, stage, target)
     finally:
@@ -467,8 +471,8 @@ def main():
         server.server_close()
         thread.join()
     guard(stage, target)
-    installed_upgrade(stage / "install/bin/vibe", stage, env, std_files)
-    installed_prerelease_upgrade(stage / "install/bin/vibe", stage, env, std_files)
+    installed_upgrade(stage / "install/bin/vibe", stage, env, std_files, version)
+    installed_prerelease_upgrade(stage / "install/bin/vibe", stage, env, std_files, version)
     run_logged("independent-installed", [*independent, "--phase", "installed"],
                stage, env, stage, target)
     guard(stage, target)
@@ -476,7 +480,7 @@ def main():
                                     text=True).strip() == args.sha, "candidate changed during qualification")
     require(not subprocess.check_output(["git", "-C", str(candidate), "status", "--porcelain"]),
             "qualification modified candidate")
-    (stage / "qualification.json").write_text(json.dumps({"sha": args.sha, "version": VERSION,
+    (stage / "qualification.json").write_text(json.dumps({"sha": args.sha, "version": version,
         "installed_binary_sha256": sha256((stage / "install/bin/vibe").read_bytes()),
         "scope": "Linux archived CLI api,lsp,extensions; mock unpublished registry; no Link/MIDI/audio/platform claim"}, indent=2))
     print("Archive/install/upgrade qualification complete:", stage, flush=True)

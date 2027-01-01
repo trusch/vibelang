@@ -5752,6 +5752,7 @@ mod scsynth_generation_wire {
         FailSummer,
         WrongControlOrder,
         HoldFadeTree,
+        HoldFadeMarkerEnd,
         DropFadeTree,
         WrongFadeValue,
         FailFade,
@@ -6578,6 +6579,13 @@ mod scsynth_generation_wire {
                     if let Some(stale) = &state.previous_retirement {
                         reply(socket, peer, stale.clone());
                     }
+                    state.held.push((peer, event.clone()));
+                } else if matches!(state.fault, Fault::HoldFadeMarkerEnd)
+                    && state.synths.get(&int(0)).is_some_and(|(name, params)| {
+                        name.starts_with("__vibelang_schedule_marker")
+                            && params.contains_key("nonce")
+                    })
+                {
                     state.held.push((peer, event.clone()));
                 } else if !drop_end {
                     reply(socket, peer, event.clone());
@@ -9254,6 +9262,46 @@ pattern("outside_beat").on(other).step("x...").len(4.0).start();
     #[tokio::test]
     async fn native_cancel_restart_wire_fade_restart_resets_running_and_completed_generation_clock()
     {
+        async fn advance_fade(
+            server: &Server,
+            runtime: &mut vibelang_core::Runtime<ScsynthBackend>,
+            beat: f64,
+            check_wire: impl FnOnce(),
+        ) {
+            let handle = runtime.handle();
+            server.fault(Fault::HoldFadeMarkerEnd);
+            normal_wire_transport(runtime, beat, true, 1.0).await;
+            tokio::time::timeout(Duration::from_secs(3), async {
+                while server.state.lock().unwrap().held.is_empty() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                    runtime.tick().await;
+                }
+            })
+            .await
+            .expect("fade tick frees its wire marker");
+            check_wire();
+            assert!(
+                handle
+                    .source_reload_snapshot()
+                    .schedule
+                    .unwrap()
+                    .operation_pending
+            );
+            server.release();
+            tokio::time::timeout(Duration::from_secs(3), async {
+                while handle
+                    .source_reload_snapshot()
+                    .schedule
+                    .unwrap()
+                    .operation_pending
+                {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .expect("runtime acknowledges fade marker retirement");
+        }
+
         let server = Server::new();
         let mut runtime = server.runtime().await;
         let handle = runtime.handle();
@@ -9304,16 +9352,30 @@ pattern("outside_beat").on(other).step("x...").len(4.0).start();
                     .unwrap();
             }
             assert_eq!(server.state.lock().unwrap().commands, trace);
-            normal_wire_transport(&mut runtime, boundary, true, 1.0).await;
-            wait_schedule_marker_deleted(&server).await;
-            assert!((server.state.lock().unwrap().synths[&node].1["freq"] - 110.0).abs() < 5.0);
-            normal_wire_transport(&mut runtime, progress, true, 1.0).await;
-            wait_schedule_marker_deleted(&server).await;
-            let value = server.state.lock().unwrap().synths[&node].1["freq"];
-            if progress < boundary + 4.0 {
-                assert!((value - 495.0).abs() < 5.0, "{value}");
-            } else {
-                assert_eq!(value, 880.0);
+            advance_fade(&server, &mut runtime, boundary, || {
+                assert!((server.state.lock().unwrap().synths[&node].1["freq"] - 110.0).abs() < 5.0);
+            })
+            .await;
+            let complete = progress >= boundary + 4.0;
+            advance_fade(&server, &mut runtime, progress, || {
+                let value = server.state.lock().unwrap().synths[&node].1["freq"];
+                if complete {
+                    assert_eq!(value, 880.0);
+                    assert_eq!(
+                        handle
+                            .source_reload_snapshot()
+                            .schedule
+                            .unwrap()
+                            .fades_complete,
+                        0,
+                        "the wire endpoint precedes the retirement acknowledgement"
+                    );
+                } else {
+                    assert!((value - 495.0).abs() < 5.0, "{value}");
+                }
+            })
+            .await;
+            if complete {
                 assert_eq!(
                     handle
                         .source_reload_snapshot()

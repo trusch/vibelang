@@ -1,7 +1,7 @@
 // kind=fx | category=delay | flavor=ducking | stereo=true | params=time,feedback,duck_amount,duck_speed,mix,level
 //
 // Ducking Delay Effect
-// Inspired by: TC Electronic Flashback, Line 6 DL4, Strymon Timeline
+//
 //
 // Intelligent delay that ducks when the dry signal is present,
 // allowing delays to bloom in the spaces between notes.

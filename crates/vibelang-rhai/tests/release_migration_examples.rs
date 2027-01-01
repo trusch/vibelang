@@ -13,6 +13,16 @@ use std::time::Duration;
 use vibelang_core::handlers::{InputRouteSrc, ParamRouteTarget, RouteDest};
 use vibelang_core::reload::ScriptState;
 
+impl Fixture {
+    async fn new() -> Self {
+        #[cfg(all(feature = "native", feature = "midi"))]
+        runtime_ownership_integration::install_deploy_recorder();
+        #[cfg(not(all(feature = "native", feature = "midi")))]
+        vibelang_dsp::set_deploy_callback(|_| Ok(()));
+        Self::with_builtins().await
+    }
+}
+
 // These tests need native runtime timing and the timestamped note-on path.
 #[cfg(all(feature = "native", feature = "midi"))]
 mod native_coherence {
@@ -362,10 +372,10 @@ mod native_coherence {
             })
             .unwrap();
         f.apply(authored).await;
-        assert_eq!(f.synths("moog_filter").len(), 1);
+        assert_eq!(f.synths("ladder_lowpass_24").len(), 1);
         let effect_node = f.runtime.state().read().await.effects[&fx].node_id;
-        assert_eq!(f.synths("moog_filter")[0].0, effect_node);
-        assert_eq!(f.synths("moog_filter")[0].1["cutoff"], 200.0);
+        assert_eq!(f.synths("ladder_lowpass_24")[0].0, effect_node);
+        assert_eq!(f.synths("ladder_lowpass_24")[0].1["cutoff"], 200.0);
         let (node, on) = note(&f, lead, "lead_saw", 57).await;
         tokio::time::sleep(Duration::from_millis(450)).await;
         f.runtime.tick().await;
@@ -424,7 +434,10 @@ mod native_coherence {
         };
         f.runtime.tick().await;
         note(&f, lead, "lead_saw", 57).await; // still exactly one A3 dispatch
-        assert!(f.synths("moog_filter").is_empty(), "FX is not recreated");
+        assert!(
+            f.synths("ladder_lowpass_24").is_empty(),
+            "FX is not recreated"
+        );
         let state = f.runtime.state().read().await;
         assert_eq!(
             state.active_fades.len(),
@@ -2147,12 +2160,12 @@ async fn getting_started_keyboard_and_release_looper_sugar_named_form_use_real_i
     input_note(&driver, route.device_id, 1, true);
     relay_input(&mut f, &driver, &mut rx).await;
     assert!(
-        f.synths("tb303_bass").is_empty(),
+        f.synths("acid_envelope_bass").is_empty(),
         "channel 2 excluded by actual .channel(1)"
     );
     input_note(&driver, route.device_id, 0, true);
     relay_input(&mut f, &driver, &mut rx).await;
-    assert_eq!(f.synths("tb303_bass").len(), 1);
+    assert_eq!(f.synths("acid_envelope_bass").len(), 1);
     input_note(&driver, route.device_id, 0, false);
     relay_input(&mut f, &driver, &mut rx).await;
     assert!(f
@@ -2185,7 +2198,7 @@ async fn getting_started_keyboard_and_release_looper_sugar_named_form_use_real_i
         f.backend.clear();
         f.play(8.0).await;
         assert!(
-            !f.synths("tb303_bass").is_empty(),
+            !f.synths("acid_envelope_bass").is_empty(),
             "actual recorded loop plays through real Runtime"
         );
     }
@@ -3071,7 +3084,9 @@ mod gate_ratio_deadlines {
                 calls[cursor..]
                     .iter()
                     .filter_map(|c| match c {
-                        Call::Synth(def, node, parent, params, on) if def == "tb303_bass" => {
+                        Call::Synth(def, node, parent, params, on)
+                            if def == "acid_envelope_bass" =>
+                        {
                             Some((*node, *parent, params.clone(), *on))
                         }
                         _ => None,
@@ -3267,7 +3282,7 @@ mod gate_ratio_deadlines {
             );
         }
         // The whole recipe's first occurrence is submitted by its real clip.
-        let first = f.synths("tb303_bass");
+        let first = f.synths("acid_envelope_bass");
         let context = recipe_context(&f, sequence, 0).await;
         assert_eq!(first.len(), 1, "{context}");
         let (node, _, on) = first[0].clone();

@@ -1,0 +1,43 @@
+// Genre: Electronic, Lo-fi | Character: Lo-fi analog snare - analog, snappy
+define_synthdef("snare_lofi_analog")
+    .param("freq", 180.0) // units: Hz, range: 20..20000, default: 180.0. Pitch frequency in Hz; higher raises the note or resonator center.
+    .param("amp", 0.8) // units: linear, range: 0..1, default: 0.8. Output level multiplier; higher is louder.
+    .param("snappy", 0.6) // units: ratio, range: 0..1, default: 0.6. Snare snap amount; higher values add more bright noise crack.
+    .body(|freq, amp, snappy| {
+        // Decay envelope
+        let amp_env = envelope()
+            .perc(0.001, 0.22)
+            .cleanup_on_finish()
+            .build();
+
+        // Body
+        let pitch_env = envelope()
+            .perc(0.001, 0.018)
+            .build();
+        let body = sin_osc_ar(freq + pitch_env * freq * 1.8) * 0.35;
+
+        // Variable snappiness
+        let noise_env = envelope()
+            .perc(0.001, 1.0)
+            .time_scale(0.15 + snappy * 0.1)
+            .build();
+        let noise = hpf_ar(white_noise_ar(), 2000.0 + snappy * 2000.0) * noise_env * (0.3 + snappy * 0.3);
+
+        (body + noise) * amp_env * amp
+    });
+
+//
+// # Usage: snare_lofi_analog
+//
+// ```rhai
+// import "stdlib/drums/machines/snare_lofi_analog.vibe" as snare_lofi_analog;
+//
+// let doc_snare_lofi_analog = voice("doc_snare_lofi_analog")
+//     .synth("snare_lofi_analog")
+//     .set_param("freq", 180.0)
+//     .set_param("amp", 0.8)
+//     .set_param("snappy", 0.6)
+//     ;
+// doc_snare_lofi_analog.output("out").to_main();
+// doc_snare_lofi_analog.run();
+// ```

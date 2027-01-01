@@ -7,6 +7,7 @@
 //
 // Example usage:
 //   import "stdlib/cv/index.vibe";
+//   import "stdlib/bass/synth/bass_detuned_resonant.vibe";
 //
 //   let cutoff_lfo = voice("cutoff_lfo")
 //       .synth("lfo_sine")
@@ -15,7 +16,7 @@
 //       .set_param("hi", 2000.0);
 //
 //   let bass = voice("bass")
-//       .synth("moog_bass");
+//       .synth("bass_detuned_resonant");
 //
 //   bass.param("cutoff").modulate_by(cutoff_lfo, "out");
 

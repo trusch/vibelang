@@ -14,10 +14,10 @@ use crate::looper::{LooperAction, LooperClock, LooperManager};
 use crate::message::{Message, VoiceMessage};
 use crate::reload::LooperConfig;
 use crate::state::State;
+use crate::transport_snapshot::{legacy_beat_deadline, TransportSnapshot};
 use crate::types::{NodeId, VoiceId};
 use crossbeam_channel::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use crate::transport_snapshot::{legacy_beat_deadline, TransportSnapshot};
 use std::time::Instant;
 
 /// Capacity of the backend → looper activity queue (matches the MIDI handler).
@@ -149,9 +149,7 @@ impl LooperHandler {
                     // tempo formula only without a snapshot or while stopped.
                     let now = Instant::now();
                     let at = at_beat.map(|target| match &self.transport_snapshot {
-                        Some(snapshot) => {
-                            snapshot.beat_deadline(target, current_beat, tempo, now)
-                        }
+                        Some(snapshot) => snapshot.beat_deadline(target, current_beat, tempo, now),
                         None => legacy_beat_deadline(target, current_beat, tempo, now),
                     });
                     Some(Message::Voice(VoiceMessage::SetParamAt {

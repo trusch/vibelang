@@ -1,151 +1,271 @@
-// ============================================================================
-// Classical Music Melodies
-// ============================================================================
-// Famous classical music themes and melodies (all public domain)
-// Rhythm notation: '-' extends previous note, '.' is rest, '|' separates bars
+// Classical excerpts from historical scores. See CATALOG.md for sources and adaptations.
 
-// Beethoven - Ode to Joy (Symphony No. 9) - 4/4 time
 /// @vibelang-api export=public support=supported
+/// Symphony No. 9 in D minor, Op. 125, IV. Allegro assai (“Ode to Joy”)
+/// Beethoven, Op. 125 finale, Breitkopf & Härtel [1864], p. 181, violoncello.
 fn ode_to_joy() {
-    return "E4 - E4 - F4 - G4 - | G4 - F4 - E4 - D4 - | C4 - C4 - D4 - E4 - | E4 - - . D4 - D4 - - - |";
+    melody("ode_to_joy")
+        .len(32.0)
+        // Measure 92
+        .add_note(0.0, 54, 1.0, 2.0)
+        .add_note(2.0, 55, 1.0, 1.0)
+        .add_note(3.0, 57, 1.0, 1.0)
+        // Measure 93
+        .add_note(4.0, 57, 1.0, 1.0)
+        .add_note(5.0, 55, 1.0, 1.0)
+        .add_note(6.0, 54, 1.0, 1.0)
+        .add_note(7.0, 52, 1.0, 1.0)
+        // Measure 94
+        .add_note(8.0, 50, 1.0, 2.0)
+        .add_note(10.0, 52, 1.0, 1.0)
+        .add_note(11.0, 54, 1.0, 1.0)
+        // Measure 95
+        .add_note(12.0, 54, 1.0, 1.5)
+        .add_note(13.5, 52, 1.0, 0.5)
+        .add_note(14.0, 52, 1.0, 2.0)
+        // Measure 96
+        .add_note(16.0, 54, 1.0, 2.0)
+        .add_note(18.0, 55, 1.0, 1.0)
+        .add_note(19.0, 57, 1.0, 1.0)
+        // Measure 97
+        .add_note(20.0, 57, 1.0, 1.0)
+        .add_note(21.0, 55, 1.0, 1.0)
+        .add_note(22.0, 54, 1.0, 1.0)
+        .add_note(23.0, 52, 1.0, 1.0)
+        // Measure 98
+        .add_note(24.0, 50, 1.0, 2.0)
+        .add_note(26.0, 52, 1.0, 1.0)
+        .add_note(27.0, 54, 1.0, 1.0)
+        // Measure 99
+        .add_note(28.0, 52, 1.0, 1.5)
+        .add_note(29.5, 50, 1.0, 0.5)
+        .add_note(30.0, 50, 1.0, 2.0)
 }
 
-// Beethoven - Für Elise - 3/8 time
 /// @vibelang-api export=public support=supported
+/// Bagatelle in A minor, WoO 59 (“Für Elise”)
+/// Beethoven, WoO 59, ed. Ludwig Nohl, J. G. Cotta 1867, p. 28, piano upper staff.
 fn fur_elise() {
-    return "E5 Eb5 | E5 Eb5 E5 B4 | D5 C5 A4 - - | . C4 E4 A4 | B4 - - | . E4 Ab4 B4 | C5 - - |";
-}
-/// @vibelang-api export=public support=supported
-fn fur_elise_2() {
-    // First loop
-    let phrase1 = "E5 Eb5 | E5 Eb5 E5 B4 | D5 C5 A4 - - | . C4 E4 A4 | B4 - - | . E4 Ab4 B4 | C5 - - |";
-    // Alternate second ending (descending A4 G#4 E4 instead of ending on C5)
-    let phrase2 = "E5 Eb5 | E5 Eb5 E5 B4 | D5 C5 A4 - - | . C4 E4 A4 | B4 - - | . E4 Ab4 B4 | C4 - - |";
-    return phrase1 + " " + phrase2;
-}
-
-// Tchaikovsky - Swan Lake Theme - 4/4 time
-/// @vibelang-api export=public support=supported
-fn swan_lake() {
-    return "D4 - - - F4 - A4 - | C5 - - - A4 - F4 - | D4 - - - F4 - A4 - | E4 - - - G4 - Bb4 - | D5 - - - Bb4 - G4 - | E4 - - - G4 - F4 - |";
-}
-
-// Mozart - Eine Kleine Nachtmusik - 4/4 time
-/// @vibelang-api export=public support=supported
-fn eine_kleine_nachtmusik() {
-    return "G4 . D5 . | G4 . D5 . | G4 D5 G5 D5 | B4 G4 D4 - |";
-}
-
-// Bizet - Carmen (Habanera) - 2/4 time, slow and sultry
-/// @vibelang-api export=public support=supported
-fn carmen_habanera() {
-    return "D4 - D4 D4 | Eb4 - - - | F4 - F4 F4 | Gb4 - - - | Ab4 - Ab4 Ab4 | A4 - - - | Bb4 - - - | . . . . |";
-}
-
-// Rossini - William Tell Overture (Finale) - Fast 2/4
-/// @vibelang-api export=public support=supported
-fn william_tell_overture() {
-    return "G4 G4 G4 G4 G4 G4 C5 . | E4 E4 E4 E4 E4 E4 G4 . | C5 C5 C5 C5 C5 C5 E5 . | G5 - - - . . . . |";
-}
-
-// Strauss - The Blue Danube - 3/4 waltz time
-/// @vibelang-api export=public support=supported
-fn blue_danube() {
-    return "C5 - - | E5 - - | G5 - - | C6 - - | E5 - - | G5 - - | C6 - - | E5 - - |";
-}
-
-// Wagner - Ride of the Valkyries - 9/8 time
-/// @vibelang-api export=public support=supported
-fn ride_of_valkyries() {
-    return "B4 D5 F5 | B5 - - | B4 D5 F5 | B5 - - | B4 D5 F5 D5 B4 | A4 - G4 - A4 - |";
-}
-
-// Vivaldi - Spring (Four Seasons) - 4/4 time
-/// @vibelang-api export=public support=supported
-fn spring_vivaldi() {
-    return "E5 E5 E5 E5 E5 E5 E5 G5 | C5 - D5 - E5 - - - |";
+    melody("fur_elise")
+        .len(12.0)
+        // Pickup
+        .add_note(0.0, 76, 1.0, 0.25)
+        .add_note(0.25, 75, 1.0, 0.25)
+        // Measure 1
+        .add_note(0.5, 76, 1.0, 0.25)
+        .add_note(0.75, 75, 1.0, 0.25)
+        .add_note(1.0, 76, 1.0, 0.25)
+        .add_note(1.25, 71, 1.0, 0.25)
+        .add_note(1.5, 74, 1.0, 0.25)
+        .add_note(1.75, 72, 1.0, 0.25)
+        // Measure 2
+        .add_note(2.0, 69, 1.0, 0.5)
+        .add_note(2.75, 60, 1.0, 0.25)
+        .add_note(3.0, 64, 1.0, 0.25)
+        .add_note(3.25, 69, 1.0, 0.25)
+        // Measure 3
+        .add_note(3.5, 71, 1.0, 0.5)
+        .add_note(4.25, 64, 1.0, 0.25)
+        .add_note(4.5, 68, 1.0, 0.25)
+        .add_note(4.75, 71, 1.0, 0.25)
+        // Measure 4
+        .add_note(5.0, 72, 1.0, 0.5)
+        .add_note(5.75, 64, 1.0, 0.25)
+        .add_note(6.0, 76, 1.0, 0.25)
+        .add_note(6.25, 75, 1.0, 0.25)
+        // Measure 5
+        .add_note(6.5, 76, 1.0, 0.25)
+        .add_note(6.75, 75, 1.0, 0.25)
+        .add_note(7.0, 76, 1.0, 0.25)
+        .add_note(7.25, 71, 1.0, 0.25)
+        .add_note(7.5, 74, 1.0, 0.25)
+        .add_note(7.75, 72, 1.0, 0.25)
+        // Measure 6
+        .add_note(8.0, 69, 1.0, 0.5)
+        .add_note(8.75, 60, 1.0, 0.25)
+        .add_note(9.0, 64, 1.0, 0.25)
+        .add_note(9.25, 69, 1.0, 0.25)
+        // Measure 7
+        .add_note(9.5, 71, 1.0, 0.5)
+        .add_note(10.25, 64, 1.0, 0.25)
+        .add_note(10.5, 72, 1.0, 0.25)
+        .add_note(10.75, 71, 1.0, 0.25)
+        // Measure 8a
+        .add_note(11.0, 69, 1.0, 1.0)
 }
 
-// Pachelbel - Canon in D - 4/4 time, whole notes in bass
 /// @vibelang-api export=public support=supported
-fn canon_in_d() {
-    return "F#4 - - - | E4 - - - | D4 - - - | C#4 - - - | B3 - - - | A3 - - - | B3 - - - | C#4 - - - |";
-}
-
-// Beethoven - Moonlight Sonata - 4/4 time, triplet feel
-/// @vibelang-api export=public support=supported
+/// Sonata quasi una fantasia in C-sharp minor, Op. 27 No. 2, I. Adagio sostenuto (“Moonlight Sonata”)
+/// Beethoven, Op. 27 No. 2, Cappi [1802], p. 2, opening piano triplet line.
 fn moonlight_sonata() {
-    return "G#3 C#4 E4 | G#3 C#4 E4 | G#3 C#4 E4 | G#3 C#4 E4 |";
+    melody("moonlight_sonata")
+        .len(16.0)
+        // Measure 1
+        .add_note(0.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(1.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(2.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        .add_note(1.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(4.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(5.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        .add_note(2.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(7.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(8.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        .add_note(3.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(10.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(11.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        // Measure 2
+        .add_note(4.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(13.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(14.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        .add_note(5.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(16.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(17.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        .add_note(6.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(19.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(20.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        .add_note(7.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(22.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(23.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        // Measure 3
+        .add_note(8.0, 57, 1.0, 1.0 / 3.0)
+        .add_note(25.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(26.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        .add_note(9.0, 57, 1.0, 1.0 / 3.0)
+        .add_note(28.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(29.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        .add_note(10.0, 57, 1.0, 1.0 / 3.0)
+        .add_note(31.0 / 3.0, 62, 1.0, 1.0 / 3.0)
+        .add_note(32.0 / 3.0, 66, 1.0, 1.0 / 3.0)
+        .add_note(11.0, 57, 1.0, 1.0 / 3.0)
+        .add_note(34.0 / 3.0, 62, 1.0, 1.0 / 3.0)
+        .add_note(35.0 / 3.0, 66, 1.0, 1.0 / 3.0)
+        // Measure 4
+        .add_note(12.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(37.0 / 3.0, 60, 1.0, 1.0 / 3.0)
+        .add_note(38.0 / 3.0, 66, 1.0, 1.0 / 3.0)
+        .add_note(13.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(40.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(41.0 / 3.0, 64, 1.0, 1.0 / 3.0)
+        .add_note(14.0, 56, 1.0, 1.0 / 3.0)
+        .add_note(43.0 / 3.0, 61, 1.0, 1.0 / 3.0)
+        .add_note(44.0 / 3.0, 63, 1.0, 1.0 / 3.0)
+        .add_note(15.0, 54, 1.0, 1.0 / 3.0)
+        .add_note(46.0 / 3.0, 60, 1.0, 1.0 / 3.0)
+        .add_note(47.0 / 3.0, 63, 1.0, 1.0 / 3.0)
 }
 
-// Mozart - Turkish March (Rondo Alla Turca) - 2/4 time
 /// @vibelang-api export=public support=supported
+/// Eine kleine Nachtmusik in G major, K. 525, I. Allegro
+/// Mozart, K. 525, 1787 autograph, fol. 1r, top line of Violino I.
+fn eine_kleine_nachtmusik() {
+    melody("eine_kleine_nachtmusik")
+        .len(16.0)
+        // Measure 1
+        .add_note(0.0, 79, 1.0, 1.0)
+        .add_note(1.5, 74, 1.0, 0.5)
+        .add_note(2.0, 79, 1.0, 1.0)
+        .add_note(3.5, 74, 1.0, 0.5)
+        // Measure 2
+        .add_note(4.0, 79, 1.0, 0.5)
+        .add_note(4.5, 74, 1.0, 0.5)
+        .add_note(5.0, 79, 1.0, 0.5)
+        .add_note(5.5, 83, 1.0, 0.5)
+        .add_note(6.0, 86, 1.0, 1.0)
+        // Measure 3
+        .add_note(8.0, 84, 1.0, 1.0)
+        .add_note(9.5, 81, 1.0, 0.5)
+        .add_note(10.0, 84, 1.0, 1.0)
+        .add_note(11.5, 81, 1.0, 0.5)
+        // Measure 4
+        .add_note(12.0, 84, 1.0, 0.5)
+        .add_note(12.5, 81, 1.0, 0.5)
+        .add_note(13.0, 78, 1.0, 0.5)
+        .add_note(13.5, 81, 1.0, 0.5)
+        .add_note(14.0, 74, 1.0, 1.0)
+}
+
+/// @vibelang-api export=public support=supported
+/// Piano Sonata in A major, K. 331/300i, III. Alla Turca (Turkish March)
+/// Mozart, K. 331, Breitkopf & Härtel 1878, p. 10 (126), piano upper staff.
 fn turkish_march() {
-    return "B4 A4 Ab4 A4 | C5 - D5 C5 | B4 C5 E5 - |";
+    melody("turkish_march")
+        .len(9.0)
+        // Pickup
+        .add_note(0.0, 71, 1.0, 0.25)
+        .add_note(0.25, 69, 1.0, 0.25)
+        .add_note(0.5, 68, 1.0, 0.25)
+        .add_note(0.75, 69, 1.0, 0.25)
+        // Measure 1
+        .add_note(1.0, 72, 1.0, 0.5)
+        .add_note(2.0, 74, 1.0, 0.25)
+        .add_note(2.25, 72, 1.0, 0.25)
+        .add_note(2.5, 71, 1.0, 0.25)
+        .add_note(2.75, 72, 1.0, 0.25)
+        // Measure 2
+        .add_note(3.0, 76, 1.0, 0.5)
+        .add_note(4.0, 77, 1.0, 0.25)
+        .add_note(4.25, 76, 1.0, 0.25)
+        .add_note(4.5, 75, 1.0, 0.25)
+        .add_note(4.75, 76, 1.0, 0.25)
+        // Measure 3
+        .add_note(5.0, 83, 1.0, 0.25)
+        .add_note(5.25, 81, 1.0, 0.25)
+        .add_note(5.5, 80, 1.0, 0.25)
+        .add_note(5.75, 81, 1.0, 0.25)
+        .add_note(6.0, 83, 1.0, 0.25)
+        .add_note(6.25, 81, 1.0, 0.25)
+        .add_note(6.5, 80, 1.0, 0.25)
+        .add_note(6.75, 81, 1.0, 0.25)
+        // Measure 4
+        .add_note(7.0, 84, 1.0, 1.0)
+        .add_note(8.0, 81, 1.0, 0.5)
+        .add_note(8.5, 84, 1.0, 0.5)
 }
 
-// Bach - Minuet in G - 3/4 time
 /// @vibelang-api export=public support=supported
-fn minuet_in_g() {
-    return "D5 - - | G4 A4 B4 | C5 - - | D5 - - | G4 - - | G4 - - |";
+/// Canon in D major for three violins and basso continuo, from Canon and Gigue, P. 37
+/// Pachelbel, Canon, ed. Gustav Beckmann, 1919, p. 271, Violino I.
+fn canon_in_d() {
+    melody("canon_in_d")
+        .len(16.0)
+        // Measure 3
+        .add_note(0.0, 78, 1.0, 1.0)
+        .add_note(1.0, 76, 1.0, 1.0)
+        .add_note(2.0, 74, 1.0, 1.0)
+        .add_note(3.0, 73, 1.0, 1.0)
+        // Measure 4
+        .add_note(4.0, 71, 1.0, 1.0)
+        .add_note(5.0, 69, 1.0, 1.0)
+        .add_note(6.0, 71, 1.0, 1.0)
+        .add_note(7.0, 73, 1.0, 1.0)
+        // Measure 5
+        .add_note(8.0, 74, 1.0, 1.0)
+        .add_note(9.0, 73, 1.0, 1.0)
+        .add_note(10.0, 71, 1.0, 1.0)
+        .add_note(11.0, 69, 1.0, 1.0)
+        // Measure 6
+        .add_note(12.0, 67, 1.0, 1.0)
+        .add_note(13.0, 66, 1.0, 1.0)
+        .add_note(14.0, 67, 1.0, 1.0)
+        .add_note(15.0, 64, 1.0, 1.0)
 }
 
-// Bach - Toccata and Fugue in D Minor - Free time, dramatic
 /// @vibelang-api export=public support=supported
-fn toccata_fugue() {
-    return "A4 - G4 - A4 - - - | . . G4 - F4 - E4 - | D4 - C#4 - D4 - - - |";
-}
-
-// Grieg - Hall of the Mountain King - Starts slow, builds
-/// @vibelang-api export=public support=supported
+/// In the Hall of the Mountain King (Peer Gynt, Op. 46, No. 4)
+/// Edvard Grieg’s solo-piano arrangement, Edition Peters (ca. 1890), plate 7190, p. 12, upper bass-clef staff.
 fn hall_mountain_king() {
-    return "C#4 - D4 - E4 - F#4 - | G4 - F#4 - E4 - D4 - | B3 - C#4 - D4 - E4 - | F#4 - E4 - D4 - C#4 - |";
+    `B1 C#2 D2 E2 F#2 D2 F#2 - |
+     F2 C#2 F2 - E2 C2 E2 - |
+     B1 C#2 D2 E2 F#2 D2 F#2 B2 |
+     A2 F#2 D2 F#2 A2 - - -`
 }
 
-// Brahms - Hungarian Dance No. 5 - Fast 2/4 time
 /// @vibelang-api export=public support=supported
-fn hungarian_dance_5() {
-    return "D4 - F#4 A4 | D5 - C#5 D5 | E5 - D5 - | C#5 - B4 - | A4 - G4 - | F#4 - E4 - |";
-}
-
-// Debussy - Clair de Lune - Slow, flowing 9/8
-/// @vibelang-api export=public support=supported
-fn clair_de_lune() {
-    return "E4 - - F#4 - - G#4 - - | . . . B4 - - . . . | A4 - - . . . G#4 - - | . . . F#4 - - . . . | E4 - - . . . |";
-}
-
-// Satie - Gymnopédie No. 1 - Very slow 3/4
-/// @vibelang-api export=public support=supported
-fn gymnopedie_1() {
-    return "G4 - - | B4 - - | A4 - - | G4 - - | E4 - - | D4 - - | . . . |";
-}
-
-// Tchaikovsky - Dance of the Sugar Plum Fairy - 2/4 time
-/// @vibelang-api export=public support=supported
-fn sugar_plum_fairy() {
-    return "E5 G#5 F#5 D#5 | E5 - . . | B4 D#5 C#5 A#4 | B4 - . . |";
-}
-
-// Vivaldi - Winter (Four Seasons) - Fast 4/4
-/// @vibelang-api export=public support=supported
-fn winter_vivaldi() {
-    return "F5 Eb5 D5 C5 | D5 F5 Eb5 D5 | C5 Bb4 Ab4 G4 | Ab4 Bb4 C5 - |";
-}
-
-// Handel - Hallelujah Chorus - Majestic 4/4
-/// @vibelang-api export=public support=supported
-fn hallelujah_chorus() {
-    return "A4 - A4 - A4 - E5 - | D5 - C#5 - D5 - - - | A4 - A4 - A4 - E5 - | D5 - C#5 - D5 - - - |";
-}
-
-// Mozart - Symphony No. 40 - Fast 4/4
-/// @vibelang-api export=public support=supported
-fn mozart_symphony_40() {
-    return "Bb4 A4 Bb4 A4 Bb4 C5 A4 - | G4 F4 G4 F4 G4 A4 F4 - |";
-}
-
-// Chopin - Nocturne Op. 9 No. 2 - Slow, expressive 12/8
-/// @vibelang-api export=public support=supported
-fn nocturne_op9_no2() {
-    return "Bb4 - - C5 - - D5 - - Eb5 - - | F5 - - . . . G5 - - Ab5 - - | G5 - - F5 - - Eb5 - - D5 - - | C5 - - Bb4 - - - - - - - - |";
+/// Swan Lake (Le Lac des cygnes), Op. 20, Act II, No. 10, Scène
+/// Pyotr Ilyich Tchaikovsky, P. Jurgenson (1895), plate 4432, pp. 223–224, Act II No. 10, Oboe I.
+fn swan_lake() {
+    `F#5 - - - B4 C#5 D5 E5 |
+     F#5 - - D5 F#5 - - D5 |
+     F#5 - - B4 D5 B4 G4 D5 |
+     B4 - - - - E5 D5 C#5`
 }

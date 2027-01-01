@@ -1,0 +1,51 @@
+// Genre: Acid House, Techno | Character: Classic acid bass with resonant filter sweep
+define_synthdef("acid_classic", |builder| {
+    builder
+        .param("freq", 110.0) // units: Hz, range: 20..20000, default: 110.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.7) // units: linear, range: 0..1, default: 0.7. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .param("cutoff", 1200.0) // units: Hz, range: 20..20000, default: 1200.0. Filter cutoff or tone point; higher keeps more high-frequency brightness.
+        .param("res", 0.7) // units: resonance, range: 0..1, default: 0.7. Filter resonance amount; higher values emphasize the cutoff peak.
+        .body(|freq, amp, gate, cutoff, res| {
+            // Gate-controlled ASR envelope for proper note-on/note-off behavior
+            let env = envelope()
+                .asr(0.005, 1.0, 0.1)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Filter envelope for sweep (triggered on note-on)
+            let filter_env = envelope()
+                .perc(0.01, 0.4)
+                .build();
+
+            // Sawtooth oscillator
+            let osc = saw_ar(freq);
+
+            // Resonant filter with envelope modulation
+            let mod_cutoff = cutoff + (filter_env * cutoff * 4.0);
+            // `res` is a direct 0..1 resonance amount, as its docstring says.
+            // RLPF's third input is rq (reciprocal Q, lower = more resonance), so
+            // convert here rather than leaking the inverted convention to callers.
+            let filtered = rlpf_ar(osc, mod_cutoff, 1.0 - res * 0.9);
+
+            filtered * env * amp
+        })
+});
+
+//
+// # Usage: acid_classic
+//
+// ```rhai
+// import "stdlib/bass/acid/acid_classic.vibe" as acid_classic;
+//
+// let doc_acid_classic = voice("doc_acid_classic")
+//     .synth("acid_classic")
+//     .set_param("freq", 110.0)
+//     .set_param("amp", 0.7)
+//     .set_param("gate", 1.0)
+//     .set_param("cutoff", 1200.0)
+//     ;
+// doc_acid_classic.output("out").to_main();
+// doc_acid_classic.run();
+// ```

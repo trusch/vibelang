@@ -2,17 +2,17 @@
 //! Recording backend calls qualify allocation/routing/scheduling intent, not PCM or sound.
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "support/granular_sampler_release_backend.rs"]
+mod granular_sampler_release_backend;
 #[allow(dead_code)]
 #[path = "support/migration_backend.rs"]
 mod migration_backend;
 #[allow(dead_code)]
 #[path = "support/migration_fixture.rs"]
 mod migration_fixture;
-#[path = "support/granular_sampler_release_backend.rs"]
-mod granular_sampler_release_backend;
 
-use migration_fixture::{group, source, voice, SERIAL};
 use granular_sampler_release_backend::{Call, Fixture};
+use migration_fixture::{group, source, voice, SERIAL};
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use vibelang_core::handlers::{InputRouteSrc, ParamRouteMap, ParamRouteTarget, RouteDest};
@@ -177,8 +177,8 @@ impl RuntimeTrace {
             metadata.is_dir() && !metadata.file_type().is_symlink(),
             "verifier owns a real trace directory"
         );
-        let profile =
-            std::env::var("VIBELANG_GRANULAR_SAMPLER_TRACE_PROFILE").expect("verifier profile label");
+        let profile = std::env::var("VIBELANG_GRANULAR_SAMPLER_TRACE_PROFILE")
+            .expect("verifier profile label");
         let sha =
             std::env::var("VIBELANG_PACKAGE_VERIFIER_SHA").expect("verifier source SHA label");
         let name = std::path::Path::new(path)
@@ -719,7 +719,10 @@ async fn assert_materialized(case: &Case, f: &Fixture, authored: &ScriptState, b
         params(p, &[("out0", out.raw() as f32)]);
     }
     if bake {
-        let fill = &state.voices[&voice(authored, &format!("granular_sampler_tape_fill_{}", case.tape))];
+        let fill = &state.voices[&voice(
+            authored,
+            &format!("granular_sampler_tape_fill_{}", case.tape),
+        )];
         assert_eq!(fill.active_nodes.len(), 1);
         let p = synth(&calls, fill.active_nodes[0], "granular_sampler_tape_fill");
         let buffer = *authored.buffers.keys().next().unwrap();
@@ -969,7 +972,10 @@ async fn run(case: Case) {
     }
     assert_materialized(&case, &f, &authored, true).await;
     assert_score(&case, &mut f, &authored, true, &mut trace).await;
-    let fill_id = voice(&authored, &format!("granular_sampler_tape_fill_{}", case.tape));
+    let fill_id = voice(
+        &authored,
+        &format!("granular_sampler_tape_fill_{}", case.tape),
+    );
     let (removed_nodes, root_nodes) = {
         let state = f.runtime.state().read().await;
         let mut nodes = state.voices[&fill_id].active_nodes.clone();
@@ -1022,9 +1028,9 @@ async fn run(case: Case) {
         c,
         Call::Alloc(_, _, _) | Call::Read(_) | Call::Write(_) | Call::FreeBuffer(_)
     )));
-    assert!(!reload_calls
-        .iter()
-        .any(|c| matches!(c, Call::Synth(name, _, _, _, _, _) if name == "granular_sampler_tape_fill")));
+    assert!(!reload_calls.iter().any(
+        |c| matches!(c, Call::Synth(name, _, _, _, _, _) if name == "granular_sampler_tape_fill")
+    ));
     if let Some(cv) = &case.fill_cv {
         assert!(!reload_calls.iter().any(|c| matches!(c, Call::Synth(name, _, _, _, p, _)
             if name == cv.synth && p.get("rate") == cv.params.iter().find(|(key, _)| *key == "rate").map(|(_, value)| value))));
@@ -1598,15 +1604,24 @@ mod capture_lifetime_tests {
         let Call::Synth(_, _, _, _, current, _) = &calls[3] else {
             unreachable!()
         };
-        assert!(std::ptr::eq(synth(&calls, node, "granular_sampler"), current));
-        params(synth(&calls, node, "granular_sampler"), &[("segment_select", 0.87)]);
+        assert!(std::ptr::eq(
+            synth(&calls, node, "granular_sampler"),
+            current
+        ));
+        params(
+            synth(&calls, node, "granular_sampler"),
+            &[("segment_select", 0.87)],
+        );
 
         calls.extend([
             Call::Free(node),
             Call::Sync,
             creation(node, segment_d_router, "granular_sampler", 0.62),
         ]);
-        params(synth(&calls, node, "granular_sampler"), &[("segment_select", 0.62)]);
+        params(
+            synth(&calls, node, "granular_sampler"),
+            &[("segment_select", 0.62)],
+        );
     }
 
     #[test]
@@ -1669,8 +1684,14 @@ mod capture_lifetime_tests {
         ] {
             let mut calls = vec![first, creation(node, target, "granular_sampler", 0.87)];
             assert!(std::panic::catch_unwind(|| synth(&calls, node, "granular_sampler")).is_err());
-            calls.extend([Call::Free(node), creation(node, target, "granular_sampler", 0.62)]);
-            params(synth(&calls, node, "granular_sampler"), &[("segment_select", 0.62)]);
+            calls.extend([
+                Call::Free(node),
+                creation(node, target, "granular_sampler", 0.62),
+            ]);
+            params(
+                synth(&calls, node, "granular_sampler"),
+                &[("segment_select", 0.62)],
+            );
         }
     }
 }

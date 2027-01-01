@@ -13,7 +13,7 @@ import "stdlib/bass/genre/index.vibe";
 import "stdlib/bass/synth/index.vibe";
 
 // Acid
-import "stdlib/bass/acid/acid_303_classic.vibe";
+import "stdlib/bass/acid/acid_classic.vibe";
 import "stdlib/bass/acid/acid_aggressive.vibe";
 import "stdlib/bass/acid/acid_bubbly.vibe";
 import "stdlib/bass/acid/acid_detuned.vibe";

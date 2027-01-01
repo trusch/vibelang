@@ -341,7 +341,7 @@ fn schema_v2_round_trips_deterministically() {
 
 #[test]
 fn checked_in_v1_manifest_still_parses_without_projection_changes() {
-    let input = include_str!("../../../api/public-api-manifest-v1.json");
+    let input = include_str!("../api/public-api-manifest-v1.json");
     let direct: PublicApiManifest = serde_json::from_str(input).unwrap();
     let versioned = parse_manifest(input).unwrap();
     match versioned {
@@ -423,7 +423,7 @@ fn v2_rejects_unknown_fields_in_every_reused_v1_details_boundary() {
 #[test]
 fn v1_details_remain_permissive_while_the_committed_manifest_parses() {
     let mut value: Value =
-        serde_json::from_str(include_str!("../../../api/public-api-manifest-v1.json")).unwrap();
+        serde_json::from_str(include_str!("../api/public-api-manifest-v1.json")).unwrap();
     let entry_count = value["entries"].as_array().unwrap().len();
     value["entries"][0]["details"]
         .as_object_mut()

@@ -19,7 +19,6 @@ import unittest
 import urllib.error
 import urllib.request
 
-VERSION = "0.5.0"
 OLD_SHA = "a1f2e90ec5c8f8cc4b4388d755bb6f1864e96174"  # v0.4.0 source fixture
 NAMES = {"vibelang-" + suffix for suffix in
          ("api-manifest", "cli", "core", "dsp", "http", "keys", "lsp", "rhai", "sfz", "std")}
@@ -59,7 +58,8 @@ def source_tree(sha, directory):
 
 
 def archive_files(name):
-    archive = CONTEXT.stage / "archives" / f"{name}-{VERSION}.crate"
+    prefix = f"{name}-{CONTEXT.version}"
+    archive = CONTEXT.stage / "archives" / f"{prefix}.crate"
     with tarfile.open(archive, "r:gz") as tar:
         members = tar.getmembers()
         files = {}
@@ -67,12 +67,12 @@ def archive_files(name):
         for member in members:
             path = PurePosixPath(member.name)
             if (member.name in seen or path.is_absolute() or ".." in path.parts
-                    or path.parts[0] != f"{name}-{VERSION}"
+                    or path.parts[0] != prefix
                     or not (member.isfile() or member.isdir())):
                 raise AssertionError(f"invalid archive member: {member.name}")
             seen.add(member.name)
             if member.isfile():
-                relative = path.relative_to(f"{name}-{VERSION}").as_posix()
+                relative = path.relative_to(prefix).as_posix()
                 files[relative] = tar.extractfile(member).read()
     return files
 
@@ -116,7 +116,7 @@ def dependency_semantics(manifest, inherited=None):
 class ArchiveIntegration(unittest.TestCase):
     def test_all_native_archives_match_frozen_git_inputs_and_pristine_extraction(self):
         self.assertEqual({p.name for p in (CONTEXT.stage / "archives").iterdir()},
-                         {f"{name}-{VERSION}.crate" for name in NAMES})
+                         {f"{name}-{CONTEXT.version}.crate" for name in NAMES})
         for name in sorted(NAMES):
             with self.subTest(crate=name):
                 files = archive_files(name)
@@ -133,7 +133,7 @@ class ArchiveIntegration(unittest.TestCase):
                 self.assertEqual(vcs["git"]["sha1"], CONTEXT.sha)
                 self.assertFalse(vcs["git"].get("dirty", False))
                 self.assertEqual(vcs["path_in_vcs"], f"crates/{name}")
-                extracted = CONTEXT.stage / "extracted" / f"{name}-{VERSION}"
+                extracted = CONTEXT.stage / "extracted" / f"{name}-{CONTEXT.version}"
                 self.assertEqual({p.relative_to(extracted).as_posix(): p.read_bytes()
                                   for p in extracted.rglob("*") if p.is_file()}, files)
 
@@ -144,7 +144,7 @@ class ArchiveIntegration(unittest.TestCase):
                 original = tomllib.loads(files["Cargo.toml.orig"].decode())
                 normalized = tomllib.loads(files["Cargo.toml"].decode())
                 self.assertEqual(normalized["package"]["name"], name)
-                self.assertEqual(normalized["package"]["version"], VERSION)
+                self.assertEqual(normalized["package"]["version"], CONTEXT.version)
                 self.assertFalse({"patch", "replace", "workspace"} & normalized.keys())
                 self.assertEqual(dependency_semantics(normalized),
                                  dependency_semantics(original, workspace_dependencies()))
@@ -153,7 +153,7 @@ class ArchiveIntegration(unittest.TestCase):
                     self.assertFalse({"path", "git", "registry", "workspace"} & spec.keys())
                 for (_, _, alias), spec in dependency_semantics(normalized).items():
                     if spec.get("package", alias).startswith("vibelang-"):
-                        self.assertEqual(spec["version"], VERSION)
+                        self.assertEqual(spec["version"], CONTEXT.version)
         std = tomllib.loads(archive_files("vibelang-std")["Cargo.toml"].decode())
         # Stage 4 is linear (RELEASING.md): stdlib has no internal edge of any kind,
         # and Rhai reaches stdlib through its dev and wasm32 edges.
@@ -194,11 +194,11 @@ class ArchiveIntegration(unittest.TestCase):
             with self.subTest(crate=name):
                 lock = tomllib.loads(archive_files(name)["Cargo.lock"].decode())
                 self.assertTrue(lock["package"])
-                self.assertTrue(any(p["name"] == name and p["version"] == VERSION
+                self.assertTrue(any(p["name"] == name and p["version"] == CONTEXT.version
                                     for p in lock["package"]))
                 for package in lock["package"]:
                     if package["name"].startswith("vibelang-"):
-                        self.assertEqual(package["version"], VERSION)
+                        self.assertEqual(package["version"], CONTEXT.version)
                     else:
                         self.assertIn((package["name"], package["version"], package.get("source"),
                                        package.get("checksum")), resolutions)
@@ -215,11 +215,11 @@ class RegistryIntegration(unittest.TestCase):
                 records = self.fetch(f"{name[:2]}/{name[2:4]}/{name}").splitlines()
                 self.assertEqual(len(records), 1)
                 record = json.loads(records[0])
-                archive = (CONTEXT.stage / "archives" / f"{name}-{VERSION}.crate").read_bytes()
+                archive = (CONTEXT.stage / "archives" / f"{name}-{CONTEXT.version}.crate").read_bytes()
                 self.assertEqual((record["name"], record["vers"], record["yanked"]),
-                                 (name, VERSION, False))
+                                 (name, CONTEXT.version, False))
                 self.assertEqual(record["cksum"], digest(archive))
-                self.assertEqual(self.fetch(f"download/{name}/{VERSION}"), archive)
+                self.assertEqual(self.fetch(f"download/{name}/{CONTEXT.version}"), archive)
                 manifest = tomllib.loads(archive_files(name)["Cargo.toml"].decode())
                 expected = dependency_semantics(manifest)
                 actual = {}
@@ -237,8 +237,10 @@ class RegistryIntegration(unittest.TestCase):
                 self.assertEqual(record.get("features2", {}), manifest.get("features", {}))
 
     def test_mock_has_no_unstaged_internal_version_or_unknown_internal_fallback(self):
-        for path in ("download/vibelang-std/0.4.0", "download/vibelang-std/0.5.1",
-                     "vi/be/vibelang-not-staged", "download/vibelang-not-staged/0.5.0"):
+        next_major = int(CONTEXT.version.split(".", 1)[0]) + 1
+        unstaged_version = f"{next_major}.0.0"
+        for path in ("download/vibelang-std/0.4.0", f"download/vibelang-std/{unstaged_version}",
+                     "vi/be/vibelang-not-staged", f"download/vibelang-not-staged/{CONTEXT.version}"):
             with self.subTest(path=path), self.assertRaises(urllib.error.HTTPError) as error:
                 self.fetch(path)
             self.assertEqual(error.exception.code, 404)
@@ -280,7 +282,7 @@ class InstalledIntegration(unittest.TestCase):
     def assert_bundled(self):
         for path, data in self.embedded.items():
             self.assertEqual((self.install / path).read_bytes(), data, path)
-        self.assertEqual((self.install / ".version").read_bytes(), VERSION.encode())
+        self.assertEqual((self.install / ".version").read_bytes(), CONTEXT.version.encode())
         self.assert_users()
 
     def snapshot(self):
@@ -369,20 +371,20 @@ class InstalledIntegration(unittest.TestCase):
                              ("exit-code", str(result.returncode).encode())):
             (self.case / f"version.{suffix}").write_bytes(data)
         self.assertEqual(result.returncode, 0)
-        self.assertEqual(result.stdout.strip(), b"vibe 0.5.0")
+        self.assertEqual(result.stdout.strip(), f"vibe {CONTEXT.version}".encode())
         receipt = tomllib.loads((CONTEXT.stage / "install/.crates.toml").read_text())["v1"]
-        matching = [v for k, v in receipt.items() if k.startswith("vibelang-cli 0.5.0 ")]
+        matching = [v for k, v in receipt.items() if k.startswith(f"vibelang-cli {CONTEXT.version} ")]
         self.assertEqual(len(matching), 1)
         self.assertIn("vibe", matching[0])
         status = json.loads((CONTEXT.stage / "logs/clean-cli-install.status.json").read_text())
         self.assertEqual(status["exit_code"], 0)
         self.assertFalse(status.get("guard_failure", False))
         self.assertEqual(status["command"], ["cargo", "--config", str(CONTEXT.stage / "registry-config.toml"),
-            "install", "--path", str(CONTEXT.stage / "extracted/vibelang-cli-0.5.0"), "--root",
+            "install", "--path", str(CONTEXT.stage / "extracted" / f"vibelang-cli-{CONTEXT.version}"), "--root",
             str(CONTEXT.stage / "install"), "--locked", "--profile", "release", "-j", "2",
             "--no-default-features", "--features", "api,lsp,extensions"])
         for name in sorted(NAMES):
-            extracted = CONTEXT.stage / "extracted" / f"{name}-{VERSION}"
+            extracted = CONTEXT.stage / "extracted" / f"{name}-{CONTEXT.version}"
             for path, data in archive_files(name).items():
                 self.assertEqual((extracted / path).read_bytes(), data, f"{name}/{path}")
 
@@ -399,7 +401,7 @@ class InstalledIntegration(unittest.TestCase):
         (self.case / "old-source.json").write_text(json.dumps({"sha": OLD_SHA,
             "files": {p: digest(b) for p, b in old.items()}}, indent=2))
         stderr = self.lsp("upgrade")
-        self.assertIn(b"Updating stdlib to version 0.5.0", stderr)
+        self.assertIn(f"Updating stdlib to version {CONTEXT.version}".encode(), stderr)
         self.assertIn(b"Stdlib extracted successfully", stderr)
         self.assertNotIn(b"Warning: Failed to extract stdlib", stderr)
         self.assert_bundled()
@@ -408,10 +410,10 @@ class InstalledIntegration(unittest.TestCase):
                 self.assertEqual((self.install / path).read_bytes(), data)
 
     def test_matching_version_is_byte_and_metadata_idempotent_with_missing_module(self):
-        for path, data in self.embedded.items():
-            if path != LOOPER:
-                self.write(path, data)
-        self.write(".version", b" 0.5.0\n")
+        self.lsp("seed-current-revision")
+        self.assert_bundled()
+        (self.install / LOOPER).unlink()
+        self.write(".version", f" {CONTEXT.version}\n".encode())
         self.write("index.vibe", b"// local bundled edit\n")
         before = self.snapshot()
         stderr = self.lsp("same-version")
@@ -428,7 +430,9 @@ class InstalledIntegration(unittest.TestCase):
         self.assert_bundled()
 
     def test_missing_index_refreshes_despite_current_version(self):
-        self.write(".version", VERSION.encode())
+        self.lsp("seed-current-revision")
+        self.assert_bundled()
+        (self.install / "index.vibe").unlink()
         self.write(LOOPER, b"// bundled edit\n")
         self.lsp("missing-index")
         self.assert_bundled()
@@ -476,6 +480,8 @@ def main():
         raise RuntimeError("only the admitted frozen verifier may execute this gate")
     if git("rev-parse", "HEAD").decode().strip() != CONTEXT.sha or git("status", "--porcelain"):
         raise RuntimeError("candidate must remain clean at the admitted exact commit")
+    manifest = tomllib.loads(git("show", f"{CONTEXT.sha}:crates/vibelang-cli/Cargo.toml").decode())
+    CONTEXT.version = manifest["package"]["version"]
     if not CONTEXT.stage.is_dir() or (CONTEXT.stage / "qualification.json").exists():
         raise RuntimeError("gate requires a real in-progress package stage without success marker")
     if CONTEXT.phase == "registry" and not (CONTEXT.registry or "").startswith("http://127.0.0.1:"):

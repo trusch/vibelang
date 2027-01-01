@@ -206,6 +206,7 @@ thread_local! {
 
 /// Initialize the script context for execution.
 pub fn init_context() {
+    crate::stdlib_compat::reset();
     CONTEXT.with(|ctx| {
         *ctx.borrow_mut() = Some(ScriptContext::default());
     });
@@ -213,6 +214,7 @@ pub fn init_context() {
 
 /// Initialize execution with the runtime/session buffer ownership ledger.
 pub fn init_context_with_buffers(buffer_ids: BufferAllocator) {
+    crate::stdlib_compat::reset();
     CONTEXT.with(|ctx| {
         *ctx.borrow_mut() = Some(ScriptContext {
             buffer_ids,
@@ -248,6 +250,20 @@ pub fn take_state() -> ScriptState {
             .as_mut()
             .map(|c| std::mem::replace(&mut c.state, ScriptState::new()))
             .unwrap_or_else(ScriptState::new);
+
+        use vibelang_std::DefinitionKind;
+        for voice in state.voices.values_mut() {
+            let name = crate::stdlib_compat::selection(DefinitionKind::Synth, &voice.synthdef);
+            if name != voice.synthdef {
+                voice.synthdef = name.to_owned();
+            }
+        }
+        for effect in state.effects.values_mut() {
+            let name = crate::stdlib_compat::selection(DefinitionKind::Effect, &effect.synthdef);
+            if name != effect.synthdef {
+                effect.synthdef = name.to_owned();
+            }
+        }
 
         // Record deploy hashes for every script-deployed synthdef referenced
         // by a voice or effect. The reload differ compares these against the

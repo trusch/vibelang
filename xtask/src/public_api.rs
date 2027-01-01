@@ -4576,30 +4576,39 @@ define_fx("builder", |builder| { builder.param("level", 0.0).body(|| { 0.0 }); }
                     }))
                 })).collect()
         }
-        let root = root();
-        for (actual, fixture, surface) in [
-            (
-                build_manifest(&root).unwrap(),
-                "api/public-api-manifest-v1.json",
-                "dsp_ugen",
-            ),
-            (
-                installed_v2_manifest(&root).unwrap(),
-                "api/public-api-manifest-v2.json",
-                "dsp_ugen_v2",
-            ),
-        ] {
-            let accepted: serde_json::Value =
-                serde_json::from_str(&fs::read_to_string(root.join(fixture)).unwrap()).unwrap();
-            // v2 has a richer entry schema; compare the shared installed signature
-            // fields directly so lifecycle projection cannot hide metadata drift.
-            let actual = signatures(&serde_json::to_value(&actual.entries).unwrap(), surface);
-            assert_eq!(
-                actual,
-                signatures(&accepted["entries"], surface),
-                "{fixture}"
-            );
-        }
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let root = root();
+                for (actual, fixture, surface) in [
+                    (
+                        build_manifest(&root).unwrap(),
+                        "api/public-api-manifest-v1.json",
+                        "dsp_ugen",
+                    ),
+                    (
+                        installed_v2_manifest(&root).unwrap(),
+                        "api/public-api-manifest-v2.json",
+                        "dsp_ugen_v2",
+                    ),
+                ] {
+                    let accepted: serde_json::Value =
+                        serde_json::from_str(&fs::read_to_string(root.join(fixture)).unwrap())
+                            .unwrap();
+                    // v2 has a richer entry schema; compare the shared installed signature
+                    // fields directly so lifecycle projection cannot hide metadata drift.
+                    let actual =
+                        signatures(&serde_json::to_value(&actual.entries).unwrap(), surface);
+                    assert_eq!(
+                        actual,
+                        signatures(&accepted["entries"], surface),
+                        "{fixture}"
+                    );
+                }
+            })
+            .unwrap()
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
     }
 
     #[test]
@@ -5263,45 +5272,55 @@ mod native_compatibility_tests {
 
     #[test]
     fn optional_provider_has_three_source_anchors_without_three_installed_overloads() {
-        let root = root();
-        let mut sources = SourceIndex::load(&root).unwrap();
-        let provider = sources
-            .registrations
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| r.anchor.symbol.starts_with("register_device_inventory::"))
-            .map(|(i, _)| i)
-            .collect::<Vec<_>>();
-        assert_eq!(provider.len(), 3);
-        let expected = build_manifest(&root).unwrap();
-        for (name, count) in [("midi_device", 2), ("list_midi_devices", 1)] {
-            let entry = expected
-                .entries
-                .iter()
-                .find(|e| e.surface == "rhai" && e.registered_name == name && e.receiver.is_none())
-                .unwrap();
-            assert_eq!(entry.overloads.len(), count);
-            for overload in &entry.overloads {
-                assert_eq!(
-                    overload
-                        .source_anchors
+        // Manifest generation can exceed the default test thread stack.
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let root = root();
+                let mut sources = SourceIndex::load(&root).unwrap();
+                let provider = sources
+                    .registrations
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, r)| r.anchor.symbol.starts_with("register_device_inventory::"))
+                    .map(|(i, _)| i)
+                    .collect::<Vec<_>>();
+                assert_eq!(provider.len(), 3);
+                let expected = build_manifest(&root).unwrap();
+                for (name, count) in [("midi_device", 2), ("list_midi_devices", 1)] {
+                    let entry = expected
+                        .entries
                         .iter()
-                        .filter(|a| a.symbol.starts_with("register_device_inventory::"))
-                        .count(),
-                    1
-                );
-                assert_eq!(
-                    overload
-                        .source_anchors
-                        .iter()
-                        .filter(|a| a.symbol == "register::register_fn"
-                            && a.path.ends_with("/midi/mod.rs"))
-                        .count(),
-                    1
-                );
-            }
-        }
-        sources.registrations[provider[0]].name = "unreviewed_provider".into();
+                        .find(|e| {
+                            e.surface == "rhai" && e.registered_name == name && e.receiver.is_none()
+                        })
+                        .unwrap();
+                    assert_eq!(entry.overloads.len(), count);
+                    for overload in &entry.overloads {
+                        assert_eq!(
+                            overload
+                                .source_anchors
+                                .iter()
+                                .filter(|a| a.symbol.starts_with("register_device_inventory::"))
+                                .count(),
+                            1
+                        );
+                        assert_eq!(
+                            overload
+                                .source_anchors
+                                .iter()
+                                .filter(|a| a.symbol == "register::register_fn"
+                                    && a.path.ends_with("/midi/mod.rs"))
+                                .count(),
+                            1
+                        );
+                    }
+                }
+                sources.registrations[provider[0]].name = "unreviewed_provider".into();
+            })
+            .unwrap()
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
     }
 
     #[test]
@@ -5338,5 +5357,4 @@ mod native_compatibility_tests {
         let devices = engine.eval::<rhai::Array>("list_midi_devices()").unwrap();
         assert_eq!(devices.len(), 1);
     }
-
 }

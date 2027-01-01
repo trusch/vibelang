@@ -3,34 +3,34 @@
 // Import this file to load all classic synth emulations.
 // Usage: import "stdlib/synths/index.vibe"
 
-// Moog
-import "stdlib/synths/minimoog.vibe";
-import "stdlib/synths/memorymoog.vibe";
+// Triple-oscillator analog
+import "stdlib/synths/triple_osc_mono.vibe";
+import "stdlib/synths/triple_osc_poly.vibe";
 
-// Roland
-import "stdlib/synths/juno.vibe";
-import "stdlib/synths/jupiter.vibe";
-import "stdlib/synths/sh101.vibe";
-import "stdlib/synths/tb303.vibe";
+// Chorused polyphonic, dual-oscillator and acid
+import "stdlib/synths/chorused_poly.vibe";
+import "stdlib/synths/dual_osc_poly.vibe";
+import "stdlib/synths/sub_pwm_mono.vibe";
+import "stdlib/synths/acid_mono.vibe";
 
-// Yamaha
-import "stdlib/synths/dx7.vibe";
-import "stdlib/synths/cs80.vibe";
+// FM and expressive analog
+import "stdlib/synths/fm_classics.vibe";
+import "stdlib/synths/expressive_analog.vibe";
 
-// Sequential Circuits
-import "stdlib/synths/prophet.vibe";
-import "stdlib/synths/pro_one.vibe";
+// Detuned saw and pulse-width modulation
+import "stdlib/synths/detuned_saw_poly.vibe";
+import "stdlib/synths/pwm_mono.vibe";
 
-// Oberheim
-import "stdlib/synths/oberheim.vibe";
+// Detuned analog
+import "stdlib/synths/detuned_analog_poly.vibe";
 
-// ARP
-import "stdlib/synths/arp.vibe";
-import "stdlib/synths/odyssey.vibe";
+// Modular, ensemble and dual-oscillator analog
+import "stdlib/synths/modular_string_synths.vibe";
+import "stdlib/synths/dual_osc_analog.vibe";
 
-// Korg
-import "stdlib/synths/ms20.vibe";
-import "stdlib/synths/polysix.vibe";
+// Driven monophonic and chorused analog
+import "stdlib/synths/driven_mono.vibe";
+import "stdlib/synths/chorus_analog.vibe";
 
-// PPG
-import "stdlib/synths/ppg_wave.vibe";
+// Digital waves
+import "stdlib/synths/digital_waves.vibe";

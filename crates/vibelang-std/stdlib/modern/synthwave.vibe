@@ -76,7 +76,7 @@ define_synthdef("synthwave_pad", |builder| {
                 .cleanup_on_finish()
                 .build();
 
-            // Juno-like chorus
+            // Stereo detune chorus
             let lfo1 = sin_osc_ar(0.5) * 0.006;
             let lfo2 = sin_osc_ar(0.6) * 0.006;
 

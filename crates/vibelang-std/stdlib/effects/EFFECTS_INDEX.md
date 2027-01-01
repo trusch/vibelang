@@ -27,7 +27,7 @@ Complete alphabetical index of all effects in the standard library.
 | limiter | Dynamics | Peak limiter | Medium |
 | lo_fi | Character | Complete lo-fi degradation | Medium |
 | lowpass | Filter | Resonant low pass filter | Low |
-| moog_filter | Filter | Moog ladder filter | Low |
+| ladder_lowpass_24 | Filter | 24 dB/oct ladder low-pass filter | Low |
 | overdrive | Distortion | Soft tube-like overdrive | Low |
 | phaser | Modulation | All-pass phasing effect | Medium |
 | ping_pong_delay | Delay | Stereo bouncing delay | Low |
@@ -51,7 +51,7 @@ comb_filter       - Comb filter for metallic sounds
 formant_filter    - Vowel-like formant filtering
 highpass          - Resonant high pass filter
 lowpass           - Resonant low pass filter
-moog_filter       - Classic Moog 24dB/oct ladder filter
+ladder_lowpass_24       - 24 dB/oct ladder low-pass filter
 ```
 
 ### Modulation (8 effects)
@@ -61,7 +61,7 @@ chorus            - Thick shimmering chorus
 flanger           - Sweeping jet-like flanger
 phaser            - All-pass filter phasing
 ring_mod          - Ring modulator
-rotary            - Rotating speaker (Leslie)
+rotary            - Rotating speaker
 tremolo           - Amplitude modulation
 vibrato           - Pitch modulation
 ```

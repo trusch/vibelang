@@ -1,0 +1,139 @@
+// Expressive analog synths
+// Classic 1977 | Character: Lush, expressive, cinematic
+
+// Vibrato Saw Lead - Expressive lead with vibrato
+define_synthdef("lead_vibrato_saw", |builder| {
+    builder
+        .param("freq", 440.0) // units: Hz, range: 20..20000, default: 440.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.5) // units: linear, range: 0..1, default: 0.5. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .param("vibrato", 0.5) // units: normalized, range: 0..1, default: 0.5. Vibrato depth; higher values make pitch wobble wider.
+        .body(|freq, amp, gate, vibrato| {
+            let env = envelope()
+                .asr(0.05, 1.0, 0.3)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Characteristic vibrato
+            let vib = sin_osc_ar(5.0) * freq * 0.015 * vibrato;
+            let mod_freq = freq + vib;
+
+            // Dual layers - saw and ring mod
+            let osc1 = saw_ar(mod_freq) * 0.4;
+            let osc2 = saw_ar(mod_freq * 1.003) * 0.4;
+            let ring = sin_osc_ar(mod_freq * 2.0) * 0.2;
+
+            let mix = osc1 + osc2 + ring;
+
+            // Warm filtering
+            let filtered = lpf_ar(mix, 3500.0);
+
+            filtered * env * amp
+        })
+});
+
+// Expressive Saw Brass - Famous brass sound (Blade Runner)
+define_synthdef("brass_expressive_saw", |builder| {
+    builder
+        .param("freq", 220.0) // units: Hz, range: 20..20000, default: 220.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.55) // units: linear, range: 0..1, default: 0.55. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .body(|freq, amp, gate| {
+            let env = envelope()
+                .asr(0.08, 1.0, 0.25)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            let filt_env = envelope()
+                .asr(0.1, 1.0, 0.2)
+                .gate(gate)
+                .build();
+
+            // Dual oscillators with detune
+            let osc1 = saw_ar(freq * 0.998);
+            let osc2 = saw_ar(freq * 1.002);
+            let sub = saw_ar(freq * 0.5) * 0.3;
+
+            let mix = (osc1 + osc2) * 0.4 + sub;
+
+            // Resonant filter sweep
+            let cutoff = 800.0 + filt_env * 2500.0;
+            let filtered = rlpf_ar(mix, cutoff, 0.7);
+
+            filtered * env * amp
+        })
+});
+
+// Expressive Analog Strings - Lush string pad
+define_synthdef("strings_expressive_analog", |builder| {
+    builder
+        .param("freq", 220.0) // units: Hz, range: 20..20000, default: 220.0. Pitch frequency in Hz; higher raises the note or resonator center.
+        .param("amp", 0.45) // units: linear, range: 0..1, default: 0.45. Output level multiplier; higher is louder.
+        .param("gate", 1.0) // units: trigger, range: 0..1, default: 1.0. Gate or trigger input; positive edges fire the event or advance the clock.
+        .body(|freq, amp, gate| {
+            let env = envelope()
+                .asr(0.3, 1.0, 0.5)
+                .gate(gate)
+                .cleanup_on_finish()
+                .build();
+
+            // Chorus-like detuning
+            let lfo = sin_osc_ar(0.3) * 0.003;
+            let osc1 = saw_ar(freq * (0.997 + lfo));
+            let osc2 = saw_ar(freq * (1.0 - lfo));
+            let osc3 = saw_ar(freq * (1.003 + lfo));
+
+            let mix = (osc1 + osc2 + osc3) * 0.35;
+
+            // Warm string filtering
+            let filtered = lpf_ar(mix, 3000.0);
+
+            filtered * env * amp
+        })
+});
+
+//
+// # Usage: `lead_vibrato_saw`
+//
+// ```rhai
+// import "stdlib/synths/expressive_analog.vibe" as expressive_analog;
+//
+// let lead_vibrato_saw = voice("doc_lead_vibrato_saw")
+//     .synth("lead_vibrato_saw")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0)
+//     .set_param("vibrato", 0.5);
+// lead_vibrato_saw.output("out").to_main();
+// lead_vibrato_saw.run();
+// ```
+//
+// # Usage: `brass_expressive_saw`
+//
+// ```rhai
+// import "stdlib/synths/expressive_analog.vibe" as expressive_analog;
+//
+// let brass_expressive_saw = voice("doc_brass_expressive_saw")
+//     .synth("brass_expressive_saw")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0);
+// brass_expressive_saw.output("out").to_main();
+// brass_expressive_saw.run();
+// ```
+//
+// # Usage: `strings_expressive_analog`
+//
+// ```rhai
+// import "stdlib/synths/expressive_analog.vibe" as expressive_analog;
+//
+// let strings_expressive_analog = voice("doc_strings_expressive_analog")
+//     .synth("strings_expressive_analog")
+//     .set_param("freq", 440.0)
+//     .set_param("amp", 0.5)
+//     .set_param("gate", 1.0);
+// strings_expressive_analog.output("out").to_main();
+// strings_expressive_analog.run();
+// ```

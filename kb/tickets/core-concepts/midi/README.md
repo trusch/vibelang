@@ -18,8 +18,8 @@ VibeLang supports **MIDI input** and **MIDI output** (experimental).
 ## MIDI Input
 
 ```rhai
-import "stdlib/synths/tb303.vibe";
-let lead = voice("lead").synth("tb303_bass");
+import "stdlib/synths/acid_mono.vibe";
+let lead = voice("lead").synth("acid_envelope_bass");
 midi_device("Keyboard").keys().channel(1).to(lead);
 let synth = midi_device("Synth").channel(1);
 voice("hardware").on(synth);

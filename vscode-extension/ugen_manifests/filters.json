@@ -193,7 +193,7 @@
   },
   {
     "name": "MoogFF",
-    "description": "Moog VCF style filter. A 24db/oct resonant low pass filter based on the Moog ladder filter design.",
+    "description": "Resonant 24 dB/oct ladder low-pass filter.",
     "rates": [
       "ar",
       "kr"

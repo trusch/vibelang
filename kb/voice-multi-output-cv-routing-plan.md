@@ -247,7 +247,7 @@ speak.route("sine").to_group("leads");          // dry, default
 // "sub_cv" left implicit → silent unless cv_to'd
 
 // CV routing — drive another voice's param
-let bass = voice("bass").synth("acid_303").group("bass");
+let bass = voice("bass").synth("acid_classic").group("bass");
 speak.route("sub_cv").cv_to(bass, "cutoff");
 
 // shorthand index form for one-off cases / when names are awkward

@@ -40,7 +40,900 @@ static STDLIB_DIR: Dir = include_dir!("$CARGO_MANIFEST_DIR/stdlib");
 
 const STDLIB_VERSION: &str = env!("CARGO_PKG_VERSION");
 // Bump when a cache needs replacing without a package version change.
-const EXTRACTION_REVISION: &str = "1";
+const EXTRACTION_REVISION: &str = "5";
+const LEGACY_MELODY_DIR: &str = "theory/melodies";
+const LEGACY_MELODY_MODULES: &[&str] = &[
+    "classical",
+    "folk_songs",
+    "holiday_songs",
+    "jazz_standards",
+    "movie_themes",
+    "national_anthems",
+    "nursery_rhymes",
+    "pop_rock",
+    "tv_themes",
+    "video_games",
+    "world_music",
+];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DefinitionKind {
+    Synth,
+    Effect,
+}
+
+#[derive(Debug)]
+pub struct DefinitionAlias {
+    pub kind: DefinitionKind,
+    pub legacy_name: &'static str,
+    pub canonical_name: &'static str,
+    pub legacy_path: &'static str,
+    pub canonical_path: &'static str,
+}
+
+pub const DEFINITION_ALIASES: &[DefinitionAlias] = &[
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "acid_303_classic",
+        canonical_name: "acid_classic",
+        legacy_path: "bass/acid/acid_303_classic.vibe",
+        canonical_path: "bass/acid/acid_classic.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "bass_101",
+        canonical_name: "bass_mono_sub",
+        legacy_path: "bass/synth/bass_101.vibe",
+        canonical_path: "bass/synth/bass_mono_sub.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "bass_dx7",
+        canonical_name: "bass_fm_punch",
+        legacy_path: "bass/synth/bass_dx7.vibe",
+        canonical_path: "bass/synth/bass_fm_punch.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "bass_juno",
+        canonical_name: "bass_pwm_sub",
+        legacy_path: "bass/synth/bass_juno.vibe",
+        canonical_path: "bass/synth/bass_pwm_sub.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "bass_moog",
+        canonical_name: "bass_detuned_resonant",
+        legacy_path: "bass/synth/bass_moog.vibe",
+        canonical_path: "bass/synth/bass_detuned_resonant.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "bass_ms20",
+        canonical_name: "bass_driven_dual_filter",
+        legacy_path: "bass/synth/bass_ms20.vibe",
+        canonical_path: "bass/synth/bass_driven_dual_filter.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "bass_prophet",
+        canonical_name: "bass_dual_saw_punch",
+        legacy_path: "bass/synth/bass_prophet.vibe",
+        canonical_path: "bass/synth/bass_dual_saw_punch.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "trumpet_harmon_mute",
+        canonical_name: "trumpet_wah_mute",
+        legacy_path: "brass/brass_realistic.vibe",
+        canonical_path: "brass/brass_realistic.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "cr78_kick",
+        canonical_name: "kick_vintage_muted",
+        legacy_path: "drums/machines/cr78_kick.vibe",
+        canonical_path: "drums/machines/kick_vintage_muted.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "cr78_snare",
+        canonical_name: "snare_vintage_filtered",
+        legacy_path: "drums/machines/cr78_snare.vibe",
+        canonical_path: "drums/machines/snare_vintage_filtered.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "dmx_kick",
+        canonical_name: "kick_electro_tight",
+        legacy_path: "drums/machines/dmx_kick.vibe",
+        canonical_path: "drums/machines/kick_electro_tight.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "dmx_snare",
+        canonical_name: "snare_electro_cut",
+        legacy_path: "drums/machines/dmx_snare.vibe",
+        canonical_path: "drums/machines/snare_electro_cut.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "linn_kick",
+        canonical_name: "kick_sample_style_bright",
+        legacy_path: "drums/machines/linn_kick.vibe",
+        canonical_path: "drums/machines/kick_sample_style_bright.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "linn_snare",
+        canonical_name: "snare_sample_style_crisp",
+        legacy_path: "drums/machines/linn_snare.vibe",
+        canonical_path: "drums/machines/snare_sample_style_crisp.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "machinedrum_kick",
+        canonical_name: "kick_digital_percussive",
+        legacy_path: "drums/machines/machinedrum_kick.vibe",
+        canonical_path: "drums/machines/kick_digital_percussive.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "machinedrum_snare",
+        canonical_name: "snare_digital_morph",
+        legacy_path: "drums/machines/machinedrum_snare.vibe",
+        canonical_path: "drums/machines/snare_digital_morph.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "mpc_kick",
+        canonical_name: "kick_sampler_punch",
+        legacy_path: "drums/machines/mpc_kick.vibe",
+        canonical_path: "drums/machines/kick_sampler_punch.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "mpc_snare",
+        canonical_name: "snare_sampler_balanced",
+        legacy_path: "drums/machines/mpc_snare.vibe",
+        canonical_path: "drums/machines/snare_sampler_balanced.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "sp1200_kick",
+        canonical_name: "kick_lofi_sampler",
+        legacy_path: "drums/machines/sp1200_kick.vibe",
+        canonical_path: "drums/machines/kick_lofi_sampler.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "sp1200_snare",
+        canonical_name: "snare_lofi_sampler",
+        legacy_path: "drums/machines/sp1200_snare.vibe",
+        canonical_path: "drums/machines/snare_lofi_sampler.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "tempest_kick",
+        canonical_name: "kick_analog_deep",
+        legacy_path: "drums/machines/tempest_kick.vibe",
+        canonical_path: "drums/machines/kick_analog_deep.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "tempest_snare",
+        canonical_name: "snare_analog_synth",
+        legacy_path: "drums/machines/tempest_snare.vibe",
+        canonical_path: "drums/machines/snare_analog_synth.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "volca_kick",
+        canonical_name: "kick_lofi_analog",
+        legacy_path: "drums/machines/volca_kick.vibe",
+        canonical_path: "drums/machines/kick_lofi_analog.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "volca_snare",
+        canonical_name: "snare_lofi_analog",
+        legacy_path: "drums/machines/volca_snare.vibe",
+        canonical_path: "drums/machines/snare_lofi_analog.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Effect,
+        legacy_name: "eq_neve_1073",
+        canonical_name: "eq_console_three_band",
+        legacy_path: "effects/filters/eq_neve_1073.vibe",
+        canonical_path: "effects/filters/eq_console_three_band.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Effect,
+        legacy_name: "eq_pultec_low",
+        canonical_name: "eq_low_push_pull",
+        legacy_path: "effects/filters/eq_pultec_low.vibe",
+        canonical_path: "effects/filters/eq_low_push_pull.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Effect,
+        legacy_name: "moog_filter",
+        canonical_name: "ladder_lowpass_24",
+        legacy_path: "effects/filters/moog_filter.vibe",
+        canonical_path: "effects/filters/ladder_lowpass_24.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Effect,
+        legacy_name: "dimension_chorus",
+        canonical_name: "chorus_stereo_modes",
+        legacy_path: "effects/modulation/dimension_chorus.vibe",
+        canonical_path: "effects/modulation/chorus_stereo_modes.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Effect,
+        legacy_name: "dimension_d",
+        canonical_name: "chorus_crossfed_stereo",
+        legacy_path: "effects/modulation/dimension_d.vibe",
+        canonical_path: "effects/modulation/chorus_crossfed_stereo.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Effect,
+        legacy_name: "leslie_pro",
+        canonical_name: "rotary_dual_rotor",
+        legacy_path: "effects/modulation/leslie_pro.vibe",
+        canonical_path: "effects/modulation/rotary_dual_rotor.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Effect,
+        legacy_name: "auto_tune_vibe",
+        canonical_name: "pitch_snap",
+        legacy_path: "effects/pitch/auto_tune_vibe.vibe",
+        canonical_path: "effects/pitch/pitch_snap.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "clavinet",
+        canonical_name: "electric_clavichord",
+        legacy_path: "keys/clavinet.vibe",
+        canonical_path: "keys/electric_clavichord.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "hammond_organ",
+        canonical_name: "organ_drawbar_percussion",
+        legacy_path: "keys/hammond_organ.vibe",
+        canonical_path: "keys/organ_drawbar_percussion.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "mellotron_choir",
+        canonical_name: "tape_choir",
+        legacy_path: "keys/mellotron_choir.vibe",
+        canonical_path: "keys/tape_choir.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "mellotron_flute",
+        canonical_name: "tape_flute",
+        legacy_path: "keys/mellotron_flute.vibe",
+        canonical_path: "keys/tape_flute.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "mellotron_strings",
+        canonical_name: "tape_strings",
+        legacy_path: "keys/mellotron_strings.vibe",
+        canonical_path: "keys/tape_strings.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "organ_b3",
+        canonical_name: "organ_drawbar_mellow",
+        legacy_path: "keys/organ_b3.vibe",
+        canonical_path: "keys/organ_drawbar_mellow.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "rhodes_bright",
+        canonical_name: "tine_ep_bright",
+        legacy_path: "keys/rhodes_bright.vibe",
+        canonical_path: "keys/tine_ep_bright.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "rhodes_dark",
+        canonical_name: "tine_ep_dark",
+        legacy_path: "keys/rhodes_dark.vibe",
+        canonical_path: "keys/tine_ep_dark.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "wurlitzer",
+        canonical_name: "reed_ep",
+        legacy_path: "keys/wurlitzer.vibe",
+        canonical_path: "keys/reed_ep.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "lead_arp",
+        canonical_name: "lead_dual_osc_buzz",
+        legacy_path: "leads/classic/lead_arp.vibe",
+        canonical_path: "leads/classic/lead_dual_osc_buzz.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "lead_cs80",
+        canonical_name: "lead_cinematic_brass",
+        legacy_path: "leads/classic/lead_cs80.vibe",
+        canonical_path: "leads/classic/lead_cinematic_brass.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "lead_dx7",
+        canonical_name: "lead_fm_bell",
+        legacy_path: "leads/classic/lead_dx7.vibe",
+        canonical_path: "leads/classic/lead_fm_bell.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "lead_juno_hoover",
+        canonical_name: "lead_pwm_hoover",
+        legacy_path: "leads/classic/lead_juno_hoover.vibe",
+        canonical_path: "leads/classic/lead_pwm_hoover.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "lead_moog",
+        canonical_name: "lead_resonant_saw",
+        legacy_path: "leads/classic/lead_moog.vibe",
+        canonical_path: "leads/classic/lead_resonant_saw.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "lead_ms20",
+        canonical_name: "lead_driven_dual_filter",
+        legacy_path: "leads/classic/lead_ms20.vibe",
+        canonical_path: "leads/classic/lead_driven_dual_filter.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "lead_prophet",
+        canonical_name: "lead_poly_saw",
+        legacy_path: "leads/classic/lead_prophet.vibe",
+        canonical_path: "leads/classic/lead_poly_saw.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "lead_sh101",
+        canonical_name: "lead_mono_sub",
+        legacy_path: "leads/classic/lead_sh101.vibe",
+        canonical_path: "leads/classic/lead_mono_sub.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "serum_growl",
+        canonical_name: "bass_formant_growl",
+        legacy_path: "modern/serum_style.vibe",
+        canonical_path: "modern/modern_modulated.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "serum_hoover",
+        canonical_name: "hoover_stereo_stack",
+        legacy_path: "modern/serum_style.vibe",
+        canonical_path: "modern/modern_modulated.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "serum_pluck",
+        canonical_name: "pluck_modulated_bright",
+        legacy_path: "modern/serum_style.vibe",
+        canonical_path: "modern/modern_modulated.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "serum_reese",
+        canonical_name: "reese_modulated",
+        legacy_path: "modern/serum_style.vibe",
+        canonical_path: "modern/modern_modulated.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "serum_supersaw",
+        canonical_name: "supersaw_ultrawide",
+        legacy_path: "modern/serum_style.vibe",
+        canonical_path: "modern/modern_modulated.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "pad_cs80",
+        canonical_name: "pad_cinematic_analog",
+        legacy_path: "pads/analog/pad_cs80.vibe",
+        canonical_path: "pads/analog/pad_cinematic_analog.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "pad_juno",
+        canonical_name: "pad_pwm_chorus",
+        legacy_path: "pads/analog/pad_juno.vibe",
+        canonical_path: "pads/analog/pad_pwm_chorus.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "pad_jupiter",
+        canonical_name: "pad_wide_dual_osc",
+        legacy_path: "pads/analog/pad_jupiter.vibe",
+        canonical_path: "pads/analog/pad_wide_dual_osc.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "pad_oberheim",
+        canonical_name: "pad_analog_brass",
+        legacy_path: "pads/analog/pad_oberheim.vibe",
+        canonical_path: "pads/analog/pad_analog_brass.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "pad_prophet",
+        canonical_name: "pad_detuned_strings",
+        legacy_path: "pads/analog/pad_prophet.vibe",
+        canonical_path: "pads/analog/pad_detuned_strings.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "jazz_bass",
+        canonical_name: "bass_dual_single_coil",
+        legacy_path: "strings/bass_instruments.vibe",
+        canonical_path: "strings/bass_instruments.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "synth_bass_moog",
+        canonical_name: "synth_bass_ladder",
+        legacy_path: "strings/bass_instruments.vibe",
+        canonical_path: "strings/bass_instruments.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "arp_2600_lead",
+        canonical_name: "lead_modular_resonant",
+        legacy_path: "synths/arp.vibe",
+        canonical_path: "synths/modular_string_synths.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "arp_odyssey_bass",
+        canonical_name: "bass_dual_osc_punch",
+        legacy_path: "synths/arp.vibe",
+        canonical_path: "synths/modular_string_synths.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "arp_solina",
+        canonical_name: "strings_ensemble_shimmer",
+        legacy_path: "synths/arp.vibe",
+        canonical_path: "synths/modular_string_synths.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "arp_strings",
+        canonical_name: "strings_ensemble_detuned",
+        legacy_path: "synths/arp.vibe",
+        canonical_path: "synths/modular_string_synths.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "cs80_brass",
+        canonical_name: "brass_expressive_saw",
+        legacy_path: "synths/cs80.vibe",
+        canonical_path: "synths/expressive_analog.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "cs80_lead",
+        canonical_name: "lead_vibrato_saw",
+        legacy_path: "synths/cs80.vibe",
+        canonical_path: "synths/expressive_analog.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "cs80_strings",
+        canonical_name: "strings_expressive_analog",
+        legacy_path: "synths/cs80.vibe",
+        canonical_path: "synths/expressive_analog.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "dx7_bass",
+        canonical_name: "bass_fm_classic",
+        legacy_path: "synths/dx7.vibe",
+        canonical_path: "synths/fm_classics.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "dx7_bells",
+        canonical_name: "bells_fm_classic",
+        legacy_path: "synths/dx7.vibe",
+        canonical_path: "synths/fm_classics.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "dx7_brass",
+        canonical_name: "brass_fm_classic",
+        legacy_path: "synths/dx7.vibe",
+        canonical_path: "synths/fm_classics.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "dx7_epiano",
+        canonical_name: "ep_fm_classic",
+        legacy_path: "synths/dx7.vibe",
+        canonical_path: "synths/fm_classics.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "dx7_marimba",
+        canonical_name: "marimba_fm",
+        legacy_path: "synths/dx7.vibe",
+        canonical_path: "synths/fm_classics.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "juno_bass",
+        canonical_name: "bass_poly_saw_sub",
+        legacy_path: "synths/juno.vibe",
+        canonical_path: "synths/chorused_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "juno_brass",
+        canonical_name: "brass_poly_dual_saw",
+        legacy_path: "synths/juno.vibe",
+        canonical_path: "synths/chorused_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "juno_pad",
+        canonical_name: "pad_poly_chorus",
+        legacy_path: "synths/juno.vibe",
+        canonical_path: "synths/chorused_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "juno_strings",
+        canonical_name: "strings_poly_chorus",
+        legacy_path: "synths/juno.vibe",
+        canonical_path: "synths/chorused_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "jupiter_bass",
+        canonical_name: "bass_dual_osc_sub",
+        legacy_path: "synths/jupiter.vibe",
+        canonical_path: "synths/dual_osc_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "jupiter_brass",
+        canonical_name: "brass_detuned_poly",
+        legacy_path: "synths/jupiter.vibe",
+        canonical_path: "synths/dual_osc_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "jupiter_pad",
+        canonical_name: "pad_warm_dual_osc",
+        legacy_path: "synths/jupiter.vibe",
+        canonical_path: "synths/dual_osc_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "jupiter_supersaw",
+        canonical_name: "supersaw_trance_stack",
+        legacy_path: "synths/jupiter.vibe",
+        canonical_path: "synths/dual_osc_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "memorymoog_brass",
+        canonical_name: "brass_triple_saw",
+        legacy_path: "synths/memorymoog.vibe",
+        canonical_path: "synths/triple_osc_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "memorymoog_lead",
+        canonical_name: "lead_triple_osc_poly",
+        legacy_path: "synths/memorymoog.vibe",
+        canonical_path: "synths/triple_osc_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "memorymoog_pad",
+        canonical_name: "pad_triple_osc_poly",
+        legacy_path: "synths/memorymoog.vibe",
+        canonical_path: "synths/triple_osc_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "minimoog_bass",
+        canonical_name: "bass_triple_saw",
+        legacy_path: "synths/minimoog.vibe",
+        canonical_path: "synths/triple_osc_mono.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "minimoog_lead",
+        canonical_name: "lead_triple_osc_mono",
+        legacy_path: "synths/minimoog.vibe",
+        canonical_path: "synths/triple_osc_mono.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "minimoog_pad",
+        canonical_name: "pad_triple_osc_warm",
+        legacy_path: "synths/minimoog.vibe",
+        canonical_path: "synths/triple_osc_mono.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "ms20_bass",
+        canonical_name: "bass_dual_filter_resonant",
+        legacy_path: "synths/ms20.vibe",
+        canonical_path: "synths/driven_mono.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "ms20_lead",
+        canonical_name: "lead_dual_filter_resonant",
+        legacy_path: "synths/ms20.vibe",
+        canonical_path: "synths/driven_mono.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "ms20_sync",
+        canonical_name: "lead_sync_dual_filter",
+        legacy_path: "synths/ms20.vibe",
+        canonical_path: "synths/driven_mono.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "oberheim_bass",
+        canonical_name: "bass_detuned_poly",
+        legacy_path: "synths/oberheim.vibe",
+        canonical_path: "synths/detuned_analog_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "oberheim_brass",
+        canonical_name: "brass_wide_analog",
+        legacy_path: "synths/oberheim.vibe",
+        canonical_path: "synths/detuned_analog_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "oberheim_lead",
+        canonical_name: "lead_wide_analog",
+        legacy_path: "synths/oberheim.vibe",
+        canonical_path: "synths/detuned_analog_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "oberheim_pad",
+        canonical_name: "pad_lush_detuned",
+        legacy_path: "synths/oberheim.vibe",
+        canonical_path: "synths/detuned_analog_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "odyssey_bass",
+        canonical_name: "bass_saw_pulse_sub",
+        legacy_path: "synths/odyssey.vibe",
+        canonical_path: "synths/dual_osc_analog.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "odyssey_lead",
+        canonical_name: "lead_ringmod_bite",
+        legacy_path: "synths/odyssey.vibe",
+        canonical_path: "synths/dual_osc_analog.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "odyssey_sh",
+        canonical_name: "lead_sample_hold",
+        legacy_path: "synths/odyssey.vibe",
+        canonical_path: "synths/dual_osc_analog.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "polysix_bass",
+        canonical_name: "bass_poly_analog",
+        legacy_path: "synths/polysix.vibe",
+        canonical_path: "synths/chorus_analog.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "polysix_pad",
+        canonical_name: "pad_analog_chorus",
+        legacy_path: "synths/polysix.vibe",
+        canonical_path: "synths/chorus_analog.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "polysix_strings",
+        canonical_name: "strings_analog_chorus",
+        legacy_path: "synths/polysix.vibe",
+        canonical_path: "synths/chorus_analog.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "ppg_bass",
+        canonical_name: "bass_digital_wave",
+        legacy_path: "synths/ppg_wave.vibe",
+        canonical_path: "synths/digital_waves.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "ppg_lead",
+        canonical_name: "lead_metallic_wave",
+        legacy_path: "synths/ppg_wave.vibe",
+        canonical_path: "synths/digital_waves.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "ppg_pad",
+        canonical_name: "pad_digital_wave",
+        legacy_path: "synths/ppg_wave.vibe",
+        canonical_path: "synths/digital_waves.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "pro_one_bass",
+        canonical_name: "bass_punchy_mono",
+        legacy_path: "synths/pro_one.vibe",
+        canonical_path: "synths/pwm_mono.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "pro_one_lead",
+        canonical_name: "lead_driven_pwm",
+        legacy_path: "synths/pro_one.vibe",
+        canonical_path: "synths/pwm_mono.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "pro_one_sync",
+        canonical_name: "lead_hard_sync_mono",
+        legacy_path: "synths/pro_one.vibe",
+        canonical_path: "synths/pwm_mono.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "prophet_brass",
+        canonical_name: "brass_saw_stab",
+        legacy_path: "synths/prophet.vibe",
+        canonical_path: "synths/detuned_saw_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "prophet_lead",
+        canonical_name: "lead_detuned_poly",
+        legacy_path: "synths/prophet.vibe",
+        canonical_path: "synths/detuned_saw_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "prophet_pad",
+        canonical_name: "pad_detuned_poly",
+        legacy_path: "synths/prophet.vibe",
+        canonical_path: "synths/detuned_saw_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "prophet_strings",
+        canonical_name: "strings_detuned_poly",
+        legacy_path: "synths/prophet.vibe",
+        canonical_path: "synths/detuned_saw_poly.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "sh101_acid",
+        canonical_name: "acid_resonant_saw",
+        legacy_path: "synths/sh101.vibe",
+        canonical_path: "synths/sub_pwm_mono.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "sh101_bass",
+        canonical_name: "bass_pwm_mono",
+        legacy_path: "synths/sh101.vibe",
+        canonical_path: "synths/sub_pwm_mono.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "sh101_lead",
+        canonical_name: "lead_resonant_mono",
+        legacy_path: "synths/sh101.vibe",
+        canonical_path: "synths/sub_pwm_mono.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "sh101_sync",
+        canonical_name: "lead_sync_mono",
+        legacy_path: "synths/sh101.vibe",
+        canonical_path: "synths/sub_pwm_mono.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "tb303_accent",
+        canonical_name: "acid_accented",
+        legacy_path: "synths/tb303.vibe",
+        canonical_path: "synths/acid_mono.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "tb303_bass",
+        canonical_name: "acid_envelope_bass",
+        legacy_path: "synths/tb303.vibe",
+        canonical_path: "synths/acid_mono.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "tb303_slide",
+        canonical_name: "acid_portamento",
+        legacy_path: "synths/tb303.vibe",
+        canonical_path: "synths/acid_mono.vibe",
+    },
+    DefinitionAlias {
+        kind: DefinitionKind::Synth,
+        legacy_name: "hang_drum",
+        canonical_name: "handpan",
+        legacy_path: "world/hang_drum.vibe",
+        canonical_path: "world/handpan.vibe",
+    },
+];
+
+pub fn definition_alias(kind: DefinitionKind, name: &str) -> Option<&'static DefinitionAlias> {
+    DEFINITION_ALIASES
+        .iter()
+        .find(|alias| alias.kind == kind && alias.legacy_name == name)
+}
+
+pub fn shipped_source(path: &str) -> Option<&'static str> {
+    STDLIB_DIR.get_file(path)?.contents_utf8()
+}
+
+/// Whether an unresolved import names a melody module removed in 0.5.1.
+pub fn is_removed_melody_import(path: &str) -> bool {
+    let path = path.strip_prefix("stdlib:").unwrap_or(path);
+    let path = path
+        .strip_prefix("./")
+        .or_else(|| path.strip_prefix('/'))
+        .unwrap_or(path);
+    let path = path.strip_prefix("stdlib/").unwrap_or(path);
+    path.strip_prefix(LEGACY_MELODY_DIR)
+        .and_then(|path| path.strip_prefix('/'))
+        .is_some_and(|module| {
+            let name = module.strip_suffix(".vibe").unwrap_or(module);
+            LEGACY_MELODY_MODULES.contains(&name)
+                && shipped_source(&format!("{LEGACY_MELODY_DIR}/{name}.vibe")).is_none()
+        })
+}
+
+/// Resolve an extracted alias marker to its sibling in the same stdlib tree.
+/// A project or include path can still provide an ordinary file at this name.
+pub fn deprecated_import_file(path: &Path) -> Option<(PathBuf, &'static DefinitionAlias)> {
+    let alias = DEFINITION_ALIASES.iter().find(|alias| {
+        alias.legacy_path != alias.canonical_path && path.ends_with(alias.legacy_path)
+    })?;
+    let marker = shipped_source(alias.legacy_path)?;
+    if fs::read_to_string(path).ok()?.as_str() != marker {
+        return None;
+    }
+    let levels = Path::new(alias.legacy_path).components().count();
+    let canonical = path.ancestors().nth(levels)?.join(alias.canonical_path);
+    Some((canonical, alias))
+}
 
 /// Cached stdlib path
 static STDLIB_PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -120,7 +1013,9 @@ fn refresh_stdlib(target_path: &Path) -> io::Result<bool> {
         return Ok(false);
     }
 
-    if same_version && !same_revision {
+    let can_extract_in_place = purge_legacy_melody_files(target_path)?;
+
+    if (same_version && !same_revision) || !can_extract_in_place {
         migrate_stdlib(target_path, data_dir)?;
     } else {
         if has_index {
@@ -135,6 +1030,37 @@ fn refresh_stdlib(target_path: &Path) -> io::Result<bool> {
     }
     eprintln!("Stdlib extracted successfully");
     Ok(true)
+}
+
+// Returns whether extraction can safely overlay the legacy melody directory.
+fn purge_legacy_melody_files(target: &Path) -> io::Result<bool> {
+    let directory = target.join(LEGACY_MELODY_DIR);
+    // Neither purge nor extract through symlinks to locations outside the cache.
+    for path in [target, &target.join("theory"), &directory] {
+        match fs::symlink_metadata(path) {
+            Ok(metadata) if metadata.is_dir() => {}
+            Ok(_) => return Ok(false),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(true),
+            Err(error) => return Err(error),
+        }
+    }
+
+    // The full old set includes paths now reused by fresh excerpts.
+    let filenames = LEGACY_MELODY_MODULES
+        .iter()
+        .map(|module| format!("{module}.vibe"))
+        .chain(["CATALOG.md".to_owned(), "README.md".to_owned()]);
+    let mut can_extract_in_place = true;
+    for name in filenames {
+        let path = directory.join(name);
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) if !metadata.is_dir() => fs::remove_file(path)?,
+            Ok(_) => can_extract_in_place = false,
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(can_extract_in_place)
 }
 
 fn migrate_stdlib(target: &Path, data_dir: &Path) -> io::Result<()> {
@@ -517,7 +1443,6 @@ mod extraction_upgrade_tests {
         fs::write(install.0.join("user/custom.vibe"), "user owned").unwrap();
         fs::write(install.0.join("obsolete-user.vibe"), "retained").unwrap();
 
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.5.0");
         assert!(refresh_stdlib(&install.0).unwrap());
         assert_embedded_bytes(&install.0, &STDLIB_DIR);
         assert!(install
@@ -526,7 +1451,7 @@ mod extraction_upgrade_tests {
             .is_file());
         assert_eq!(
             fs::read_to_string(install.0.join(".version")).unwrap(),
-            "0.5.0"
+            STDLIB_VERSION
         );
         assert!(marker_matches(&install.0, ".revision", EXTRACTION_REVISION));
         assert_eq!(
@@ -537,6 +1462,83 @@ mod extraction_upgrade_tests {
             fs::read_to_string(install.0.join("obsolete-user.vibe")).unwrap(),
             "retained"
         );
+    }
+
+    #[test]
+    fn refresh_replaces_the_old_melody_pack_and_preserves_user_files() {
+        for (version, revision) in [("0.5.0", "3"), (STDLIB_VERSION, "3"), (STDLIB_VERSION, "4")] {
+            let install = InstallDir::new();
+            let directory = Path::new(LEGACY_MELODY_DIR);
+            let custom = directory.join("custom.vibe");
+            let legacy_files: Vec<_> = LEGACY_MELODY_MODULES
+                .iter()
+                .map(|module| directory.join(format!("{module}.vibe")))
+                .chain([directory.join("CATALOG.md"), directory.join("README.md")])
+                .collect();
+            fs::create_dir_all(install.0.join(directory)).unwrap();
+            fs::write(install.0.join("index.vibe"), "// previous index").unwrap();
+            fs::write(install.0.join(".version"), version).unwrap();
+            fs::write(install.0.join(".revision"), revision).unwrap();
+            fs::write(install.0.join(&custom), "// user file").unwrap();
+            if revision != "4" {
+                for path in &legacy_files {
+                    fs::write(install.0.join(path), "// stale fixture").unwrap();
+                }
+            }
+
+            assert!(refresh_stdlib(&install.0).unwrap());
+            assert_embedded_bytes(&install.0, &STDLIB_DIR);
+            assert!(marker_matches(&install.0, ".revision", EXTRACTION_REVISION));
+            let previous_files = if version == STDLIB_VERSION {
+                install
+                    .0
+                    .parent()
+                    .unwrap()
+                    .join(format!("stdlib-backup-{STDLIB_VERSION}-1/stdlib"))
+            } else {
+                install.0.clone()
+            };
+            for path in legacy_files {
+                match STDLIB_DIR.get_file(&path) {
+                    Some(file) => {
+                        assert_eq!(fs::read(install.0.join(&path)).unwrap(), file.contents());
+                    }
+                    None => assert!(!install.0.join(&path).exists()),
+                }
+                if version == STDLIB_VERSION {
+                    assert!(!previous_files.join(&path).exists());
+                }
+            }
+            assert_eq!(
+                fs::read_to_string(previous_files.join(custom)).unwrap(),
+                "// user file"
+            );
+            assert!(!refresh_stdlib(&install.0).unwrap());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refresh_preserves_linked_melody_directory_in_the_backup() {
+        let install = InstallDir::new();
+        let linked = install.0.parent().unwrap().join("user-melodies");
+        fs::create_dir(&linked).unwrap();
+        fs::write(linked.join("classical.vibe"), "// user file").unwrap();
+        fs::create_dir(install.0.join("theory")).unwrap();
+        std::os::unix::fs::symlink(&linked, install.0.join(LEGACY_MELODY_DIR)).unwrap();
+        fs::write(install.0.join("index.vibe"), "// previous index").unwrap();
+        fs::write(install.0.join(".version"), "0.5.0").unwrap();
+
+        assert!(refresh_stdlib(&install.0).unwrap());
+        assert_embedded_bytes(&install.0, &STDLIB_DIR);
+        assert_eq!(
+            fs::read_to_string(linked.join("classical.vibe")).unwrap(),
+            "// user file"
+        );
+        let backup = install.0.parent().unwrap().join(format!(
+            "stdlib-backup-{STDLIB_VERSION}-1/stdlib/{LEGACY_MELODY_DIR}"
+        ));
+        assert_eq!(fs::read_link(backup).unwrap(), linked);
     }
 
     #[test]
@@ -562,7 +1564,7 @@ mod extraction_upgrade_tests {
     fn legacy_same_version_moves_intact_to_a_unique_backup() {
         let install = InstallDir::new();
         let data = install.0.parent().unwrap();
-        let existing = data.join("stdlib-backup-0.5.0-1");
+        let existing = data.join(format!("stdlib-backup-{STDLIB_VERSION}-1"));
         fs::create_dir(&existing).unwrap();
         fs::write(existing.join("keep.vibe"), "other backup").unwrap();
         let legacy_name = "instruments/sampler/morphagene.vibe";
@@ -570,19 +1572,20 @@ mod extraction_upgrade_tests {
         fs::write(install.0.join(legacy_name), "old module").unwrap();
         fs::write(install.0.join("index.vibe"), "edited bundled file").unwrap();
         fs::write(install.0.join("custom.vibe"), "local module").unwrap();
-        fs::write(install.0.join(".version"), "0.5.0\n").unwrap();
+        let version_marker = format!("{STDLIB_VERSION}\n");
+        fs::write(install.0.join(".version"), &version_marker).unwrap();
 
         assert!(refresh_stdlib(&install.0).unwrap());
         assert_embedded_bytes(&install.0, &STDLIB_DIR);
         assert!(marker_matches(&install.0, ".revision", EXTRACTION_REVISION));
         assert!(!install.0.join(legacy_name).exists());
         assert!(!install.0.join("custom.vibe").exists());
-        let backup = data.join("stdlib-backup-0.5.0-2/stdlib");
+        let backup = data.join(format!("stdlib-backup-{STDLIB_VERSION}-2/stdlib"));
         for (file, contents) in [
             (legacy_name, "old module"),
             ("index.vibe", "edited bundled file"),
             ("custom.vibe", "local module"),
-            (".version", "0.5.0\n"),
+            (".version", version_marker.as_str()),
         ] {
             assert_eq!(fs::read_to_string(backup.join(file)).unwrap(), contents);
         }
@@ -596,7 +1599,44 @@ mod extraction_upgrade_tests {
             fs::read_to_string(install.0.join("index.vibe")).unwrap(),
             "new local edit"
         );
-        assert!(!data.join("stdlib-backup-0.5.0-3").exists());
+        assert!(!data
+            .join(format!("stdlib-backup-{STDLIB_VERSION}-3"))
+            .exists());
+    }
+
+    #[test]
+    fn previous_revision_activates_versioned_aliases_and_keeps_old_files_in_backup() {
+        let install = InstallDir::new();
+        fs::write(install.0.join("index.vibe"), "previous index").unwrap();
+        fs::write(install.0.join(".version"), STDLIB_VERSION).unwrap();
+        fs::write(install.0.join(".revision"), "2").unwrap();
+        for alias in DEFINITION_ALIASES {
+            let path = install.0.join(alias.legacy_path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "previous module").unwrap();
+        }
+        assert!(refresh_stdlib(&install.0).unwrap());
+        for alias in DEFINITION_ALIASES {
+            let old = install.0.join(alias.legacy_path);
+            let canonical = install.0.join(alias.canonical_path);
+            assert_eq!(
+                fs::read_to_string(&canonical).unwrap(),
+                shipped_source(alias.canonical_path).unwrap()
+            );
+            if old == canonical {
+                assert!(deprecated_import_file(&old).is_none());
+            } else {
+                let (target, redirect) = deprecated_import_file(&old).unwrap();
+                assert_eq!(target, canonical);
+                assert_eq!(redirect.legacy_path, alias.legacy_path);
+                assert_eq!(redirect.canonical_path, alias.canonical_path);
+            }
+            let backup = install.0.parent().unwrap().join(format!(
+                "stdlib-backup-{STDLIB_VERSION}-1/stdlib/{}",
+                alias.legacy_path,
+            ));
+            assert_eq!(fs::read_to_string(backup).unwrap(), "previous module");
+        }
     }
 
     #[test]
@@ -604,7 +1644,7 @@ mod extraction_upgrade_tests {
         let install = InstallDir::new();
         let data = install.0.parent().unwrap();
         fs::write(install.0.join("index.vibe"), "old local edit").unwrap();
-        fs::write(install.0.join(".version"), "0.5.0").unwrap();
+        fs::write(install.0.join(".version"), STDLIB_VERSION).unwrap();
         let backup = data.join("backup");
 
         assert!(activate_stdlib(&install.0, &data.join("missing-stage"), &backup).is_err());
@@ -618,7 +1658,10 @@ mod extraction_upgrade_tests {
         assert!(refresh_stdlib(&install.0).unwrap());
         assert_embedded_bytes(&install.0, &STDLIB_DIR);
         assert_eq!(
-            fs::read_to_string(data.join("stdlib-backup-0.5.0-1/stdlib/index.vibe")).unwrap(),
+            fs::read_to_string(data.join(format!(
+                "stdlib-backup-{STDLIB_VERSION}-1/stdlib/index.vibe"
+            )))
+            .unwrap(),
             "old local edit"
         );
     }

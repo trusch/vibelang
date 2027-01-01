@@ -1,6 +1,6 @@
 // kind=fx | category=dynamics | flavor=vari_mu | stereo=true | params=threshold,ratio,attack,release,drive,mix,level
 //
-// Vari-Mu Compressor (Fairchild 670 style)
+// Vari-Mu Compressor
 //
 // Tube-bias compression with program-dependent release and tanh saturation
 // that grows in proportion to gain reduction. Slow, thick, expensive-sounding
@@ -36,7 +36,7 @@ define_fx("comp_vari_mu")
     .param("mix", 1.0) // units: ratio, range: 0..1, default: 1.0. Dry/wet balance; 0 is dry and 1 is fully processed.
     .param("level", 1.0) // units: linear, range: 0..1, default: 1.0. Output level multiplier; higher is louder.
     .body(|input, threshold, ratio, attack, release, drive, mix, level| {
-        // Program-dependent release — Fairchild's time-constant network gets
+        // Program-dependent release — the time-constant network gets
         // longer the harder you push it. Approximate with a slow envelope of
         // input level driving release time.
         let prog_l = lag_ar(amplitude_ar(input[0], 0.08, 0.6), 0.8);

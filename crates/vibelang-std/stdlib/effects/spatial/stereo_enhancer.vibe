@@ -1,7 +1,7 @@
 // kind=fx | category=spatial | flavor=stereo_enhancer | stereo=true | params=width,center,bass_mono,mix,level
 //
 // Stereo Enhancer Effect
-// Inspired by: Waves S1, iZotope Ozone Imager, Brainworx bx_stereomaker
+//
 //
 // Advanced stereo width control using M/S processing.
 // Widen or narrow the stereo field while maintaining mono compatibility.

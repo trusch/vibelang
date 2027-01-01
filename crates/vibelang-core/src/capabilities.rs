@@ -1442,7 +1442,6 @@ mod tests {
                 AvailabilityGate::BackendSemantic,
             ]
         );
-
     }
 
     #[test]
@@ -2930,7 +2929,10 @@ pub(crate) fn source_reload_snapshot(
             }
         }
         // The snapshot names the complete catalogue, not the embedded part of it.
-        let digest = format!("sha256:{}", vibelang_api_manifest::EFFECTIVE_METADATA_SHA256);
+        let digest = format!(
+            "sha256:{}",
+            vibelang_api_manifest::EFFECTIVE_METADATA_SHA256
+        );
         TEMPLATE.get_or_init(|| (catalog, matrix, digest))
     };
     let subject = CapabilitySubject::new(

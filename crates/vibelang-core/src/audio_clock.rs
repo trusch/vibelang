@@ -103,7 +103,8 @@ impl AudioClockMapping {
         debug_assert!(seq % 2 == 0);
         fence(Ordering::Release);
         self.anchor_secs.store(secs.to_bits(), Ordering::Relaxed);
-        self.anchor_frames.store(frames.to_bits(), Ordering::Relaxed);
+        self.anchor_frames
+            .store(frames.to_bits(), Ordering::Relaxed);
         self.rate.store(frames_per_sec.to_bits(), Ordering::Relaxed);
         self.sequence.fetch_add(1, Ordering::Release);
     }
@@ -504,7 +505,10 @@ impl ScsynthRateClock {
         if (ppm - estimate.last_logged_ppm).abs() > RATE_LOG_THRESHOLD_PPM
             && elapsed(estimate.last_log) >= RATE_LOG_MIN_INTERVAL_SECS
         {
-            tracing::info!("audio clock: following scsynth device rate at {:+.1} ppm", ppm);
+            tracing::info!(
+                "audio clock: following scsynth device rate at {:+.1} ppm",
+                ppm
+            );
             estimate.last_logged_ppm = ppm;
             estimate.last_log = Some(at);
             estimate.last_periodic_log = Some(at);
@@ -662,7 +666,10 @@ mod tests {
         let clock = ScsynthRateClock::with_epoch(epoch, 48_000.0);
         // Readings logged on the studio host after a start: hundreds of ppm
         // off, settling to about +12 ppm within a minute.
-        for (i, ppm) in [190.0, 480.0, 420.0, 300.0, 142.0, 106.0, -80.0, 88.0].into_iter().enumerate() {
+        for (i, ppm) in [190.0, 480.0, 420.0, 300.0, 142.0, 106.0, -80.0, 88.0]
+            .into_iter()
+            .enumerate()
+        {
             feed(&clock, epoch, 1 + i as u64 * 5, 6 + i as u64 * 5, ppm);
             assert_eq!(clock.rate(), 48_000.0);
         }
@@ -674,7 +681,11 @@ mod tests {
             worst = worst.max((clock.applied_ppm() - 12.0).abs());
         }
         assert!(worst < 100.0, "{worst}");
-        assert!((clock.applied_ppm() - 12.0).abs() < 1.0, "{}", clock.applied_ppm());
+        assert!(
+            (clock.applied_ppm() - 12.0).abs() < 1.0,
+            "{}",
+            clock.applied_ppm()
+        );
         assert!((clock.rate() / 48_000.0 - 1.000012).abs() < 1e-6);
     }
 
@@ -686,8 +697,18 @@ mod tests {
         let before = clock.applied_ppm();
         // 50 s of wild readings (UMC dropping off USB): the rate stays put.
         for s in 400..450u64 {
-            feed(&clock, epoch, s, s + 1, if s % 3 == 0 { -300.0 } else { 450.0 });
-            assert!((clock.applied_ppm() - before).abs() < 1.0, "{}", clock.applied_ppm());
+            feed(
+                &clock,
+                epoch,
+                s,
+                s + 1,
+                if s % 3 == 0 { -300.0 } else { 450.0 },
+            );
+            assert!(
+                (clock.applied_ppm() - before).abs() < 1.0,
+                "{}",
+                clock.applied_ppm()
+            );
         }
         feed(&clock, epoch, 450, 700, 12.0);
         assert!((clock.applied_ppm() - 12.0).abs() < 1.0);
@@ -725,7 +746,11 @@ mod tests {
             let ppm = if s < 100 { 300.0 } else { -350.0 };
             clock.observe(48_000.0, 48_000.0 * (1.0 + ppm * 1e-6), at);
             let after = clock.frames_at(at);
-            assert!((after - before).abs() < 1e-6, "s={s} jump={}", after - before);
+            assert!(
+                (after - before).abs() < 1e-6,
+                "s={s} jump={}",
+                after - before
+            );
         }
     }
 
@@ -742,7 +767,11 @@ mod tests {
         assert!(clock.check_stale(epoch + Duration::from_secs(600)));
         assert_eq!(clock.rate(), held);
         // Replies resume: smoothing continues from the held estimate.
-        assert!(clock.observe(44_100.0, 44_100.0 * 1.0003, epoch + Duration::from_secs(601)));
+        assert!(clock.observe(
+            44_100.0,
+            44_100.0 * 1.0003,
+            epoch + Duration::from_secs(601)
+        ));
         assert!((clock.applied_ppm() - 300.0).abs() < 1.0);
         // Explicit revert (backend dropped) is continuous.
         let at = epoch + Duration::from_secs(602);
@@ -763,7 +792,11 @@ mod tests {
         assert!(clock.applied_ppm() > 290.0);
         // scsynth restarted on a 48 kHz device at -100 ppm: the estimate
         // starts over from nominal, not smoothed from the old +300 ppm.
-        assert!(clock.observe(48_000.0, 48_000.0 * (1.0 - 100e-6), epoch + Duration::from_secs(401)));
+        assert!(clock.observe(
+            48_000.0,
+            48_000.0 * (1.0 - 100e-6),
+            epoch + Duration::from_secs(401)
+        ));
         assert!(clock.applied_ppm().abs() < 1e-6, "{}", clock.applied_ppm());
     }
 }

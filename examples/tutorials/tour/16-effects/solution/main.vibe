@@ -3,7 +3,7 @@ import "parts/drums.vibe" as drums;
 import "parts/bass.vibe" as bass;
 import "parts/lead.vibe" as lead;
 import "parts/harmony.vibe" as harmony;
-import "stdlib/effects/filters/moog_filter.vibe";
+import "stdlib/effects/filters/ladder_lowpass_24.vibe";
 import "stdlib/effects/delays/delay.vibe";
 import "stdlib/effects/reverbs/reverb.vibe";
 
@@ -22,7 +22,7 @@ group("band/drums").gain(0.9);
 // Effects belong to a group and are written in its body. They run in the
 // order they appear: filter, then echo, then room. The drums stay dry.
 group("band/music").gain(music_level).body(|| {
-    fx("colour").synth("moog_filter")
+    fx("colour").synth("ladder_lowpass_24")
         .param("cutoff", 6000.0).param("resonance", 0.2).apply();
     fx("echo").synth("delay")
         .param("time", beat_seconds * 0.75).param("feedback", 0.25).param("mix", echo_mix).apply();

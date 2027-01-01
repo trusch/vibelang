@@ -1,7 +1,7 @@
 // Dual function generator demo — kr-port CV routing from dual function generator.
 //
 // The dual function generator synthdef exposes control-rate ports (`ch1`, `ch4`, `sum`, `eor1`,
-// and friends). This patch maps three of them into a held tb303 voice:
+// and friends). This patch maps three of them into a held acid bass voice:
 //
 //   sum  -> bass.cutoff    via source-first `.to_param(...)`
 //   ch4  -> bass.freq      via target-first `.modulate_by(...)`
@@ -11,7 +11,7 @@
 // target param, so the dual function generator unit envelopes become useful musical ranges.
 
 import "stdlib/instruments/eurorack/dual_function_generator.vibe";
-import "stdlib/synths/tb303.vibe";
+import "stdlib/synths/acid_mono.vibe";
 
 set_tempo(120);
 
@@ -29,7 +29,7 @@ let m = voice("dual_function_generator")
     .param("cycle4", 1.0);
 
 let bass = voice("dual_function_generator_bass")
-    .synth("tb303_bass")
+    .synth("acid_envelope_bass")
     .group("bass")
     .set_param("freq", 55.0)
     .set_param("amp", 0.45)

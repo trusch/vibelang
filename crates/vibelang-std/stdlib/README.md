@@ -150,7 +150,7 @@ A comprehensive music theory toolkit providing functions for scales, chords, pro
 - `sub_harmonic.vibe` - Sub with rich harmonic series (Techno, House)
 
 #### Acid Bass (10 sounds)
-- `acid_303_classic.vibe` - Classic 303 with resonant filter sweep (Acid House, Techno)
+- `acid_classic.vibe` - Classic acid bass with resonant filter sweep (Acid House, Techno)
 - `acid_squelchy.vibe` - Squelchy, high resonance (Acid Techno)
 - `acid_distorted.vibe` - Distorted, aggressive acid (Industrial, Hard Techno)
 - `acid_bubbly.vibe` - Bubbly, playful resonance (Acid House)
@@ -302,7 +302,7 @@ The following instruments use advanced physical modeling and professional sound 
 - `guitar_muted` - Palm-muted guitar for rhythmic playing
 
 #### Electric Guitar (7 sounds)
-- `electric_guitar_clean` - Fender-style single coil, clean amp
+- `electric_guitar_clean` - Single-coil pickup, clean amp
 - `electric_guitar_crunch` - Edge-of-breakup tube amp tone
 - `electric_guitar_distorted` - High-gain metal/rock distortion with multi-stage saturation
 - `electric_guitar_jazz` - Warm hollow-body with neck humbucker
@@ -313,12 +313,12 @@ The following instruments use advanced physical modeling and professional sound 
 #### Bass Instruments (10 sounds)
 - `upright_bass` - Acoustic double bass pizzicato with body resonance
 - `upright_bass_bowed` - Arco double bass with bow noise and vibrato
-- `electric_bass` - Precision Bass style with warm pickup
-- `jazz_bass` - Jazz Bass style with dual pickup blend
+- `electric_bass` - Warm electric bass with a split-coil pickup
+- `bass_dual_single_coil` - Electric bass with a dual single-coil pickup blend
 - `fretless_bass` - Fretless with characteristic "mwah" singing quality
 - `slap_bass` - Slap and pop techniques with bright attack
-- `synth_bass_moog` - Classic Moog-style with ladder filter
-- `acid_bass` - 303-style with resonant filter sweep and accent
+- `synth_bass_ladder` - Detuned synth bass with a ladder filter
+- `acid_bass` - Acid bass with a resonant filter sweep and accent
 - `picked_bass` - Rock/metal pick attack with drive
 
 ### Woodwinds (`woodwinds/`)
@@ -338,7 +338,7 @@ The following instruments use advanced physical modeling and professional sound 
 
 #### Realistic Brass (11 sounds)
 - `trumpet_realistic` - Trumpet with lip buzz attack and bell formants
-- `trumpet_harmon_mute` - Harmon (wah-wah) muted trumpet
+- `trumpet_wah_mute` - Trumpet with a wah-wah mute
 - `trumpet_cup_mute` - Cup muted trumpet, softer and warmer
 - `flugelhorn` - Dark, velvety conical brass
 - `trombone_realistic` - Trombone with slide characteristics

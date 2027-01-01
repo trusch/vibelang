@@ -19,11 +19,11 @@
 //
 //   kick (kick_techno_deep) ──► main      [retriggered by a 4 Hz cv_clock
 //                                          melody for audible context]
-//   bass (bass_moog)        ──► main      [modulated by x1/x2]
+//   bass (bass_detuned_resonant) ──► main  [modulated by x1/x2]
 
 import "stdlib/instruments/eurorack/random_sampler.vibe";
 import "stdlib/drums/kicks/kick_techno_deep.vibe";
-import "stdlib/bass/synth/bass_moog.vibe";
+import "stdlib/bass/synth/bass_detuned_resonant.vibe";
 
 set_tempo(120);
 
@@ -67,7 +67,7 @@ melody("kick_pulse")
 // cutoff. For calibrated V/oct pitch, route x1 to hardware or add a
 // dedicated V/oct-to-Hz shaping stage.
 let b = voice("bass")
-    .synth("bass_moog")
+    .synth("bass_detuned_resonant")
     .set_param("freq", 55.0)          // A1
     .set_param("cutoff", 600.0)
     .set_param("res", 0.5)

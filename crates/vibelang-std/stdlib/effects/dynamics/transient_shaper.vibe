@@ -1,7 +1,7 @@
 // kind=fx | category=dynamics | flavor=transient | stereo=true | params=attack,sustain,output,mix,level
 //
 // Transient Shaper Effect
-// Inspired by: SPL Transient Designer, Native Instruments Transient Master
+//
 //
 // Shape the attack and sustain of sounds independently.
 // Essential for drums, percussion, and adding punch or smoothness.

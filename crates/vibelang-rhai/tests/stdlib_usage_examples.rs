@@ -6,6 +6,7 @@
 //! (rhai dev-depends on std; wasm32 normal-depends on std).
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::PathBuf;
 
 use vibelang_std::get_stdlib_files;
@@ -16,6 +17,75 @@ fn std_crate_dir() -> PathBuf {
         .parent()
         .expect("crates dir")
         .join("vibelang-std")
+}
+
+#[test]
+fn removed_melody_imports_report_migration_and_retained_theory_resolves() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("removed-melody-imports-{}", std::process::id()));
+    let stdlib = root.join("stdlib");
+    fs::create_dir_all(&stdlib).unwrap();
+    vibelang_std::embedded_stdlib().extract(&stdlib).unwrap();
+    let mut engine = vibelang_rhai::ScriptEngine::new();
+    engine.add_import_path(&root);
+    engine.setup_module_resolver(root.clone());
+    engine
+        .execute(
+            r#"import "stdlib/theory/index.vibe";
+               import "stdlib/theory/melodies/classical.vibe" as classical;
+               import "stdlib/theory/melodies/folk_songs.vibe" as folk;
+               import "stdlib/theory/melodies/jazz_standards.vibe" as rag;
+               classical::ode_to_joy().apply();
+               melody("folk").notes(folk::amazing_grace()).apply();
+               melody("rag").notes(rag::maple_leaf_rag()).apply();"#,
+        )
+        .unwrap();
+
+    for path in [
+        "stdlib/theory/melodies/holiday_songs.vibe",
+        "stdlib:theory/melodies/movie_themes",
+        "stdlib/theory/melodies/custom.vibe",
+    ] {
+        let error = engine
+            .execute(&format!(r#"import "{path}" as tune;"#))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains(&format!("Module not found: {path}")),
+            "{error}"
+        );
+        assert_eq!(
+            error.contains("RELEASE_NOTES.md#removed-bundled-melodies"),
+            !path.ends_with("/custom.vibe"),
+            "{error}"
+        );
+    }
+
+    let error = engine
+        .execute(
+            r#"import "stdlib/theory/melodies/classical.vibe" as tune;
+               tune::fur_elise_2();"#,
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("Function not found: tune::fur_elise_2"),
+        "{error}"
+    );
+    assert!(
+        !error.contains("This bundled melody module was removed"),
+        "{error}"
+    );
+
+    let project_module = stdlib.join("theory/melodies/holiday_songs.vibe");
+    fs::write(project_module, "fn project_control() { 1 }").unwrap();
+    engine
+        .execute(
+            r#"import "stdlib/theory/melodies/holiday_songs.vibe" as local;
+               if local::project_control() != 1 { throw "unexpected module"; }"#,
+        )
+        .unwrap();
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

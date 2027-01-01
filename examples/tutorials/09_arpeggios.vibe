@@ -63,7 +63,9 @@ group("Arpeggio").body(|| {
 // Synthwave: Slow, wide: "A3 . E4 . A4 . E5 ."
 //
 // TRY THIS:
-// - Different synth: "lead_cs80", "lead_prophet"
+// - Different lead: change the import and the matching synth name.
+//   "stdlib/leads/classic/lead_cinematic_brass.vibe" → "lead_cinematic_brass"
+//   "stdlib/leads/classic/lead_poly_saw.vibe" → "lead_poly_saw"
 // - Wider range: Add A3 at start: "A3 A4 C5 E5 A5"
 // - Faster: Remove spaces: "A4C5E5A5E5C5A4E4"
 // ============================================================
