@@ -1182,6 +1182,16 @@ impl<B: crate::Backend> super::MidiHandler<B> {
         }
     }
 
+    pub(crate) fn pending_test_clock_starts(&self) -> usize {
+        self.clock_thread
+            .read()
+            .as_ref()
+            .unwrap()
+            .pending_starts
+            .lock()
+            .len()
+    }
+
     pub(crate) fn dispatch_test_clock_tick(&self) -> usize {
         let thread = self.clock_thread.read();
         let thread = thread.as_ref().unwrap();

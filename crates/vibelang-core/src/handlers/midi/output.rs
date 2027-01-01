@@ -35,8 +35,26 @@ const MIDI_THREAD_SPIN_WINDOW: Duration = Duration::from_millis(1);
 
 pub type ClockOutputChannels = Arc<Mutex<HashMap<MidiDeviceId, Sender<QueuedMidiEvent>>>>;
 
+// A numeric open can still succeed without a shareable name. Check uniqueness
+// and reread the retained port handle just before connecting it.
+fn verified_numeric_name(
+    index: usize,
+    count: usize,
+    mut name_at: impl FnMut(usize) -> Option<String>,
+) -> Option<String> {
+    let name = name_at(index).filter(|name| !name.is_empty())?;
+    for other in 0..count {
+        if other != index && name_at(other)? == name {
+            return None;
+        }
+    }
+    name_at(index).filter(|current| *current == name)
+}
+
 /// State for a background MIDI output thread.
 pub struct OutputThreadState {
+    // This writer can outlive its original inventory position.
+    numeric_name: Option<String>,
     /// Thread handle.
     pub handle: JoinHandle<()>,
     /// Running flag.
@@ -138,9 +156,13 @@ impl MidiOutputManager {
             .get(id.0 as usize)
             .ok_or_else(|| Error::MidiError(format!("MIDI device {} not found", id.0)))?;
 
-        let port_name = midi_out
-            .port_name(port)
-            .unwrap_or_else(|_| format!("Unknown {}", id.0));
+        let numeric_name = verified_numeric_name(id.raw() as usize, ports.len(), |index| {
+            midi_out.port_name(&ports[index]).ok()
+        });
+        let port_name = numeric_name
+            .clone()
+            .or_else(|| midi_out.port_name(port).ok())
+            .unwrap_or_else(|| format!("Unknown {}", id.0));
 
         // Detect MIDI 2.0 capability based on device name
         let capability = detect_midi2_capability(&port_name);
@@ -193,6 +215,7 @@ impl MidiOutputManager {
             .insert(
                 id,
                 OutputThreadState {
+                    numeric_name,
                     handle,
                     running,
                     capability,
@@ -272,6 +295,7 @@ impl MidiOutputManager {
             .insert(
                 id,
                 OutputThreadState {
+                    numeric_name: None,
                     handle,
                     running,
                     capability,
@@ -759,6 +783,23 @@ fn encode_event_for_capability(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numeric_sharing_requires_a_unique_unchanged_port_name() {
+        let verify = |names: &[Option<&str>]| {
+            verified_numeric_name(1, names.len(), |i| names[i].map(str::to_owned))
+        };
+        assert_eq!(verify(&[Some("B"), Some("C")]).as_deref(), Some("C"));
+        assert_eq!(verify(&[Some("C"), Some("C")]), None);
+        assert_eq!(verify(&[None, Some("C")]), None);
+        assert_eq!(verify(&[Some("B"), None]), None);
+        assert_eq!(verify(&[Some("B"), Some("")]), None);
+        let mut changed = ["C", "A", "B"].into_iter();
+        assert_eq!(
+            verified_numeric_name(1, 2, |_| changed.next().map(str::to_owned)),
+            None
+        );
+    }
 
     struct RejectingPort;
     impl MidiOutputPort for RejectingPort {
@@ -1551,6 +1592,36 @@ pub fn direct_output_event(
 }
 
 impl<B: crate::Backend> super::MidiHandler<B> {
+    pub(crate) fn numeric_output_name(&self, id: MidiDeviceId) -> Option<String> {
+        let threads = self.output_manager.output_threads.lock().ok()?;
+        let thread = threads.get(&id)?;
+        if !thread.running.load(Ordering::SeqCst) {
+            return None;
+        }
+        thread.numeric_name.clone()
+    }
+
+    pub(crate) fn is_private_output(&self, id: MidiDeviceId) -> bool {
+        self.output_manager
+            .named_output_ids
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&id)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn install_test_numeric_output(
+        &self,
+        id: MidiDeviceId,
+        name: &str,
+        port: Box<dyn MidiOutputPort>,
+    ) -> crate::Result<()> {
+        self.install_direct_output(id, port)?;
+        let mut threads = self.output_manager.output_threads.lock().unwrap();
+        threads.get_mut(&id).unwrap().numeric_name = Some(name.into());
+        Ok(())
+    }
+
     /// Install an already-connected direct output, including a native UMP transport.
     /// Direct and scheduled writes share this same connected transport.
     pub fn install_direct_output(
