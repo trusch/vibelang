@@ -14280,21 +14280,93 @@ mod native_tests {
         }
 
         #[tokio::test]
+        async fn reload_around_first_start_poll_keeps_moved_clock_and_queues_join() {
+            for poll_first in [true, false] {
+                let (mut runtime, mut advance, writes) = delayed_runtime();
+                runtime
+                    .apply_reload(clocks(&[("C", 1, true)]))
+                    .await
+                    .unwrap();
+                let writer = runtime.midi_control_outputs["C"].id;
+                runtime
+                    .send(
+                        TransportMessage::Seek {
+                            beat: Beat::from_f64(1.0),
+                        }
+                        .into(),
+                    )
+                    .await
+                    .unwrap();
+                runtime.send(TransportMessage::Start.into()).await.unwrap();
+                runtime.tick().await;
+                assert!(runtime.transport_snapshot().is_playing());
+                if poll_first {
+                    advance(0);
+                }
+                let (tx, joined) = crossbeam_channel::unbounded();
+                runtime.set_midi_output_opener(Arc::new(Ports {
+                    names: &["C", "B"],
+                    writes: tx,
+                }));
+                runtime
+                    .apply_reload(clocks(&[("C", 0, true), ("B", 1, true)]))
+                    .await
+                    .unwrap();
+                assert_eq!(runtime.midi_control_outputs["C"].id, writer);
+                if !poll_first {
+                    advance(0);
+                }
+                advance(300);
+                assert_eq!(
+                    writes.recv_timeout(Duration::from_secs(2)).unwrap(),
+                    ("C".into(), vec![0xfa])
+                );
+                assert_eq!(
+                    runtime.midi.pending_test_clock_starts(),
+                    1,
+                    "poll_first={poll_first}"
+                );
+                // Fence both writers. An early Start on B would precede this tick.
+                assert_eq!(runtime.midi.dispatch_test_clock_tick(), 2);
+                for (port, name) in [(&writes, "C"), (&joined, "B")] {
+                    assert_eq!(
+                        port.recv_timeout(Duration::from_secs(2)).unwrap(),
+                        (name.into(), vec![0xf8])
+                    );
+                }
+            }
+        }
+
+        #[tokio::test]
+        async fn reload_before_first_stop_poll_drains_on_c_when_b_takes_its_slot() {
+            stop_with_replacement(false).await;
+        }
+
+        #[tokio::test]
         async fn delayed_transport_stop_drains_on_c_when_b_takes_its_slot() {
+            stop_with_replacement(true).await;
+        }
+
+        async fn stop_with_replacement(poll_first: bool) {
             let (mut runtime, mut advance, writes) = delayed_runtime();
             runtime
                 .apply_reload(clocks(&[("C", 1, true)]))
                 .await
                 .unwrap();
-            runtime.transport_snapshot().update(0.0, 120.0, true);
+            runtime.send(TransportMessage::Start.into()).await.unwrap();
+            runtime.tick().await;
             advance(0);
             advance(300);
             assert_eq!(
                 writes.recv_timeout(Duration::from_secs(2)).unwrap(),
                 ("C".into(), vec![0xfa])
             );
-            runtime.transport_snapshot().update(0.8, 120.0, false);
-            advance(400);
+            runtime.send(TransportMessage::Stop.into()).await.unwrap();
+            runtime.tick().await;
+            assert!(!runtime.transport_snapshot().is_playing());
+            if poll_first {
+                advance(400);
+            }
 
             let (tx, replacement) = crossbeam_channel::unbounded();
             runtime.set_midi_output_opener(Arc::new(Ports {
@@ -14305,6 +14377,9 @@ mod native_tests {
                 .apply_reload(clocks(&[("B", 1, true)]))
                 .await
                 .unwrap();
+            if !poll_first {
+                advance(400);
+            }
             advance(699);
             for (name, data) in writes.try_iter() {
                 assert_eq!((name, data), ("C".into(), vec![0xf8]));
