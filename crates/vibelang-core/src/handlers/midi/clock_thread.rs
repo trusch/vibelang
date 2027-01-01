@@ -642,11 +642,11 @@ fn next_tick_after(mapping: &TransportMapping, clock: &dyn AudioClock, now: Inst
 /// Recipient of a delayed clock/control event.
 #[derive(Debug)]
 enum DelayTarget {
-    /// Every clock-enabled output.
+    /// Live tick fan-out to the current clock outputs.
     All,
-    /// A single device (quantized Start).
+    /// A clock subscription. Disable cancels its pending events.
     Device(MidiDeviceId),
-    /// An accepted one-shot command, independent of clock membership.
+    /// An accepted one-shot command or transport Stop, independent of clock membership.
     Control(ClockOutput),
 }
 
@@ -709,6 +709,34 @@ impl ClockDelayLine {
         release
     }
 
+    fn stop(&mut self, now: Instant, outputs: &[ClockOutput]) {
+        // Finish the old grid only on its remaining subscriptions. Outputs
+        // enabled while stopped must not inherit the last buffered ticks.
+        for entry in std::mem::take(&mut self.queue) {
+            if let (release, DelayTarget::All, QueuedMidiEvent::Clock, tick) = entry {
+                for output in outputs {
+                    self.queue.push_back((
+                        release,
+                        DelayTarget::Device(output.device),
+                        QueuedMidiEvent::Clock,
+                        tick,
+                    ));
+                }
+            } else {
+                self.queue.push_back(entry);
+            }
+        }
+        // Like an explicit send_stop, Stop must drain on the original writer
+        // even if the script drops the clock before the delay expires.
+        for output in outputs {
+            self.push(
+                now,
+                DelayTarget::Control(output.clone()),
+                QueuedMidiEvent::Stop,
+            );
+        }
+    }
+
     /// Insert `event` right before the still unreleased clock tick `tick`,
     /// released with it. Returns `false` when that tick already left.
     fn insert_before_tick(
@@ -717,11 +745,9 @@ impl ClockDelayLine {
         target: DelayTarget,
         event: QueuedMidiEvent,
     ) -> bool {
-        let Some(index) = self
-            .queue
-            .iter()
-            .position(|(_, _, _, queued)| *queued == Some(tick))
-        else {
+        let Some(index) = self.queue.iter().position(|(_, target, _, queued)| {
+            matches!(target, DelayTarget::All) && *queued == Some(tick)
+        }) else {
             return false;
         };
         let release = self.queue[index].0;
@@ -811,7 +837,7 @@ impl ClockCore {
         clock: &dyn AudioClock,
         playing: bool,
         transport_generation: u64,
-        outputs: &[MidiDeviceId],
+        outputs: &[ClockOutput],
         pending_starts: &PendingStarts,
         started: &RwLock<HashSet<MidiDeviceId>>,
         control: ControlBatch,
@@ -821,8 +847,7 @@ impl ClockCore {
             .scheduler
             .poll(now, mapping, clock, playing, transport_generation);
         let delay = &mut self.delay;
-        // A bar Start already in the delay line belongs to the old clock.
-        // Cancel it even if its ID was enabled again between wake-ups.
+        // Cancel the old subscription even if its ID was enabled again between wake-ups.
         if !control.disabled_clocks.is_empty() {
             delay.queue.retain(|(_, target, _, _)| {
                 !matches!(target, DelayTarget::Device(id) if control.disabled_clocks.contains(id))
@@ -843,16 +868,26 @@ impl ClockCore {
                 .scheduler
                 .next_deadline
                 .map_or(now, |deadline| deadline.min(now));
-            delay.push(nominal, DelayTarget::All, QueuedMidiEvent::Start);
-            started.write().extend(outputs.iter().copied());
+            // Only these subscriptions are covered by this Start. A clock
+            // joining during compensation gets its own next-bar Start.
+            for output in outputs {
+                delay.push(
+                    nominal,
+                    DelayTarget::Device(output.device),
+                    QueuedMidiEvent::Start,
+                );
+            }
+            started
+                .write()
+                .extend(outputs.iter().map(|output| output.device));
             // The transport Start (followed by the start-position tick)
             // starts every clock device: no pending Start survives it.
             pending_starts
                 .lock()
-                .retain(|device, _| !outputs.contains(device));
+                .retain(|device, _| !outputs.iter().any(|output| output.device == *device));
         }
         if action.stop {
-            delay.push(now, DelayTarget::All, QueuedMidiEvent::Stop);
+            delay.stop(now, outputs);
             started.write().clear();
             pending_starts.lock().clear();
         }
@@ -929,15 +964,13 @@ fn run_clock_thread(
             cached_device_generation = current_device_generation;
         }
 
-        let devices: Vec<MidiDeviceId> =
-            cached_outputs.iter().map(|output| output.device).collect();
         let action = core.step(
             now,
             mapping,
             transport.audio_clock().as_ref(),
             playing,
             transport_generation,
-            &devices,
+            &cached_outputs,
             &pending_starts,
             &started,
             std::mem::take(&mut *controls),
@@ -1042,7 +1075,7 @@ fn push_tick_with_due_starts(
     delay: &mut ClockDelayLine,
     pending_starts: &PendingStarts,
     started: &RwLock<HashSet<MidiDeviceId>>,
-    outputs: &[MidiDeviceId],
+    outputs: &[ClockOutput],
     deadline: Instant,
     tick: i64,
 ) {
@@ -1076,7 +1109,7 @@ fn push_tick_with_due_starts(
 fn take_due_starts(
     pending_starts: &PendingStarts,
     started: &RwLock<HashSet<MidiDeviceId>>,
-    outputs: &[MidiDeviceId],
+    outputs: &[ClockOutput],
     delay: &mut ClockDelayLine,
     tick: i64,
 ) -> Vec<MidiDeviceId> {
@@ -1096,7 +1129,7 @@ fn take_due_starts(
             );
             return false;
         }
-        if !outputs.contains(device) {
+        if !outputs.iter().any(|output| output.device == *device) {
             start.roll_to(tick + 1);
             tracing::debug!(
                 "[MIDI_CLOCK] Device {} has no clock output yet; Start moves to beat {}",
@@ -1172,7 +1205,7 @@ impl<B: crate::Backend> super::MidiHandler<B> {
                 transport.audio_clock().as_ref(),
                 playing,
                 generation,
-                &outputs.iter().map(|o| o.device).collect::<Vec<_>>(),
+                &outputs,
                 &thread.pending_starts,
                 &thread.started,
                 batch,
@@ -1327,7 +1360,7 @@ mod tests {
         epoch: Instant,
         tempo: f64,
         core: ClockCore,
-        outputs: Vec<MidiDeviceId>,
+        outputs: Vec<ClockOutput>,
         device: MidiDeviceId,
         now: Instant,
         comp: Duration,
@@ -1336,6 +1369,13 @@ mod tests {
     }
 
     const DEV: MidiDeviceId = MidiDeviceId::new(5);
+
+    fn test_output(device: MidiDeviceId) -> ClockOutput {
+        ClockOutput {
+            device,
+            sender: crossbeam_channel::unbounded().0,
+        }
+    }
 
     impl BarSim {
         /// Stopped at beat 0, `DEV` clock-enabled, 4/4 unless changed.
@@ -1353,7 +1393,7 @@ mod tests {
                 epoch,
                 tempo,
                 core,
-                outputs: vec![DEV],
+                outputs: vec![test_output(DEV)],
                 device: DEV,
                 now: epoch,
                 comp,
@@ -1477,9 +1517,12 @@ mod tests {
             );
             while let Some((target, event, tick)) = self.core.delay.pop_due_with_tick(now) {
                 let to_device = match target {
-                    DelayTarget::All => self.outputs.contains(&self.device),
+                    DelayTarget::All => self.outputs.iter().any(|o| o.device == self.device),
                     DelayTarget::Device(d) => d == self.device,
-                    DelayTarget::Control(output) => output.device == self.device,
+                    DelayTarget::Control(output) => self
+                        .outputs
+                        .iter()
+                        .any(|o| o.device == self.device && o.sender.same_channel(&output.sender)),
                 };
                 if !to_device {
                     continue;
@@ -1624,6 +1667,35 @@ mod tests {
     }
 
     #[test]
+    fn joining_clock_does_not_inherit_a_delayed_transport_start() {
+        let mut sim = BarSim::new(120.0, Duration::from_millis(300));
+        sim.outputs = vec![test_output(MidiDeviceId::new(1))];
+        sim.play_fresh();
+        sim.run_until(sim.at_ms(150.0));
+        sim.outputs.push(test_output(DEV));
+        assert_eq!(sim.reload_start(4.0), QuantizedStartDecision::Queued);
+        sim.run_until(sim.at_ms(2500.0));
+        assert_eq!(sim.starts(), vec![Some(ticks(4.0))]);
+        sim.assert_start_then_tick();
+    }
+
+    #[test]
+    fn reused_clock_id_does_not_inherit_a_delayed_transport_stop() {
+        let mut sim = BarSim::new(120.0, Duration::from_millis(300));
+        sim.thread.enable_clock_output(DEV);
+        sim.play_fresh();
+        sim.run_until(sim.at_ms(500.0));
+        sim.stop();
+        sim.run_until(sim.at_ms(650.0));
+        sim.thread.disable_clock_output(DEV);
+        sim.outputs[0] = test_output(DEV);
+        sim.thread.enable_clock_output(DEV);
+        sim.out.clear();
+        sim.run_until(sim.at_ms(900.0));
+        assert!(sim.out.is_empty(), "replacement received {:?}", sim.out);
+    }
+
+    #[test]
     fn disabled_clock_cannot_pass_a_delayed_bar_start_to_a_reused_id() {
         let mut sim = BarSim::new(120.0, Duration::from_millis(300));
         sim.thread.enable_clock_output(DEV);
@@ -1702,7 +1774,7 @@ mod tests {
         let mut sim = BarSim::new(240.0, Duration::from_millis(5));
         sim.outputs.clear();
         sim.play_from(37.3);
-        sim.outputs.push(DEV);
+        sim.outputs.push(test_output(DEV));
         sim.run_until(sim.at_ms(10.0));
         assert_eq!(sim.reload_start(4.0), QuantizedStartDecision::Queued);
         // Stop before the bar line fires.
@@ -1806,7 +1878,7 @@ mod tests {
         assert_eq!(sim.reload_start(4.0), QuantizedStartDecision::Queued);
         sim.run_until(sim.at_ms(2500.0)); // bar 4 passes without clock output
         assert!(sim.starts().is_empty());
-        sim.outputs.push(DEV);
+        sim.outputs.push(test_output(DEV));
         sim.run_until(sim.at_ms(6000.0));
         assert_eq!(sim.starts(), vec![Some(ticks(8.0))]);
         sim.assert_start_then_tick();

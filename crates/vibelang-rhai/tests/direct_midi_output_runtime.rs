@@ -1399,6 +1399,37 @@ async fn scheduled_voice_evaluation_open_reorder_retains_name_through_real_sched
 }
 
 #[tokio::test]
+async fn non_clock_transport_follows_the_named_port_when_stopped_and_playing() {
+    let (mut runtime, inventory, observed) = named_runtime(&["Synth", "Other"]);
+    let script = author_named(
+        &[],
+        &["Other", "Synth"],
+        "d.send_start(); d.send_stop(); d.send_continue();",
+    );
+    apply(&mut runtime, script.clone()).await.unwrap();
+    wait_for_output(&observed, "Synth", &[0xfb]).await;
+    assert_eq!(
+        observed.lock().unwrap().writes,
+        [0xfa, 0xfb].map(|status| ("Synth".into(), Write::Midi1(vec![status])))
+    );
+
+    inventory.lock().unwrap().names = vec!["Other".into(), "Synth".into()];
+    runtime
+        .send(vibelang_core::TransportMessage::Start.into())
+        .await
+        .unwrap();
+    runtime.tick().await;
+    apply(&mut runtime, script).await.unwrap();
+    tick_until_output_after(&mut runtime, &observed, 2, "Synth", &[0xfb]).await;
+    let observed = observed.lock().unwrap();
+    assert_eq!(observed.opens, vec![(MidiDeviceId::new(0), "Synth".into())]);
+    assert_eq!(
+        observed.writes,
+        [0xfa, 0xfb, 0xfc, 0xfb].map(|status| ("Synth".into(), Write::Midi1(vec![status])))
+    );
+}
+
+#[tokio::test]
 async fn clock_removal_preserves_held_voice_and_reused_slot_routes_transport_by_name() {
     let (mut runtime, inventory, observed) = named_runtime(&["Other", "Synth"]);
     let voice = scheduled_voice_script("\"Synth\"", 60, 1, None);

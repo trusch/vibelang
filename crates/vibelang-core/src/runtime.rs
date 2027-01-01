@@ -14280,6 +14280,52 @@ mod native_tests {
         }
 
         #[tokio::test]
+        async fn delayed_transport_stop_drains_on_c_when_b_takes_its_slot() {
+            let (mut runtime, mut advance, writes) = delayed_runtime();
+            runtime
+                .apply_reload(clocks(&[("C", 1, true)]))
+                .await
+                .unwrap();
+            runtime.transport_snapshot().update(0.0, 120.0, true);
+            advance(0);
+            advance(300);
+            assert_eq!(
+                writes.recv_timeout(Duration::from_secs(2)).unwrap(),
+                ("C".into(), vec![0xfa])
+            );
+            runtime.transport_snapshot().update(0.8, 120.0, false);
+            advance(400);
+
+            let (tx, replacement) = crossbeam_channel::unbounded();
+            runtime.set_midi_output_opener(Arc::new(Ports {
+                names: &["A", "B"],
+                writes: tx,
+            }));
+            runtime
+                .apply_reload(clocks(&[("B", 1, true)]))
+                .await
+                .unwrap();
+            advance(699);
+            for (name, data) in writes.try_iter() {
+                assert_eq!((name, data), ("C".into(), vec![0xf8]));
+            }
+            advance(700);
+            loop {
+                let (name, data) = writes.recv_timeout(Duration::from_secs(2)).unwrap();
+                assert_eq!(name, "C");
+                if data == [0xfc] {
+                    break;
+                }
+                assert_eq!(data, [0xf8]);
+            }
+            assert_eq!(
+                writes.recv_timeout(Duration::from_secs(2)),
+                Err(crossbeam_channel::RecvTimeoutError::Disconnected)
+            );
+            beat(&runtime, &replacement, &["B"]);
+        }
+
+        #[tokio::test]
         async fn delayed_stop_survives_tempo_only_save() {
             let (mut runtime, mut advance, writes) = delayed_runtime();
             let mut tempo = clocks(&[]);
@@ -14663,6 +14709,57 @@ mod native_tests {
                 .unwrap();
             assert!(runtime.midi.scheduled_output_available(private));
             assert!(runtime.midi.scheduled_output_available(device));
+        }
+
+        #[tokio::test]
+        async fn rejected_reload_keeps_pending_bar_start_across_occupied_slot_moves() {
+            let mut runtime = Runtime::new(MockBackend);
+            let mut advance = runtime
+                .midi
+                .test_control_clock(runtime.transport_snapshot(), Duration::ZERO);
+            let (sender, writes) = crossbeam_channel::unbounded();
+            let (tx, occupied) = crossbeam_channel::unbounded();
+            runtime
+                .install_midi_output(MidiDeviceId::new(1), Box::new(Port("B".into(), tx)))
+                .unwrap();
+            runtime.transport_snapshot().update(1.0, 120.0, true);
+            runtime.state.write().await.playing = true;
+            advance(0);
+            for (names, index) in [(&["A", "B", "C"][..], 2), (&["B", "C"], 1)] {
+                runtime.set_midi_output_opener(Arc::new(Ports {
+                    names,
+                    writes: sender.clone(),
+                }));
+                runtime
+                    .apply_reload(clocks(&[("C", index, true)]))
+                    .await
+                    .unwrap();
+                assert_eq!(runtime.midi.pending_test_clock_starts(), 1);
+                beat(&runtime, &writes, &["C"]);
+            }
+            let writer = runtime.midi_control_outputs["C"].id;
+
+            let mut rejected = clocks(&[]);
+            rejected
+                .midi_output_messages
+                .push(MidiOutputMessage::OpenNamed {
+                    endpoint: MidiOutputEndpoint {
+                        stable_name: "gone".into(),
+                        id: MidiDeviceId::new(1),
+                    },
+                });
+            let error = runtime.apply_reload(rejected).await.unwrap_err();
+            assert!(error.to_string().contains("missing"), "{error}");
+            assert_eq!(runtime.midi_control_outputs["C"].id, writer);
+            assert_eq!(runtime.midi.pending_test_clock_starts(), 1);
+            beat(&runtime, &writes, &["C"]);
+            runtime
+                .apply_reload(clocks(&[("C", 1, false)]))
+                .await
+                .unwrap();
+            assert_eq!(runtime.midi.pending_test_clock_starts(), 0);
+            beat(&runtime, &writes, &[]);
+            assert!(occupied.is_empty());
         }
 
         #[tokio::test]
